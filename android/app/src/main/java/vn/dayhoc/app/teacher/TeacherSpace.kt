@@ -178,10 +178,11 @@ fun TeacherSpace(
     }
     LaunchedEffect(classDone) {
         if (classDone == null) return@LaunchedEffect
-        classNotice.value = null
         classes.refresh()
         snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
         snackbar.showSnackbar(classDoneText.orEmpty())
+        classNotice.value = null
     }
     LaunchedEffect(classesState.refreshError) {
         if (classesState.refreshError) {
