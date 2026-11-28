@@ -215,6 +215,10 @@ final class AppModel {
         addingRole = nil
         push.clearOpenRequest()
         pushRegistration.reset()
+        // Mất phiên (kể cả hết hạn, không gọi được /push/unregister): xóa token FCM để push của người cũ không tới máy nữa.
+        if push.fcmToken != nil {
+            Task { await FirebasePush.deleteToken(); push.receive(token: nil) }
+        }
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
         today = Self.makeToday(env)

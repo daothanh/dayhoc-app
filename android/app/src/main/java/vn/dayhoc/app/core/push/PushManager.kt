@@ -82,6 +82,14 @@ class PushManager(
         withTimeoutOrNull(4_000) { registrar.unregister() }
     }
 
+    /**
+     * Mất phiên (hết hạn hoặc đăng xuất): xóa token FCM trên máy để push của người dùng cũ không tới nữa,
+     * kể cả khi không gọi được /push/unregister. Token mới chỉ được đăng ký sau lần đăng nhập kế tiếp.
+     */
+    suspend fun forgetToken() {
+        withTimeoutOrNull(4_000) { runCatching { deleteToken() }.onFailure { Log.w(TAG, "deleteToken: ${it.javaClass.simpleName}") } }
+    }
+
     suspend fun permissionAsked(): Boolean = prefs.data.first()[PERMISSION_ASKED] == true
 
     suspend fun markPermissionAsked() {

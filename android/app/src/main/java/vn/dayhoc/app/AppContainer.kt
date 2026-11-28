@@ -194,6 +194,7 @@ class AppContainer(context: Context) {
      */
     suspend fun forgetSession() {
         membershipStore.clear()
+        push.forgetToken()
         // Hết phiên: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         localStore.unbindOwner()
     }
