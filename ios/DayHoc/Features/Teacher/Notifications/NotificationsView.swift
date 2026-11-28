@@ -1,0 +1,143 @@
+import SwiftUI
+
+/// [T03b] Thông báo (Figma A33 danh sách, A34 trống). Màn đẩy, không có bottom nav.
+struct NotificationsView: View {
+    let model: NotificationsModel
+    let onClose: () -> Void
+    let onError: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DhAppBar(
+                title: "notifications.title",
+                onBack: onClose,
+                leading: { EmptyView() },
+                trailing: {
+                    if model.hasUnread {
+                        Button { Task { await model.markAllRead() } } label: {
+                            Text("notifications.readAll")
+                                .dhText(TeachHubTokens.Typo.buttonSmall)
+                                .foregroundStyle(colors.secondary)
+                                .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("notifications.readAll")
+                    }
+                }
+            )
+            if model.loading {
+                skeleton
+            } else if model.failed {
+                ScrollView {
+                    DhEmptyState(title: "notifications.loadFailed", description: nil, actionTitle: "today.retry") {
+                        Task { await model.refresh() }
+                    }
+                }
+            } else {
+                content
+            }
+        }
+        .dhScreen()
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await model.refresh() }
+        .onChange(of: model.errorCount) { onError() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if model.items.isEmpty {
+            ScrollView {
+                DhEmptyState(
+                    title: "notifications.empty.title",
+                    description: String(localized: "notifications.empty.body"),
+                    illustration: .bell
+                )
+                .containerRelativeFrame(.vertical)
+            }
+            .refreshable { await model.refresh() }
+            .accessibilityIdentifier("notifications.empty")
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
+        let days = groupByDay(model.items, now: .now, timeZone: model.timeZone)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
+                ForEach(days, id: \.label) { day in
+                    Text(headerText(day.label).uppercased())
+                        .dhText(TeachHubTokens.Typo.section)
+                        .foregroundStyle(colors.onSurfaceVariant)
+                    ForEach(day.items) { item in
+                        NotificationRow(item: item) {
+                            // shortcut: chỉ đánh dấu đã đọc, chưa mở màn chi tiết theo `deepLink`; làm khi các màn đích có.
+                            Task { await model.markRead(item.id) }
+                        }
+                        .task { await model.loadMoreIfLast(item.id) }
+                    }
+                }
+            }
+            .padding(TeachHubTokens.Dimens.spacingPage)
+        }
+        .refreshable { await model.refresh() }
+    }
+
+    private func headerText(_ label: NotificationDayLabel) -> String {
+        switch label {
+        case .today: String(localized: "notifications.day.today")
+        case .yesterday: String(localized: "notifications.day.yesterday")
+        case .date(let text): text
+        }
+    }
+
+    private var skeleton: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<6, id: \.self) { _ in DhSkeletonRow().padding(.vertical, TeachHubTokens.Dimens.spacingControl) }
+            Spacer()
+        }
+        .padding(TeachHubTokens.Dimens.spacingPage)
+        .accessibilityHidden(true)
+    }
+}
+
+/// C08 List Row biến thể thông báo: chưa đọc nền primary-subtle + viền primary 2 bo 12; đã đọc nền surface + gạch chân.
+private struct NotificationRow: View {
+    let item: NotificationItem
+    let onTap: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhAvatar(name: item.avatarName, size: 36)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(item.title).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface).lineLimit(1)
+                    Text(item.subtitle).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image("ic_arrow_right").renderingMode(.template).resizable().frame(width: 20, height: 20)
+                    .foregroundStyle(colors.onSurfaceVariant)
+            }
+            .padding(TeachHubTokens.Dimens.spacingControl)
+            .frame(minHeight: 56)
+            .background(item.read ? colors.surface : colors.primaryContainer)
+            .overlay {
+                if !item.read {
+                    RoundedRectangle(cornerRadius: 12).stroke(colors.primary, lineWidth: 2)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if item.read { Rectangle().fill(colors.surfaceContainerLow).frame(height: 1) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: item.read ? 0 : 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("notifications.row")
+    }
+}

@@ -21,7 +21,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 fun DhEmptyState(
     title: String,
     description: String?,
-    actionText: String,
+    actionText: String?,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
     illustration: DhIllustrationType = DhIllustrationType.Calendar,
@@ -35,6 +35,6 @@ fun DhEmptyState(
         DhIllustration(illustration)
         Text(title, style = TeachHubText.h3, color = colors.onSurface, textAlign = TextAlign.Center)
         if (description != null) Text(description, Modifier.widthIn(max = 300.dp), style = TeachHubText.caption, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-        DhPrimaryButton(actionText, onAction, fullWidth = false, small = true)
+        if (actionText != null) DhPrimaryButton(actionText, onAction, fullWidth = false, small = true)
     }
 }

@@ -1,0 +1,49 @@
+package vn.dayhoc.app.teacher.notifications
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Query
+
+// DTO viết tay theo teachhub-backend/contracts/openapi.json (notifications_list, notifications_mark_read).
+// `payload` giữ nguyên JsonObject: mỗi `type` một dạng, đọc lỏng ở NotificationRules (thiếu trường thì bỏ thông báo).
+
+interface NotificationsApi {
+    @GET("notifications")
+    suspend fun list(@Query("cursor") cursor: String? = null, @Query("limit") limit: Int = PAGE_SIZE): NotificationPageDto
+
+    /** [key] = `Idempotency-Key`: UUID mỗi lần gọi. 1..100 mã. */
+    @POST("notifications/read")
+    suspend fun markRead(@Header("Idempotency-Key") key: String, @Body body: MarkReadRequest): MarkReadResult
+
+    companion object {
+        const val PAGE_SIZE = 20
+    }
+}
+
+@Serializable
+data class NotificationPageDto(
+    val items: List<NotificationDto>,
+    val nextCursor: String? = null,
+    val unreadCount: Int = 0,
+)
+
+@Serializable
+data class NotificationDto(
+    val id: String,
+    val type: String,
+    val urgency: String? = null,
+    val payload: JsonObject = JsonObject(emptyMap()),
+    val readAt: String? = null,
+    val createdAt: String,
+    val deepLink: String? = null,
+)
+
+@Serializable
+data class MarkReadRequest(val ids: List<String>)
+
+@Serializable
+data class MarkReadResult(val updated: Int = 0, val unreadCount: Int = 0)

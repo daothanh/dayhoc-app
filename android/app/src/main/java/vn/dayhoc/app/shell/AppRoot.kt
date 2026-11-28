@@ -49,6 +49,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
+import vn.dayhoc.app.teacher.notifications.NotificationsScreen
+import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 
@@ -67,6 +69,9 @@ data object CenterWaitlistRoute
 
 @Serializable
 data object TeacherRoute
+
+@Serializable
+data object NotificationsRoute
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. */
 @Serializable
@@ -194,6 +199,7 @@ fun AppRoot(container: AppContainer) {
                     }
                 },
                 onOpenAttendance = { id, endsAt -> nav.navigate(AttendanceRoute(id, endsAt)) { launchSingleTop = true } },
+                onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                 onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                 onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                 onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
@@ -217,6 +223,10 @@ fun AppRoot(container: AppContainer) {
                 )
             }
             AttendanceScreen(vm, route.endsAt, ZoneId.systemDefault(), onClose = { nav.popBackStack() })
+        }
+        composable<NotificationsRoute> {
+            val vm = viewModel { NotificationsViewModel(container.notificationsApi) }
+            NotificationsScreen(vm, ZoneId.systemDefault(), onBack = { nav.popBackStack() })
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)

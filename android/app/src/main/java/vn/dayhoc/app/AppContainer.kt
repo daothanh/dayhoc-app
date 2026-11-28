@@ -34,6 +34,7 @@ import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.OutboxState
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayApi
 import vn.dayhoc.app.teacher.onboarding.PendingFeeStore
@@ -82,6 +83,8 @@ class AppContainer(context: Context) {
     val onboardingApi: OnboardingApi = network.retrofit.create(OnboardingApi::class.java)
 
     val todayApi: TodayApi = network.retrofit.create(TodayApi::class.java)
+
+    val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
 
     val pendingFeeStore = PendingFeeStore(sessionPrefs)
 

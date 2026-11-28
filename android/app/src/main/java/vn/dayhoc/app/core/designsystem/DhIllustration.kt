@@ -23,6 +23,9 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 enum class DhIllustrationType(@DrawableRes val glyph: Int, val glyphShift: Dp = 0.dp, val badge: Boolean = false) {
     Calendar(R.drawable.ic_calendar_blank),
 
+    /** A34 Thông báo trống. */
+    Bell(R.drawable.ic_bell),
+
     /** Glyph lệch 4 lên trái nhường chỗ cho badge dấu cộng ở góc dưới phải. */
     CalendarPlus(R.drawable.ic_calendar_blank, glyphShift = (-4).dp, badge = true),
 }
