@@ -3,7 +3,8 @@ import SwiftUI
 /// Ô nhập của DS: nhãn phía trên, viền `outline`, bo `fieldRadius`; có lỗi thì viền và
 /// dòng chú thích đổi sang `error`. Kiểu bàn phím, `textContentType`… gắn từ ngoài.
 struct DhTextField: View {
-    let label: LocalizedStringKey
+    /// `nil` = không có nhãn nổi (form tự đặt nhãn phía trên, kèm dòng lỗi riêng).
+    let label: LocalizedStringKey?
     @Binding var text: String
     /// Tra bản dịch rồi hiện nguyên văn: `LocalizedStringKey` hiểu markdown và tô `ten@email.com` thành link.
     var prompt: LocalizedStringResource?
@@ -11,21 +12,32 @@ struct DhTextField: View {
     var error: LocalizedStringKey?
     /// Định danh cho UI test: gắn cho ô nhập; dòng lỗi (nếu có) nhận `"<identifier>.error"`.
     var identifier: String?
+    /// Chữ cố định bên phải trong ô, vd "đ".
+    var suffix: String?
+    /// Viền đổi sang `error` mà không hiện dòng lỗi (form tự vẽ dòng lỗi có icon).
+    var invalid = false
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
-            Text(label)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(colors.onSurface)
-            TextField(label, text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) })
-                .padding(TeachHubTokens.Dimens.spacingContent)
-                .foregroundStyle(colors.onSurface)
-                .background(colors.surface, in: shape)
-                .overlay(shape.stroke(error == nil ? colors.outline : colors.error))
-                .accessibilityIdentifier(identifier ?? "")
+            if let label {
+                Text(label)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(colors.onSurface)
+            }
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                TextField(label ?? "", text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) })
+                    .foregroundStyle(colors.onSurface)
+                    .accessibilityIdentifier(identifier ?? "")
+                if let suffix {
+                    Text(verbatim: suffix).foregroundStyle(colors.onSurfaceVariant)
+                }
+            }
+            .padding(TeachHubTokens.Dimens.spacingContent)
+            .background(colors.surface, in: shape)
+            .overlay(shape.stroke(error == nil && !invalid ? colors.outline : colors.error))
             if let message = error ?? helper {
                 Text(message)
                     .font(.footnote)

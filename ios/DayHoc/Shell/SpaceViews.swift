@@ -145,6 +145,8 @@ struct TeacherSpaceView: View {
     @State private var attendance: AttendanceRoute?
     /// T03b Thông báo (màn đẩy).
     @State private var notifications = false
+    /// T06c Tạo, sửa lớp (màn đẩy).
+    @State private var classForm: ClassFormRoute?
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
@@ -184,7 +186,12 @@ struct TeacherSpaceView: View {
                             onContinueSetup: { app.openOnboarding(startingAt: $0) }
                         )
                     } else if tab == 2 {
-                        ClassesView(model: classes, onOpenClass: { _ in comingSoon() }, onCreate: comingSoon)
+                        ClassesView(
+                            model: classes,
+                            onOpenClass: { classForm = ClassFormRoute(classId: $0) },
+                            onOpenArchived: comingSoon,
+                            onCreate: { classForm = ClassFormRoute(classId: nil) }
+                        )
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -242,6 +249,23 @@ struct TeacherSpaceView: View {
                         app: app,
                         onClose: { notifications = false },
                         onError: { app.toast = String(localized: "notifications.refreshFailed") }
+                    )
+                }
+                .navigationDestination(item: $classForm) { route in
+                    ClassFormHost(
+                        app: app,
+                        classId: route.classId,
+                        onClose: { classForm = nil },
+                        onDone: { done in
+                            classForm = nil
+                            app.toast = switch done {
+                            case .created: String(localized: "classForm.doneCreated")
+                            case .saved: String(localized: "classForm.doneSaved")
+                            case .archived: String(localized: "classForm.doneArchived")
+                            }
+                            Task { await classes.refresh() }
+                        },
+                        onMessage: { app.toast = $0 }
                     )
                 }
                 .alert(

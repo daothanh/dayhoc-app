@@ -29,20 +29,16 @@ struct ClassesRulesTests {
     }
 }
 
-private final class FakeClasses: ClassesDataSource, @unchecked Sendable {
-    var fail = false
-    func list(status: String) async throws -> ClassPageDTO {
-        if fail { throw URLError(.notConnectedToInternet) }
-        return status == "active"
-            ? ClassPageDTO(items: [cls("a1"), cls("a2")], total: 2)
-            : ClassPageDTO(items: [cls("r1")], total: 1)
-    }
+private func fakeClasses() -> FakeClassesAPI {
+    let api = FakeClassesAPI()
+    api.page = { $0 == "active" ? ClassPageDTO(items: [cls("a1"), cls("a2")], total: 2) : ClassPageDTO(items: [cls("r1")], total: 1) }
+    return api
 }
 
 @MainActor
 struct ClassesModelTests {
     @Test func loadsBothListsAndTotals() async {
-        let m = ClassesModel(source: FakeClasses())
+        let m = ClassesModel(source: fakeClasses())
         await m.refresh()
         #expect(m.active.map(\.id) == ["a1", "a2"])
         #expect(m.archived.map(\.id) == ["r1"])
@@ -51,17 +47,18 @@ struct ClassesModelTests {
     }
 
     @Test func firstFailureFailsLaterFailureKeepsDataAndCounts() async {
-        let src = FakeClasses()
-        src.fail = true
+        var failing = true
+        let src = fakeClasses()
+        src.fail = { _ in failing ? URLError(.notConnectedToInternet) : nil }
         let m = ClassesModel(source: src)
         await m.refresh()
         #expect(m.failed)
 
-        src.fail = false
+        failing = false
         await m.refresh()
         #expect(!m.failed)
 
-        src.fail = true
+        failing = true
         await m.refresh()
         #expect(m.active.count == 2)
         #expect(m.errorCount == 1)

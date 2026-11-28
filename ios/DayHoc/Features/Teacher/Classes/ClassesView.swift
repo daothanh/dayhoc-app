@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// [T06L] Danh sách lớp (Figma I01 đang mở, I02 trống, I03 đã lưu trữ), nội dung tab Lớp.
-/// shortcut: chạm thẻ, "+ Tạo lớp mới" báo "đang hoàn thiện" tới khi có T06/T06c; chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
+/// shortcut: chạm thẻ lớp đang mở mở form sửa T06c tạm tới khi có T06, thẻ đã lưu trữ báo "đang hoàn thiện"; chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
 /// chưa có banner hết Pro (I04) vì app chưa đọc gói. Làm khi có các màn và API đó.
 struct ClassesView: View {
     let model: ClassesModel
     let onOpenClass: (String) -> Void
+    let onOpenArchived: () -> Void
     let onCreate: () -> Void
 
     @State private var filter = 0
@@ -56,7 +57,7 @@ struct ClassesView: View {
                     Text("classes.archived.caption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
                 ForEach(archived ? model.archived : model.active) { c in
-                    ClassCardView(card: c, archived: archived) { onOpenClass(c.id) }
+                    ClassCardView(card: c, archived: archived) { if archived { onOpenArchived() } else { onOpenClass(c.id) } }
                 }
             }
             .padding(TeachHubTokens.Dimens.spacingPage)

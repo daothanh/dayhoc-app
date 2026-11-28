@@ -1,13 +1,13 @@
 import ContactsUI
 import SwiftUI
 
-private let weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+let weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
 private let durations = [60, 90, 120]
 /// Tỉ lệ cột hàng lịch (Thứ · Thời lượng; Giờ lấy phần còn lại). Figma vẽ 80/112 cố định ở khung 390, nhưng iPhone SE/mini
 /// có nút xóa thì ô giờ mất chữ; chia theo tỉ lệ nội dung để "CN" · "17:30" · "120 phút" luôn hiện đủ.
 private let ruleDayShare: CGFloat = 0.26
 private let ruleDurationShare: CGFloat = 0.41
-private let subjects = ["Toán", "Ngữ văn", "Tiếng Anh", "Vật lý", "Hóa học", "Sinh học", "Năng khiếu", "Khác"]
+let subjects = ["Toán", "Ngữ văn", "Tiếng Anh", "Vật lý", "Hóa học", "Sinh học", "Năng khiếu", "Khác"]
 
 /// [T02] Thiết lập lớp học 3 bước (Figma B07–B09).
 struct OnboardingView: View {
@@ -338,17 +338,8 @@ private struct AddedRow: View {
 private struct ScheduleStep: View {
     @Bindable var model: OnboardingModel
     @Environment(\.dhColors) private var colors
-    @State private var contentWidth: CGFloat = 0
-
-    /// Bề rộng ô Thứ/Thời lượng; `nil` trước lần đo đầu.
-    private func ruleWidth(_ share: CGFloat) -> CGFloat? {
-        guard contentWidth > 0 else { return nil }
-        let fields = contentWidth - 16 - (model.rows.count > 1 ? 52 : 0)
-        return (fields * share).rounded(.down)
-    }
 
     var body: some View {
-        let overlap = findOverlap(model.rows)
         let valid = rowsValid(model.rows)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -357,53 +348,19 @@ private struct ScheduleStep: View {
                     Text("onboarding.courseFeePending").font(.footnote).foregroundStyle(colors.onSurfaceVariant)
                 }
                 (Text("onboarding.rulesLabel") + Text(verbatim: " *")).dhText(TeachHubTokens.Typo.label)
-                HStack(spacing: 8) {
-                    (Text("onboarding.ruleWeekday") + Text(verbatim: " *")).frame(width: ruleWidth(ruleDayShare), alignment: .leading)
-                    (Text("onboarding.ruleStart") + Text(verbatim: " *")).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("onboarding.ruleDuration").frame(width: ruleWidth(ruleDurationShare), alignment: .leading)
-                    if model.rows.count > 1 { Spacer().frame(width: 44) }
-                }
-                .dhText(TeachHubTokens.Typo.label)
-                ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            CompactMenu(
-                                text: row.weekday.map { weekdays[$0 - 1] } ?? String(localized: "onboarding.ruleWeekday"),
-                                placeholder: row.weekday == nil,
-                                options: weekdays
-                            ) { model.rows[index].weekday = $0 + 1 }
-                            .frame(width: ruleWidth(ruleDayShare))
-                            TimeField(value: row.start) { model.rows[index].start = $0 }
-                            CompactMenu(
-                                text: String(localized: "onboarding.ruleDurationValue \(row.duration)"),
-                                options: durations.map { String(localized: "onboarding.ruleDurationValue \($0)") }
-                            ) { model.rows[index].duration = durations[$0] }
-                            .frame(width: ruleWidth(ruleDurationShare))
-                            if model.rows.count > 1 {
-                                Button { model.removeRow(row.id) } label: {
-                                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(Text("onboarding.ruleRemove \(index + 1)"))
-                            }
-                        }
-                        if let overlap, overlap.index == index, let day = overlap.other.weekday {
-                            Text("onboarding.ruleOverlap \(weekdays[day - 1]) \(overlap.other.start)")
-                                .font(.footnote)
-                                .foregroundStyle(colors.error)
-                        }
-                    }
-                }
-                // Nút phụ trung tính (DS v2); Figma: chép giờ và thời lượng của hàng cuối, thứ để trống.
-                DhSecondaryButton(title: "onboarding.ruleAdd", fullWidth: false, small: true, icon: "plus") { model.addRow() }
-                    .disabled(model.rows.count >= OnboardingModel.maxRules)
+                ScheduleRowsEditor(
+                    rows: model.rows,
+                    addTitle: "onboarding.ruleAdd",
+                    onChange: { model.rows[$0] = $1 },
+                    onAdd: { model.addRow() },
+                    onRemove: { model.removeRow($0) }
+                )
                 if valid, let cls = model.classItem, let first = firstSessionText(cls) {
                     DhInfoBanner(title: "onboarding.firstSession \(first)", description: summary)
                         .padding(.top, 8)
                 }
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * TeachHubTokens.Dimens.spacingPage } action: { contentWidth = $0 }
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -435,6 +392,89 @@ private struct ScheduleStep: View {
         rules.sorted { ($0.weekday, minutesOf($0.startTime)) < ($1.weekday, minutesOf($1.startTime)) }
             .map { "\(weekdays[$0.weekday - 1]) \($0.startTime)" }
             .joined(separator: " · ")
+    }
+}
+
+/// Các hàng lịch hằng tuần (Figma B09 Schedule/Rule Row): dùng chung bước 3 onboarding và form lớp T06c.
+/// `minRows` = số hàng tối thiểu: có nhiều hơn thì mỗi hàng có nút xóa.
+struct ScheduleRowsEditor: View {
+    let rows: [ScheduleRow]
+    var minRows = 1
+    var maxRows = OnboardingModel.maxRules
+    let addTitle: LocalizedStringKey
+    let onChange: (Int, ScheduleRow) -> Void
+    let onAdd: () -> Void
+    let onRemove: (Int) -> Void
+
+    @Environment(\.dhColors) private var colors
+    @State private var contentWidth: CGFloat = 0
+
+    /// Bề rộng ô Thứ/Thời lượng; `nil` trước lần đo đầu.
+    private func ruleWidth(_ share: CGFloat) -> CGFloat? {
+        guard contentWidth > 0 else { return nil }
+        let fields = contentWidth - 16 - (rows.count > minRows ? 52 : 0)
+        return (fields * share).rounded(.down)
+    }
+
+    var body: some View {
+        let overlap = findOverlap(rows)
+        VStack(alignment: .leading, spacing: 16) {
+            if !rows.isEmpty {
+                HStack(spacing: 8) {
+                    (Text("onboarding.ruleWeekday") + Text(verbatim: " *")).frame(width: ruleWidth(ruleDayShare), alignment: .leading)
+                    (Text("onboarding.ruleStart") + Text(verbatim: " *")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("onboarding.ruleDuration").frame(width: ruleWidth(ruleDurationShare), alignment: .leading)
+                    if rows.count > minRows { Spacer().frame(width: 44) }
+                }
+                .dhText(TeachHubTokens.Typo.label)
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        CompactMenu(
+                            text: row.weekday.map { weekdays[$0 - 1] } ?? String(localized: "onboarding.ruleWeekday"),
+                            placeholder: row.weekday == nil,
+                            options: weekdays
+                        ) {
+                            var r = row
+                            r.weekday = $0 + 1
+                            onChange(index, r)
+                        }
+                        .frame(width: ruleWidth(ruleDayShare))
+                        TimeField(value: row.start) {
+                            var r = row
+                            r.start = $0
+                            onChange(index, r)
+                        }
+                        CompactMenu(
+                            text: String(localized: "onboarding.ruleDurationValue \(row.duration)"),
+                            options: durations.map { String(localized: "onboarding.ruleDurationValue \($0)") }
+                        ) {
+                            var r = row
+                            r.duration = durations[$0]
+                            onChange(index, r)
+                        }
+                        .frame(width: ruleWidth(ruleDurationShare))
+                        if rows.count > minRows {
+                            Button { onRemove(row.id) } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("onboarding.ruleRemove \(index + 1)"))
+                        }
+                    }
+                    if let overlap, overlap.index == index, let day = overlap.other.weekday {
+                        Text("onboarding.ruleOverlap \(weekdays[day - 1]) \(overlap.other.start)")
+                            .font(.footnote)
+                            .foregroundStyle(colors.error)
+                    }
+                }
+            }
+            // Nút phụ trung tính (DS v2); Figma: chép giờ và thời lượng của hàng cuối, thứ để trống.
+            DhSecondaryButton(title: addTitle, fullWidth: false, small: true, icon: "plus", action: onAdd)
+                .disabled(rows.count >= maxRows)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
     }
 }
 
