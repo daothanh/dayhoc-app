@@ -185,7 +185,15 @@ fun AppRoot(container: AppContainer) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 return@composable
             }
+            // Chạm thông báo push (app tắt/nền/mở): mở màn Thông báo một lần.
+            val openNotifications by container.push.openNotifications.collectAsState()
+            LaunchedEffect(openNotifications) {
+                if (!openNotifications) return@LaunchedEffect
+                container.push.openNotifications.value = false
+                nav.navigate(NotificationsRoute) { launchSingleTop = true }
+            }
             TeacherSpace(
+                push = container.push,
                 store = container.membershipStore,
                 onboardingApi = container.onboardingApi,
                 today = viewModel { TodayViewModel(container.todayApi, outboxSessions = container.outboxSessions) },

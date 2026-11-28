@@ -4,6 +4,7 @@ import SwiftUI
 struct DayHocApp: App {
     /// Khi chạy test, app chỉ làm host: không đọc Keychain, không gọi API thật.
     private static let isTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel? = DayHocApp.makeModel()
 
     var body: some Scene {

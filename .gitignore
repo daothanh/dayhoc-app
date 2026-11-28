@@ -1,2 +1,6 @@
 .DS_Store
 .idea/
+
+# Cấu hình Firebase theo môi trường: lấy từ Firebase console (docs trong README), không commit.
+android/app/src/*/google-services.json
+ios/Config/Firebase/

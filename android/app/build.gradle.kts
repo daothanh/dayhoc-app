@@ -114,6 +114,8 @@ dependencies {
     implementation(libs.androidx.sqlite)
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 
@@ -128,6 +130,12 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.room.testing)
+}
+
+// CI không có google-services.json (file bí mật theo môi trường): thiếu cả ba thì không áp plugin, push tự tắt lúc chạy.
+// shortcut: có một số flavor có file, flavor thiếu file sẽ lỗi build ở plugin; đủ file khi build bản phát hành.
+if (listOf("development", "staging", "production").any { file("src/$it/google-services.json").exists() }) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
 ksp {

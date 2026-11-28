@@ -35,6 +35,8 @@ import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.push.AskNotificationPermissionOnce
+import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
@@ -54,6 +56,7 @@ import vn.dayhoc.app.teacher.today.TodayViewModel
  */
 @Composable
 fun TeacherSpace(
+    push: PushManager,
     store: MembershipStore,
     onboardingApi: OnboardingApi,
     today: TodayViewModel,
@@ -67,6 +70,7 @@ fun TeacherSpace(
     onAddRole: () -> Unit,
     onLogout: suspend () -> Unit,
 ) {
+    var canAskPermission by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         val pending = try {
@@ -74,8 +78,12 @@ fun TeacherSpace(
         } catch (e: ApiError) {
             false
         }
-        if (pending) onOpenOnboarding(null)
+        if (pending) onOpenOnboarding(null) else canAskPermission = true
     }
+    // Quyền thông báo: sau khi chắc chắn không còn bước thiết lập dở.
+    if (canAskPermission) AskNotificationPermissionOnce(push)
+    // Đăng ký token FCM (im lặng nếu lỗi hoặc chưa cấu hình Firebase).
+    LaunchedEffect(Unit) { push.register() }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var loggingOut by remember { mutableStateOf(false) }
@@ -142,6 +150,8 @@ fun TeacherSpace(
         )
     }
     // Đồng bộ nền xong một lô: tải lại Hôm nay để thẻ buổi đúng trạng thái server.
+    // Có push khi app đang mở: tải lại để chấm đỏ của chuông đúng.
+    LaunchedEffect(Unit) { push.bellRefresh.collect { today.refresh() } }
     LaunchedEffect(Unit) { syncEvents.collect { if (it is SyncEvent.Synced) today.refresh() } }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)

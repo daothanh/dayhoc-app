@@ -320,4 +320,7 @@
     <string name="attendance_error_discard">Không bỏ được điểm danh đã lưu trên máy. Hãy thử lại.</string>
     <string name="attendance_saved_rejected">Đã lưu điểm danh, trừ %1$s (không ghi được)</string>
     <string name="attendance_partly_rejected">Đã đồng bộ điểm danh, nhưng %1$d học sinh không ghi được</string>
+    <string name="push_channel_attendance">Điểm danh</string>
+    <string name="push_channel_billing">Học phí</string>
+    <string name="push_channel_general">Chung</string>
 </resources>

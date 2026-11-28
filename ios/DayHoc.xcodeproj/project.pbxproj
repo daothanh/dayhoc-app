@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		AA0000000000000000000092 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000091 /* GoogleSignIn */; };
 		AA0000000000000000000095 /* SQLCipher in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000094 /* SQLCipher */; };
+		AA0000000000000000000097 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000096 /* FirebaseCore */; };
+		AA0000000000000000000099 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000098 /* FirebaseMessaging */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +39,7 @@
 		AA0000000000000000000043 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		AA0000000000000000000044 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000045 /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
+		AA00000000000000000000A1 /* DayHoc-Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "DayHoc-Release.entitlements"; sourceTree = "<group>"; };
 		AA0000000000000000000046 /* DayHoc.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DayHoc.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -65,6 +68,8 @@
 			files = (
 				AA0000000000000000000092 /* GoogleSignIn in Frameworks */,
 				AA0000000000000000000095 /* SQLCipher in Frameworks */,
+				AA0000000000000000000097 /* FirebaseCore in Frameworks */,
+				AA0000000000000000000099 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -115,6 +120,7 @@
 				AA0000000000000000000044 /* Info.plist */,
 				AA0000000000000000000045 /* Info-Debug.plist */,
 				AA0000000000000000000046 /* DayHoc.entitlements */,
+				AA00000000000000000000A1 /* DayHoc-Release.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -129,6 +135,7 @@
 				AA0000000000000000000013 /* Sources */,
 				AA0000000000000000000014 /* Frameworks */,
 				AA0000000000000000000015 /* Resources */,
+				AA00000000000000000000A2 /* Copy GoogleService-Info.plist */,
 			);
 			buildRules = (
 			);
@@ -141,6 +148,8 @@
 			packageProductDependencies = (
 				AA0000000000000000000091 /* GoogleSignIn */,
 				AA0000000000000000000094 /* SQLCipher */,
+				AA0000000000000000000096 /* FirebaseCore */,
+				AA0000000000000000000098 /* FirebaseMessaging */,
 			);
 			productName = DayHoc;
 			productReference = AA0000000000000000000011 /* DayHoc.app */;
@@ -232,6 +241,7 @@
 			packageReferences = (
 				AA0000000000000000000090 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				AA0000000000000000000093 /* XCRemoteSwiftPackageReference "SQLCipher.swift" */,
+				AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AA0000000000000000000003 /* Products */;
@@ -268,6 +278,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AA00000000000000000000A2 /* Copy GoogleService-Info.plist */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Config/Firebase/$(CONFIGURATION)/GoogleService-Info.plist",
+			);
+			name = "Copy GoogleService-Info.plist";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Tên cấu hình (Debug, Staging, Release) trùng tên thư mục Config/Firebase/<cấu hình>.\n# Thiếu file (CI) thì chỉ cảnh báo: app chạy không có push.\nSRC=\"${SRCROOT}/Config/Firebase/${CONFIGURATION}/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp \"$SRC\" \"$DST\"\nelse\n  echo \"warning: thiếu $SRC, bản build này không có push (FCM)\"\n  rm -f \"$DST\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		AA0000000000000000000013 /* Sources */ = {
@@ -612,6 +645,14 @@
 				version = 4.20.0;
 			};
 		};
+		AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = exactVersion;
+				version = 12.19.3;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -624,6 +665,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000093 /* XCRemoteSwiftPackageReference "SQLCipher.swift" */;
 			productName = SQLCipher;
+		};
+		AA0000000000000000000096 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		AA0000000000000000000098 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

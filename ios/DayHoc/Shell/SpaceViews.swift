@@ -245,6 +245,10 @@ struct TeacherSpaceView: View {
                 } message: {
                     Text("logout.pending.body")
                 }
+                // Chạm vào push (kể cả lúc app khởi động nguội) → mở Thông báo, tiêu thụ một lần.
+                .onChange(of: app.push.openNotificationsRequested, initial: true) {
+                    if app.push.consumeOpenRequest() { notifications = true }
+                }
                 .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
