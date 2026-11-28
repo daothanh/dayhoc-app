@@ -1,4 +1,5 @@
 // Debug (dev): backend chạy local. `/$()/` để `//` không bị hiểu là comment.
+// aps-environment: Debug dùng `development` (DayHoc.entitlements), Staging/Release dùng `production` (DayHoc-Release.entitlements).
 PRODUCT_BUNDLE_IDENTIFIER = vn.dayhoc.app.dev
 CODE_SIGN_ENTITLEMENTS = Config/DayHoc.entitlements
 API_URL = http:/$()/localhost:3000/v1

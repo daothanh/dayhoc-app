@@ -1,0 +1,71 @@
+import Foundation
+import Observation
+
+/// Logic thuần của push (không import Firebase) để test được.
+enum PushPayload {
+    /// Backend luôn gửi `data.notificationId`: có thì chạm vào thông báo sẽ mở màn Thông báo.
+    static func opensNotifications(_ userInfo: [AnyHashable: Any]) -> Bool {
+        (userInfo["notificationId"] as? String).map { !$0.isEmpty } ?? false
+    }
+}
+
+/// Chống gửi lại cùng một token trong một phiên: chỉ `claim` được khi (người dùng, token) khác lần đã đăng ký.
+struct PushRegistrationState {
+    private var registered: String?
+
+    mutating func claim(userId: String, token: String) -> Bool {
+        let key = "\(userId)|\(token)"
+        guard registered != key else { return false }
+        registered = key
+        return true
+    }
+
+    /// Gửi lỗi hoặc đăng xuất: lần sau được thử lại.
+    mutating func reset() { registered = nil }
+}
+
+/// Cầu nối giữa AppDelegate (UIKit/Firebase) và AppModel. Là singleton vì UIKit tạo delegate trước AppModel;
+/// token và lần chạm đến sớm vẫn được giữ lại cho đến khi AppModel gắn móc.
+@Observable @MainActor
+final class PushController {
+    static let shared = PushController()
+
+    private(set) var fcmToken: String?
+    /// Có lần chạm vào thông báo chờ mở màn Thông báo; không gian giáo viên tiêu thụ một lần.
+    private(set) var openNotificationsRequested = false
+
+    @ObservationIgnored var onToken: (() -> Void)?
+    @ObservationIgnored var onForegroundPush: (() -> Void)?
+    /// `nil` (chưa gắn) coi như đã đăng nhập: chạm lúc app khởi động nguội đến trước AppModel.
+    @ObservationIgnored var isLoggedIn: (() -> Bool)?
+
+    func receive(token: String?) {
+        fcmToken = token
+        if token != nil { onToken?() }
+    }
+
+    func foregroundPushArrived() { onForegroundPush?() }
+
+    func tapped(opensNotifications: Bool) {
+        guard opensNotifications, isLoggedIn?() ?? true else { return }
+        openNotificationsRequested = true
+    }
+
+    func consumeOpenRequest() -> Bool {
+        defer { openNotificationsRequested = false }
+        return openNotificationsRequested
+    }
+
+    func clearOpenRequest() { openNotificationsRequested = false }
+}
+
+struct PushRegisterBody: Encodable, Sendable {
+    let userId: String
+    let deviceToken: String
+    var platform = "ios"
+}
+
+struct PushUnregisterBody: Encodable, Sendable {
+    let userId: String
+    let deviceToken: String
+}

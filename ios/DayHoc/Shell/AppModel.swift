@@ -35,15 +35,24 @@ final class AppModel {
 
     /// Vòng nghe hết phiên do model giữ: nếu để `.task` của view giữ, view dựng lại sẽ hủy task
     /// và `AsyncStream` kết thúc, từ đó không còn nhận sự kiện nào.
+    let push: PushController
+    @ObservationIgnored private var pushRegistration = PushRegistrationState()
     @ObservationIgnored private var expiryListener: Task<Void, Never>?
 
-    init(env: AppEnvironment) {
+    init(env: AppEnvironment, push: PushController = .shared) {
         self.env = env
+        self.push = push
         memberships = MembershipStore(api: env.api)
         today = Self.makeToday(env)
         expiryListener = Task { [weak self, stream = env.api.sessionExpired] in
             for await _ in stream { self?.showLogin() }
         }
+        push.onToken = { [weak self] in Task { await self?.registerPush() } }
+        push.onForegroundPush = { [weak self] in
+            guard let self, case .teacher = route else { return }
+            Task { await self.today.refresh() }
+        }
+        push.isLoggedIn = { [weak self] in self?.env.auth.hasSession ?? false }
     }
 
     /// Có token thì tải vai trò rồi mở đúng nơi, không thì vào Đăng nhập.
@@ -56,6 +65,8 @@ final class AppModel {
     func retry() async { await enter() }
 
     func logout() async {
+        // Trước khi thu hồi phiên (cần token); không bao giờ chặn đăng xuất.
+        await unregisterPush()
         await env.auth.logout()
         // Đăng xuất thì xóa dữ liệu ngoại tuyến (CSDL, khóa, chủ); hết phiên thì giữ lô để gửi sau khi đăng nhập lại.
         await env.attendance.wipe()
@@ -86,6 +97,41 @@ final class AppModel {
         // Phiên có thể vừa hết (route đã về Đăng nhập): callback đến muộn không được mở lại không gian.
         guard case .onboarding = route else { return }
         route = .teacher
+        Task { await startPush() }
+    }
+
+    /// Giáo viên đã vào không gian chính (không còn onboarding dở): xin quyền thông báo rồi đăng ký token.
+    private func startPush() async {
+        guard case .teacher = route else { return }
+        await PushPermission.requestAndRegister()
+        await registerPush()
+    }
+
+    /// Gửi FCM token lên backend; trùng token trong phiên thì thôi, lỗi thì im lặng (lần sau thử lại).
+    private func registerPush() async {
+        guard let token = push.fcmToken, env.auth.hasSession, let userId = env.attendance.userId,
+              pushRegistration.claim(userId: userId, token: token) else { return }
+        do {
+            try await env.api.send("POST", "push/register", body: PushRegisterBody(userId: userId, deviceToken: token))
+        } catch {
+            pushRegistration.reset()
+        }
+    }
+
+    /// Best effort, chờ tối đa 3 giây; xong thì xóa token FCM trên máy.
+    private func unregisterPush() async {
+        defer { pushRegistration.reset() }
+        if let token = push.fcmToken, let userId = env.attendance.userId {
+            let api = env.api
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { try? await api.send("POST", "push/unregister", body: PushUnregisterBody(userId: userId, deviceToken: token)) }
+                group.addTask { try? await Task.sleep(for: .seconds(3)) }
+                await group.next()
+                group.cancelAll()
+            }
+        }
+        await FirebasePush.deleteToken()
+        push.receive(token: nil)
     }
 
     private func enter() async {
@@ -111,6 +157,7 @@ final class AppModel {
             await bindAttendanceOwner(tenantId: memberships.active?.tenantId)
             route = .teacher
             await openOnboardingIfPending()
+            await startPush()
         case Roles.parent: route = .parent
         default: route = .student
         }
@@ -166,6 +213,8 @@ final class AppModel {
         // Học phí Trọn khóa đang chờ thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
         memberships.clear()
         addingRole = nil
+        push.clearOpenRequest()
+        pushRegistration.reset()
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
         today = Self.makeToday(env)
