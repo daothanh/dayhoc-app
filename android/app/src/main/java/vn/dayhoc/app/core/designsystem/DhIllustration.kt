@@ -26,6 +26,9 @@ enum class DhIllustrationType(@DrawableRes val glyph: Int, val glyphShift: Dp = 
     /** A34 Thông báo trống. */
     Bell(R.drawable.ic_bell),
 
+    /** I02 Lớp trống. */
+    Notebook(R.drawable.ic_notebook),
+
     /** Glyph lệch 4 lên trái nhường chỗ cho badge dấu cộng ở góc dưới phải. */
     CalendarPlus(R.drawable.ic_calendar_blank, glyphShift = (-4).dp, badge = true),
 }

@@ -45,6 +45,8 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.SessionSheet
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.classes.ClassesContent
+import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
@@ -60,6 +62,7 @@ fun TeacherSpace(
     store: MembershipStore,
     onboardingApi: OnboardingApi,
     today: TodayViewModel,
+    classes: ClassesViewModel,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
@@ -103,7 +106,11 @@ fun TeacherSpace(
     val todayState by today.state.collectAsStateWithLifecycle()
     // Chuông có ở mọi tab: quay lại từ màn Thông báo (hoặc từ nền) thì tải lại để chấm đỏ đúng ở cả tab khác Hôm nay.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today.refresh() }
-    LaunchedEffect(tab) { if (tab == 0) today.refresh() }
+    LaunchedEffect(tab) {
+        if (tab == 0) today.refresh()
+        if (tab == 2) classes.refresh()
+    }
+    val classesState by classes.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val comingSoon = stringResource(R.string.coming_soon)
     val showComingSoon: () -> Unit = {
@@ -155,6 +162,13 @@ fun TeacherSpace(
     LaunchedEffect(Unit) { syncEvents.collect { if (it is SyncEvent.Synced) today.refresh() } }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)
+    LaunchedEffect(classesState.refreshError) {
+        if (classesState.refreshError) {
+            snackbar.currentSnackbarData?.dismiss()
+            classes.refreshErrorShown()
+            snackbar.showSnackbar(refreshFailed)
+        }
+    }
     LaunchedEffect(todayState.refreshError) {
         if (todayState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
@@ -181,6 +195,8 @@ fun TeacherSpace(
                 onOpenSchedule = { tab = 1 },
                 onContinueSetup = onOpenOnboarding,
             )
+        } else if (tab == 2) {
+            ClassesContent(classesState, classes::refresh, onOpenClass = { showComingSoon() }, onCreate = showComingSoon)
         } else Column(
             Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

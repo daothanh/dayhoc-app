@@ -323,4 +323,18 @@
     <string name="push_channel_attendance">Điểm danh</string>
     <string name="push_channel_billing">Học phí</string>
     <string name="push_channel_general">Chung</string>
+    <!-- T06L Danh sách lớp -->
+    <string name="classes_filter_active">Đang mở %1$d</string>
+    <string name="classes_filter_archived">Đã lưu trữ %1$d</string>
+    <string name="classes_info">%1$s · Khối %2$d · %3$s</string>
+    <string name="classes_mode_offline">Tại chỗ</string>
+    <string name="classes_mode_online">Online</string>
+    <string name="classes_size_of">%1$d/%2$d HS</string>
+    <string name="classes_size">%1$d HS</string>
+    <string name="classes_archived_tag">Đã lưu trữ</string>
+    <string name="classes_archived_caption">Lớp lưu trữ không hiện trên lịch và không tính học phí. Điểm danh, điểm số và hóa đơn cũ vẫn giữ nguyên.</string>
+    <string name="classes_create">+ Tạo lớp mới</string>
+    <string name="classes_empty_title">Chưa có lớp nào</string>
+    <string name="classes_empty_body">Tạo lớp đầu tiên để xếp lịch, điểm danh và tính học phí tự động.</string>
+    <string name="classes_empty_action">Tạo lớp</string>
 </resources>
