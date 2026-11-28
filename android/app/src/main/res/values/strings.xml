@@ -117,6 +117,25 @@
     <string name="today_sync_busy">Đang đồng bộ…</string>
     <string name="today_sync_offline">Ngoại tuyến</string>
     <string name="today_notifications">Thông báo</string>
+    <string name="notif_title">Thông báo</string>
+    <string name="notif_read_all">Đọc hết</string>
+    <string name="notif_today">Hôm nay</string>
+    <string name="notif_yesterday">Hôm qua</string>
+    <string name="notif_empty_title">Chưa có thông báo</string>
+    <string name="notif_empty_body">Báo vắng, thanh toán và bài nộp của học sinh sẽ hiện ở đây.</string>
+    <string name="notif_absence_reported">%1$s báo vắng %2$s</string>
+    <string name="notif_absence_reason">Lý do: %1$s · %2$s</string>
+    <string name="notif_payment_claim">Phụ huynh báo đã chuyển khoản</string>
+    <string name="notif_billing_ready">Học phí tháng %1$s đã sẵn sàng</string>
+    <string name="notif_billing_ready_sub">%1$s hóa đơn nháp · %2$s</string>
+    <string name="notif_tax_threshold">Doanh thu năm %1$s đã vượt mốc %2$s triệu</string>
+    <string name="notif_sub_expiring">Gói Pro còn %1$s ngày</string>
+    <string name="notif_sub_activated">Đã kích hoạt gói Pro</string>
+    <string name="notif_student_absent">%1$s vắng buổi %2$s</string>
+    <string name="notif_absent_correction">Đã điều chỉnh điểm danh %1$s</string>
+    <string name="notif_schedule_changed">Lịch lớp %1$s đã thay đổi</string>
+    <!-- DhAvatar lấy chữ đầu hai từ: "Dạy Học" → "DH". -->
+    <string name="notif_avatar_fallback">Dạy Học</string>
     <string name="today_section_sessions">Buổi dạy hôm nay (%1$d)</string>
     <string name="today_section_todo">Cần xử lý</string>
     <string name="today_students">%1$d học sinh</string>

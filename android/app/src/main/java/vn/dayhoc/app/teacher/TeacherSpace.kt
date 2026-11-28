@@ -61,6 +61,7 @@ fun TeacherSpace(
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
     onOpenAttendance: (sessionId: String, endsAt: String) -> Unit,
+    onOpenNotifications: () -> Unit,
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
@@ -92,7 +93,8 @@ fun TeacherSpace(
     )
 
     val todayState by today.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (tab == 0) today.refresh() }
+    // Chuông có ở mọi tab: quay lại từ màn Thông báo (hoặc từ nền) thì tải lại để chấm đỏ đúng ở cả tab khác Hôm nay.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today.refresh() }
     LaunchedEffect(tab) { if (tab == 0) today.refresh() }
     val snackbar = remember { SnackbarHostState() }
     val comingSoon = stringResource(R.string.coming_soon)
@@ -156,7 +158,7 @@ fun TeacherSpace(
         onSwitched,
         onAddRole,
         title = items[tab].label,
-        actions = { TeacherAppBarActions(todayState, showComingSoon) },
+        actions = { TeacherAppBarActions(todayState, onOpenNotifications) },
     ) {
         if (tab == 0) {
             TodayContent(
