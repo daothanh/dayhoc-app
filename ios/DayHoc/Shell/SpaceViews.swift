@@ -147,11 +147,14 @@ struct TeacherSpaceView: View {
     @State private var notifications = false
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
+    /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
+    @State private var classes: ClassesModel
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
         self.app = app
+        _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
@@ -180,6 +183,8 @@ struct TeacherSpaceView: View {
                             onOpenSchedule: { tab = 1 },
                             onContinueSetup: { app.openOnboarding(startingAt: $0) }
                         )
+                    } else if tab == 2 {
+                        ClassesView(model: classes, onOpenClass: { _ in comingSoon() }, onCreate: comingSoon)
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -193,7 +198,10 @@ struct TeacherSpaceView: View {
                         }
                     }
                 }
-                .task(id: tab) { if tab == 0 { await today.refresh() } }
+                .task(id: tab) {
+                    if tab == 0 { await today.refresh() }
+                    if tab == 2 { await classes.refresh() }
+                }
                 .task { app.attendance.requestSync() }
                 // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.
                 .task {
@@ -250,6 +258,7 @@ struct TeacherSpaceView: View {
                     if app.push.consumeOpenRequest() { notifications = true }
                 }
                 .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
+                .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     app.attendance.requestSync()

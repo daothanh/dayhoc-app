@@ -1,6 +1,149 @@
 {
   "sourceLanguage": "vi",
   "strings": {
+    "classes.archived.caption": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp lưu trữ không hiện trên lịch và không tính học phí. Điểm danh, điểm số và hóa đơn cũ vẫn giữ nguyên."
+          }
+        }
+      }
+    },
+    "classes.archived.tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trữ"
+          }
+        }
+      }
+    },
+    "classes.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Tạo lớp mới"
+          }
+        }
+      }
+    },
+    "classes.empty.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lớp"
+          }
+        }
+      }
+    },
+    "classes.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lớp đầu tiên để xếp lịch, điểm danh và tính học phí tự động."
+          }
+        }
+      }
+    },
+    "classes.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có lớp nào"
+          }
+        }
+      }
+    },
+    "classes.filter.active %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang mở %lld"
+          }
+        }
+      }
+    },
+    "classes.filter.archived %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trữ %lld"
+          }
+        }
+      }
+    },
+    "classes.info %@ %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Khối %2$lld · %3$@"
+          }
+        }
+      }
+    },
+    "classes.mode.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tại chỗ"
+          }
+        }
+      }
+    },
+    "classes.mode.online": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online"
+          }
+        }
+      }
+    },
+    "classes.size %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld HS"
+          }
+        }
+      }
+    },
+    "classes.size.of %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld HS"
+          }
+        }
+      }
+    },
     "app.name": {
       "extractionState": "manual",
       "localizations": {

@@ -7,6 +7,8 @@ enum DhIllustrationType {
     case calendarPlus
     /// Chuông (SF Symbol `bell`, cùng glyph với `DhBellButton`) cho Empty của Thông báo.
     case bell
+    /// Sổ (SF Symbol `book.closed`) cho Empty của tab Lớp (I02). shortcut: thay bằng glyph Notebook của DS khi xuất bộ icon.
+    case notebook
 
     fileprivate var glyph: String { "ill_calendar_blank" }
     fileprivate var glyphShift: CGFloat { self == .calendarPlus ? -4 : 0 }
@@ -23,6 +25,8 @@ struct DhIllustration: View {
     @ViewBuilder private var glyph: some View {
         if type == .bell {
             Image(systemName: "bell").resizable().scaledToFit()
+        } else if type == .notebook {
+            Image(systemName: "book.closed").resizable().scaledToFit()
         } else {
             Image(type.glyph).renderingMode(.template).resizable()
         }
