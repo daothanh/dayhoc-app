@@ -30,6 +30,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 /**
  * Banner thông tin của DS (Figma B09): viền nét đứt màu mực, icon info, tiêu đề đậm, mô tả nhạt.
  * Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi. [actionText] thêm nút phụ nhỏ bên phải (Figma A01 F).
+ * [warning]: biến thể Warning (Figma I08) viền đứt và icon tông cảnh báo, nền giữ nguyên.
  */
 @Composable
 fun DhInfoBanner(
@@ -38,8 +39,10 @@ fun DhInfoBanner(
     modifier: Modifier = Modifier,
     actionText: String? = null,
     onAction: () -> Unit = {},
+    warning: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    val tone = if (warning) LocalWarningColor.current else colors.onSurface
     val shape = RoundedCornerShape(Dimens.cardRadius)
     Row(
         modifier = modifier
@@ -48,7 +51,7 @@ fun DhInfoBanner(
             .drawBehind {
                 val stroke = 1.5.dp.toPx()
                 drawRoundRect(
-                    color = colors.onSurface,
+                    color = tone,
                     topLeft = Offset(stroke / 2f, stroke / 2f),
                     size = Size(size.width - stroke, size.height - stroke),
                     cornerRadius = CornerRadius(Dimens.cardRadius.toPx() - stroke / 2f),
@@ -61,7 +64,7 @@ fun DhInfoBanner(
             .padding(Dimens.spacingContent),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(painterResource(R.drawable.ic_info), null, Modifier.size(20.dp), tint = colors.onSurface)
+        Icon(painterResource(if (warning) R.drawable.ic_warning else R.drawable.ic_info), null, Modifier.size(20.dp), tint = tone)
         Spacer(Modifier.width(Dimens.spacingContent))
         Column(Modifier.weight(1f)) {
             Text(title, style = TeachHubText.bodyBold, color = colors.onSurface)

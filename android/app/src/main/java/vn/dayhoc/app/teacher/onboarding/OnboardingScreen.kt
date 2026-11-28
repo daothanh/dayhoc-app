@@ -95,9 +95,9 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 private const val TOTAL_STEPS = 3
-private val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-private const val DAY_MS = 86_400_000L
-private val DURATIONS = listOf(60, 90, 120)
+internal val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+internal const val DAY_MS = 86_400_000L
+internal val DURATIONS = listOf(60, 90, 120)
 
 /** [T02] Thiết lập lớp học 3 bước (Figma B07–B09). Thiết lập bắt buộc, chỉ rời khi hoàn tất. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -454,10 +454,7 @@ private fun DuplicateDialog(candidates: List<StudentCandidate>, vm: OnboardingVi
 private fun ColumnScope.ScheduleStep(state: OnboardingUiState, vm: OnboardingViewModel) {
     val days = stringArrayResource(R.array.weekday_short)
     val rows = state.rows
-    val overlap = findOverlap(rows)
     val valid = rowsValid(rows)
-    var timeRow by remember { mutableStateOf<Int?>(null) }
-    val durationLabels = DURATIONS.map { stringResource(R.string.onboarding_rule_duration_value, it) }
 
     ScrollBody {
         Heading(stringResource(R.string.onboarding_schedule_title), stringResource(R.string.onboarding_schedule_caption))
@@ -469,66 +466,7 @@ private fun ColumnScope.ScheduleStep(state: OnboardingUiState, vm: OnboardingVie
             )
         }
         Text(stringResource(R.string.onboarding_rules_label) + " *", style = TeachHubText.label)
-        // Figma Schedule/Rule Row vẽ ở khung 390 với Thứ 80 · Thời lượng 112 cố định; máy 360dp có nút xóa thì ô giờ
-        // chỉ còn 68dp, mất chữ. Chia theo tỉ lệ nội dung để "CN" · "17:30" · "120 phút" luôn hiện đủ.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val style = TeachHubText.label
-            Text(stringResource(R.string.onboarding_rule_weekday) + " *", style = style, modifier = Modifier.weight(W_DAY))
-            Text(stringResource(R.string.onboarding_rule_start) + " *", style = style, modifier = Modifier.weight(W_TIME))
-            Text(stringResource(R.string.onboarding_rule_duration), style = style, modifier = Modifier.weight(W_DURATION))
-            if (rows.size > 1) Spacer(Modifier.width(44.dp))
-        }
-        rows.forEachIndexed { i, row ->
-            // Key theo hàng: xóa hàng giữa không lẫn trạng thái menu của hàng khác.
-            key(row.key) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MenuField(
-                            text = row.weekday?.let { days[it - 1] } ?: stringResource(R.string.onboarding_rule_weekday),
-                            placeholder = row.weekday == null,
-                            options = days.toList(),
-                            onSelect = { d -> vm.updateRow(i) { it.copy(weekday = d + 1) } },
-                            modifier = Modifier.weight(W_DAY),
-                        )
-                        CompactField(
-                            row.start,
-                            onClick = { timeRow = i },
-                            modifier = Modifier.weight(W_TIME),
-                            leadingIcon = painterResource(R.drawable.ic_clock),
-                        )
-                        MenuField(
-                            text = stringResource(R.string.onboarding_rule_duration_value, row.duration),
-                            options = durationLabels,
-                            onSelect = { k -> vm.updateRow(i) { it.copy(duration = DURATIONS[k]) } },
-                            modifier = Modifier.weight(W_DURATION),
-                        )
-                        if (rows.size > 1) {
-                            IconButton(onClick = { vm.removeRow(i) }, modifier = Modifier.size(44.dp)) {
-                                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.onboarding_rule_remove, i + 1))
-                            }
-                        }
-                    }
-                    if (overlap?.first == i) {
-                        val other = overlap.second
-                        Text(
-                            stringResource(R.string.onboarding_rule_overlap, days[other.weekday!! - 1], other.start),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
-        }
-        // Nút phụ trung tính (Figma Actions/Button Secondary, size S): Figma chép giờ và thời lượng
-        // của hàng cuối, thứ để trống.
-        DhSecondaryButton(
-            text = stringResource(R.string.onboarding_rule_add),
-            onClick = vm::addRow,
-            enabled = rows.size < OnboardingViewModel.MAX_RULES,
-            icon = painterResource(R.drawable.ic_add),
-            small = true,
-        )
+        ScheduleRowsEditor(rows, vm::updateRow, vm::addRow, vm::removeRow)
         val cls = state.classItem
         val rules = rows.mapNotNull { r -> r.weekday?.let { RuleDto(it, r.start, r.duration) } }
         val first = if (valid && cls != null) firstSession(rules, LocalDate.parse(cls.startDate), LocalDate.now()) else null
@@ -550,10 +488,87 @@ private fun ColumnScope.ScheduleStep(state: OnboardingUiState, vm: OnboardingVie
         enabled = valid && !state.saving && !state.recordFailed,
         onClick = vm::saveSchedule,
     )
+}
 
+/** Hàng lịch Thứ · Giờ · Thời lượng (Figma Schedule/Rule Row) kèm lỗi chồng giờ và nút "+ Thêm buổi"; dùng ở T02 bước 3 và T06c. */
+@Composable
+internal fun ScheduleRowsEditor(
+    rows: List<ScheduleRow>,
+    onUpdate: (Int, (ScheduleRow) -> ScheduleRow) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (Int) -> Unit,
+    minRows: Int = 1,
+    addLabel: String? = null,
+) {
+    val days = stringArrayResource(R.array.weekday_short)
+    val overlap = findOverlap(rows)
+    var timeRow by remember { mutableStateOf<Int?>(null) }
+    val durationLabels = DURATIONS.map { stringResource(R.string.onboarding_rule_duration_value, it) }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Figma Schedule/Rule Row vẽ ở khung 390 với Thứ 80 · Thời lượng 112 cố định; máy 360dp có nút xóa thì ô giờ
+        // chỉ còn 68dp, mất chữ. Chia theo tỉ lệ nội dung để "CN" · "17:30" · "120 phút" luôn hiện đủ.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val style = TeachHubText.label
+            Text(stringResource(R.string.onboarding_rule_weekday) + " *", style = style, modifier = Modifier.weight(W_DAY))
+            Text(stringResource(R.string.onboarding_rule_start) + " *", style = style, modifier = Modifier.weight(W_TIME))
+            Text(stringResource(R.string.onboarding_rule_duration), style = style, modifier = Modifier.weight(W_DURATION))
+            if (rows.size > minRows) Spacer(Modifier.width(44.dp))
+        }
+        rows.forEachIndexed { i, row ->
+            // Key theo hàng: xóa hàng giữa không lẫn trạng thái menu của hàng khác.
+            key(row.key) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MenuField(
+                            text = row.weekday?.let { days[it - 1] } ?: stringResource(R.string.onboarding_rule_weekday),
+                            placeholder = row.weekday == null,
+                            options = days.toList(),
+                            onSelect = { d -> onUpdate(i) { it.copy(weekday = d + 1) } },
+                            modifier = Modifier.weight(W_DAY),
+                        )
+                        CompactField(
+                            row.start,
+                            onClick = { timeRow = i },
+                            modifier = Modifier.weight(W_TIME),
+                            leadingIcon = painterResource(R.drawable.ic_clock),
+                        )
+                        MenuField(
+                            text = stringResource(R.string.onboarding_rule_duration_value, row.duration),
+                            options = durationLabels,
+                            onSelect = { k -> onUpdate(i) { it.copy(duration = DURATIONS[k]) } },
+                            modifier = Modifier.weight(W_DURATION),
+                        )
+                        if (rows.size > minRows) {
+                            IconButton(onClick = { onRemove(i) }, modifier = Modifier.size(44.dp)) {
+                                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.onboarding_rule_remove, i + 1))
+                            }
+                        }
+                    }
+                    if (overlap?.first == i) {
+                        val other = overlap.second
+                        Text(
+                            stringResource(R.string.onboarding_rule_overlap, days[other.weekday!! - 1], other.start),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        // Nút phụ trung tính (Figma Actions/Button Secondary, size S): Figma chép giờ và thời lượng
+        // của hàng cuối, thứ để trống.
+        DhSecondaryButton(
+            text = addLabel ?: stringResource(R.string.onboarding_rule_add),
+            onClick = onAdd,
+            enabled = rows.size < OnboardingViewModel.MAX_RULES,
+            icon = painterResource(R.drawable.ic_add),
+            small = true,
+        )
+    }
     timeRow?.let { i ->
         rows.getOrNull(i)?.let { row ->
-            TimeDialog(row.start, { timeRow = null }) { t -> vm.updateRow(i) { it.copy(start = t) } }
+            TimeDialog(row.start, { timeRow = null }) { t -> onUpdate(i) { it.copy(start = t) } }
         }
     }
 }
@@ -652,13 +667,23 @@ private fun ColumnScope.Retry(message: String, onRetry: () -> Unit) {
 
 /** Ô chỉ đọc, chạm thì mở bộ chọn. */
 @Composable
-private fun PickerField(value: String, label: String, placeholder: String?, onClick: () -> Unit, modifier: Modifier) {
+internal fun PickerField(
+    value: String,
+    label: String,
+    placeholder: String?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    error: String? = null,
+    helper: String? = null,
+) {
     Box(modifier) {
         DhTextField(
             value = value,
             onValueChange = {},
             label = label,
             placeholder = placeholder,
+            supportingText = error ?: helper,
+            isError = error != null,
             readOnly = true,
             trailingIcon = { Icon(painterResource(R.drawable.ic_caret_down), null) },
             modifier = Modifier.fillMaxWidth(),
@@ -669,7 +694,7 @@ private fun PickerField(value: String, label: String, placeholder: String?, onCl
 
 /** Ô gọn cho hàng lịch (cao 44, viền outline). */
 @Composable
-private fun CompactField(
+internal fun CompactField(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier,
@@ -705,7 +730,7 @@ private fun CompactField(
 }
 
 @Composable
-private fun MenuField(
+internal fun MenuField(
     text: String,
     options: List<String>,
     onSelect: (Int) -> Unit,
@@ -728,7 +753,7 @@ private fun MenuField(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OptionsSheet(title: String, options: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun OptionsSheet(title: String, options: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text(
@@ -755,12 +780,19 @@ private fun OptionsSheet(title: String, options: List<String>, onDismiss: () -> 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateDialog(initial: LocalDate?, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DateDialog(
+    initial: LocalDate?,
+    onDismiss: () -> Unit,
+    minDate: LocalDate? = LocalDate.now(),
+    /** Có thì nút phụ là "Bỏ chọn" (ngày không bắt buộc) thay cho "Hủy". */
+    onClear: (() -> Unit)? = null,
+    onPick: (LocalDate) -> Unit,
+) {
     val today = LocalDate.now()
     val st = rememberDatePickerState(
         initialSelectedDateMillis = (initial ?: today.plusDays(90)).toEpochDay() * DAY_MS,
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.toEpochDay() * DAY_MS
+            override fun isSelectableDate(utcTimeMillis: Long) = minDate == null || utcTimeMillis >= minDate.toEpochDay() * DAY_MS
         },
     )
     DatePickerDialog(
@@ -771,7 +803,16 @@ private fun DateDialog(initial: LocalDate?, onDismiss: () -> Unit, onPick: (Loca
                 onDismiss()
             })
         },
-        dismissButton = { DhTextButton(stringResource(R.string.cancel), onDismiss) },
+        dismissButton = {
+            if (onClear != null) {
+                DhTextButton(stringResource(R.string.date_clear), {
+                    onClear()
+                    onDismiss()
+                })
+            } else {
+                DhTextButton(stringResource(R.string.cancel), onDismiss)
+            }
+        },
     ) {
         DatePicker(st)
     }
@@ -779,7 +820,7 @@ private fun DateDialog(initial: LocalDate?, onDismiss: () -> Unit, onPick: (Loca
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun TimeDialog(initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val m = minutesOf(initial)
     val st = rememberTimePickerState(initialHour = m / 60, initialMinute = m % 60, is24Hour = true)
     AlertDialog(

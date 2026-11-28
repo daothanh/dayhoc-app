@@ -31,6 +31,8 @@ fun DhAppBar(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     backDescription: String? = null,
+    /** App Bar `Modal` (Figma I05): nút đóng ✕ thay cho mũi tên quay lại. */
+    backIcon: Int = R.drawable.ic_arrow_back,
     leading: @Composable () -> Unit = {},
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -42,7 +44,7 @@ fun DhAppBar(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.spacingInline),
             ) {
                 if (onBack != null) {
-                    DhIconButton(R.drawable.ic_arrow_back, backDescription, onBack)
+                    DhIconButton(backIcon, backDescription, onBack)
                 }
                 leading()
                 if (title != null && subtitle != null) {

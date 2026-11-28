@@ -16,7 +16,8 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 fun DhTextField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
+    /** `null` = không có nhãn nổi trong ô (form dạng nhãn đặt trên ô, Figma I05). */
+    label: String?,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     supportingText: String? = null,
@@ -27,19 +28,23 @@ fun DhTextField(
     readOnly: Boolean = false,
     trailingIcon: (@Composable () -> Unit)? = null,
     suffix: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
 ) {
     val colors = MaterialTheme.colorScheme
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
-        label = { Text(label) },
+        label = label?.let { { Text(it) } },
         placeholder = placeholder?.let { { Text(it) } },
         supportingText = supportingText?.let { { Text(it) } },
         isError = isError,
         enabled = enabled,
         readOnly = readOnly,
         trailingIcon = trailingIcon,
+        leadingIcon = leadingIcon,
+        visualTransformation = visualTransformation,
         suffix = suffix?.let { { Text(it) } },
         singleLine = true,
         keyboardOptions = keyboardOptions,
