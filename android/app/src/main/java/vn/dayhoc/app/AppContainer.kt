@@ -23,6 +23,8 @@ import vn.dayhoc.app.core.network.AndroidConnectivityMonitor
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
 import vn.dayhoc.app.core.network.Network
+import vn.dayhoc.app.core.push.PushApi
+import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
@@ -85,6 +87,9 @@ class AppContainer(context: Context) {
     val todayApi: TodayApi = network.retrofit.create(TodayApi::class.java)
 
     val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
+
+    /** Push FCM: token, quyền thông báo, làm mới chuông, mở màn Thông báo khi chạm. */
+    val push = PushManager(context.applicationContext, network.retrofit.create(PushApi::class.java), localStore::userId, sessionPrefs, appScope)
 
     val pendingFeeStore = PendingFeeStore(sessionPrefs)
 
@@ -173,6 +178,8 @@ class AppContainer(context: Context) {
      * Đăng xuất: thu hồi phiên (nếu được), xóa token và mọi trạng thái của phiên trên máy.
      */
     suspend fun logout() {
+        // Trước khi thu hồi phiên (cần access token); best effort, không chặn đăng xuất.
+        push.unregister()
         authRepository.logout()
         forgetSession()
         // Xóa dữ liệu ngoại tuyến (CSDL mã hóa và khóa) sau khi đã hủy việc đồng bộ nền.

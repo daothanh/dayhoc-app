@@ -5,6 +5,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.push.EXTRA_NOTIFICATION_ID
+import vn.dayhoc.app.core.push.opensNotifications
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.shell.AppRoot
 
@@ -16,7 +20,10 @@ class MainActivity : ComponentActivity() {
         setTheme(R.style.Theme_DayHoc)
         enableEdgeToEdge()
         val container = (application as DayHocApp).container
-        if (savedInstanceState == null) handleDeepLink(intent)
+        if (savedInstanceState == null) {
+            handleDeepLink(intent)
+            handlePushTap(intent)
+        }
         setContent {
             TeachHubTheme {
                 AppRoot(container)
@@ -33,6 +40,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
+        handlePushTap(intent)
+    }
+
+    /** Chạm thông báo push (khay hệ thống: data nằm trong extras): đã đăng nhập thì mở màn Thông báo, chưa thì mở app như thường. */
+    private fun handlePushTap(intent: Intent) {
+        if (!opensNotifications(intent::getStringExtra)) return
+        intent.removeExtra(EXTRA_NOTIFICATION_ID)
+        val container = (application as DayHocApp).container
+        lifecycleScope.launch {
+            if (container.tokenStore.tokens != null || container.tokenStore.load() != null) container.push.openNotifications.value = true
+        }
     }
 
     private fun handleDeepLink(intent: Intent) {
