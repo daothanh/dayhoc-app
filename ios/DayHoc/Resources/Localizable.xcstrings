@@ -2816,6 +2816,215 @@
           }
         }
       }
+    },
+    "notifications.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo"
+          }
+        }
+      }
+    },
+    "notifications.readAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc hết"
+          }
+        }
+      }
+    },
+    "notifications.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có thông báo"
+          }
+        }
+      }
+    },
+    "notifications.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo vắng, thanh toán và bài nộp của học sinh sẽ hiện ở đây."
+          }
+        }
+      }
+    },
+    "notifications.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được thông báo. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "notifications.refreshFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không cập nhật được thông báo. Thử lại sau."
+          }
+        }
+      }
+    },
+    "notifications.day.today": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hôm nay"
+          }
+        }
+      }
+    },
+    "notifications.day.yesterday": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hôm qua"
+          }
+        }
+      }
+    },
+    "notifications.absenceReported %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ báo vắng %2$@"
+          }
+        }
+      }
+    },
+    "notifications.reason %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lý do: %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "notifications.paymentClaim": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh báo đã chuyển khoản"
+          }
+        }
+      }
+    },
+    "notifications.billingReady %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí tháng %lld đã sẵn sàng"
+          }
+        }
+      }
+    },
+    "notifications.billingDrafts %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld hóa đơn nháp · %2$@"
+          }
+        }
+      }
+    },
+    "notifications.taxThreshold %@ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doanh thu năm %1$@ đã vượt mốc %2$lld triệu"
+          }
+        }
+      }
+    },
+    "notifications.subscriptionExpiring %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Pro còn %lld ngày"
+          }
+        }
+      }
+    },
+    "notifications.subscriptionActivated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kích hoạt gói Pro"
+          }
+        }
+      }
+    },
+    "notifications.studentAbsent %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ vắng buổi %2$@"
+          }
+        }
+      }
+    },
+    "notifications.absentCorrection %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã điều chỉnh điểm danh %@"
+          }
+        }
+      }
+    },
+    "notifications.scheduleChanged %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch lớp %@ đã thay đổi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

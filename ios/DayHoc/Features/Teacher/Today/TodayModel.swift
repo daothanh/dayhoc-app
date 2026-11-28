@@ -15,7 +15,7 @@ struct TodayData: Equatable, Sendable {
     let setupSteps: [OnboardingStep]
     /// `nil` khi không lấy được công nợ: ẩn cả section "Cần xử lý".
     let overdue: Overdue?
-    let unread: Int
+    var unread: Int
 }
 
 /// [T03] Hôm nay của giáo viên. Sessions và classes là bắt buộc; onboarding, receivables, notifications
@@ -87,6 +87,9 @@ final class TodayModel {
     }
 
     var timeZone: TimeZone { tz }
+
+    /// Màn Thông báo đóng/đổi số chưa đọc: cập nhật chấm chuông không cần tải lại cả màn.
+    func setUnread(_ count: Int) { data?.unread = count }
 
     /// Lần đầu và mọi lần quay lại màn: tải mới. Lần gọi mới hủy lần đang chạy (đổi tab, về nền rồi quay lại),
     /// nên không có lần nào thoát sớm làm skeleton kẹt; lần bị hủy không ghi gì.

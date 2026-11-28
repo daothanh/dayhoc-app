@@ -143,6 +143,8 @@ struct TeacherSpaceView: View {
     /// Buổi đang mở ở sheet T05a, và buổi đang mở ở T04 (màn đẩy, không bottom nav).
     @State private var sheet: TodaySession?
     @State private var attendance: AttendanceRoute?
+    /// T03b Thông báo (màn đẩy).
+    @State private var notifications = false
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
     @Environment(\.dhColors) private var colors
@@ -166,7 +168,7 @@ struct TeacherSpaceView: View {
         RoleSpace(
             app: app,
             title: items[tab].label,
-            trailing: { TeacherAppBarActions(model: today, onBell: comingSoon) },
+            trailing: { TeacherAppBarActions(model: today, onBell: { notifications = true }) },
             content: {
                 Group {
                     if tab == 0 {
@@ -226,6 +228,13 @@ struct TeacherSpaceView: View {
                 }
                 .navigationDestination(item: $attendance) { route in
                     AttendanceHost(app: app, route: route, timeZone: today.timeZone) { attendance = nil }
+                }
+                .navigationDestination(isPresented: $notifications) {
+                    NotificationsHost(
+                        app: app,
+                        onClose: { notifications = false },
+                        onError: { app.toast = String(localized: "notifications.refreshFailed") }
+                    )
                 }
                 .alert(
                     Text("logout.pending.title \(unsyncedOnLogout ?? 0)"),

@@ -5,6 +5,8 @@ enum DhIllustrationType {
     case calendar
     /// Glyph lệch 4 lên trái nhường chỗ cho badge dấu cộng ở góc dưới phải.
     case calendarPlus
+    /// Chuông (SF Symbol `bell`, cùng glyph với `DhBellButton`) cho Empty của Thông báo.
+    case bell
 
     fileprivate var glyph: String { "ill_calendar_blank" }
     fileprivate var glyphShift: CGFloat { self == .calendarPlus ? -4 : 0 }
@@ -18,10 +20,19 @@ struct DhIllustration: View {
 
     @Environment(\.dhColors) private var colors
 
+    @ViewBuilder private var glyph: some View {
+        if type == .bell {
+            Image(systemName: "bell").resizable().scaledToFit()
+        } else {
+            Image(type.glyph).renderingMode(.template).resizable()
+        }
+    }
+
     var body: some View {
         ZStack {
             Circle().fill(colors.primary).frame(width: 76, height: 76)
-            Image(type.glyph).renderingMode(.template).resizable().frame(width: 40, height: 40)
+            glyph
+                .frame(width: 40, height: 40)
                 .foregroundStyle(colors.onPrimary)
                 .offset(x: type.glyphShift, y: type.glyphShift)
             if type.hasBadge {

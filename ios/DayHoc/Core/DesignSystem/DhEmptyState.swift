@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Empty State (Figma C17/A24): minh hoạ, tiêu đề H3, mô tả Caption (rộng tối đa 300), nút chính nhỏ.
+/// Empty State (Figma C17/A24): minh hoạ, tiêu đề H3, mô tả Caption (rộng tối đa 300), nút chính nhỏ (bỏ qua khi không có hành động, vd A34).
 struct DhEmptyState: View {
     let title: LocalizedStringKey
     var description: String?
-    let actionTitle: LocalizedStringKey
+    var actionTitle: LocalizedStringKey?
     var illustration: DhIllustrationType = .calendar
-    let action: () -> Void
+    var action: (() -> Void)?
 
     @Environment(\.dhColors) private var colors
 
@@ -18,8 +18,10 @@ struct DhEmptyState: View {
                 Text(description).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                     .frame(maxWidth: 300)
             }
-            DhPrimaryButton(title: actionTitle, small: true, action: action)
-                .fixedSize(horizontal: true, vertical: false)
+            if let actionTitle, let action {
+                DhPrimaryButton(title: actionTitle, small: true, action: action)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)

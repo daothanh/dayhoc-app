@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+@testable import DayHoc
+
+private let vn = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+
+private func dto(_ type: String, _ payload: [String: PayloadValue] = [:], at: String = "2026-11-09T09:05:00+07:00", read: Bool = false, id: String = "n1") -> NotificationDTO {
+    NotificationDTO(id: id, type: type, createdAt: at, readAt: read ? at : nil, payload: payload)
+}
+
+private func s(_ v: String) -> PayloadValue { .string(v) }
+private func n(_ v: Double) -> PayloadValue { .number(v) }
+
+struct NotificationRulesTests {
+    @Test func absenceReportedWithReason() throws {
+        let item = try #require(notificationItem(dto("student_absence_reported", [
+            "studentName": s("Nguyễn An"), "className": s("Toán 9A"),
+            "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "reason": s("sick"),
+        ]), timeZone: vn))
+        #expect(item.title == "Nguyễn An báo vắng T2 16/11")
+        #expect(item.subtitle == "Lý do: Ốm · 09:05")
+        #expect(item.avatarText == "NA")
+        #expect(!item.read)
+    }
+
+    @Test func absenceReportedWithoutReasonShowsTimeOnly() throws {
+        let item = try #require(notificationItem(dto("student_absence_reported", [
+            "studentName": s("Đỗ Hà"), "sessionStartsAt": s("2026-11-22T17:30:00+07:00"), "reason": .other,
+        ], read: true), timeZone: vn))
+        #expect(item.title == "Đỗ Hà báo vắng CN 22/11")
+        #expect(item.subtitle == "09:05")
+        #expect(item.read)
+    }
+
+    @Test func paymentClaim() throws {
+        let item = try #require(notificationItem(dto("payment_claim_created", ["claimId": s("c"), "invoiceId": s("i")]), timeZone: vn))
+        #expect(item.title == "Phụ huynh báo đã chuyển khoản")
+        #expect(item.subtitle == "09:05")
+        #expect(item.avatarText == "DH")
+    }
+
+    @Test func billingReady() throws {
+        let item = try #require(notificationItem(dto("billing_ready", [
+            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000),
+        ]), timeZone: vn))
+        #expect(item.title == "Học phí tháng 11 đã sẵn sàng")
+        #expect(item.subtitle == "12 hóa đơn nháp · 2.500.000 đ")
+    }
+
+    @Test func taxThreshold() throws {
+        let a = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("400m")]), timeZone: vn))
+        #expect(a.title == "Doanh thu năm 2026 đã vượt mốc 400 triệu")
+        let b = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("800m")]), timeZone: vn))
+        #expect(b.title == "Doanh thu năm 2026 đã vượt mốc 800 triệu")
+        #expect(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("1b")]), timeZone: vn) == nil)
+    }
+
+    @Test func subscription() throws {
+        let e = try #require(notificationItem(dto("subscription_expiring", ["offsetDays": n(7)]), timeZone: vn))
+        #expect(e.title == "Gói Pro còn 7 ngày")
+        let a = try #require(notificationItem(dto("subscription_activated"), timeZone: vn))
+        #expect(a.title == "Đã kích hoạt gói Pro")
+    }
+
+    @Test func absentCorrectionAndSchedule() throws {
+        let p: [String: PayloadValue] = ["studentName": s("Lê Bình"), "className": s("Lý 8"), "sessionStartsAt": s("2026-11-09T17:30:00+07:00")]
+        let absent = try #require(notificationItem(dto("student_absent", p), timeZone: vn))
+        #expect(absent.title == "Lê Bình vắng buổi Lý 8")
+        let fix = try #require(notificationItem(dto("student_absent_correction", p), timeZone: vn))
+        #expect(fix.title == "Đã điều chỉnh điểm danh Lê Bình")
+        let sc = try #require(notificationItem(dto("schedule_changed", ["className": s("Lý 8")]), timeZone: vn))
+        #expect(sc.title == "Lịch lớp Lý 8 đã thay đổi")
+        #expect(sc.avatarText == "DH")
+    }
+
+    @Test func unknownTypeOrMissingFieldIsSkipped() {
+        #expect(notificationItem(dto("something_new", ["x": s("y")]), timeZone: vn) == nil)
+        #expect(notificationItem(dto("student_absence_reported", ["className": s("Toán")]), timeZone: vn) == nil)
+        #expect(notificationItem(dto("billing_ready", ["periodMonth": s("2026-11-01")]), timeZone: vn) == nil)
+        #expect(notificationItem(dto("payment_claim_created", at: "không phải ngày"), timeZone: vn) == nil)
+    }
+
+    @Test func pageDecodingSkipsBrokenItems() throws {
+        let json = """
+        {"items":[
+          {"id":"a","type":"payment_claim_created","createdAt":"2026-11-09T09:05:00+07:00","readAt":null,"payload":{"claimId":"c"},"urgency":"normal"},
+          {"id":"b","createdAt":"2026-11-09T09:05:00+07:00"},
+          {"id":"c","type":"schedule_changed","createdAt":"2026-11-09T09:00:00+07:00","readAt":"2026-11-09T09:30:00+07:00","payload":{"className":"Lý 8"},"deepLink":"x"}
+        ],"nextCursor":"abc","unreadCount":3}
+        """
+        let page = try JSONDecoder().decode(NotificationsPageDTO.self, from: Data(json.utf8))
+        #expect(page.items.map(\.id) == ["a", "c"])
+        #expect(page.nextCursor == "abc")
+        #expect(page.unreadCount == 3)
+        #expect(page.items[1].readAt != nil)
+    }
+
+    private func item(_ id: String, _ at: String) -> NotificationItem {
+        NotificationItem(id: id, title: id, subtitle: "", studentName: nil, createdAt: parseInstant(at)!, read: false)
+    }
+
+    @Test func groupsByDayWithTodayYesterdayAndDate() {
+        let now = parseInstant("2026-11-09T12:00:00+07:00")!
+        let days = groupByDay([
+            item("a", "2026-11-09T11:00:00+07:00"), item("b", "2026-11-09T08:00:00+07:00"),
+            item("c", "2026-11-08T23:30:00+07:00"),
+            item("d", "2026-11-03T10:00:00+07:00"), item("e", "2026-11-03T09:00:00+07:00"),
+        ], now: now, timeZone: vn)
+        #expect(days.map(\.label) == [.today, .yesterday, .date("03/11/2026")])
+        #expect(days.map { $0.items.map(\.id) } == [["a", "b"], ["c"], ["d", "e"]])
+    }
+}
+
+@MainActor
+struct NotificationsModelTests {
+    private func pageDTO(_ ids: [String], next: String?, unread: Int) -> NotificationsPageDTO {
+        NotificationsPageDTO(items: ids.map { dto("schedule_changed", ["className": s($0)], id: $0) }, nextCursor: next, unreadCount: unread)
+    }
+
+    @Test func pagesMarksReadAndReportsUnread() async {
+        let source = FakeNotifications(pages: [nil: pageDTO(["a", "b"], next: "p2", unread: 3), "p2": pageDTO(["c"], next: nil, unread: 3)])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        var reported: [Int] = []
+        model.onUnreadChange = { reported.append($0) }
+        await model.refresh()
+        #expect(model.items.map(\.id) == ["a", "b"])
+        await model.loadMoreIfLast("a") // không phải dòng cuối: không tải
+        #expect(model.items.count == 2)
+        await model.loadMoreIfLast("b")
+        #expect(model.items.map(\.id) == ["a", "b", "c"])
+        await model.markRead("b")
+        #expect(model.items[1].read)
+        #expect(model.unreadCount == 2)
+        await model.markAllRead()
+        let allRead = model.items.allSatisfy { $0.read }
+        #expect(allRead)
+        #expect(source.marked == [["b"], ["a", "c"]])
+        #expect(reported.last == 0)
+    }
+
+    @Test func readAllAlsoSendsHiddenUnreadItems() async {
+        let page = NotificationsPageDTO(items: [
+            dto("schedule_changed", ["className": s("Lý 8")], read: true, id: "a"),
+            dto("brand_new_type", [:], id: "x"),
+        ], nextCursor: nil, unreadCount: 1)
+        let source = FakeNotifications(pages: [nil: page])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.refresh()
+        let ids = model.items.map { $0.id }
+        #expect(ids == ["a"])
+        #expect(model.hasUnread)
+        await model.markAllRead()
+        #expect(source.marked == [["x"]])
+        #expect(model.unreadCount == 0)
+        #expect(!model.hasUnread)
+    }
+
+    @Test func markAllChunksBy100() async {
+        let ids = (0..<250).map { "i\($0)" }
+        let source = FakeNotifications(pages: [nil: pageDTO(ids, next: nil, unread: 250)])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.refresh()
+        await model.markAllRead()
+        #expect(source.marked.map(\.count) == [100, 100, 50])
+    }
+
+    @Test func failedMarkRevertsRow() async {
+        let source = FakeNotifications(pages: [nil: pageDTO(["a"], next: nil, unread: 1)])
+        source.markFails = true
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.refresh()
+        await model.markRead("a")
+        #expect(!model.items[0].read)
+        #expect(model.unreadCount == 1)
+        #expect(model.errorCount == 1)
+    }
+
+    @Test func firstLoadFailureShowsFailed() async {
+        let source = FakeNotifications(pages: [:])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.refresh()
+        #expect(model.failed)
+        #expect(!model.loading)
+    }
+}
+
+private final class FakeNotifications: NotificationsDataSource, @unchecked Sendable {
+    let pages: [String?: NotificationsPageDTO]
+    var marked: [[String]] = []
+    var markFails = false
+    private var unread = 0
+
+    init(pages: [String?: NotificationsPageDTO]) {
+        self.pages = pages
+        unread = pages[nil]?.unreadCount ?? 0
+    }
+
+    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+        guard let page = pages[cursor] else { throw APIError(kind: .timeout) }
+        return page
+    }
+
+    func markRead(ids: [String]) async throws -> Int {
+        if markFails { throw APIError(kind: .timeout) }
+        marked.append(ids)
+        unread = max(0, unread - ids.count)
+        return unread
+    }
+}
