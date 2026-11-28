@@ -134,6 +134,74 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
     }
 }
 
+/// `not_invited` | `invited` | `activated` | `expired` (US-1.6 AC4).
+struct LatestInviteDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let expiresAt: String
+}
+
+struct RosterGuardianDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let fullName: String
+    let inviteStatus: String
+    var latestInvite: LatestInviteDTO?
+
+    init(id: String, fullName: String, inviteStatus: String, latestInvite: LatestInviteDTO? = nil) {
+        self.id = id
+        self.fullName = fullName
+        self.inviteStatus = inviteStatus
+        self.latestInvite = latestInvite
+    }
+}
+
+struct RosterItemDTO: Decodable, Equatable, Sendable {
+    let studentId: String
+    let fullName: String
+    /// `active` | `paused`.
+    let studentStatus: String
+    /// Gộp theo phụ huynh: activated > invited > expired > not_invited.
+    let inviteStatus: String
+    var guardians: [RosterGuardianDTO] = []
+    /// `feeOverride` khác null = học sinh có giá riêng (US-1.3 AC2). Chỉ cần biết có hay không.
+    var customFee = false
+
+    enum CodingKeys: String, CodingKey { case studentId, fullName, studentStatus, inviteStatus, guardians, feeOverride }
+
+    init(
+        studentId: String, fullName: String, studentStatus: String, inviteStatus: String,
+        guardians: [RosterGuardianDTO] = [], customFee: Bool = false
+    ) {
+        self.studentId = studentId
+        self.fullName = fullName
+        self.studentStatus = studentStatus
+        self.inviteStatus = inviteStatus
+        self.guardians = guardians
+        self.customFee = customFee
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        studentId = try c.decode(String.self, forKey: .studentId)
+        fullName = try c.decode(String.self, forKey: .fullName)
+        studentStatus = try c.decode(String.self, forKey: .studentStatus)
+        inviteStatus = try c.decode(String.self, forKey: .inviteStatus)
+        guardians = try c.decodeIfPresent([RosterGuardianDTO].self, forKey: .guardians) ?? []
+        customFee = try c.contains(.feeOverride) && !c.decodeNil(forKey: .feeOverride)
+    }
+}
+
+struct RosterDTO: Decodable, Equatable, Sendable {
+    let items: [RosterItemDTO]
+}
+
+/// Phản hồi duy nhất có `url` và `shortCode` của lời mời.
+struct InviteCreatedDTO: Decodable, Equatable, Sendable {
+    let url: String
+    let shortCode: String
+}
+
+private struct CreateInviteRequest: Encodable, Sendable { let guardianId: String }
+
 /// Giá trị JSON để dựng body PATCH: phải gửi được `null` để xóa trường (Encodable tự sinh bỏ trường `nil`).
 enum JSONValue: Encodable, Equatable, Sendable {
     case null
@@ -177,6 +245,12 @@ protocol ClassesDataSource: Sendable {
     func update(_ id: String, _ body: JSONBody, key: String) async throws
     func putRules(_ id: String, _ rules: [RuleDTO], key: String) async throws
     func archive(_ id: String, key: String) async throws
+    /// Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang.
+    func roster(_ classId: String) async throws -> RosterDTO
+    /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
+    func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
+    /// Gửi lại lời mời hết hạn: cấp link và mã mới.
+    func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO
 }
 
 struct ClassesAPI: ClassesDataSource {
@@ -205,5 +279,15 @@ struct ClassesAPI: ClassesDataSource {
 
     func archive(_ id: String, key: String) async throws {
         try await api.send("POST", "classes/\(id)/archive", headers: ["Idempotency-Key": key])
+    }
+
+    func roster(_ classId: String) async throws -> RosterDTO { try await api.request("GET", "classes/\(classId)/roster") }
+
+    func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
+        try await api.request("POST", "students/\(studentId)/invites", body: CreateInviteRequest(guardianId: guardianId), headers: ["Idempotency-Key": key])
+    }
+
+    func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO {
+        try await api.request("POST", "invites/\(inviteId)/resend", headers: ["Idempotency-Key": key])
     }
 }
