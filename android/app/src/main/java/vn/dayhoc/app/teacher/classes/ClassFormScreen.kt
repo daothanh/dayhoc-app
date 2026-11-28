@@ -105,8 +105,9 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
     LaunchedEffect(s.snack) {
         if (snackText != null) {
-            viewModel.snackShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(snackText)
+            viewModel.snackShown()
         }
     }
 

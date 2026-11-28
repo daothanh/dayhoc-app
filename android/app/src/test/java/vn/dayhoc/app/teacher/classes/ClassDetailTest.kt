@@ -1,0 +1,143 @@
+package vn.dayhoc.app.teacher.classes
+
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.onboarding.FeeTypes
+
+private val NOW = Instant.parse("2026-12-10T02:00:00Z")
+
+private fun guardian(id: String, status: String, invite: String? = null, expires: String = "2026-12-15T09:00:00+07:00") =
+    RosterGuardianDto(id, "PH $id", status, invite?.let { LatestInviteDto(it, expires) })
+
+private fun item(id: String, name: String, status: String, guardians: List<RosterGuardianDto>, paused: Boolean = false, fee: Boolean = false) =
+    RosterItemDto(id, name, if (paused) "paused" else "active", status, guardians, if (fee) JsonObject(emptyMap()) else null)
+
+// Cùng ca với ClassDetailTests bên iOS.
+class ClassDetailRulesTest {
+    @Test
+    fun `nut moi theo trang thai phu huynh`() {
+        assertEquals(InviteAction.Create("g1"), toStudentRow(item("s1", "Lê Chi", "not_invited", listOf(guardian("g1", "not_invited"))), NOW).action)
+        assertEquals(InviteAction.NoGuardian, toStudentRow(item("s2", "An", "not_invited", emptyList()), NOW).action)
+        // Hết hạn: gửi lại bằng lời mời cũ, ưu tiên hơn phụ huynh chưa mời.
+        val expired = item("s3", "Nam", "expired", listOf(guardian("g2", "not_invited"), guardian("g3", "expired", "inv3")))
+        assertEquals(InviteAction.Resend("inv3"), toStudentRow(expired, NOW).action)
+        assertNull(toStudentRow(item("s4", "Bình", "invited", listOf(guardian("g4", "invited", "inv4"))), NOW).action)
+        assertNull(toStudentRow(item("s5", "Dũng", "activated", listOf(guardian("g5", "activated"))), NOW).action)
+    }
+
+    @Test
+    fun `so ngay tu luc moi tinh tu han 7 ngay`() {
+        // Hạn 15/12 09:00 (+07) → tạo 08/12 09:00; tới 10/12 09:00 (+07) là 2 ngày.
+        assertEquals(2L, toStudentRow(item("s", "B", "invited", listOf(guardian("g", "invited", "i"))), NOW).invitedDaysAgo)
+        val fresh = guardian("g", "invited", "i", expires = "2026-12-17T08:00:00+07:00")
+        assertEquals(0L, toStudentRow(item("s", "B", "invited", listOf(fresh)), NOW).invitedDaysAgo)
+        assertNull(toStudentRow(item("s", "B", "activated", listOf(guardian("g", "activated"))), NOW).invitedDaysAgo)
+    }
+
+    @Test
+    fun `tim bo dau va loc PH chua kich hoat`() {
+        val rows = listOf(
+            toStudentRow(item("1", "Nguyễn An", "activated", emptyList()), NOW),
+            toStudentRow(item("2", "Trần Bình", "invited", emptyList()), NOW),
+            toStudentRow(item("3", "Đỗ Hà", "not_invited", emptyList()), NOW),
+        )
+        assertEquals(listOf("1"), filterRows(rows, "nguyen", false).map { it.id })
+        assertEquals(listOf("3"), filterRows(rows, " do ha ", false).map { it.id })
+        assertEquals(listOf("2", "3"), filterRows(rows, "", true).map { it.id })
+        assertTrue(filterRows(rows, "xyz", false).isEmpty())
+        assertTrue(toStudentRow(item("4", "X", "activated", emptyList(), paused = true, fee = true), NOW).let { it.paused && it.customFee })
+    }
+
+    @Test
+    fun `hoc phi tren the tom tat`() {
+        val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        assertNull(feeSummary(base))
+        val per = feeSummary(base.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 200000, feeRules = FeeRulesDto(chargeUnexcused = false)))!!
+        assertTrue(per.excused && !per.unexcused)
+        assertEquals(1, per.installments)
+        assertEquals(3, feeSummary(base.copy(feeType = FeeTypes.COURSE, feeAmount = 4800000, feeRules = FeeRulesDto(installments = 3)))!!.installments)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ClassDetailViewModelTest {
+    @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun api() = FakeClassesApi().apply {
+        detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        roster = RosterDto(
+            listOf(
+                item("s1", "Lê Chi", "not_invited", listOf(guardian("g1", "not_invited"))),
+                item("s2", "An", "not_invited", emptyList()),
+                item("s3", "Nam", "expired", listOf(guardian("g3", "expired", "inv3"))),
+                item("s4", "Dũng", "activated", listOf(guardian("g4", "activated"))),
+            ),
+        )
+    }
+
+    @Test
+    fun `tai lop va roster, dem PH chua kich hoat`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals("Toán 9A", s.detail!!.name)
+        assertEquals(4, s.rows.size)
+        assertEquals(3, s.notActivatedCount)
+        vm.setNotActivatedOnly(true)
+        assertEquals(listOf("s1", "s2", "s3"), vm.state.value.visible.map { it.id })
+    }
+
+    @Test
+    fun `moi tao link roi mo chia se va tai lai`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.invite(vm.state.value.rows[0])
+        advanceUntilIdle()
+        assertEquals(CreateInviteRequest("g1"), api.bodies.last())
+        assertEquals(ShareInvite("Lê Chi", "https://dayhoc.app/i#t=abc", "7K3QZ9XM"), vm.state.value.share)
+        assertEquals(R.string.class_detail_invite_created, vm.state.value.snack!!.res)
+        assertEquals(2, api.calls.count { it == "roster" })
+        assertTrue(vm.state.value.inviting.isEmpty())
+
+        vm.invite(vm.state.value.rows[2])
+        advanceUntilIdle()
+        assertTrue("resend:inv3" in api.calls)
+    }
+
+    @Test
+    fun `chua co phu huynh thi bao, phu huynh vua kich hoat thi tai lai`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.invite(vm.state.value.rows[1])
+        assertEquals(R.string.class_detail_no_guardian, vm.state.value.snack!!.res)
+        assertFalse(api.calls.any { it.startsWith("invite:") })
+
+        api.fail = { if (it == "invite:s1") ApiError.Http(ApiError.CONFLICT_STALE, 409) else null }
+        vm.invite(vm.state.value.rows[0])
+        advanceUntilIdle()
+        assertEquals(R.string.class_detail_invite_stale, vm.state.value.snack!!.res)
+        assertNull(vm.state.value.share)
+        assertEquals(2, api.calls.count { it == "roster" })
+    }
+}

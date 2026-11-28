@@ -403,4 +403,42 @@
     <string name="class_form_deduct_cancelled_sub">Áp dụng cho lớp thu theo tháng</string>
     <string name="class_form_installments_each">Mỗi đợt %1$s</string>
     <string name="class_form_archive_sub">Ẩn khỏi lịch, lịch sử vẫn còn trong báo cáo</string>
+    <!-- T06 Chi tiết lớp -->
+    <string name="class_detail_edit">Sửa</string>
+    <string name="class_detail_tab_students">Học sinh</string>
+    <string name="class_detail_tab_homework">Bài tập</string>
+    <string name="class_detail_tab_settings">Cài đặt</string>
+    <string name="class_detail_no_schedule">Chưa có lịch học</string>
+    <string name="class_detail_fee_none">Chưa đặt học phí</string>
+    <string name="class_detail_fee_per_session">%1$s/buổi</string>
+    <string name="class_detail_fee_monthly">%1$s/tháng</string>
+    <string name="class_detail_fee_course">%1$s/khóa · %2$d đợt</string>
+    <string name="class_detail_rule_all">tính tiền cả buổi vắng</string>
+    <string name="class_detail_rule_excused">tính tiền cả buổi vắng có phép</string>
+    <string name="class_detail_rule_unexcused">tính tiền buổi vắng không phép</string>
+    <string name="class_detail_rule_none">không tính tiền buổi vắng</string>
+    <string name="class_detail_search">Tìm học sinh</string>
+    <string name="class_detail_filter_all">Tất cả %1$d</string>
+    <string name="class_detail_filter_not_activated">PH chưa kích hoạt %1$d</string>
+    <string name="class_detail_ph_activated">PH đã kích hoạt</string>
+    <string name="class_detail_ph_invited_today">PH đã mời · hôm nay</string>
+    <string name="class_detail_ph_invited_days">PH đã mời · %1$d ngày trước</string>
+    <string name="class_detail_ph_not_invited">PH chưa mời</string>
+    <string name="class_detail_ph_expired">Link mời hết hạn</string>
+    <string name="class_detail_custom_fee">Giá riêng</string>
+    <string name="class_detail_chip_activated">Đã kích hoạt</string>
+    <string name="class_detail_chip_invited">Đã mời</string>
+    <string name="class_detail_chip_paused">Tạm nghỉ</string>
+    <string name="class_detail_invite">Mời</string>
+    <string name="class_detail_resend">Gửi lại</string>
+    <string name="class_detail_add_student">Thêm học sinh</string>
+    <string name="class_detail_empty_title">Lớp chưa có học sinh</string>
+    <string name="class_detail_empty_body">Thêm học sinh để bắt đầu điểm danh.</string>
+    <string name="class_detail_no_result">Không tìm thấy học sinh "%1$s"</string>
+    <string name="class_detail_no_guardian">Học sinh chưa có phụ huynh. Thêm phụ huynh trong hồ sơ học sinh để gửi lời mời.</string>
+    <string name="class_detail_invite_created">Đã tạo link mời mới (hạn 7 ngày)</string>
+    <string name="class_detail_invite_stale">Phụ huynh đã kích hoạt, không cần mời nữa.</string>
+    <string name="class_detail_share_title">Gửi link mời phụ huynh %1$s</string>
+    <string name="class_detail_share_text">Mời anh/chị theo dõi việc học của %1$s trên DayHoc: %2$s
+Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày).</string>
 </resources>
