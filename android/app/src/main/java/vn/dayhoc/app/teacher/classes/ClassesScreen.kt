@@ -38,12 +38,18 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * [T06L] Danh sách lớp (Figma I01 đang mở, I02 trống, I03 đã lưu trữ), nội dung tab Lớp.
- * shortcut: chạm thẻ, "+ Tạo lớp mới" báo "đang hoàn thiện" tới khi có T06/T06c; chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
+ * shortcut: chạm thẻ lớp đang mở thì mở thẳng form sửa T06c tới khi có T06 Chi tiết lớp; chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
  * chưa có banner hết Pro (I04) vì app chưa đọc gói. Làm khi có các màn và API đó.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ClassesContent(state: ClassesUiState, onRefresh: () -> Unit, onOpenClass: (String) -> Unit, onCreate: () -> Unit) {
+fun ClassesContent(
+    state: ClassesUiState,
+    onRefresh: () -> Unit,
+    onOpenClass: (String) -> Unit,
+    onOpenArchived: (String) -> Unit,
+    onCreate: () -> Unit,
+) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     when {
         state.failed -> DhEmptyState(
@@ -93,7 +99,7 @@ fun ClassesContent(state: ClassesUiState, onRefresh: () -> Unit, onOpenClass: (S
                             Text(stringResource(R.string.classes_archived_caption), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    items(if (archived) state.archived else state.active, key = { it.id }) { ClassCardView(it, archived) { onOpenClass(it.id) } }
+                    items(if (archived) state.archived else state.active, key = { it.id }) { c -> ClassCardView(c, archived) { if (archived) onOpenArchived(c.id) else onOpenClass(c.id) } }
                 }
             }
             if (!archived) {
