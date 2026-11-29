@@ -3,7 +3,10 @@ import Foundation
 
 /// Fake ghi lại lệnh gọi; `fail` ném lỗi cho lệnh có tên trùng (vd "create", "rules", "fee").
 final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
-    private(set) var calls: [String] = []
+    /// `refresh()` gọi `get` và `roster` song song (`async let`): ghi có khóa, không thì mất lệnh khi CI chạy nặng.
+    private let lock = NSLock()
+    private var _calls: [String] = []
+    var calls: [String] { lock.withLock { _calls } }
     private(set) var rulesBodies: [[RuleDTO]] = []
     private(set) var jsonBodies: [JSONBody] = []
     var fail: (String) -> (any Error)? = { _ in nil }
@@ -14,7 +17,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     var page: (String) -> ClassPageDTO = { _ in ClassPageDTO(items: [], total: 0) }
 
     private func hit(_ name: String) throws {
-        calls.append(name)
+        lock.withLock { _calls.append(name) }
         if let e = fail(name) { throw e }
     }
 
