@@ -38,7 +38,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * [T06L] Danh sách lớp (Figma I01 đang mở, I02 trống, I03 đã lưu trữ), nội dung tab Lớp.
- * shortcut: chạm thẻ lớp đang mở thì mở thẳng form sửa T06c tới khi có T06 Chi tiết lớp; chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
+ * Chạm thẻ lớp đang mở → [T06] Chi tiết lớp. shortcut: chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
  * chưa có banner hết Pro (I04) vì app chưa đọc gói. Làm khi có các màn và API đó.
  */
 @OptIn(ExperimentalMaterial3Api::class)

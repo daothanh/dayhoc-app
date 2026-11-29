@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import DayHoc
+
+private let now = ISO8601DateFormatter().date(from: "2026-12-10T02:00:00Z")!
+
+private func guardian(_ id: String, _ status: String, invite: String? = nil, expires: String = "2026-12-15T09:00:00+07:00") -> RosterGuardianDTO {
+    RosterGuardianDTO(id: id, fullName: "PH \(id)", inviteStatus: status, latestInvite: invite.map { LatestInviteDTO(id: $0, expiresAt: expires) })
+}
+
+private func item(_ id: String, _ name: String, _ status: String, _ guardians: [RosterGuardianDTO], paused: Bool = false, fee: Bool = false) -> RosterItemDTO {
+    RosterItemDTO(studentId: id, fullName: name, studentStatus: paused ? "paused" : "active", inviteStatus: status, guardians: guardians, customFee: fee)
+}
+
+// Cùng ca với ClassDetailRulesTest bên Android.
+struct ClassDetailRulesTests {
+    @Test func inviteButtonFollowsGuardianState() {
+        #expect(toStudentRow(item("s1", "Lê Chi", "not_invited", [guardian("g1", "not_invited")]), now: now).action == .create(guardianId: "g1"))
+        #expect(toStudentRow(item("s2", "An", "not_invited", []), now: now).action == .noGuardian)
+        // Hết hạn: gửi lại bằng lời mời cũ, ưu tiên hơn phụ huynh chưa mời.
+        let expired = item("s3", "Nam", "expired", [guardian("g2", "not_invited"), guardian("g3", "expired", invite: "inv3")])
+        #expect(toStudentRow(expired, now: now).action == .resend(inviteId: "inv3"))
+        #expect(toStudentRow(item("s4", "Bình", "invited", [guardian("g4", "invited", invite: "inv4")]), now: now).action == nil)
+        #expect(toStudentRow(item("s5", "Dũng", "activated", [guardian("g5", "activated")]), now: now).action == nil)
+    }
+
+    @Test func daysSinceInviteCountFromSevenDayExpiry() {
+        // Hạn 15/12 09:00 (+07) → tạo 08/12 09:00; tới 10/12 09:00 (+07) là 2 ngày.
+        #expect(toStudentRow(item("s", "B", "invited", [guardian("g", "invited", invite: "i")]), now: now).invitedDaysAgo == 2)
+        let fresh = guardian("g", "invited", invite: "i", expires: "2026-12-17T08:00:00+07:00")
+        #expect(toStudentRow(item("s", "B", "invited", [fresh]), now: now).invitedDaysAgo == 0)
+        #expect(toStudentRow(item("s", "B", "activated", [guardian("g", "activated")]), now: now).invitedDaysAgo == nil)
+    }
+
+    @Test func searchFoldsDiacriticsAndFiltersNotActivated() {
+        let rows = [
+            toStudentRow(item("1", "Nguyễn An", "activated", []), now: now),
+            toStudentRow(item("2", "Trần Bình", "invited", []), now: now),
+            toStudentRow(item("3", "Đỗ Hà", "not_invited", []), now: now),
+        ]
+        #expect(filterRows(rows, query: "nguyen", notActivatedOnly: false).map(\.id) == ["1"])
+        #expect(filterRows(rows, query: " do ha ", notActivatedOnly: false).map(\.id) == ["3"])
+        #expect(filterRows(rows, query: "", notActivatedOnly: true).map(\.id) == ["2", "3"])
+        #expect(filterRows(rows, query: "xyz", notActivatedOnly: false).isEmpty)
+        let paused = toStudentRow(item("4", "X", "activated", [], paused: true, fee: true), now: now)
+        #expect(paused.paused && paused.customFee)
+    }
+
+    @Test func feeOnSummaryCard() {
+        let base = ClassEditDTO(id: "c", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
+        #expect(feeSummary(base) == nil)
+        var per = base
+        per.feeType = FeeTypes.perSession
+        per.feeAmount = 200_000
+        per.feeRules = FeeRulesDTO(chargeUnexcused: false)
+        let p = feeSummary(per)
+        #expect(p?.excused == true && p?.unexcused == false)
+        #expect(p?.installments == 1)
+        var course = base
+        course.feeType = FeeTypes.course
+        course.feeAmount = 4_800_000
+        course.feeRules = FeeRulesDTO(installments: 3)
+        #expect(feeSummary(course)?.installments == 3)
+    }
+}
+
+// Cùng ca với ClassDetailViewModelTest bên Android.
+@MainActor
+struct ClassDetailModelTests {
+    private func api() -> FakeClassesAPI {
+        let api = FakeClassesAPI()
+        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
+        api.rosterResult = RosterDTO(items: [
+            item("s1", "Lê Chi", "not_invited", [guardian("g1", "not_invited")]),
+            item("s2", "An", "not_invited", []),
+            item("s3", "Nam", "expired", [guardian("g3", "expired", invite: "inv3")]),
+            item("s4", "Dũng", "activated", [guardian("g4", "activated")]),
+        ])
+        return api
+    }
+
+    @Test func loadsClassAndRosterCountsNotActivated() async {
+        let m = ClassDetailModel(source: api(), classId: "c1") { now }
+        await m.refresh()
+        #expect(m.detail?.name == "Toán 9A")
+        #expect(m.rows.count == 4)
+        #expect(m.notActivatedCount == 3)
+        m.notActivatedOnly = true
+        #expect(m.visible.map(\.id) == ["s1", "s2", "s3"])
+    }
+
+    @Test func inviteCreatesLinkThenSharesAndReloads() async {
+        let api = api()
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        await m.invite(m.rows[0])
+        #expect(api.invites.last?.guardianId == "g1")
+        #expect(m.share == ShareInvite(studentName: "Lê Chi", url: "https://dayhoc.app/i#t=abc", shortCode: "7K3QZ9XM"))
+        #expect(m.message == String(localized: "classDetail.inviteCreated"))
+        #expect(api.calls.filter { $0 == "roster" }.count == 2)
+        #expect(m.inviting.isEmpty)
+
+        await m.invite(m.rows[2])
+        #expect(api.calls.contains("resend:inv3"))
+    }
+
+    @Test func noGuardianOnlyWarnsAndStaleReloads() async {
+        let api = api()
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        await m.invite(m.rows[1])
+        #expect(m.message == String(localized: "classDetail.noGuardian"))
+        #expect(!api.calls.contains { $0.hasPrefix("invite:") })
+
+        api.fail = { $0 == "invite:s1" ? APIError(kind: .http, status: 409, code: "CONFLICT_STALE") : nil }
+        await m.invite(m.rows[0])
+        #expect(m.message == String(localized: "classDetail.inviteStale"))
+        #expect(m.share == nil)
+        #expect(api.calls.filter { $0 == "roster" }.count == 2)
+    }
+}

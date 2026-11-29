@@ -145,7 +145,9 @@ struct TeacherSpaceView: View {
     @State private var attendance: AttendanceRoute?
     /// T03b Thông báo (màn đẩy).
     @State private var notifications = false
-    /// T06c Tạo, sửa lớp (màn đẩy).
+    /// T06 Chi tiết lớp (màn đẩy).
+    @State private var classDetail: ClassDetailRoute?
+    /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
     @State private var classForm: ClassFormRoute?
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
@@ -188,7 +190,7 @@ struct TeacherSpaceView: View {
                     } else if tab == 2 {
                         ClassesView(
                             model: classes,
-                            onOpenClass: { classForm = ClassFormRoute(classId: $0) },
+                            onOpenClass: { classDetail = ClassDetailRoute(classId: $0) },
                             onOpenArchived: comingSoon,
                             onCreate: { classForm = ClassFormRoute(classId: nil) }
                         )
@@ -251,6 +253,16 @@ struct TeacherSpaceView: View {
                         onError: { app.toast = String(localized: "notifications.refreshFailed") }
                     )
                 }
+                .navigationDestination(item: $classDetail) { route in
+                    ClassDetailHost(
+                        app: app,
+                        classId: route.classId,
+                        onBack: { classDetail = nil },
+                        onEdit: { classForm = ClassFormRoute(classId: route.classId) },
+                        onComingSoon: comingSoon,
+                        onMessage: { app.toast = $0 }
+                    )
+                }
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(
                         app: app,
@@ -258,6 +270,8 @@ struct TeacherSpaceView: View {
                         onClose: { classForm = nil },
                         onDone: { done in
                             classForm = nil
+                            // Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
+                            if done == .archived { classDetail = nil }
                             app.toast = switch done {
                             case .created: String(localized: "classForm.doneCreated")
                             case .saved: String(localized: "classForm.doneSaved")

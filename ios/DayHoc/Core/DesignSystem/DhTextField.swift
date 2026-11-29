@@ -16,6 +16,8 @@ struct DhTextField: View {
     var suffix: String?
     /// Viền đổi sang `error` mà không hiện dòng lỗi (form tự vẽ dòng lỗi có icon).
     var invalid = false
+    /// Ký hiệu SF dẫn trước ô nhập, vd "magnifyingglass" cho ô tìm.
+    var leadingIcon: String?
 
     @Environment(\.dhColors) private var colors
 
@@ -28,6 +30,9 @@ struct DhTextField: View {
                     .foregroundStyle(colors.onSurface)
             }
             HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                if let leadingIcon {
+                    Image(systemName: leadingIcon).font(.system(size: 18)).foregroundStyle(colors.onSurfaceVariant)
+                }
                 TextField(label ?? "", text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) })
                     .foregroundStyle(colors.onSurface)
                     .accessibilityIdentifier(identifier ?? "")

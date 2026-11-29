@@ -36,6 +36,18 @@ interface ClassesApi {
     @POST("classes/{id}/archive")
     suspend fun archive(@Path("id") id: String, @Header("Idempotency-Key") key: String)
 
+    /** Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang. */
+    @GET("classes/{id}/roster")
+    suspend fun roster(@Path("id") id: String): RosterDto
+
+    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
+    @POST("students/{id}/invites")
+    suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
+
+    /** Gửi lại lời mời hết hạn: cấp link và mã mới. */
+    @POST("invites/{id}/resend")
+    suspend fun resendInvite(@Path("id") inviteId: String, @Header("Idempotency-Key") key: String): InviteCreatedDto
+
     companion object {
         // shortcut: chỉ tải trang đầu 100 lớp (tối đa của API); thêm phân trang khi có giáo viên vượt mức này.
         const val PAGE_SIZE = 100
@@ -88,3 +100,32 @@ data class ClassDetailDto(
     val feeRules: FeeRulesDto? = null,
     val scheduleRules: List<ClassRuleDto> = emptyList(),
 )
+
+/** `not_invited` | `invited` | `activated` | `expired` (US-1.6 AC4). */
+@Serializable
+data class LatestInviteDto(val id: String, val expiresAt: String)
+
+@Serializable
+data class RosterGuardianDto(val id: String, val fullName: String, val inviteStatus: String, val latestInvite: LatestInviteDto? = null)
+
+@Serializable
+data class RosterItemDto(
+    val studentId: String,
+    val fullName: String,
+    /** `active` | `paused`. */
+    val studentStatus: String,
+    /** Gộp theo phụ huynh: activated > invited > expired > not_invited. */
+    val inviteStatus: String,
+    val guardians: List<RosterGuardianDto> = emptyList(),
+    /** Khác null = học sinh có giá riêng (US-1.3 AC2). Chỉ cần biết có hay không. */
+    val feeOverride: JsonObject? = null,
+)
+
+@Serializable
+data class RosterDto(val items: List<RosterItemDto>)
+
+@Serializable
+data class CreateInviteRequest(val guardianId: String)
+
+@Serializable
+data class InviteCreatedDto(val url: String, val shortCode: String)

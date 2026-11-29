@@ -72,6 +72,7 @@ fun TeacherSpace(
     classNotice: MutableStateFlow<ClassFormDone?>,
     /** `null` = tạo lớp mới. */
     onOpenClassForm: (classId: String?) -> Unit,
+    onOpenClass: (classId: String) -> Unit,
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
@@ -221,7 +222,7 @@ fun TeacherSpace(
             ClassesContent(
                 classesState,
                 classes::refresh,
-                onOpenClass = onOpenClassForm,
+                onOpenClass = onOpenClass,
                 onOpenArchived = { showComingSoon() },
                 onCreate = { onOpenClassForm(null) },
             )

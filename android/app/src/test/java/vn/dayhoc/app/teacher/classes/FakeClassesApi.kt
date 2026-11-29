@@ -40,4 +40,21 @@ open class FakeClassesApi : ClassesApi {
     override suspend fun putRules(id: String, key: String, body: RulesRequest) = hit("rules", body)
 
     override suspend fun archive(id: String, key: String) = hit("archive")
+
+    var roster = RosterDto(emptyList())
+
+    override suspend fun roster(id: String): RosterDto {
+        hit("roster")
+        return roster
+    }
+
+    override suspend fun createInvite(studentId: String, key: String, body: CreateInviteRequest): InviteCreatedDto {
+        hit("invite:$studentId", body)
+        return InviteCreatedDto("https://dayhoc.app/i#t=abc", "7K3QZ9XM")
+    }
+
+    override suspend fun resendInvite(inviteId: String, key: String): InviteCreatedDto {
+        hit("resend:$inviteId")
+        return InviteCreatedDto("https://dayhoc.app/i#t=def", "8M4RZ2XN")
+    }
 }

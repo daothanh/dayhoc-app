@@ -49,6 +49,9 @@ import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
+import vn.dayhoc.app.teacher.classes.ClassDetailScreen
+import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
+import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
@@ -75,6 +78,10 @@ data object TeacherRoute
 
 @Serializable
 data object NotificationsRoute
+
+/** [T06] Chi tiết lớp. */
+@Serializable
+data class ClassDetailRoute(val classId: String)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
 @Serializable
@@ -218,6 +225,7 @@ fun AppRoot(container: AppContainer) {
                 onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                 classNotice = container.classNotice,
                 onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+                onOpenClass = { id -> nav.navigate(ClassDetailRoute(id)) { launchSingleTop = true } },
                 onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                 onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                 onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
@@ -251,8 +259,19 @@ fun AppRoot(container: AppContainer) {
             val vm = viewModel { ClassFormViewModel(container.classesApi, id) }
             ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
                 container.classNotice.value = done
-                nav.popBackStack()
+                // Lưu trữ từ form mở qua T06: về thẳng danh sách lớp, T06 của lớp đã lưu trữ không còn sửa được.
+                if (done == ClassFormDone.Archived) nav.popBackStack(TeacherRoute, inclusive = false) else nav.popBackStack()
             })
+        }
+        composable<ClassDetailRoute> { entry ->
+            val id = entry.toRoute<ClassDetailRoute>().classId
+            val vm = viewModel { ClassDetailViewModel(container.classesApi, id) }
+            ClassDetailScreen(
+                vm,
+                notice = container.classNotice,
+                onBack = { nav.popBackStack() },
+                onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+            )
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
