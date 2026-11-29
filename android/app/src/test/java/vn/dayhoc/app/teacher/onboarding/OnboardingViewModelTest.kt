@@ -108,8 +108,8 @@ class OnboardingViewModelTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.updateStudent(name = "Nguyễn Văn Nam")
-        vm.addStudent("Phụ huynh của Nguyễn Văn Nam")
+        vm.adder.update(name = "Nguyễn Văn Nam")
+        vm.adder.add("Phụ huynh của Nguyễn Văn Nam")
         advanceUntilIdle()
 
         assertEquals(R.string.students_error_limit, vm.state.value.snack?.res)
@@ -154,8 +154,8 @@ class OnboardingViewModelTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.updateStudent(name = "Nguyễn Văn Nam", phone = "+84 912 345 678")
-        vm.addStudent("Phụ huynh của Nguyễn Văn Nam")
+        vm.adder.update(name = "Nguyễn Văn Nam", phone = "+84 912 345 678")
+        vm.adder.add("Phụ huynh của Nguyễn Văn Nam")
         advanceUntilIdle()
 
         val body = api.studentCalls.single()
@@ -188,14 +188,14 @@ class OnboardingViewModelTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.updateStudent(name = "Nguyễn Văn Nam")
-        vm.addStudent("Phụ huynh của Nguyễn Văn Nam")
+        vm.adder.update(name = "Nguyễn Văn Nam")
+        vm.adder.add("Phụ huynh của Nguyễn Văn Nam")
         advanceUntilIdle()
 
         assertEquals(listOf(StudentCandidate("s9", "Nguyễn Văn Nam")), vm.state.value.students.duplicates)
         assertFalse(vm.state.value.students.busy)
 
-        vm.pickExisting(StudentCandidate("s9", "Nguyễn Văn Nam"))
+        vm.adder.pickExisting(StudentCandidate("s9", "Nguyễn Văn Nam"))
         advanceUntilIdle()
 
         assertEquals(listOf("c1" to "s9"), api.enrollCalls)
@@ -280,7 +280,7 @@ private fun onboarding(current: String?) = OnboardingDto(
     currentStep = current,
 )
 
-private class FakeOnboardingApi : OnboardingApi {
+internal class FakeOnboardingApi : OnboardingApi {
     var onboarding = onboarding("create_class")
     val classes = mutableListOf<ClassDto>()
     var failCreate = 0

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,10 +85,12 @@ fun ClassDetailScreen(
     notice: MutableStateFlow<ClassFormDone?>,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onAddStudent: () -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var addSheet by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val comingSoonText = stringResource(R.string.coming_soon)
@@ -141,7 +144,7 @@ fun ClassDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (d != null && tab == 0) {
-                DhBottomActionBar { DhPrimaryButton("+ " + stringResource(R.string.class_detail_add_student), onComingSoon) }
+                DhBottomActionBar { DhPrimaryButton("+ " + stringResource(R.string.class_detail_add_student), { addSheet = true }) }
             }
         },
     ) { padding ->
@@ -160,7 +163,7 @@ fun ClassDetailScreen(
                         item { SummaryCard(d, s.rows.size) }
                         stickyHeader { Tabs(tab) { tab = it } }
                         if (tab == 0) {
-                            studentsTab(s, viewModel, onComingSoon)
+                            studentsTab(s, viewModel, onComingSoon) { addSheet = true }
                         } else {
                             item {
                                 Text(
@@ -175,6 +178,19 @@ fun ClassDetailScreen(
                 }
             }
         }
+    }
+    if (addSheet) {
+        AddStudentSheet(
+            onManual = {
+                addSheet = false
+                onAddStudent()
+            },
+            onComingSoon = {
+                addSheet = false
+                onComingSoon()
+            },
+            onDismiss = { addSheet = false },
+        )
     }
 }
 
@@ -252,14 +268,14 @@ private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onComingSoon: () -> Unit) {
+private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onComingSoon: () -> Unit, onAdd: () -> Unit) {
     if (s.rows.isEmpty()) {
         item {
             DhEmptyState(
                 title = stringResource(R.string.class_detail_empty_title),
                 description = stringResource(R.string.class_detail_empty_body),
-                actionText = null,
-                onAction = {},
+                actionText = "+ " + stringResource(R.string.class_detail_add_student),
+                onAction = onAdd,
                 illustration = DhIllustrationType.Notebook,
             )
         }

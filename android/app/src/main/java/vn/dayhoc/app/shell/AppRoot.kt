@@ -49,6 +49,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
+import vn.dayhoc.app.teacher.classes.AddStudentScreen
+import vn.dayhoc.app.teacher.classes.AddStudentViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailScreen
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -83,6 +85,9 @@ data object NotificationsRoute
 /** [T06] Chi tiết lớp. */
 @Serializable
 data class ClassDetailRoute(val classId: String)
+
+@Serializable
+data class AddStudentRoute(val classId: String)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
 @Serializable
@@ -273,7 +278,13 @@ fun AppRoot(container: AppContainer) {
                 notice = container.classNotice,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+                onAddStudent = { nav.navigate(AddStudentRoute(id)) { launchSingleTop = true } },
             )
+        }
+        composable<AddStudentRoute> { entry ->
+            val id = entry.toRoute<AddStudentRoute>().classId
+            val vm = viewModel { AddStudentViewModel(container.onboardingApi, id) }
+            AddStudentScreen(vm, onDone = { nav.popBackStack() })
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)

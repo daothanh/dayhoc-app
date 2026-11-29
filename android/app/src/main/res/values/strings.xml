@@ -432,6 +432,12 @@
     <string name="class_detail_invite">Mời</string>
     <string name="class_detail_resend">Gửi lại</string>
     <string name="class_detail_add_student">Thêm học sinh</string>
+    <string name="add_student_manual">Nhập thủ công</string>
+    <string name="add_student_contacts">Chọn từ danh bạ</string>
+    <string name="add_student_excel">Nhập từ Excel theo mẫu</string>
+    <string name="add_student_excel_hint">Tối đa 1.000 dòng</string>
+    <string name="add_student_done">Xong</string>
+    <string name="add_student_done_count">Xong (%1$d học sinh)</string>
     <string name="class_detail_empty_title">Lớp chưa có học sinh</string>
     <string name="class_detail_empty_body">Thêm học sinh để bắt đầu điểm danh.</string>
     <string name="class_detail_no_result">Không tìm thấy học sinh "%1$s"</string>
