@@ -57,4 +57,33 @@ open class FakeClassesApi : ClassesApi {
         hit("resend:$inviteId")
         return InviteCreatedDto("https://dayhoc.app/i#t=def", "8M4RZ2XN")
     }
+
+    /** Trả lời của `importStudents`; mặc định mọi dòng có tên là `new`, dòng thiếu tên là `invalid`. */
+    var importResult: (StudentImportRequest) -> StudentImportResultDto = { req ->
+        val rows = req.rows.map {
+            if (it.fullName.isBlank()) {
+                ImportRowResult(it.row, "invalid", listOf(ImportRowError("fullName", "REQUIRED", "Thiếu họ tên")))
+            } else {
+                ImportRowResult(it.row, "new")
+            }
+        }
+        val valid = rows.count { it.status != "invalid" }
+        StudentImportResultDto(
+            committed = req.commit,
+            total = rows.size,
+            valid = valid,
+            invalid = rows.size - valid,
+            rows = rows,
+            plan = ImportPlanDto(null, 0, valid, false),
+            created = if (req.commit) valid else 0,
+            enrolled = if (req.commit) valid else 0,
+        )
+    }
+    val importKeys = mutableListOf<String>()
+
+    override suspend fun importStudents(classId: String, key: String, body: StudentImportRequest): StudentImportResultDto {
+        importKeys += key
+        hit(if (body.commit) "import:commit" else "import:preview", body)
+        return importResult(body)
+    }
 }

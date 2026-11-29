@@ -48,6 +48,17 @@ interface ClassesApi {
     @POST("invites/{id}/resend")
     suspend fun resendInvite(@Path("id") inviteId: String, @Header("Idempotency-Key") key: String): InviteCreatedDto
 
+    /**
+     * [T07c] Nhập học sinh từ file (US-1.5): app đọc file, gửi các dòng. `commit = false` chỉ kiểm tra và trả bản xem
+     * trước (không ghi gì); `commit = true` tạo + ghi danh trong một giao dịch (còn dòng lỗi → 422, vượt gói → 402).
+     */
+    @POST("classes/{id}/student-imports")
+    suspend fun importStudents(
+        @Path("id") classId: String,
+        @Header("Idempotency-Key") key: String,
+        @Body body: StudentImportRequest,
+    ): StudentImportResultDto
+
     companion object {
         // shortcut: chỉ tải trang đầu 100 lớp (tối đa của API); thêm phân trang khi có giáo viên vượt mức này.
         const val PAGE_SIZE = 100
@@ -129,3 +140,28 @@ data class CreateInviteRequest(val guardianId: String)
 
 @Serializable
 data class InviteCreatedDto(val url: String, val shortCode: String)
+
+@Serializable
+data class StudentImportRequest(val commit: Boolean, val rows: List<ImportRow>)
+
+@Serializable
+data class StudentImportResultDto(
+    val committed: Boolean,
+    val total: Int,
+    val valid: Int,
+    val invalid: Int,
+    val rows: List<ImportRowResult>,
+    val plan: ImportPlanDto,
+    val created: Int = 0,
+    val enrolled: Int = 0,
+)
+
+/** [status]: `new` · `existing` (dùng lại hồ sơ có sẵn) · `already_enrolled` (bỏ qua) · `invalid`. */
+@Serializable
+data class ImportRowResult(val row: Int, val status: String, val errors: List<ImportRowError> = emptyList(), val studentId: String? = null)
+
+@Serializable
+data class ImportRowError(val field: String, val code: String, val message: String)
+
+@Serializable
+data class ImportPlanDto(val limit: Int? = null, val current: Int, val adding: Int, val exceeds: Boolean)

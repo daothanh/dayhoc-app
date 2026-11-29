@@ -1,0 +1,110 @@
+package vn.dayhoc.app.teacher.classes
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
+import vn.dayhoc.app.teacher.onboarding.Snack
+
+data class StudentImportUiState(
+    val fileName: String? = null,
+    val rows: List<ImportRow> = emptyList(),
+    val preview: StudentImportResultDto? = null,
+    /** Đang chờ bản xem trước. */
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    /** Lỗi đọc file (chưa có bản xem trước). */
+    val fileError: ImportFileResult.Reason? = null,
+    /** Lỗi mạng khi xem trước: hiện "Thử lại". */
+    val previewFailed: Boolean = false,
+    /** Đã nhập xong: số học sinh vào lớp. */
+    val done: Int? = null,
+    val snack: Snack? = null,
+) {
+    private fun status(s: String) = preview?.rows.orEmpty().filter { it.status == s }
+    val invalid get() = status("invalid")
+    val enrolled get() = status("already_enrolled")
+    val valid get() = preview?.rows.orEmpty().filter { it.status == "new" || it.status == "existing" }
+    fun row(n: Int) = rows.firstOrNull { it.row == n }
+}
+
+/**
+ * [T07c] Nhập học sinh từ Excel/CSV (US-1.5): đọc file trên máy → server kiểm tra, trả bản xem trước (không ghi gì)
+ * → giáo viên sửa dòng lỗi hoặc "Nhập n học sinh" (chỉ gửi dòng hợp lệ; dòng đã trong lớp bỏ qua).
+ */
+class StudentImportViewModel(private val api: ClassesApi, private val classId: String) : ViewModel() {
+    private val _state = MutableStateFlow(StudentImportUiState())
+    val state: StateFlow<StudentImportUiState> = _state.asStateFlow()
+
+    private val keys = IdempotencyKeys()
+
+    fun snackShown() = _state.update { it.copy(snack = null) }
+
+    fun notify(snack: Snack) = _state.update { it.copy(snack = snack) }
+
+    fun load(bytes: ByteArray, fileName: String) {
+        when (val r = readImportFile(bytes, fileName)) {
+            is ImportFileResult.Failed -> _state.update { StudentImportUiState(fileName = fileName, fileError = r.reason) }
+            is ImportFileResult.Ok -> {
+                _state.update { StudentImportUiState(fileName = fileName, rows = r.rows) }
+                preview()
+            }
+        }
+    }
+
+    /** Sửa một dòng lỗi rồi kiểm tra lại cả danh sách. */
+    fun edit(updated: ImportRow) {
+        _state.update { s -> s.copy(rows = s.rows.map { if (it.row == updated.row) updated else it }) }
+        preview()
+    }
+
+    /** Xem trước không ghi gì: mỗi lần một khóa mới. */
+    fun preview() {
+        val rows = _state.value.rows
+        if (rows.isEmpty()) return
+        _state.update { it.copy(loading = true, previewFailed = false) }
+        viewModelScope.launch {
+            try {
+                val result = apiCall { api.importStudents(classId, UUID.randomUUID().toString(), StudentImportRequest(false, rows)) }
+                _state.update { it.copy(loading = false, preview = result) }
+            } catch (e: ApiError) {
+                _state.update { it.copy(loading = false, previewFailed = true, snack = Snack(errorRes(e))) }
+            }
+        }
+    }
+
+    /** "Nhập n học sinh": gửi các dòng hợp lệ; thử lại cùng nội dung dùng lại khóa (không nhập hai lần). */
+    fun commit() {
+        val s = _state.value
+        val keep = s.valid.map { it.row }.toSet()
+        val body = StudentImportRequest(true, s.rows.filter { it.row in keep })
+        if (s.saving || s.loading || body.rows.isEmpty() || s.preview?.plan?.exceeds == true) return
+        _state.update { it.copy(saving = true) }
+        viewModelScope.launch {
+            try {
+                val result = keys.run("import", classId to body) { apiCall { api.importStudents(classId, it, body) } }
+                _state.update { it.copy(saving = false, done = result.enrolled) }
+            } catch (e: ApiError) {
+                _state.update { it.copy(saving = false, snack = Snack(errorRes(e))) }
+                // Dữ liệu trên server đổi sau bản xem trước (vd em khác vừa vào lớp, gói hết chỗ): xem lại.
+                if (e is ApiError.Http && e.httpStatus in setOf(402, 422)) preview()
+            }
+        }
+    }
+
+    private fun errorRes(e: ApiError) = when {
+        e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
+        e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> R.string.students_error_limit
+        e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> R.string.import_error_archived
+        e is ApiError.Http && e.httpStatus == 422 -> R.string.import_error_changed
+        else -> R.string.onboarding_error_generic
+    }
+}

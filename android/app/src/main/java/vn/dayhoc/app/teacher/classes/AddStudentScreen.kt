@@ -54,7 +54,7 @@ import vn.dayhoc.app.teacher.onboarding.StudentEntryFields
 /** [T06a] Sheet Thêm học sinh: Nhập thủ công · Chọn từ danh bạ · Nhập từ Excel theo mẫu. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddStudentSheet(onManual: () -> Unit, onContacts: () -> Unit, onComingSoon: () -> Unit, onDismiss: () -> Unit) {
+fun AddStudentSheet(onManual: () -> Unit, onContacts: () -> Unit, onExcel: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
@@ -63,11 +63,10 @@ fun AddStudentSheet(onManual: () -> Unit, onContacts: () -> Unit, onComingSoon: 
             Text(stringResource(R.string.class_detail_add_student), style = TeachHubText.h2)
             DhListRow(stringResource(R.string.add_student_manual), onClick = onManual, trailing = { DhChevron() })
             DhListRow(stringResource(R.string.add_student_contacts), onClick = onContacts, trailing = { DhChevron() })
-            // shortcut: nhập Excel chưa làm (cần API nhập hàng loạt); báo "sắp có".
             DhListRow(
                 stringResource(R.string.add_student_excel),
                 subtitle = stringResource(R.string.add_student_excel_hint),
-                onClick = onComingSoon,
+                onClick = onExcel,
                 trailing = { DhChevron() },
             )
         }

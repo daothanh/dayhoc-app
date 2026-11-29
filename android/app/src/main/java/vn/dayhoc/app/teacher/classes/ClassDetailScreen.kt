@@ -85,6 +85,7 @@ fun ClassDetailScreen(
     onEdit: () -> Unit,
     /** `true` = mở bộ chọn liên hệ ngay khi vào. */
     onAddStudent: (fromContacts: Boolean) -> Unit,
+    onImport: () -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -190,9 +191,9 @@ fun ClassDetailScreen(
                 addSheet = false
                 onAddStudent(true)
             },
-            onComingSoon = {
+            onExcel = {
                 addSheet = false
-                onComingSoon()
+                onImport()
             },
             onDismiss = { addSheet = false },
         )
