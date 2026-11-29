@@ -451,6 +451,11 @@
     <string name="class_detail_no_guardian">Học sinh chưa có phụ huynh. Thêm phụ huynh trong hồ sơ học sinh để gửi lời mời.</string>
     <string name="class_detail_invite_created">Đã tạo link mời mới (hạn 7 ngày)</string>
     <string name="class_detail_invite_stale">Phụ huynh đã kích hoạt, không cần mời nữa.</string>
+    <string name="invite_share_copy">Sao chép</string>
+    <string name="invite_share_more">Khác</string>
+    <string name="invite_share_copied">Đã sao chép link mời</string>
+    <string name="invite_share_not_installed">Máy chưa cài %1$s. Chọn \"Sao chép\" hoặc \"Khác\" để gửi.</string>
+    <string name="invite_share_caption">Link hết hạn sau 7 ngày. Mỗi link chỉ dành cho phụ huynh của %1$s.</string>
     <string name="class_detail_share_title">Gửi link mời phụ huynh %1$s</string>
     <string name="class_detail_share_text">Mời anh/chị theo dõi việc học của %1$s trên DayHoc: %2$s
 Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày).</string>

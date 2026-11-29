@@ -1,6 +1,5 @@
 package vn.dayhoc.app.teacher.classes
 
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -43,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -92,7 +90,6 @@ fun ClassDetailScreen(
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var addSheet by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val comingSoonText = stringResource(R.string.coming_soon)
     val onComingSoon: () -> Unit = {
@@ -120,15 +117,6 @@ fun ClassDetailScreen(
             snackbar.showSnackbar(snackText)
             viewModel.snackShown()
         }
-    }
-    val share = s.share
-    val shareTitle = share?.let { stringResource(R.string.class_detail_share_title, it.studentName) }
-    val shareText = share?.let { stringResource(R.string.class_detail_share_text, it.studentName, it.url, it.shortCode) }
-    LaunchedEffect(share) {
-        if (share == null) return@LaunchedEffect
-        viewModel.shareShown()
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
-        context.startActivity(Intent.createChooser(send, shareTitle))
     }
 
     val d = s.detail
@@ -179,6 +167,18 @@ fun ClassDetailScreen(
                 }
             }
         }
+    }
+    s.share?.let { invite ->
+        InviteShareSheet(
+            invite,
+            onMessage = { m ->
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(m)
+                }
+            },
+            onDismiss = viewModel::shareShown,
+        )
     }
     if (addSheet) {
         AddStudentSheet(
