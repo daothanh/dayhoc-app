@@ -441,4 +441,36 @@
     <string name="class_detail_share_title">Gửi link mời phụ huynh %1$s</string>
     <string name="class_detail_share_text">Mời anh/chị theo dõi việc học của %1$s trên DayHoc: %2$s
 Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày).</string>
+    <!-- [T05] Lịch -->
+    <string name="schedule_prev_week">Tuần trước</string>
+    <string name="schedule_next_week">Tuần sau</string>
+    <string name="schedule_empty_title">Không có buổi học</string>
+    <string name="schedule_empty_body">Ngày này trống. Chọn ngày khác để xem lịch.</string>
+    <string name="schedule_conflict">Trùng giờ %1$s</string>
+    <string name="schedule_not_charged">không tính học phí</string>
+    <string name="schedule_reschedule_title">Dời buổi %1$s</string>
+    <string name="schedule_makeup_title">Tạo buổi bù %1$s</string>
+    <string name="schedule_original">Buổi gốc: %1$s</string>
+    <string name="schedule_new_date">Ngày mới</string>
+    <string name="schedule_new_date_hint">Chọn ngày</string>
+    <string name="schedule_start">Giờ bắt đầu</string>
+    <string name="schedule_start_value">%1$s · %2$d phút</string>
+    <string name="schedule_past">Giờ mới phải sau thời điểm hiện tại.</string>
+    <string name="schedule_preview">Xem trước tin gửi phụ huynh</string>
+    <string name="schedule_preview_reschedule">Buổi %1$s ngày %2$s được dời sang %3$s, %4$s.</string>
+    <string name="schedule_preview_makeup">Buổi bù %1$s: %2$s, %3$s.</string>
+    <string name="schedule_confirm_reschedule">Xác nhận dời</string>
+    <string name="schedule_confirm_makeup">Tạo buổi bù</string>
+    <string name="schedule_cancel_title">Hủy buổi %1$s?</string>
+    <string name="schedule_cancel_body">Phụ huynh và học sinh sẽ được báo ngay. Buổi bị hủy không tính học phí.</string>
+    <string name="schedule_cancel_no">Không</string>
+    <string name="schedule_cancel_yes">Hủy buổi</string>
+    <string name="schedule_done_rescheduled">Đã dời buổi · đã báo phụ huynh</string>
+    <string name="schedule_done_madeup">Đã tạo buổi bù · đã báo phụ huynh</string>
+    <string name="schedule_done_cancelled">Đã hủy buổi · đã báo phụ huynh</string>
+    <string name="schedule_error_has_attendance">Buổi đã có điểm danh. Sửa điểm danh trước rồi mới đổi lịch.</string>
+    <string name="schedule_error_stale">Buổi đã thay đổi. Kéo xuống để tải lại lịch.</string>
+    <string name="schedule_error_cancelled">Buổi đã bị hủy.</string>
+    <string name="schedule_error_past">Giờ mới phải ở tương lai.</string>
+    <string name="schedule_error_generic">Chưa đổi được lịch. Thử lại sau.</string>
 </resources>

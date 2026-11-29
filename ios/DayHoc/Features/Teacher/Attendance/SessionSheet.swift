@@ -1,15 +1,17 @@
 import SwiftUI
 
 /// [T05a] Bottom sheet Chi tiết buổi (Figma A02). `loadRepeat` trả "T2-T4-T6" từ quy tắc lặp của lớp
-/// (`GET /classes/{id}`); không có thì dòng ngày bỏ phần "lặp". Dời / Tạo buổi bù / Hủy buổi là T05b, T05c:
-/// `onComingSoon`.
+/// (`GET /classes/{id}`); không có thì dòng ngày bỏ phần "lặp". Dời / Tạo buổi bù / Hủy buổi (T05b, T05c)
+/// chỉ hiện khi buổi cho phép (`changeActions`).
 struct SessionSheet: View {
     let session: TodaySession
     let timeZone: TimeZone
     let loadRepeat: @Sendable (String) async -> String?
     let onAttend: () -> Void
     let onDismiss: () -> Void
-    let onComingSoon: () -> Void
+    let onReschedule: () -> Void
+    let onMakeup: () -> Void
+    let onCancel: () -> Void
 
     @State private var repeatText: String?
     @Environment(\.dhColors) private var colors
@@ -33,9 +35,10 @@ struct SessionSheet: View {
             case .edit: DhPrimaryButton(title: "session.sheet.edit", action: onAttend)
             case .none: EmptyView()
             }
-            chevron("session.sheet.reschedule", String(localized: "session.sheet.rescheduleHint"))
-            chevron("session.sheet.makeup", nil)
-            chevron("session.sheet.cancel", String(localized: "session.sheet.cancelHint"))
+            let can = changeActions(session)
+            if can.reschedule { chevron("session.sheet.reschedule", String(localized: "session.sheet.rescheduleHint"), onReschedule) }
+            if can.makeup { chevron("session.sheet.makeup", nil, onMakeup) }
+            if can.cancel { chevron("session.sheet.cancel", String(localized: "session.sheet.cancelHint"), onCancel) }
             Text("session.sheet.note").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
         }
         .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
@@ -45,8 +48,8 @@ struct SessionSheet: View {
         .task(id: session.classId) { repeatText = await loadRepeat(session.classId) }
     }
 
-    private func chevron(_ title: LocalizedStringKey, _ subtitle: String?) -> some View {
-        DhListRow(title: title, subtitle: subtitle, onTap: onComingSoon) {
+    private func chevron(_ title: LocalizedStringKey, _ subtitle: String?, _ action: @escaping () -> Void) -> some View {
+        DhListRow(title: title, subtitle: subtitle, onTap: action) {
             DhChevron()
         }
     }
