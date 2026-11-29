@@ -38,6 +38,7 @@ import vn.dayhoc.app.teacher.attendance.OutboxState
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayApi
@@ -91,6 +92,7 @@ class AppContainer(context: Context) {
     val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
 
     val classesApi: ClassesApi = network.retrofit.create(ClassesApi::class.java)
+    val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)

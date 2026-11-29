@@ -204,7 +204,7 @@ private fun FormField(
  * Tự vẽ thay cho OutlinedTextField: ô nửa hàng trên máy 360dp chỉ còn ~158dp, icon đầu 48dp của M3 làm cắt "29/11/2026".
  */
 @Composable
-private fun SelectInput(value: String, placeholder: String?, isError: Boolean, onClick: () -> Unit, leadingIcon: Int? = null) {
+internal fun SelectInput(value: String, placeholder: String?, isError: Boolean, onClick: () -> Unit, leadingIcon: Int? = null) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Dimens.fieldRadius)
     Surface(

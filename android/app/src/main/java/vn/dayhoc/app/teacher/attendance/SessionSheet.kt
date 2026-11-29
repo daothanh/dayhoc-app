@@ -23,13 +23,14 @@ import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.teacher.schedule.changeActions
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.formatSheetDay
 import vn.dayhoc.app.teacher.today.formatTimeRange
 
 /**
  * [T05a] Bottom sheet Chi tiết buổi (Figma A02). [loadRepeat] trả "T2-T4-T6" từ quy tắc lặp của lớp (`GET /classes/{id}`);
- * không có thì dòng ngày bỏ phần "lặp". Dời / Tạo buổi bù / Hủy buổi là T05b, T05c: [onComingSoon].
+ * không có thì dòng ngày bỏ phần "lặp". Dời / Tạo buổi bù / Hủy buổi (T05b, T05c) chỉ hiện khi buổi cho phép ([changeActions]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +40,9 @@ fun SessionSheet(
     loadRepeat: suspend (classId: String) -> String?,
     onAttend: () -> Unit,
     onDismiss: () -> Unit,
-    onComingSoon: () -> Unit,
+    onReschedule: () -> Unit,
+    onMakeup: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val repeat by produceState<String?>(null, session.classId) { value = loadRepeat(session.classId) }
@@ -67,9 +70,10 @@ fun SessionSheet(
                 SheetAction.Edit -> DhPrimaryButton(stringResource(R.string.session_sheet_edit_attendance), onAttend)
                 SheetAction.None -> Unit
             }
-            Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onComingSoon)
-            Chevron(stringResource(R.string.session_sheet_makeup), null, onComingSoon)
-            Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onComingSoon)
+            val can = changeActions(session)
+            if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule)
+            if (can.makeup) Chevron(stringResource(R.string.session_sheet_makeup), null, onMakeup)
+            if (can.cancel) Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onCancel)
             Text(stringResource(R.string.session_sheet_note), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
     }

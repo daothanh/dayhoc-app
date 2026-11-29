@@ -48,13 +48,18 @@ import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
+import vn.dayhoc.app.teacher.schedule.CancelSessionDialog
+import vn.dayhoc.app.teacher.schedule.ScheduleContent
+import vn.dayhoc.app.teacher.schedule.ScheduleNotice
+import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.schedule.SessionChangeScreen
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
- * Nội dung các tab làm ở NA-06, NA-08; tab Thêm có Đăng xuất.
+ * Hôm nay, Lịch, Lớp đã có nội dung; Học phí chờ làm; tab Thêm có Đăng xuất.
  * Thiết lập lớp học là bắt buộc nên còn bước dở thì tự mở lại.
  */
 @Composable
@@ -64,6 +69,7 @@ fun TeacherSpace(
     onboardingApi: OnboardingApi,
     today: TodayViewModel,
     classes: ClassesViewModel,
+    schedule: ScheduleViewModel,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
@@ -113,9 +119,11 @@ fun TeacherSpace(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today.refresh() }
     LaunchedEffect(tab) {
         if (tab == 0) today.refresh()
+        if (tab == 1) schedule.refresh()
         if (tab == 2) classes.refresh()
     }
     val classesState by classes.state.collectAsStateWithLifecycle()
+    val scheduleState by schedule.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val comingSoon = stringResource(R.string.coming_soon)
     val showComingSoon: () -> Unit = {
@@ -125,8 +133,29 @@ fun TeacherSpace(
         }
     }
 
-    // Buổi đang mở ở sheet T05a.
+    // Buổi đang mở ở sheet T05a; buổi đang dời / tạo bù (T05b, `true` = buổi bù); buổi đang hỏi hủy (T05c).
     var sheet by remember { mutableStateOf<TodaySession?>(null) }
+    var changing by remember { mutableStateOf<Pair<TodaySession, Boolean>?>(null) }
+    var cancelling by remember { mutableStateOf<TodaySession?>(null) }
+    val scheduleNotice = scheduleState.notice
+    val scheduleText = scheduleNotice?.let { n ->
+        stringResource(
+            when (n) {
+                ScheduleNotice.Rescheduled -> R.string.schedule_done_rescheduled
+                ScheduleNotice.MadeUp -> R.string.schedule_done_madeup
+                ScheduleNotice.Cancelled -> R.string.schedule_done_cancelled
+                is ScheduleNotice.Failed -> scheduleErrorText(n.error)
+            },
+        )
+    }
+    LaunchedEffect(scheduleNotice) {
+        if (scheduleNotice == null) return@LaunchedEffect
+        if (scheduleNotice !is ScheduleNotice.Failed) today.refresh()
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(scheduleText.orEmpty())
+        schedule.noticeShown()
+    }
 
     // T04 đóng hoặc đồng bộ nền bỏ lô: báo một lần rồi xóa (như mã Apple ở màn đăng nhập).
     val notice by attendanceNotice.collectAsStateWithLifecycle()
@@ -164,7 +193,14 @@ fun TeacherSpace(
     // Đồng bộ nền xong một lô: tải lại Hôm nay để thẻ buổi đúng trạng thái server.
     // Có push khi app đang mở: tải lại để chấm đỏ của chuông đúng.
     LaunchedEffect(Unit) { push.bellRefresh.collect { today.refresh() } }
-    LaunchedEffect(Unit) { syncEvents.collect { if (it is SyncEvent.Synced) today.refresh() } }
+    LaunchedEffect(Unit) {
+        syncEvents.collect {
+            if (it is SyncEvent.Synced) {
+                today.refresh()
+                schedule.refresh()
+            }
+        }
+    }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)
     val classDone by classNotice.collectAsStateWithLifecycle()
@@ -218,6 +254,15 @@ fun TeacherSpace(
                 onOpenSchedule = { tab = 1 },
                 onContinueSetup = onOpenOnboarding,
             )
+        } else if (tab == 1) {
+            ScheduleContent(
+                scheduleState,
+                ZoneId.systemDefault(),
+                onSelect = schedule::select,
+                onShiftWeek = schedule::shiftWeek,
+                onRefresh = schedule::refresh,
+                onSession = { sheet = it },
+            )
         } else if (tab == 2) {
             ClassesContent(
                 classesState,
@@ -260,13 +305,49 @@ fun TeacherSpace(
                     onOpenAttendance(session.id, session.end.toString())
                 },
                 onDismiss = { sheet = null },
-                onComingSoon = {
+                onReschedule = {
                     sheet = null
-                    showComingSoon()
+                    changing = session to false
                 },
+                onMakeup = {
+                    sheet = null
+                    changing = session to true
+                },
+                onCancel = {
+                    sheet = null
+                    cancelling = session
+                },
+            )
+        }
+        changing?.let { (session, makeup) ->
+            SessionChangeScreen(
+                session,
+                makeup,
+                ZoneId.systemDefault(),
+                busy = scheduleState.busy,
+                onClose = { changing = null },
+                onConfirm = { startsAt -> schedule.reschedule(session, startsAt, makeup) { changing = null } },
+            )
+        }
+        cancelling?.let { session ->
+            CancelSessionDialog(
+                session,
+                ZoneId.systemDefault(),
+                busy = scheduleState.busy,
+                onDismiss = { cancelling = null },
+                onConfirm = { schedule.cancel(session) { cancelling = null } },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
         DhBottomNav(items, tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+private fun scheduleErrorText(e: ApiError): Int = when {
+    e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
+    e is ApiError.Http && e.code == "SESSION_HAS_ATTENDANCE" -> R.string.schedule_error_has_attendance
+    e is ApiError.Http && e.code == "SESSION_CANCELLED" -> R.string.schedule_error_cancelled
+    e is ApiError.Http && e.code == "CONFLICT_STALE" -> R.string.schedule_error_stale
+    e is ApiError.Http && e.code == "VALIDATION_FAILED" -> R.string.schedule_error_past
+    else -> R.string.schedule_error_generic
 }

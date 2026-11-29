@@ -57,6 +57,7 @@ import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.notifications.NotificationsScreen
 import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
+import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 
@@ -212,6 +213,7 @@ fun AppRoot(container: AppContainer) {
                 onboardingApi = container.onboardingApi,
                 today = viewModel { TodayViewModel(container.todayApi, outboxSessions = container.outboxSessions) },
                 classes = viewModel { ClassesViewModel(container.classesApi) },
+                schedule = viewModel { ScheduleViewModel(container.scheduleApi, outboxSessions = container.outboxSessions) },
                 attendanceNotice = container.attendanceNotice,
                 syncEvents = container.syncEngine.events,
                 loadRepeat = { classId ->
