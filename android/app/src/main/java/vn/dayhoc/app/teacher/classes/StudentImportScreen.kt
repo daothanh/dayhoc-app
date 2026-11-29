@@ -186,7 +186,8 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                                 if (r.status == "existing") {
                                     DhChip(stringResource(R.string.import_tag_existing), style = DhChipStyle.Outline)
                                 } else {
-                                    DhChip("✓ " + stringResource(R.string.import_tag_valid), style = DhChipStyle.Success)
+                                    // Kiểu Success tự vẽ dấu ✓.
+                                    DhChip(stringResource(R.string.import_tag_valid), style = DhChipStyle.Success)
                                 }
                             },
                         )
@@ -292,7 +293,7 @@ private fun EditRowDialog(row: ImportRow, onDismiss: () -> Unit, onSave: (Import
                 onSave(row.copy(fullName = name.trim(), dob = dob.trim().ifEmpty { null }, guardianPhone = phone.trim().ifEmpty { null }))
             })
         },
-        dismissButton = { DhTextButton(stringResource(R.string.students_duplicate_cancel), onDismiss) },
+        dismissButton = { DhTextButton(stringResource(R.string.import_edit_cancel), onDismiss) },
     )
 }
 

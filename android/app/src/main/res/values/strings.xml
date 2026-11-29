@@ -470,6 +470,7 @@
     <string name="import_done_body">Các em đã vào lớp. Mời phụ huynh từ danh sách học sinh.</string>
     <string name="import_edit_title">Sửa dòng %1$d</string>
     <string name="import_edit_save">Kiểm tra lại</string>
+    <string name="import_edit_cancel">Hủy</string>
     <string name="import_field_dob">Ngày sinh</string>
     <string name="import_error_archived">Lớp đã lưu trữ, không nhập thêm được.</string>
     <string name="import_error_changed">Danh sách vừa thay đổi, đã kiểm tra lại. Xem rồi nhập lại.</string>

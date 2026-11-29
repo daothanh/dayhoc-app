@@ -113,7 +113,7 @@ struct StudentImportView: View {
                             if r.status == "existing" {
                                 DhChip(text: String(localized: "import.tagExisting"), style: .outline)
                             } else {
-                                DhChip(text: "✓ " + String(localized: "import.tagValid"), style: .success)
+                                DhChip(text: String(localized: "import.tagValid"), style: .success)
                             }
                         }
                     }
