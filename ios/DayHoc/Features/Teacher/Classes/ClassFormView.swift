@@ -316,6 +316,7 @@ struct DateSelect: View {
     /// Ngày mở sẵn khi chưa chọn.
     let fallback: Date
     var onClear: (() -> Void)?
+    var placeholder: LocalizedStringKey = "classForm.dateHint"
     let onPick: (Date) -> Void
 
     @State private var open = false
@@ -327,7 +328,7 @@ struct DateSelect: View {
             draft = date ?? fallback
             open = true
         } label: {
-            SelectBox(value: date.map(dmyFormat.string), placeholder: "classForm.dateHint", invalid: invalid, icon: "calendar")
+            SelectBox(value: date.map(dmyFormat.string), placeholder: placeholder, invalid: invalid, icon: "calendar")
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $open) {

@@ -4522,13 +4522,13 @@
         }
       }
     },
-    "schedule.makeupTag": {
+    "schedule.newDateHint": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buổi bù"
+            "value": "Chọn ngày"
           }
         }
       }

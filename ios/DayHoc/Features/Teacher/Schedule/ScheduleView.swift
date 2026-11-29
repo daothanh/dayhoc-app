@@ -207,6 +207,7 @@ struct SessionChangeView: View {
                             date: date,
                             minDate: Calendar(identifier: .gregorian).startOfDay(for: .now),
                             fallback: max(session.start, .now),
+                            placeholder: "schedule.newDateHint",
                             onPick: { date = $0 }
                         )
                     }

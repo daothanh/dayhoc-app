@@ -448,7 +448,6 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="schedule_empty_body">Ngày này trống. Chọn ngày khác để xem lịch.</string>
     <string name="schedule_conflict">Trùng giờ %1$s</string>
     <string name="schedule_not_charged">không tính học phí</string>
-    <string name="schedule_makeup_tag">Buổi bù</string>
     <string name="schedule_reschedule_title">Dời buổi %1$s</string>
     <string name="schedule_makeup_title">Tạo buổi bù %1$s</string>
     <string name="schedule_original">Buổi gốc: %1$s</string>
