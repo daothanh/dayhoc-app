@@ -4741,6 +4741,39 @@
           }
         }
       }
+    },
+    "addStudent.saveAll %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu %lld học sinh"
+          }
+        }
+      }
+    },
+    "addStudent.drafts %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TỪ DANH BẠ (%lld)"
+          }
+        }
+      }
+    },
+    "addStudent.removeDraft %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

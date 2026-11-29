@@ -10,7 +10,8 @@ struct ClassDetailRoute: Identifiable, Hashable {
 struct ClassDetailHost: View {
     let onBack: () -> Void
     let onEdit: () -> Void
-    let onAddStudent: () -> Void
+    /// `true` = mở bộ chọn liên hệ ngay khi vào.
+    let onAddStudent: (Bool) -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
@@ -21,7 +22,7 @@ struct ClassDetailHost: View {
         classId: String,
         onBack: @escaping () -> Void,
         onEdit: @escaping () -> Void,
-        onAddStudent: @escaping () -> Void,
+        onAddStudent: @escaping (Bool) -> Void,
         onComingSoon: @escaping () -> Void,
         onMessage: @escaping (String) -> Void
     ) {
@@ -57,7 +58,8 @@ struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
     let onEdit: () -> Void
-    let onAddStudent: () -> Void
+    /// `true` = mở bộ chọn liên hệ ngay khi vào.
+    let onAddStudent: (Bool) -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
@@ -119,7 +121,8 @@ struct ClassDetailView: View {
             afterSheet = nil
         }) {
             AddStudentSheet(
-                onManual: { afterSheet = onAddStudent; addSheet = false },
+                onManual: { afterSheet = { onAddStudent(false) }; addSheet = false },
+                onContacts: { afterSheet = { onAddStudent(true) }; addSheet = false },
                 onComingSoon: { afterSheet = onComingSoon; addSheet = false }
             )
             .presentationDetents([.medium])

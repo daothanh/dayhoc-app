@@ -737,7 +737,7 @@ final class ContactPhonePicker: NSObject, CNContactPickerDelegate {
         MainActor.assumeIsolated { completion = nil }
     }
 
-    private static func topController() -> UIViewController? {
+    static func topController() -> UIViewController? {
         let window = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
@@ -745,5 +745,36 @@ final class ContactPhonePicker: NSObject, CNContactPickerDelegate {
         var top = window?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+/// Chọn nhiều liên hệ (US-1.4 AC2) bằng bộ chọn hệ thống: không cần quyền danh bạ, chỉ trả những người được chọn.
+/// Delegate riêng: có `didSelect contacts` thì bộ chọn chuyển sang chế độ chọn nhiều.
+@MainActor
+final class ContactsMultiPicker: NSObject, CNContactPickerDelegate {
+    static let shared = ContactsMultiPicker()
+    private var completion: (([(name: String, phone: String?)]) -> Void)?
+
+    func present(_ completion: @escaping ([(name: String, phone: String?)]) -> Void) {
+        self.completion = completion
+        let picker = CNContactPickerViewController()
+        picker.delegate = self
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        ContactPhonePicker.topController()?.present(picker, animated: true)
+    }
+
+    nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
+        let picked = contacts.map { c in
+            let name = CNContactFormatter.string(from: c, style: .fullName) ?? "\(c.familyName) \(c.givenName)"
+            return (name: name, phone: c.phoneNumbers.first?.value.stringValue)
+        }
+        MainActor.assumeIsolated {
+            completion?(picked)
+            completion = nil
+        }
+    }
+
+    nonisolated func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+        MainActor.assumeIsolated { completion = nil }
     }
 }

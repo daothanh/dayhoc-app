@@ -213,6 +213,34 @@ struct OnboardingModelTests {
         #expect(adder.idle)
     }
 
+    /// [T06a] Từ danh bạ: nháp chuẩn hóa số, bỏ trùng; lưu lần lượt, dừng ở em trùng tên rồi chạy tiếp được.
+    @Test func contactDraftsSaveInTurnAndPauseOnDuplicate() async throws {
+        let duplicate = OSAllocatedUnfairLock(initialState: true)
+        let server = FakeBackend(current: nil).server { request in
+            guard request.url?.path == "/v1/students", request.httpMethod == "POST",
+                  duplicate.withLock({ $0 }) else { return nil }
+            return .error(409, "STUDENT_POSSIBLE_DUPLICATE")
+        }
+        let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
+        adder.classId = { "c7" }
+        let model = AddStudentModel(adder: adder)
+        model.addDrafts([("Lê Chi", "+84 912 345 678"), ("Lê Chi", "0912345678"), ("  ", nil), ("Trần Bình", nil)])
+        #expect(model.drafts.map(\.name) == ["Lê Chi", "Trần Bình"])
+        #expect(model.drafts.first?.phone == "0912345678")
+
+        await model.saveAll { "Phụ huynh của \($0)" }
+        #expect(adder.name == "Lê Chi")
+        #expect(model.drafts.map(\.name) == ["Trần Bình"])
+        #expect(!model.savingAll)
+
+        duplicate.withLock { $0 = false }
+        adder.duplicates = nil
+        await model.saveAll { "Phụ huynh của \($0)" }
+        #expect(adder.added.count == 2)
+        #expect(server.requests(to: "classes/c7/enrollments").count == 2)
+        #expect(model.drafts.isEmpty)
+    }
+
     @Test func addedStudentIsEnrolledWithNormalizedPhone() async throws {
         let server = FakeBackend(current: "add_students", classes: Self.oneClass).server()
         let model = makeModel(server)

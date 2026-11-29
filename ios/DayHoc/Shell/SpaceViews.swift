@@ -313,7 +313,7 @@ struct TeacherSpaceView: View {
                         classId: route.classId,
                         onBack: { classDetail = nil },
                         onEdit: { classForm = ClassFormRoute(classId: route.classId) },
-                        onAddStudent: { addStudent = AddStudentRoute(classId: route.classId) },
+                        onAddStudent: { addStudent = AddStudentRoute(classId: route.classId, fromContacts: $0) },
                         onComingSoon: comingSoon,
                         onMessage: { app.toast = $0 }
                     )
@@ -321,7 +321,7 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $addStudent) { route in
                     AddStudentHost(
                         app: app,
-                        classId: route.classId,
+                        route: route,
                         onDone: {
                             addStudent = nil
                             // Sĩ số ở danh sách lớp đổi theo.
