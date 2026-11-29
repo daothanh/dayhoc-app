@@ -4851,6 +4851,347 @@
           }
         }
       }
+    },
+    "import.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập từ Excel"
+          }
+        }
+      }
+    },
+    "import.subtitle %@ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld dòng"
+          }
+        }
+      }
+    },
+    "import.pickTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập danh sách học sinh"
+          }
+        }
+      }
+    },
+    "import.pickBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File .xlsx hoặc .csv, tối đa 1.000 dòng. Dòng đầu là tiêu đề cột; chưa có file thì tải file mẫu."
+          }
+        }
+      }
+    },
+    "import.pickFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn file"
+          }
+        }
+      }
+    },
+    "import.template": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải file mẫu"
+          }
+        }
+      }
+    },
+    "import.fileErrorTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không dùng được file này"
+          }
+        }
+      }
+    },
+    "import.fileUnreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ nhận file .xlsx hoặc .csv (UTF-8), dưới 5 MB."
+          }
+        }
+      }
+    },
+    "import.fileEmpty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File chưa có học sinh nào (dòng đầu là tiêu đề)."
+          }
+        }
+      }
+    },
+    "import.fileTooMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File có hơn 1.000 dòng. Chia nhỏ rồi nhập từng phần."
+          }
+        }
+      }
+    },
+    "import.sectionReview %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CẦN XEM LẠI (%lld)"
+          }
+        }
+      }
+    },
+    "import.sectionEnrolled %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ĐÃ TRONG LỚP (%lld)"
+          }
+        }
+      }
+    },
+    "import.sectionValid %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HỢP LỆ (%lld)"
+          }
+        }
+      }
+    },
+    "import.rowTitle %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dòng %lld · %@"
+          }
+        }
+      }
+    },
+    "import.rowNoName": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(chưa có tên)"
+          }
+        }
+      }
+    },
+    "import.tagFix": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa"
+          }
+        }
+      }
+    },
+    "import.tagEnrolled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trong lớp"
+          }
+        }
+      }
+    },
+    "import.tagExisting": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã có hồ sơ"
+          }
+        }
+      }
+    },
+    "import.tagValid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hợp lệ"
+          }
+        }
+      }
+    },
+    "import.invalidNote %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dòng lỗi sẽ bỏ qua. Chạm dòng để sửa."
+          }
+        }
+      }
+    },
+    "import.enrolledNote %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld em đã trong lớp, bỏ qua."
+          }
+        }
+      }
+    },
+    "import.commit %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập %lld học sinh"
+          }
+        }
+      }
+    },
+    "import.planTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vượt hạn mức gói Miễn phí"
+          }
+        }
+      }
+    },
+    "import.planBody %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn chỗ cho %lld học sinh, file có %lld em mới. Nâng cấp gói hoặc bớt dòng rồi nhập lại."
+          }
+        }
+      }
+    },
+    "import.doneTitle %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập %lld học sinh"
+          }
+        }
+      }
+    },
+    "import.doneBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các em đã vào lớp. Mời phụ huynh từ danh sách học sinh."
+          }
+        }
+      }
+    },
+    "import.editTitle %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa dòng %lld"
+          }
+        }
+      }
+    },
+    "import.editSave": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra lại"
+          }
+        }
+      }
+    },
+    "import.fieldDob": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày sinh"
+          }
+        }
+      }
+    },
+    "import.errorArchived": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đã lưu trữ, không nhập thêm được."
+          }
+        }
+      }
+    },
+    "import.errorChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danh sách vừa thay đổi, đã kiểm tra lại. Xem rồi nhập lại."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

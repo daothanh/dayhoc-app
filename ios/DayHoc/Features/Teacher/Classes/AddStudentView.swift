@@ -67,15 +67,14 @@ final class AddStudentModel {
 struct AddStudentSheet: View {
     let onManual: () -> Void
     let onContacts: () -> Void
-    let onComingSoon: () -> Void
+    let onExcel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             Text("classDetail.addStudentTitle").dhText(TeachHubTokens.Typo.h2)
             DhListRow(title: "addStudent.manual", onTap: onManual) { DhChevron() }
             DhListRow(title: "addStudent.contacts", onTap: onContacts) { DhChevron() }
-            // shortcut: nhập Excel chưa làm (cần API nhập hàng loạt); báo "sắp có".
-            DhListRow(title: "addStudent.excel", subtitle: String(localized: "addStudent.excelHint"), onTap: onComingSoon) { DhChevron() }
+            DhListRow(title: "addStudent.excel", subtitle: String(localized: "addStudent.excelHint"), onTap: onExcel) { DhChevron() }
         }
         .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
         .padding(.top, TeachHubTokens.Dimens.spacingSection)

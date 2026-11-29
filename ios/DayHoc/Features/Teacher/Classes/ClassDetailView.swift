@@ -7,7 +7,7 @@ struct ClassDetailRoute: Identifiable, Hashable {
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
-/// Màn con (sửa lớp T06c, thêm học sinh T06a) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
+/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
 /// `item:` ngang hàng thì đóng màn con là SwiftUI bật luôn T06 về danh sách.
 struct ClassDetailHost: View {
     let app: AppModel
@@ -21,6 +21,7 @@ struct ClassDetailHost: View {
     @State private var model: ClassDetailModel
     @State private var editing: ClassFormRoute?
     @State private var adding: AddStudentRoute?
+    @State private var importing: StudentImportRoute?
 
     init(
         app: AppModel,
@@ -47,6 +48,7 @@ struct ClassDetailHost: View {
             onBack: onBack,
             onEdit: { editing = ClassFormRoute(classId: classId) },
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
+            onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onComingSoon: onComingSoon,
             onMessage: onMessage
         )
@@ -68,6 +70,17 @@ struct ClassDetailHost: View {
                 route: route,
                 onDone: {
                     adding = nil
+                    onStudentsChanged()
+                },
+                onMessage: onMessage
+            )
+        }
+        .navigationDestination(item: $importing) { route in
+            StudentImportHost(
+                app: app,
+                route: route,
+                onDone: {
+                    importing = nil
                     onStudentsChanged()
                 },
                 onMessage: onMessage
@@ -97,6 +110,7 @@ struct ClassDetailView: View {
     let onEdit: () -> Void
     /// `true` = mở bộ chọn liên hệ ngay khi vào.
     let onAddStudent: (Bool) -> Void
+    let onImportExcel: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
@@ -162,7 +176,7 @@ struct ClassDetailView: View {
             AddStudentSheet(
                 onManual: { afterSheet = { onAddStudent(false) }; addSheet = false },
                 onContacts: { afterSheet = { onAddStudent(true) }; addSheet = false },
-                onComingSoon: { afterSheet = onComingSoon; addSheet = false }
+                onExcel: { afterSheet = onImportExcel; addSheet = false }
             )
             .presentationDetents([.medium])
         }
