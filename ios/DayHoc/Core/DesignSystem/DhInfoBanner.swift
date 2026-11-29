@@ -1,21 +1,23 @@
 import SwiftUI
 
 /// Banner thông tin của DS (Figma B09): viền nét đứt màu mực, icon info, tiêu đề đậm, mô tả nhạt.
-/// Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi.
+/// Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi. `warning`: tông cảnh báo, icon tam giác (Figma I08).
 struct DhInfoBanner: View {
     let title: LocalizedStringKey
     let description: String
     /// Nút phụ nhỏ bên phải (Figma A01 F); `nil` thì không có.
     var actionTitle: LocalizedStringKey?
     var onAction: () -> Void = {}
+    var warning = false
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
+        let tone = warning ? colors.warning : colors.onSurface
         HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Image(systemName: "info.circle")
+            Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
                 .font(.system(size: 20))
-                .foregroundStyle(colors.onSurface)
+                .foregroundStyle(tone)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .dhText(TeachHubTokens.Typo.bodyBold)
@@ -30,9 +32,10 @@ struct DhInfoBanner: View {
             }
         }
         .padding(TeachHubTokens.Dimens.spacingContent)
+        .background(warning ? colors.warning.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius)
-                .strokeBorder(colors.onSurface, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .strokeBorder(tone, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
         )
     }
 }

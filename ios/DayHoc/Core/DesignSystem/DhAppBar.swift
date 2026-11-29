@@ -2,11 +2,13 @@ import SwiftUI
 
 /// App Bar `Root` (Figma Navigation/App Bar, A01): `leading` (chip vai trò), `title` H2 tuỳ chọn,
 /// `trailing` bên phải. Biến thể `Detail` (A03): `onBack` thêm nút quay lại 44 ở đầu, `subtitle` là dòng Caption
-/// dưới tiêu đề. Cao 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
+/// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
 struct DhAppBar<Leading: View, Trailing: View>: View {
     private let title: Text?
     private let subtitle: String?
     private let onBack: (() -> Void)?
+    private let backIcon: String
+    private let backLabel: LocalizedStringKey
     private let leading: Leading
     private let trailing: Trailing
 
@@ -14,12 +16,16 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
         title: LocalizedStringKey?,
         subtitle: String? = nil,
         onBack: (() -> Void)? = nil,
+        backIcon: String = "ic_arrow_back",
+        backLabel: LocalizedStringKey = "back",
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title.map { Text($0) }
         self.subtitle = subtitle
         self.onBack = onBack
+        self.backIcon = backIcon
+        self.backLabel = backLabel
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -29,12 +35,16 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
         verbatimTitle: String,
         subtitle: String? = nil,
         onBack: (() -> Void)? = nil,
+        backIcon: String = "ic_arrow_back",
+        backLabel: LocalizedStringKey = "back",
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder trailing: () -> Trailing
     ) {
         title = Text(verbatim: verbatimTitle)
         self.subtitle = subtitle
         self.onBack = onBack
+        self.backIcon = backIcon
+        self.backLabel = backLabel
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -43,7 +53,7 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-            if let onBack { DhBackButton(action: onBack) }
+            if let onBack { DhBackButton(icon: backIcon, label: backLabel, action: onBack) }
             leading.fixedSize()
             if let title {
                 VStack(alignment: .leading, spacing: 0) {

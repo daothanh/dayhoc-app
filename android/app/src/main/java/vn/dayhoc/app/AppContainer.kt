@@ -36,6 +36,7 @@ import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.OutboxState
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
@@ -90,6 +91,9 @@ class AppContainer(context: Context) {
     val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
 
     val classesApi: ClassesApi = network.retrofit.create(ClassesApi::class.java)
+
+    /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
+    val classNotice = MutableStateFlow<ClassFormDone?>(null)
 
     /** Push FCM: token, quyền thông báo, làm mới chuông, mở màn Thông báo khi chạm. */
     val push = PushManager(context.applicationContext, network.retrofit.create(PushApi::class.java), localStore::userId, sessionPrefs, appScope)

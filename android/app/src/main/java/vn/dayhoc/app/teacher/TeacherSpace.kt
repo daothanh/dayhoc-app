@@ -45,6 +45,7 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.SessionSheet
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
@@ -68,6 +69,9 @@ fun TeacherSpace(
     loadRepeat: suspend (classId: String) -> String?,
     onOpenAttendance: (sessionId: String, endsAt: String) -> Unit,
     onOpenNotifications: () -> Unit,
+    classNotice: MutableStateFlow<ClassFormDone?>,
+    /** `null` = tạo lớp mới. */
+    onOpenClassForm: (classId: String?) -> Unit,
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
@@ -162,6 +166,24 @@ fun TeacherSpace(
     LaunchedEffect(Unit) { syncEvents.collect { if (it is SyncEvent.Synced) today.refresh() } }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)
+    val classDone by classNotice.collectAsStateWithLifecycle()
+    val classDoneText = classDone?.let {
+        stringResource(
+            when (it) {
+                ClassFormDone.Created -> R.string.class_form_done_created
+                ClassFormDone.Saved -> R.string.class_form_done_saved
+                ClassFormDone.Archived -> R.string.class_form_done_archived
+            },
+        )
+    }
+    LaunchedEffect(classDone) {
+        if (classDone == null) return@LaunchedEffect
+        classes.refresh()
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(classDoneText.orEmpty())
+        classNotice.value = null
+    }
     LaunchedEffect(classesState.refreshError) {
         if (classesState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
@@ -196,7 +218,13 @@ fun TeacherSpace(
                 onContinueSetup = onOpenOnboarding,
             )
         } else if (tab == 2) {
-            ClassesContent(classesState, classes::refresh, onOpenClass = { showComingSoon() }, onCreate = showComingSoon)
+            ClassesContent(
+                classesState,
+                classes::refresh,
+                onOpenClass = onOpenClassForm,
+                onOpenArchived = { showComingSoon() },
+                onCreate = { onOpenClassForm(null) },
+            )
         } else Column(
             Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

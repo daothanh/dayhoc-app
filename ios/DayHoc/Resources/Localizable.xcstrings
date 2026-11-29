@@ -1,6 +1,776 @@
 {
   "sourceLanguage": "vi",
   "strings": {
+    "switch.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt"
+          }
+        }
+      }
+    },
+    "switch.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật"
+          }
+        }
+      }
+    },
+    "classArchive.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên. Bạn khôi phục được bất cứ lúc nào."
+          }
+        }
+      }
+    },
+    "classArchive.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ"
+          }
+        }
+      }
+    },
+    "classArchive.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để sau"
+          }
+        }
+      }
+    },
+    "classArchive.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ lớp %@?"
+          }
+        }
+      }
+    },
+    "classForm.absenceCaption": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định tính tiền mọi buổi đã diễn ra. Từng học sinh có thể đặt quy tắc riêng."
+          }
+        }
+      }
+    },
+    "classForm.absenceRules": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quy tắc buổi vắng"
+          }
+        }
+      }
+    },
+    "classForm.addRow": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm buổi"
+          }
+        }
+      }
+    },
+    "classForm.archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ lớp"
+          }
+        }
+      }
+    },
+    "classForm.archiveSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ẩn khỏi lịch, lịch sử vẫn còn trong báo cáo"
+          }
+        }
+      }
+    },
+    "classForm.capacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sĩ số tối đa"
+          }
+        }
+      }
+    },
+    "classForm.chargeExcused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính tiền vắng có phép"
+          }
+        }
+      }
+    },
+    "classForm.chargeExcusedSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh báo trước hoặc bạn đã đồng ý"
+          }
+        }
+      }
+    },
+    "classForm.chargeUnexcused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính tiền vắng không phép"
+          }
+        }
+      }
+    },
+    "classForm.chargeUnexcusedSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh nghỉ không báo"
+          }
+        }
+      }
+    },
+    "classForm.clash %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trùng giờ với %@"
+          }
+        }
+      }
+    },
+    "classForm.clashDetail %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ chồng lên %3$@. Bạn vẫn lưu được nếu dạy hai lớp cùng lúc."
+          }
+        }
+      }
+    },
+    "classForm.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng"
+          }
+        }
+      }
+    },
+    "classForm.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lớp"
+          }
+        }
+      }
+    },
+    "classForm.createTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lớp mới"
+          }
+        }
+      }
+    },
+    "classForm.dateHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa chọn"
+          }
+        }
+      }
+    },
+    "classForm.deductCancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trừ tiền buổi bạn hủy không dạy bù"
+          }
+        }
+      }
+    },
+    "classForm.deductCancelledSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áp dụng cho lớp thu theo tháng"
+          }
+        }
+      }
+    },
+    "classForm.doneArchived": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trữ lớp"
+          }
+        }
+      }
+    },
+    "classForm.doneCreated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tạo lớp"
+          }
+        }
+      }
+    },
+    "classForm.doneSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu thay đổi"
+          }
+        }
+      }
+    },
+    "classForm.editTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa lớp · %@"
+          }
+        }
+      }
+    },
+    "classForm.end": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày kết thúc"
+          }
+        }
+      }
+    },
+    "classForm.endCaption": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để trống ngày kết thúc: hệ thống tạo buổi cho 8 tuần tới và tự nối dài."
+          }
+        }
+      }
+    },
+    "classForm.errorAmount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập số tiền lớn hơn 0"
+          }
+        }
+      }
+    },
+    "classForm.errorArchived": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đã được lưu trữ, không sửa được nữa."
+          }
+        }
+      }
+    },
+    "classForm.errorCapacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sĩ số từ 1 đến 500"
+          }
+        }
+      }
+    },
+    "classForm.errorCourse": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trọn khóa cần ngày kết thúc và lịch học để tính tổng số buổi"
+          }
+        }
+      }
+    },
+    "classForm.errorEnd": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phải sau ngày bắt đầu"
+          }
+        }
+      }
+    },
+    "classForm.errorGrade": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng chọn khối"
+          }
+        }
+      }
+    },
+    "classForm.errorLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói hiện tại đã đủ số lớp. Nâng cấp để tạo thêm lớp."
+          }
+        }
+      }
+    },
+    "classForm.errorLocation": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp học tại chỗ cần có địa điểm"
+          }
+        }
+      }
+    },
+    "classForm.errorName": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng nhập tên lớp"
+          }
+        }
+      }
+    },
+    "classForm.errorRows": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn thứ cho mỗi buổi, các buổi không chồng giờ và kết thúc trước 24:00"
+          }
+        }
+      }
+    },
+    "classForm.errorStart": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng chọn ngày bắt đầu"
+          }
+        }
+      }
+    },
+    "classForm.errorSubject": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng chọn môn"
+          }
+        }
+      }
+    },
+    "classForm.feeCourseTotal": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng học phí khóa"
+          }
+        }
+      }
+    },
+    "classForm.feeEditBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã phát hành giữ nguyên mức cũ."
+          }
+        }
+      }
+    },
+    "classForm.feeEditTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi học phí áp dụng từ kỳ chưa chốt"
+          }
+        }
+      }
+    },
+    "classForm.feeHow": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cách thu học phí"
+          }
+        }
+      }
+    },
+    "classForm.feeMonthlyHelper": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mức cố định, không đổi theo số buổi trong tháng."
+          }
+        }
+      }
+    },
+    "classForm.feePerSession": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đơn giá mỗi buổi"
+          }
+        }
+      }
+    },
+    "classForm.feePerSessionHelper": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có thể đặt mức phí riêng cho từng học sinh. Để trống nếu chưa thu học phí."
+          }
+        }
+      }
+    },
+    "classForm.grade": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khối"
+          }
+        }
+      }
+    },
+    "classForm.installments": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số đợt thanh toán"
+          }
+        }
+      }
+    },
+    "classForm.installmentsEach %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mỗi đợt %@"
+          }
+        }
+      }
+    },
+    "classForm.installmentsValue %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld đợt"
+          }
+        }
+      }
+    },
+    "classForm.location": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Địa điểm"
+          }
+        }
+      }
+    },
+    "classForm.locationHelper": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện cho phụ huynh khi mời tham gia lớp"
+          }
+        }
+      }
+    },
+    "classForm.locationHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Địa chỉ lớp học"
+          }
+        }
+      }
+    },
+    "classForm.mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hình thức"
+          }
+        }
+      }
+    },
+    "classForm.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên lớp"
+          }
+        }
+      }
+    },
+    "classForm.nameHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VD: Toán 9A"
+          }
+        }
+      }
+    },
+    "classForm.onCancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bạn hủy buổi"
+          }
+        }
+      }
+    },
+    "classForm.previewEnd %@ %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ — %2$lld buổi đến hết %3$@."
+          }
+        }
+      }
+    },
+    "classForm.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu thay đổi"
+          }
+        }
+      }
+    },
+    "classForm.scheduleEditNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ các buổi sắp tới chưa điểm danh thay đổi."
+          }
+        }
+      }
+    },
+    "classForm.sectionDanger": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vùng cẩn thận"
+          }
+        }
+      }
+    },
+    "classForm.sectionFee": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí"
+          }
+        }
+      }
+    },
+    "classForm.sectionInfo": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin lớp"
+          }
+        }
+      }
+    },
+    "classForm.sectionSchedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học hằng tuần"
+          }
+        }
+      }
+    },
+    "classForm.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày bắt đầu"
+          }
+        }
+      }
+    },
+    "classForm.subject": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Môn"
+          }
+        }
+      }
+    },
+    "date.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ chọn"
+          }
+        }
+      }
+    },
     "classes.archived.caption": {
       "extractionState": "manual",
       "localizations": {

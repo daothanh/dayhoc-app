@@ -46,13 +46,12 @@ class ClassesRulesTest {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClassesViewModelTest {
-    private class FakeApi : ClassesApi {
-        var fail = false
-        val calls = mutableListOf<String>()
-        override suspend fun list(status: String, pageSize: Int): ClassPageDto {
-            calls += status
-            if (fail) throw ApiError.Network
-            return if (status == "active") ClassPageDto(listOf(cls("a1"), cls("a2")), 2) else ClassPageDto(listOf(cls("r1")), 1)
+    private class FakeApi : FakeClassesApi() {
+        var failAll = false
+
+        init {
+            fail = { if (failAll) ApiError.Network else null }
+            page = { s -> if (s == "active") ClassPageDto(listOf(cls("a1"), cls("a2")), 2) else ClassPageDto(listOf(cls("r1")), 1) }
         }
     }
 
@@ -71,23 +70,23 @@ class ClassesViewModelTest {
         assertEquals(listOf("r1"), s.archived.map { it.id })
         assertEquals(2 to 1, s.activeTotal to s.archivedTotal)
         assertFalse(s.loading)
-        assertEquals(setOf("active", "archived"), api.calls.toSet())
+        assertEquals(setOf("list:active", "list:archived"), api.calls.toSet())
     }
 
     @Test
     fun `lan dau loi thi failed, lam moi loi giu du lieu va bao mot lan`() = runTest {
-        val api = FakeApi().apply { fail = true }
+        val api = FakeApi().apply { failAll = true }
         val vm = ClassesViewModel(api)
         vm.refresh()
         advanceUntilIdle()
         assertTrue(vm.state.value.failed)
 
-        api.fail = false
+        api.failAll = false
         vm.refresh()
         advanceUntilIdle()
         assertFalse(vm.state.value.failed)
 
-        api.fail = true
+        api.failAll = true
         vm.refresh()
         advanceUntilIdle()
         assertEquals(2, vm.state.value.active.size)

@@ -1,0 +1,43 @@
+package vn.dayhoc.app.teacher.classes
+
+import kotlinx.serialization.json.JsonObject
+import vn.dayhoc.app.teacher.onboarding.RulesRequest
+
+/** Fake ghi lại lệnh gọi; [fail] ném lỗi cho lệnh có tên trùng (vd "create", "rules", "fee"). */
+open class FakeClassesApi : ClassesApi {
+    val calls = mutableListOf<String>()
+    val bodies = mutableListOf<Any>()
+    var fail: (String) -> Exception? = { null }
+    var detail: ClassDetailDto? = null
+    var page: (String) -> ClassPageDto = { ClassPageDto(emptyList(), 0) }
+
+    private fun hit(name: String, body: Any? = null) {
+        calls += name
+        body?.let { bodies += it }
+        fail(name)?.let { throw it }
+    }
+
+    override suspend fun list(status: String, pageSize: Int): ClassPageDto {
+        hit("list:$status")
+        return page(status)
+    }
+
+    override suspend fun get(id: String): ClassDetailDto {
+        hit("get")
+        return detail!!
+    }
+
+    override suspend fun create(key: String, body: JsonObject): ClassDetailDto {
+        hit("create", body)
+        return detail ?: ClassDetailDto("x", "", "", 1, "offline", startDate = "2026-12-01")
+    }
+
+    override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
+        hit(if ("feeType" in body) "fee" else "info", body)
+        return detail ?: ClassDetailDto(id, "", "", 1, "offline", startDate = "2026-12-01")
+    }
+
+    override suspend fun putRules(id: String, key: String, body: RulesRequest) = hit("rules", body)
+
+    override suspend fun archive(id: String, key: String) = hit("archive")
+}

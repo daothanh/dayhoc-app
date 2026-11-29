@@ -49,6 +49,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
+import vn.dayhoc.app.teacher.classes.ClassFormScreen
+import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.notifications.NotificationsScreen
 import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
@@ -73,6 +75,10 @@ data object TeacherRoute
 
 @Serializable
 data object NotificationsRoute
+
+/** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
+@Serializable
+data class ClassFormRoute(val classId: String? = null)
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. */
 @Serializable
@@ -210,6 +216,8 @@ fun AppRoot(container: AppContainer) {
                 },
                 onOpenAttendance = { id, endsAt -> nav.navigate(AttendanceRoute(id, endsAt)) { launchSingleTop = true } },
                 onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
+                classNotice = container.classNotice,
+                onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
                 onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                 onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                 onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
@@ -237,6 +245,14 @@ fun AppRoot(container: AppContainer) {
         composable<NotificationsRoute> {
             val vm = viewModel { NotificationsViewModel(container.notificationsApi) }
             NotificationsScreen(vm, ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+        }
+        composable<ClassFormRoute> { entry ->
+            val id = entry.toRoute<ClassFormRoute>().classId
+            val vm = viewModel { ClassFormViewModel(container.classesApi, id) }
+            ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
+                container.classNotice.value = done
+                nav.popBackStack()
+            })
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
