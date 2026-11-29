@@ -637,8 +637,10 @@ private struct CompactMenu: View {
 
 /// Ô "Giờ bắt đầu" (Figma Inputs/Select trong Schedule/Rule Row): cùng kiểu ô với Thứ/Thời lượng; chạm mở
 /// bánh xe chọn giờ trong sheet với Hủy/Chọn. `DatePicker` compact của hệ thống là viên xám, không theo DS.
-private struct TimeField: View {
+struct TimeField: View {
     let value: String
+    /// Chữ nối sau giờ trong ô (vd " · 90 phút"); chỉ để hiển thị.
+    var suffix = ""
     let onPick: (String) -> Void
     @State private var open = false
     @State private var draft = Date.now
@@ -654,7 +656,7 @@ private struct TimeField: View {
             // Icon đồng hồ đã báo chạm để chọn giờ; bỏ mũi tên để nhường chỗ cho chữ.
             HStack(spacing: 4) {
                 Image("ic_clock").resizable().frame(width: 20, height: 20).foregroundStyle(colors.onSurfaceVariant)
-                Text(verbatim: value).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface).lineLimit(1)
+                Text(verbatim: value + suffix).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)

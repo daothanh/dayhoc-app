@@ -4323,6 +4323,347 @@
           }
         }
       }
+    },
+    "schedule.cancel.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh và học sinh sẽ được báo ngay. Buổi bị hủy không tính học phí."
+          }
+        }
+      }
+    },
+    "schedule.cancel.no": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không"
+          }
+        }
+      }
+    },
+    "schedule.cancel.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy buổi %@?"
+          }
+        }
+      }
+    },
+    "schedule.cancel.yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy buổi"
+          }
+        }
+      }
+    },
+    "schedule.confirm.makeup": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo buổi bù"
+          }
+        }
+      }
+    },
+    "schedule.confirm.reschedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận dời"
+          }
+        }
+      }
+    },
+    "schedule.conflict %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trùng giờ %@"
+          }
+        }
+      }
+    },
+    "schedule.done.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy buổi · đã báo phụ huynh"
+          }
+        }
+      }
+    },
+    "schedule.done.madeUp": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tạo buổi bù · đã báo phụ huynh"
+          }
+        }
+      }
+    },
+    "schedule.done.rescheduled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã dời buổi · đã báo phụ huynh"
+          }
+        }
+      }
+    },
+    "schedule.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày này trống. Chọn ngày khác để xem lịch."
+          }
+        }
+      }
+    },
+    "schedule.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có buổi học"
+          }
+        }
+      }
+    },
+    "schedule.error.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi đã bị hủy."
+          }
+        }
+      }
+    },
+    "schedule.error.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đổi được lịch. Thử lại sau."
+          }
+        }
+      }
+    },
+    "schedule.error.hasAttendance": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi đã có điểm danh. Sửa điểm danh trước rồi mới đổi lịch."
+          }
+        }
+      }
+    },
+    "schedule.error.past": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giờ mới phải ở tương lai."
+          }
+        }
+      }
+    },
+    "schedule.error.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi đã thay đổi. Kéo xuống để tải lại lịch."
+          }
+        }
+      }
+    },
+    "schedule.makeup.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo buổi bù %@"
+          }
+        }
+      }
+    },
+    "schedule.makeupTag": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi bù"
+          }
+        }
+      }
+    },
+    "schedule.newDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày mới"
+          }
+        }
+      }
+    },
+    "schedule.nextWeek": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần sau"
+          }
+        }
+      }
+    },
+    "schedule.notCharged": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "không tính học phí"
+          }
+        }
+      }
+    },
+    "schedule.original %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi gốc: %@"
+          }
+        }
+      }
+    },
+    "schedule.past": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giờ mới phải sau thời điểm hiện tại."
+          }
+        }
+      }
+    },
+    "schedule.prevWeek": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần trước"
+          }
+        }
+      }
+    },
+    "schedule.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước tin gửi phụ huynh"
+          }
+        }
+      }
+    },
+    "schedule.preview.makeup %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi bù %1$@: %2$@, %3$@."
+          }
+        }
+      }
+    },
+    "schedule.preview.reschedule %@ %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi %1$@ ngày %2$@ được dời sang %3$@, %4$@."
+          }
+        }
+      }
+    },
+    "schedule.reschedule.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dời buổi %@"
+          }
+        }
+      }
+    },
+    "schedule.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giờ bắt đầu"
+          }
+        }
+      }
+    },
+    "schedule.startSuffix %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %lld phút"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -145,6 +145,9 @@ struct TeacherSpaceView: View {
     @State private var attendance: AttendanceRoute?
     /// T03b Thông báo (màn đẩy).
     @State private var notifications = false
+    /// T05b Dời buổi / Tạo buổi bù (màn đẩy) và buổi đang hỏi hủy T05c (dialog).
+    @State private var change: SessionChangeRoute?
+    @State private var cancelling: TodaySession?
     /// T06 Chi tiết lớp (màn đẩy).
     @State private var classDetail: ClassDetailRoute?
     /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
@@ -153,12 +156,15 @@ struct TeacherSpaceView: View {
     @State private var unsyncedOnLogout: Int?
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
     @State private var classes: ClassesModel
+    /// [T05] Lịch tuần, giữ suốt đời không gian giáo viên.
+    @State private var schedule: ScheduleModel
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
         self.app = app
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api)))
+        _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
@@ -187,6 +193,13 @@ struct TeacherSpaceView: View {
                             onOpenSchedule: { tab = 1 },
                             onContinueSetup: { app.openOnboarding(startingAt: $0) }
                         )
+                    } else if tab == 1 {
+                        ScheduleView(
+                            model: schedule,
+                            pending: today.pendingSessions,
+                            failed: today.failedSessions,
+                            onSession: { sheet = $0 }
+                        )
                     } else if tab == 2 {
                         ClassesView(
                             model: classes,
@@ -209,6 +222,7 @@ struct TeacherSpaceView: View {
                 }
                 .task(id: tab) {
                     if tab == 0 { await today.refresh() }
+                    if tab == 1 { await schedule.refresh() }
                     if tab == 2 { await classes.refresh() }
                 }
                 .task { app.attendance.requestSync() }
@@ -219,6 +233,7 @@ struct TeacherSpaceView: View {
                         case .synced(_, let rejected):
                             if rejected > 0 { app.toast = String(localized: "attendance.partlyRejected \(rejected)") }
                             await today.refresh()
+                            await schedule.refresh()
                         case .dropped(_, let code): app.toast = droppedText(code)
                         }
                     }
@@ -235,9 +250,17 @@ struct TeacherSpaceView: View {
                             attendance = AttendanceRoute(sessionId: session.id, endsAt: session.end)
                         },
                         onDismiss: { sheet = nil },
-                        onComingSoon: {
+                        onReschedule: {
                             sheet = nil
-                            comingSoon()
+                            change = SessionChangeRoute(session: session, makeup: false)
+                        },
+                        onMakeup: {
+                            sheet = nil
+                            change = SessionChangeRoute(session: session, makeup: true)
+                        },
+                        onCancel: {
+                            sheet = nil
+                            cancelling = session
                         }
                     )
                     .presentationDetents([.medium, .large])
@@ -245,6 +268,35 @@ struct TeacherSpaceView: View {
                 }
                 .navigationDestination(item: $attendance) { route in
                     AttendanceHost(app: app, route: route, timeZone: today.timeZone) { attendance = nil }
+                }
+                .navigationDestination(item: $change) { route in
+                    SessionChangeView(
+                        session: route.session,
+                        makeup: route.makeup,
+                        timeZone: schedule.timeZone,
+                        busy: schedule.busy,
+                        onClose: { change = nil },
+                        onConfirm: { startsAt in
+                            Task { await schedule.reschedule(route.session, startsAt: startsAt, makeup: route.makeup) { change = nil } }
+                        }
+                    )
+                }
+                .overlay {
+                    if let session = cancelling {
+                        CancelSessionDialog(
+                            session: session,
+                            timeZone: schedule.timeZone,
+                            busy: schedule.busy,
+                            onDismiss: { cancelling = nil },
+                            onConfirm: { Task { await schedule.cancel(session) { cancelling = nil } } }
+                        )
+                    }
+                }
+                .onChange(of: schedule.notice) { _, notice in
+                    guard let notice else { return }
+                    app.toast = scheduleNoticeText(notice)
+                    schedule.noticeShown()
+                    if !isFailed(notice) { Task { await today.refresh() } }
                 }
                 .navigationDestination(isPresented: $notifications) {
                     NotificationsHost(
@@ -305,6 +357,10 @@ struct TeacherSpaceView: View {
                 .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
             }
         )
+    }
+
+    private func isFailed(_ n: ScheduleNotice) -> Bool {
+        if case .failed = n { true } else { false }
     }
 
     private func comingSoon() { app.toast = String(localized: "coming.soon") }

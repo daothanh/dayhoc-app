@@ -32,7 +32,7 @@ struct ClassFormHost: View {
     }
 }
 
-private let dmyFormat: DateFormatter = {
+let dmyFormat: DateFormatter = {
     let f = DateFormatter()
     f.calendar = Calendar(identifier: .gregorian)
     f.dateFormat = "dd/MM/yyyy"
@@ -225,7 +225,7 @@ private struct SectionTitle: View {
 }
 
 /// Nhãn trên ô; dưới ô là dòng lỗi (icon + chữ đỏ) rồi tới dòng gợi ý (I07 giữ cả hai).
-private struct FormField<Content: View>: View {
+struct FormField<Content: View>: View {
     let label: LocalizedStringKey
     var required = false
     var error: FormError?
@@ -256,7 +256,7 @@ private struct FormField<Content: View>: View {
 }
 
 /// Ô chọn (Select, Figma I05): chạm mở bộ chọn; icon đầu tùy chọn (lịch cho ô ngày) và mũi tên xuống.
-private struct SelectBox: View {
+struct SelectBox: View {
     let value: String?
     var placeholder: LocalizedStringKey?
     var invalid = false
@@ -309,7 +309,7 @@ private struct MenuSelect: View {
 }
 
 /// Ô ngày: chạm mở bánh xe/lịch trong sheet với Hủy · Bỏ chọn (nếu xóa được) · Chọn.
-private struct DateSelect: View {
+struct DateSelect: View {
     let date: Date?
     var invalid = false
     var minDate: Date?
