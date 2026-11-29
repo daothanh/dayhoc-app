@@ -152,8 +152,6 @@ struct TeacherSpaceView: View {
     @State private var classDetail: ClassDetailRoute?
     /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
     @State private var classForm: ClassFormRoute?
-    /// T06a Nhập thủ công học sinh (màn đẩy từ T06).
-    @State private var addStudent: AddStudentRoute?
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
@@ -170,6 +168,18 @@ struct TeacherSpaceView: View {
     }
 
     private var today: TodayModel { app.today }
+
+    /// Form lớp đóng sau khi lưu (tạo ở danh sách, sửa từ T06): toast + tải lại danh sách.
+    /// Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
+    private func classFormDone(_ done: ClassFormDone) {
+        if done == .archived { classDetail = nil }
+        app.toast = switch done {
+        case .created: String(localized: "classForm.doneCreated")
+        case .saved: String(localized: "classForm.doneSaved")
+        case .archived: String(localized: "classForm.doneArchived")
+        }
+        Task { await classes.refresh() }
+    }
 
     private let items = [
         DhNavItem(id: 0, label: "nav.today", icon: "home-2"),
@@ -312,21 +322,10 @@ struct TeacherSpaceView: View {
                         app: app,
                         classId: route.classId,
                         onBack: { classDetail = nil },
-                        onEdit: { classForm = ClassFormRoute(classId: route.classId) },
-                        onAddStudent: { addStudent = AddStudentRoute(classId: route.classId, fromContacts: $0) },
+                        onFormDone: classFormDone,
+                        // Sĩ số ở danh sách lớp đổi theo.
+                        onStudentsChanged: { Task { await classes.refresh() } },
                         onComingSoon: comingSoon,
-                        onMessage: { app.toast = $0 }
-                    )
-                }
-                .navigationDestination(item: $addStudent) { route in
-                    AddStudentHost(
-                        app: app,
-                        route: route,
-                        onDone: {
-                            addStudent = nil
-                            // Sĩ số ở danh sách lớp đổi theo.
-                            Task { await classes.refresh() }
-                        },
                         onMessage: { app.toast = $0 }
                     )
                 }
@@ -337,14 +336,7 @@ struct TeacherSpaceView: View {
                         onClose: { classForm = nil },
                         onDone: { done in
                             classForm = nil
-                            // Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
-                            if done == .archived { classDetail = nil }
-                            app.toast = switch done {
-                            case .created: String(localized: "classForm.doneCreated")
-                            case .saved: String(localized: "classForm.doneSaved")
-                            case .archived: String(localized: "classForm.doneArchived")
-                            }
-                            Task { await classes.refresh() }
+                            classFormDone(done)
                         },
                         onMessage: { app.toast = $0 }
                     )
