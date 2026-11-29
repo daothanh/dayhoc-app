@@ -168,8 +168,8 @@ internal fun readXlsx(bytes: ByteArray): List<Pair<Int, List<String>>> {
         while (true) {
             val e = zip.nextEntry ?: break
             when (e.name) {
-                "xl/sharedStrings.xml" -> shared = readSharedStrings(zip.readBytes())
-                "xl/worksheets/sheet1.xml" -> sheet = zip.readBytes()
+                "xl/sharedStrings.xml" -> shared = readSharedStrings(readEntry(zip))
+                "xl/worksheets/sheet1.xml" -> sheet = readEntry(zip)
             }
         }
     }
@@ -198,9 +198,29 @@ private fun Element.children(tag: String): List<Element> =
 private fun readSharedStrings(bytes: ByteArray): List<String> =
     parse(bytes).children("si").map { si -> si.children("t").joinToString("") { it.textContent } }
 
-/** Cột "AB12" → 27 (0 = A). */
-private fun colIndex(ref: String): Int =
-    ref.takeWhile(Char::isLetter).fold(0) { acc, ch -> acc * 26 + (ch.uppercaseChar() - 'A' + 1) } - 1
+/** File mẫu dùng 7 cột; ô ngoài [0, MAX_COLS) bỏ qua (tham chiếu lạ như "ZZZZZZ1" không tạo dòng khổng lồ). */
+private const val MAX_COLS = 100
+
+/** Giới hạn mỗi phần trong file .xlsx sau giải nén: chặn file nén nhỏ nhưng bung ra rất lớn. */
+private const val MAX_ENTRY_BYTES = 50_000_000
+
+/** Cột "AB12" → 27 (0 = A); quá 3 chữ cái (vượt cột cuối của Excel) → -1. */
+private fun colIndex(ref: String): Int {
+    val letters = ref.takeWhile { it in 'A'..'Z' || it in 'a'..'z' }
+    if (letters.isEmpty() || letters.length > 3) return -1
+    return letters.fold(0) { acc, ch -> acc * 26 + (ch.uppercaseChar() - 'A' + 1) } - 1
+}
+
+private fun readEntry(zip: ZipInputStream): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = zip.read(buf)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > MAX_ENTRY_BYTES) error("entry too large")
+        out.write(buf, 0, n)
+    }
+}
 
 private fun readSheet(bytes: ByteArray, shared: List<String>): List<Pair<Int, List<String>>> =
     parse(bytes).children("row").mapIndexedNotNull { i, row ->
@@ -208,6 +228,7 @@ private fun readSheet(bytes: ByteArray, shared: List<String>): List<Pair<Int, Li
         val cells = sortedMapOf<Int, String>()
         for (c in row.children("c")) {
             val col = c.getAttribute("r").takeIf { it.isNotEmpty() }?.let(::colIndex) ?: (if (cells.isEmpty()) 0 else cells.lastKey() + 1)
+            if (col !in 0 until MAX_COLS) continue
             val v = c.children("v").firstOrNull()?.textContent
             cells[col] = when (c.getAttribute("t")) {
                 "s" -> shared.getOrNull(v?.toIntOrNull() ?: -1).orEmpty()

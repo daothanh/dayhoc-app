@@ -251,6 +251,7 @@ private final class SheetParser: NSObject, XMLParserDelegate {
         case "v": inV = false
         case "t": inT = false
         case "c":
+            guard (0..<maxCols).contains(cellCol) else { break }
             switch cellType {
             case "s": cells[cellCol] = v.flatMap { Int($0) }.flatMap { shared.indices.contains($0) ? shared[$0] : nil } ?? ""
             case "inlineStr": cells[cellCol] = inline
@@ -265,10 +266,14 @@ private final class SheetParser: NSObject, XMLParserDelegate {
     }
 }
 
-/// Cột "AB12" → 27 (0 = A).
+/// File mẫu dùng 7 cột; ô ngoài [0, maxCols) bỏ qua (tham chiếu lạ như "ZZZZZZ1" không tạo dòng khổng lồ).
+private let maxCols = 100
+
+/// Cột "AB12" → 27 (0 = A); không phải A–Z hoặc quá 3 chữ cái (vượt cột cuối của Excel) → -1.
 private func colIndex(_ ref: String) -> Int {
-    ref.unicodeScalars.prefix { CharacterSet.letters.contains($0) }
-        .reduce(0) { $0 * 26 + Int(String($1).uppercased().unicodeScalars.first!.value) - 64 } - 1
+    let letters = ref.uppercased().unicodeScalars.prefix { $0.value >= 65 && $0.value <= 90 }
+    guard !letters.isEmpty, letters.count <= 3 else { return -1 }
+    return letters.reduce(0) { $0 * 26 + Int($1.value) - 64 } - 1
 }
 
 private func runParser(_ data: Data, _ delegate: XMLParserDelegate) throws {
