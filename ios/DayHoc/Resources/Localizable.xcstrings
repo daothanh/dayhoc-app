@@ -4774,6 +4774,83 @@
           }
         }
       }
+    },
+    "inviteShare.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi link mời phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteShare.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép"
+          }
+        }
+      }
+    },
+    "inviteShare.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khác"
+          }
+        }
+      }
+    },
+    "inviteShare.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép link mời"
+          }
+        }
+      }
+    },
+    "inviteShare.caption %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link hết hạn sau 7 ngày. Mỗi link chỉ dành cho phụ huynh của %@."
+          }
+        }
+      }
+    },
+    "inviteShare.pasteIn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chép lời mời, dán vào %@ để gửi"
+          }
+        }
+      }
+    },
+    "inviteShare.notInstalled %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chưa cài %@. Chọn \"Sao chép\" hoặc \"Khác\" để gửi."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

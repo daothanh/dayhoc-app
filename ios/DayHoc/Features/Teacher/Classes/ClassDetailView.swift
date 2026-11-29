@@ -77,7 +77,7 @@ struct ClassDetailHost: View {
 }
 
 /// Bảng chia sẻ của hệ thống.
-private struct ActivityView: UIViewControllerRepresentable {
+struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -89,7 +89,7 @@ private struct ActivityView: UIViewControllerRepresentable {
 
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
-/// shortcut: bảng chia sẻ hệ thống thay lưới Zalo · Messenger · Sao chép · Khác của [T06b]; tab Bài tập, Cài đặt,
+/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). shortcut: tab Bài tập, Cài đặt,
 /// và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
@@ -150,8 +150,10 @@ struct ClassDetailView: View {
             }
         }
         .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
-            ActivityView(items: [String(localized: "classDetail.shareText \(s.studentName) \(s.url) \(s.shortCode)")])
-                .presentationDetents([.medium, .large])
+            InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
+                .presentationDetents([.height(250)])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(colors.surface)
         }
         .sheet(isPresented: $addSheet, onDismiss: {
             afterSheet?()
