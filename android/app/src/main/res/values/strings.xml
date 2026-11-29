@@ -438,6 +438,13 @@
     <string name="add_student_excel_hint">Tối đa 1.000 dòng</string>
     <string name="add_student_done">Xong</string>
     <string name="add_student_done_count">Xong (%1$d học sinh)</string>
+    <string name="add_student_save_all">Lưu %1$d học sinh</string>
+    <string name="add_student_drafts">TỪ DANH BẠ (%1$d)</string>
+    <string name="add_student_remove_draft">Bỏ %1$s</string>
+    <string name="contacts_search">Tìm tên hoặc số</string>
+    <string name="contacts_empty">Danh bạ chưa có liên hệ nào có số điện thoại.</string>
+    <string name="contacts_add_selected">Thêm %1$d liên hệ</string>
+    <string name="contacts_denied">Bạn vẫn có thể gõ tay</string>
     <string name="class_detail_empty_title">Lớp chưa có học sinh</string>
     <string name="class_detail_empty_body">Thêm học sinh để bắt đầu điểm danh.</string>
     <string name="class_detail_no_result">Không tìm thấy học sinh "%1$s"</string>

@@ -85,7 +85,8 @@ fun ClassDetailScreen(
     notice: MutableStateFlow<ClassFormDone?>,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onAddStudent: () -> Unit,
+    /** `true` = mở bộ chọn liên hệ ngay khi vào. */
+    onAddStudent: (fromContacts: Boolean) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -183,7 +184,11 @@ fun ClassDetailScreen(
         AddStudentSheet(
             onManual = {
                 addSheet = false
-                onAddStudent()
+                onAddStudent(false)
+            },
+            onContacts = {
+                addSheet = false
+                onAddStudent(true)
             },
             onComingSoon = {
                 addSheet = false

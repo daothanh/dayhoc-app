@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- [T06a] Chọn nhiều liên hệ thành học sinh nháp (US-1.4 AC2); chỉ đọc khi giáo viên mở bộ chọn. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- allowBackup=false: khóa Keystore không đi theo bản sao lưu, token khôi phục sẽ không giải mã được. -->
     <application

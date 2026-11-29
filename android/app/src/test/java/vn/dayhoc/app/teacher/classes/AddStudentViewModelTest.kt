@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.R
@@ -41,6 +42,40 @@ class AddStudentViewModelTest {
         assertEquals(listOf("c7", "c7"), api.enrollCalls.map { it.first })
         assertEquals(listOf(AddedStudent("Lê Chi", null), AddedStudent("Trần Bình", "0912345678")), vm.state.value.form.added)
         assertFalse(vm.state.value.form.busy)
+    }
+
+    @Test
+    fun `lien he thanh nhap, so duoc chuan hoa, bo trung`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+
+        vm.addDrafts(listOf("Lê Chi" to "+84 912 345 678", "Lê Chi" to "0912345678", "  " to "0900000000", "Trần Bình" to null))
+
+        assertEquals(listOf("Lê Chi" to "0912345678", "Trần Bình" to null), vm.state.value.drafts.map { it.name to it.phone })
+    }
+
+    @Test
+    fun `luu lan luot, dung o em trung ten roi chay tiep`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf("Lê Chi" to null, "Trần Bình" to "0912345678", "Phạm Dũng" to null))
+        api.createStudentError = ApiError.Http(ApiError.STUDENT_POSSIBLE_DUPLICATE, 422)
+
+        vm.saveAll { "Phụ huynh của $it" }
+        advanceUntilIdle()
+
+        // Dừng ở em đầu: em đó nằm trong form để sửa, hai nháp còn lại chờ.
+        assertEquals("Lê Chi", vm.state.value.form.name)
+        assertEquals(listOf("Trần Bình", "Phạm Dũng"), vm.state.value.drafts.map { it.name })
+        assertFalse(vm.state.value.savingAll)
+
+        api.createStudentError = null
+        vm.adder.dismissDuplicates()
+        vm.saveAll { "Phụ huynh của $it" }
+        advanceUntilIdle()
+
+        assertEquals(listOf("Lê Chi", "Trần Bình", "Phạm Dũng"), vm.state.value.form.added.map { it.name })
+        assertEquals("Phụ huynh của Trần Bình", api.studentCalls.last { it.fullName == "Trần Bình" }.guardians?.single()?.fullName)
+        assertEquals(3, api.enrollCalls.size)
+        assertTrue(vm.state.value.drafts.isEmpty())
     }
 
     @Test

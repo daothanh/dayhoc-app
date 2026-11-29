@@ -87,7 +87,7 @@ data object NotificationsRoute
 data class ClassDetailRoute(val classId: String)
 
 @Serializable
-data class AddStudentRoute(val classId: String)
+data class AddStudentRoute(val classId: String, val fromContacts: Boolean = false)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
 @Serializable
@@ -278,13 +278,13 @@ fun AppRoot(container: AppContainer) {
                 notice = container.classNotice,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
-                onAddStudent = { nav.navigate(AddStudentRoute(id)) { launchSingleTop = true } },
+                onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
             )
         }
         composable<AddStudentRoute> { entry ->
-            val id = entry.toRoute<AddStudentRoute>().classId
-            val vm = viewModel { AddStudentViewModel(container.onboardingApi, id) }
-            AddStudentScreen(vm, onDone = { nav.popBackStack() })
+            val route = entry.toRoute<AddStudentRoute>()
+            val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
+            AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)

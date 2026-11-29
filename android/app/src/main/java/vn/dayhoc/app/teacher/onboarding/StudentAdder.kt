@@ -2,6 +2,7 @@ package vn.dayhoc.app.teacher.onboarding
 
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -43,15 +44,18 @@ class StudentAdder(
         if (phone == null) snack(Snack(R.string.contacts_no_phone)) else update(phone = phone)
     }
 
-    /** [guardian] = "Phụ huynh của <tên>": form chỉ hỏi SĐT (Figma B08). */
-    fun add(guardian: String, confirmNew: Boolean = false) {
+    /**
+     * [guardian] = "Phụ huynh của <tên>": form chỉ hỏi SĐT (Figma B08). Trả về việc đang gửi để chờ xong
+     * (lưu lần lượt danh sách nháp); `null` khi không gửi (đang bận, còn em chờ ghi danh, form sai).
+     */
+    fun add(guardian: String, confirmNew: Boolean = false): Job? {
         val f = form()
         // Còn học viên đã tạo mà chưa ghi danh: xử lý xong (Thử lại) rồi mới thêm em khác.
-        if (f.busy || classId() == null || pendingStudentId != null) return
+        if (f.busy || classId() == null || pendingStudentId != null) return null
         val phone = f.phone.takeIf { it.isNotBlank() }?.let(::normalizePhone)
         if (f.name.isBlank() || (f.phone.isNotBlank() && phone?.let(::isValidPhone) != true)) {
             setForm { it.copy(showErrors = true) }
-            return
+            return null
         }
         guardianName = guardian
         val retry = draftStudentId != null
@@ -63,7 +67,7 @@ class StudentAdder(
             confirmNew = if (confirmNew) true else null,
         )
         setForm { it.copy(busy = true, showErrors = false, duplicates = null) }
-        scope.launch {
+        return scope.launch {
             val created = try {
                 keys.run("student", body) { apiCall { api.createStudent(it, body) } }
             } catch (e: ApiError) {
@@ -99,7 +103,9 @@ class StudentAdder(
         scope.launch { enroll() }
     }
 
-    fun confirmNew() = add(guardianName, confirmNew = true)
+    fun confirmNew() {
+        add(guardianName, confirmNew = true)
+    }
 
     fun dismissDuplicates() = setForm { it.copy(duplicates = null) }
 
