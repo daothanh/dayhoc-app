@@ -4664,6 +4664,83 @@
           }
         }
       }
+    },
+    "classDetail.addStudentTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm học sinh"
+          }
+        }
+      }
+    },
+    "addStudent.manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập thủ công"
+          }
+        }
+      }
+    },
+    "addStudent.contacts": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn từ danh bạ"
+          }
+        }
+      }
+    },
+    "addStudent.excel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập từ Excel theo mẫu"
+          }
+        }
+      }
+    },
+    "addStudent.excelHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối đa 1.000 dòng"
+          }
+        }
+      }
+    },
+    "addStudent.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xong"
+          }
+        }
+      }
+    },
+    "addStudent.doneCount %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xong (%lld học sinh)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

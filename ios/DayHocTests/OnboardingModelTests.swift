@@ -158,13 +158,13 @@ struct OnboardingModelTests {
         let model = makeModel(server)
         await model.load()
 
-        model.studentName = "Nguyễn Văn Nam"
-        await model.addStudent(guardian: "Phụ huynh của Nguyễn Văn Nam")
+        model.adder.name = "Nguyễn Văn Nam"
+        await model.adder.add(guardian: "Phụ huynh của Nguyễn Văn Nam")
 
         #expect(model.message == String(localized: "students.errorLimit"))
-        #expect(!model.enrollFailed)
-        #expect(!model.studentBusy)
-        #expect(model.added.isEmpty)
+        #expect(!model.adder.enrollFailed)
+        #expect(!model.adder.busy)
+        #expect(model.adder.added.isEmpty)
     }
 
     @Test func reopeningWithExistingClassOnlyRecordsStep() async {
@@ -199,14 +199,28 @@ struct OnboardingModelTests {
         #expect(model.finished)
     }
 
+    /// [T06a] Nhập thủ công: không qua onboarding, ghi danh thẳng vào lớp đang mở.
+    @Test func adderOutsideOnboardingEnrollsIntoGivenClass() async throws {
+        let server = FakeBackend(current: nil).server()
+        let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
+        adder.classId = { "c7" }
+
+        adder.name = "Lê Chi"
+        await adder.add(guardian: "Phụ huynh của Lê Chi")
+
+        #expect(server.requests(to: "classes/c7/enrollments").count == 1)
+        #expect(adder.added == [AddedStudent(name: "Nguyễn Văn Nam", phone: nil)])
+        #expect(adder.idle)
+    }
+
     @Test func addedStudentIsEnrolledWithNormalizedPhone() async throws {
         let server = FakeBackend(current: "add_students", classes: Self.oneClass).server()
         let model = makeModel(server)
         await model.load()
 
-        model.studentName = "Nguyễn Văn Nam"
-        model.studentPhone = "+84 912 345 678"
-        await model.addStudent(guardian: "Phụ huynh của Nguyễn Văn Nam")
+        model.adder.name = "Nguyễn Văn Nam"
+        model.adder.phone = "+84 912 345 678"
+        await model.adder.add(guardian: "Phụ huynh của Nguyễn Văn Nam")
 
         let posts = server.requests(to: "students").filter { $0.httpMethod == "POST" }
         let create = try #require(posts.first).jsonObject
@@ -216,8 +230,8 @@ struct OnboardingModelTests {
         let enrollRequest = try #require(server.requests(to: "classes/c1/enrollments").first)
         let enroll = enrollRequest.jsonObject
         #expect(enroll["studentId"] as? String == "s1")
-        #expect(model.added == [AddedStudent(name: "Nguyễn Văn Nam", phone: "0912345678")])
-        #expect(model.studentName.isEmpty)
+        #expect(model.adder.added == [AddedStudent(name: "Nguyễn Văn Nam", phone: "0912345678")])
+        #expect(model.adder.name.isEmpty)
 
         await model.finishStudents()
         #expect(model.step == .setSchedule)
@@ -234,19 +248,19 @@ struct OnboardingModelTests {
         let model = makeModel(server)
         await model.load()
 
-        model.studentName = "Nguyễn Văn Nam"
-        await model.addStudent(guardian: "Phụ huynh của Nguyễn Văn Nam")
+        model.adder.name = "Nguyễn Văn Nam"
+        await model.adder.add(guardian: "Phụ huynh của Nguyễn Văn Nam")
 
         let candidate = StudentCandidate(id: "s9", fullName: "Nguyễn Văn Nam", dob: nil, school: nil)
-        #expect(model.duplicates == [candidate])
-        #expect(!model.studentBusy)
+        #expect(model.adder.duplicates == [candidate])
+        #expect(!model.adder.busy)
 
-        await model.pickExisting(candidate)
+        await model.adder.pickExisting(candidate)
 
         let enroll = try #require(server.requests(to: "classes/c1/enrollments").first)
         #expect(enroll.jsonObject["studentId"] as? String == "s9")
-        #expect(model.added == [AddedStudent(name: "Nguyễn Văn Nam", phone: nil)])
-        #expect(model.duplicates == nil)
+        #expect(model.adder.added == [AddedStudent(name: "Nguyễn Văn Nam", phone: nil)])
+        #expect(model.adder.duplicates == nil)
     }
 
     @Test func stepFailureKeepsDataAndAllowsRetry() async throws {

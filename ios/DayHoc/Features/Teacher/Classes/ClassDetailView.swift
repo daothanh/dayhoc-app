@@ -10,6 +10,7 @@ struct ClassDetailRoute: Identifiable, Hashable {
 struct ClassDetailHost: View {
     let onBack: () -> Void
     let onEdit: () -> Void
+    let onAddStudent: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
@@ -20,18 +21,20 @@ struct ClassDetailHost: View {
         classId: String,
         onBack: @escaping () -> Void,
         onEdit: @escaping () -> Void,
+        onAddStudent: @escaping () -> Void,
         onComingSoon: @escaping () -> Void,
         onMessage: @escaping (String) -> Void
     ) {
         self.onBack = onBack
         self.onEdit = onEdit
+        self.onAddStudent = onAddStudent
         self.onComingSoon = onComingSoon
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId))
     }
 
     var body: some View {
-        ClassDetailView(model: model, onBack: onBack, onEdit: onEdit, onComingSoon: onComingSoon, onMessage: onMessage)
+        ClassDetailView(model: model, onBack: onBack, onEdit: onEdit, onAddStudent: onAddStudent, onComingSoon: onComingSoon, onMessage: onMessage)
     }
 }
 
@@ -49,15 +52,19 @@ private struct ActivityView: UIViewControllerRepresentable {
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
 /// shortcut: bảng chia sẻ hệ thống thay lưới Zalo · Messenger · Sao chép · Khác của [T06b]; tab Bài tập, Cài đặt,
-/// "+ Thêm học sinh" ([T06a]) và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+/// và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
     let onEdit: () -> Void
+    let onAddStudent: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
     @State private var tab = 0
+    /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
+    @State private var addSheet = false
+    @State private var afterSheet: (() -> Void)?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -107,6 +114,16 @@ struct ClassDetailView: View {
             ActivityView(items: [String(localized: "classDetail.shareText \(s.studentName) \(s.url) \(s.shortCode)")])
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $addSheet, onDismiss: {
+            afterSheet?()
+            afterSheet = nil
+        }) {
+            AddStudentSheet(
+                onManual: { afterSheet = onAddStudent; addSheet = false },
+                onComingSoon: { afterSheet = onComingSoon; addSheet = false }
+            )
+            .presentationDetents([.medium])
+        }
     }
 
     private func classInfo(_ d: ClassEditDTO) -> String {
@@ -121,7 +138,7 @@ struct ClassDetailView: View {
                     .padding(TeachHubTokens.Dimens.spacingPage)
                 Section {
                     if tab == 0 {
-                        StudentsTab(model: model, onComingSoon: onComingSoon)
+                        StudentsTab(model: model, onAdd: { addSheet = true }, onComingSoon: onComingSoon)
                     } else {
                         Text("space.coming")
                             .dhText(TeachHubTokens.Typo.body)
@@ -136,7 +153,7 @@ struct ClassDetailView: View {
         .refreshable { await model.refresh() }
         .safeAreaInset(edge: .bottom) {
             if tab == 0 {
-                DhBottomActionBar { DhPrimaryButton(title: "classDetail.addStudent", action: onComingSoon) }
+                DhBottomActionBar { DhPrimaryButton(title: "classDetail.addStudent", identifier: "classDetail.addStudent") { addSheet = true } }
             }
         }
     }
@@ -223,6 +240,7 @@ private struct Tabs: View {
 
 private struct StudentsTab: View {
     @Bindable var model: ClassDetailModel
+    let onAdd: () -> Void
     let onComingSoon: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -232,7 +250,9 @@ private struct StudentsTab: View {
             DhEmptyState(
                 title: "classDetail.emptyTitle",
                 description: String(localized: "classDetail.emptyBody"),
-                illustration: .notebook
+                actionTitle: "classDetail.addStudent",
+                illustration: .notebook,
+                action: onAdd
             )
             .frame(maxWidth: .infinity)
             .padding(.top, TeachHubTokens.Dimens.spacingSection)

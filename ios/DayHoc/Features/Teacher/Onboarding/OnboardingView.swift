@@ -213,99 +213,114 @@ private struct CreateClassStep: View {
 
 private struct AddStudentsStep: View {
     @Bindable var model: OnboardingModel
-    @Environment(\.dhColors) private var colors
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading(title: "onboarding.studentsTitle", caption: "onboarding.studentsCaption")
-                DhTextField(
-                    label: "onboarding.studentName",
-                    text: $model.studentName,
-                    prompt: "onboarding.studentNameHint",
-                    error: model.nameError ? "students.fullNameRequired" : nil,
-                    identifier: "onboarding.studentName"
-                )
-                .disabled(model.studentBusy)
-                HStack(alignment: .bottom, spacing: 8) {
-                    DhTextField(
-                        label: "onboarding.guardianPhone",
-                        text: $model.studentPhone,
-                        prompt: "09xx xxx xxx",
-                        error: model.phoneError ? "students.phoneInvalid" : nil
-                    )
-                    .keyboardType(.phonePad)
-                    .textContentType(.telephoneNumber)
-                    // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ (US-0.2 AC5).
-                    Button {
-                        ContactPhonePicker.shared.present { model.pickedPhone($0) }
-                    } label: {
-                        // Solar "User Id" Linear, cùng bộ với icon điều hướng.
-                        Image("ic_address_book")
-                            .resizable()
-                            .frame(width: 24, height: 24)
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
-                                    .stroke(colors.outlineVariant, lineWidth: 1.5)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("contacts.pickPhone"))
-                    .padding(.bottom, model.phoneError ? 22 : 0)
-                }
-                .disabled(model.studentBusy)
-                // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
-                let ready = !model.studentName.trimmingCharacters(in: .whitespaces).isEmpty
-                    && !model.studentBusy && !model.enrollFailed
-                DhSecondaryButton(
-                    title: model.studentBusy ? "onboarding.saving" : "onboarding.addStudent",
-                    icon: "plus",
-                    identifier: "onboarding.addStudent",
-                    emphasized: ready
-                ) {
-                    let name = model.studentName.trimmingCharacters(in: .whitespaces)
-                    let guardian = String(localized: "onboarding.guardianDefaultName \(name)")
-                    Task { await model.addStudent(guardian: guardian) }
-                }
-                .disabled(model.studentBusy || model.enrollFailed)
-                .scaleEffect(ready ? 1 : 0.97)
-                .animation(.spring(response: 0.35, dampingFraction: 0.55), value: ready)
-                if !model.added.isEmpty {
-                    Text("onboarding.addedCount \(model.added.count)")
-                        .dhText(TeachHubTokens.Typo.section)
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .padding(.top, 8)
-                    ForEach(Array(model.added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
-                }
+                StudentEntryFields(adder: model.adder)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
-                if model.enrollFailed {
-                    Notice(message: "onboarding.studentNotEnrolled") { await model.retryEnroll() }
+                if model.adder.enrollFailed {
+                    Notice(message: "onboarding.studentNotEnrolled") { await model.adder.retryEnroll() }
                 }
                 RecordNotice(model: model)
                 ActionBar(
-                    title: "onboarding.studentsContinue \(model.added.count)",
-                    enabled: !model.added.isEmpty && !model.studentBusy && !model.enrollFailed
+                    title: "onboarding.studentsContinue \(model.adder.added.count)",
+                    enabled: !model.adder.added.isEmpty && model.adder.idle && !model.adder.enrollFailed
                         && !model.saving && !model.recordFailed,
                     identifier: "onboarding.studentsContinue"
                 ) { await model.finishStudents() }
             }
         }
-        .alert(
+        .studentDuplicateAlert(model.adder)
+    }
+}
+
+/// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a].
+struct StudentEntryFields: View {
+    @Bindable var adder: StudentAdder
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhTextField(
+            label: "onboarding.studentName",
+            text: $adder.name,
+            prompt: "onboarding.studentNameHint",
+            error: adder.nameError ? "students.fullNameRequired" : nil,
+            identifier: "onboarding.studentName"
+        )
+        .disabled(adder.busy)
+        HStack(alignment: .bottom, spacing: 8) {
+            DhTextField(
+                label: "onboarding.guardianPhone",
+                text: $adder.phone,
+                prompt: "09xx xxx xxx",
+                error: adder.phoneError ? "students.phoneInvalid" : nil
+            )
+            .keyboardType(.phonePad)
+            .textContentType(.telephoneNumber)
+            // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ (US-0.2 AC5).
+            Button {
+                ContactPhonePicker.shared.present { adder.pickedPhone($0) }
+            } label: {
+                // Solar "User Id" Linear, cùng bộ với icon điều hướng.
+                Image("ic_address_book")
+                    .resizable()
+                    .frame(width: 24, height: 24)
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
+                            .stroke(colors.outlineVariant, lineWidth: 1.5)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("contacts.pickPhone"))
+            .padding(.bottom, adder.phoneError ? 22 : 0)
+        }
+        .disabled(adder.busy)
+        // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
+        let ready = !adder.name.trimmingCharacters(in: .whitespaces).isEmpty && !adder.busy && !adder.enrollFailed
+        DhSecondaryButton(
+            title: adder.busy ? "onboarding.saving" : "onboarding.addStudent",
+            icon: "plus",
+            identifier: "onboarding.addStudent",
+            emphasized: ready
+        ) {
+            let name = adder.name.trimmingCharacters(in: .whitespaces)
+            let guardian = String(localized: "onboarding.guardianDefaultName \(name)")
+            Task { await adder.add(guardian: guardian) }
+        }
+        .disabled(adder.busy || adder.enrollFailed)
+        .scaleEffect(ready ? 1 : 0.97)
+        .animation(.spring(response: 0.35, dampingFraction: 0.55), value: ready)
+        if !adder.added.isEmpty {
+            Text("onboarding.addedCount \(adder.added.count)")
+                .dhText(TeachHubTokens.Typo.section)
+                .foregroundStyle(colors.onSurfaceVariant)
+                .padding(.top, 8)
+            ForEach(Array(adder.added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
+        }
+    }
+}
+
+extension View {
+    /// Hồ sơ trùng họ tên (409 `STUDENT_POSSIBLE_DUPLICATE`): chọn đúng em, thêm em mới, hoặc quay lại sửa.
+    func studentDuplicateAlert(_ adder: StudentAdder) -> some View {
+        alert(
             "students.duplicateTitle",
-            isPresented: Binding(get: { model.duplicates != nil }, set: { if !$0 { model.duplicates = nil } }),
-            presenting: model.duplicates
+            isPresented: Binding(get: { adder.duplicates != nil }, set: { if !$0 { adder.duplicates = nil } }),
+            presenting: adder.duplicates
         ) { candidates in
             ForEach(candidates) { c in
                 Button(c.fullName + " · " + String(localized: "students.duplicateSame")) {
-                    Task { await model.pickExisting(c) }
+                    Task { await adder.pickExisting(c) }
                 }
             }
-            Button("students.duplicateNew") { Task { await model.confirmNewStudent() } }
+            Button("students.duplicateNew") { Task { await adder.confirmNew() } }
             Button("students.duplicateCancel", role: .cancel) {}
         } message: { _ in
             Text("students.duplicateBody")
@@ -543,7 +558,7 @@ private struct RecordNotice: View {
 }
 
 /// Thông báo "đã lưu nhưng chưa xong" kèm Thử lại, nằm trên thanh hành động.
-private struct Notice: View {
+struct Notice: View {
     let message: LocalizedStringKey
     let retry: () async -> Void
 

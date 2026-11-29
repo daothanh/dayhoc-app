@@ -152,6 +152,8 @@ struct TeacherSpaceView: View {
     @State private var classDetail: ClassDetailRoute?
     /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
     @State private var classForm: ClassFormRoute?
+    /// T06a Nhập thủ công học sinh (màn đẩy từ T06).
+    @State private var addStudent: AddStudentRoute?
     /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
     @State private var unsyncedOnLogout: Int?
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
@@ -311,7 +313,20 @@ struct TeacherSpaceView: View {
                         classId: route.classId,
                         onBack: { classDetail = nil },
                         onEdit: { classForm = ClassFormRoute(classId: route.classId) },
+                        onAddStudent: { addStudent = AddStudentRoute(classId: route.classId) },
                         onComingSoon: comingSoon,
+                        onMessage: { app.toast = $0 }
+                    )
+                }
+                .navigationDestination(item: $addStudent) { route in
+                    AddStudentHost(
+                        app: app,
+                        classId: route.classId,
+                        onDone: {
+                            addStudent = nil
+                            // Sĩ số ở danh sách lớp đổi theo.
+                            Task { await classes.refresh() }
+                        },
                         onMessage: { app.toast = $0 }
                     )
                 }
