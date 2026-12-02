@@ -45,6 +45,10 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
             "notify"
         } else if body["feeRules"] != nil {
             "absence"
+        } else if body["reminderMinutes"] != nil {
+            "reminder"
+        } else if body["weeklyDigest"] != nil {
+            "digest"
         } else {
             "info"
         }

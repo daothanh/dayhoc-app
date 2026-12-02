@@ -134,6 +134,22 @@ final class ClassDetailModel {
         }
     }
 
+    /// [T06h] Nhắc trước buổi; `nil` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần).
+    func setReminder(_ minutes: Int?) async {
+        guard var d = detail, d.reminderMinutes != minutes else { return }
+        let old = d.reminderMinutes
+        d.reminderMinutes = minutes
+        detail = d
+        await patch(reminderBody(minutes)) { $0.reminderMinutes = old }
+    }
+
+    func setWeeklyDigest(_ on: Bool) async {
+        guard var d = detail, d.weeklyDigest != on else { return }
+        d.weeklyDigest = on
+        detail = d
+        await patch(weeklyDigestBody(on)) { $0.weeklyDigest = !on }
+    }
+
     func archive() async {
         guard !archiving else { return }
         archiving = true

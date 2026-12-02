@@ -120,6 +120,7 @@ struct ClassDetailView: View {
     @State private var tab = 0
     @State private var preview: ParentNotice?
     @State private var confirmArchive = false
+    @State private var reminderSheet = false
     /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
     @State private var addSheet = false
     @State private var afterSheet: (() -> Void)?
@@ -177,6 +178,14 @@ struct ClassDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $reminderSheet) {
+            ReminderSheet(current: d?.reminderMinutes) { m in
+                reminderSheet = false
+                Task { await model.setReminder(m) }
+            }
+            .presentationDetents([.large])
+            .presentationBackground(colors.surface)
+        }
         .sheet(item: $preview) { n in
             NoticePreviewSheet(notice: n, model: model) { preview = nil }
                 .presentationDetents([.medium])
@@ -220,6 +229,7 @@ struct ClassDetailView: View {
                             model: model,
                             onEdit: onEdit,
                             onPreview: { preview = $0 },
+                            onReminder: { reminderSheet = true },
                             onArchive: { confirmArchive = true }
                         )
                     } else {

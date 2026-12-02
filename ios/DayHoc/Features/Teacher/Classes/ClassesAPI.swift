@@ -46,6 +46,10 @@ struct ClassListItemDTO: Decodable, Equatable, Sendable {
     }
 }
 
+let defaultReminderMinutes = 60
+/// Các mốc của sheet [T06h], theo thứ tự hiển thị; `nil` = Tắt.
+let reminderOptions: [Int?] = [nil, 15, 30, 60, 120]
+
 /// Bật/tắt 6 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật.
 struct NotificationSettingsDTO: Decodable, Equatable, Sendable {
     var absence = true
@@ -134,10 +138,14 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
     var feeRules: FeeRulesDTO?
     var scheduleRules: [ClassRuleDTO] = []
     var notificationSettings = NotificationSettingsDTO()
+    /// Nhắc giáo viên và học sinh trước buổi (US-2.5): 15/30/60/120 phút; `nil` = tắt. Thiếu khóa (server cũ) = 60.
+    var reminderMinutes: Int? = defaultReminderMinutes
+    /// Bản tin tuần cho phụ huynh lúc 19:00 Chủ nhật (US-6.4).
+    var weeklyDigest = true
 
     enum CodingKeys: String, CodingKey {
         case id, name, subject, grade, mode, location, capacity, startDate, endDate, feeType, feeAmount, feeRules, scheduleRules
-        case notificationSettings
+        case notificationSettings, reminderMinutes, weeklyDigest
     }
 
     init(
@@ -177,6 +185,9 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         feeRules = try c.decodeIfPresent(FeeRulesDTO.self, forKey: .feeRules)
         scheduleRules = try c.decodeIfPresent([ClassRuleDTO].self, forKey: .scheduleRules) ?? []
         notificationSettings = try c.decodeIfPresent(NotificationSettingsDTO.self, forKey: .notificationSettings) ?? NotificationSettingsDTO()
+        // Có khóa mà `null` = tắt; thiếu khóa = mặc định.
+        reminderMinutes = c.contains(.reminderMinutes) ? try c.decodeIfPresent(Int.self, forKey: .reminderMinutes) : defaultReminderMinutes
+        weeklyDigest = try c.decodeIfPresent(Bool.self, forKey: .weeklyDigest) ?? true
     }
 }
 

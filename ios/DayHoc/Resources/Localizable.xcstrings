@@ -5544,6 +5544,105 @@
           }
         }
       }
+    },
+    "classSettings.reminderSection": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc lịch"
+          }
+        }
+      }
+    },
+    "classSettings.reminder": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc trước buổi học"
+          }
+        }
+      }
+    },
+    "classSettings.reminderOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt"
+          }
+        }
+      }
+    },
+    "classSettings.reminderValue %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld phút"
+          }
+        }
+      }
+    },
+    "classSettings.reminderCaption": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn và học sinh nhận thông báo trước giờ học. Đổi áp dụng từ buổi kế tiếp."
+          }
+        }
+      }
+    },
+    "classSettings.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu"
+          }
+        }
+      }
+    },
+    "classSettings.digestSection": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản tin tuần"
+          }
+        }
+      }
+    },
+    "classSettings.digest": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi bản tin tuần cho phụ huynh"
+          }
+        }
+      }
+    },
+    "classSettings.digestSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "19:00 Chủ nhật: số buổi có mặt và học phí còn nợ. Bỏ qua học sinh không có buổi trong tuần."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

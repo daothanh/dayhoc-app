@@ -108,6 +108,10 @@ func noticeBody(_ n: ParentNotice, _ on: Bool) -> JSONBody {
     JSONBody(["notificationSettings": .object([n.rawValue: .bool(on)])])
 }
 
+func reminderBody(_ minutes: Int?) -> JSONBody { JSONBody(["reminderMinutes": minutes.map(JSONValue.int) ?? .null]) }
+
+func weeklyDigestBody(_ on: Bool) -> JSONBody { JSONBody(["weeklyDigest": .bool(on)]) }
+
 /// `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định.
 func feeRulesBody(_ r: FeeRulesDTO) -> JSONBody {
     JSONBody(["feeRules": .object([

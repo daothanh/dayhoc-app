@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Thông báo cho
-/// phụ huynh, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
-/// shortcut: chưa có Nhắc lịch ([T06h]) và Bản tin tuần vì backend chưa lưu và chưa gửi hai loại này; thêm khi có API.
+/// [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Nhắc lịch, Thông
+/// báo cho phụ huynh, Bản tin tuần, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
 /// shortcut: bản chỉ đọc khi hết Pro (I22) chưa có banner vì API lớp chưa trả cờ chỉ đọc; server từ chối thì báo toast.
 struct ClassSettingsTab: View {
     let detail: ClassEditDTO
     let model: ClassDetailModel
     let onEdit: () -> Void
     let onPreview: (ParentNotice) -> Void
+    let onReminder: () -> Void
     let onArchive: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -34,6 +34,10 @@ struct ClassSettingsTab: View {
                 }
             }
 
+            SectionTitle(key: "classSettings.reminderSection")
+            DhListRow(title: "classSettings.reminder", subtitle: reminderLabel(detail.reminderMinutes), onTap: onReminder) { DhChevron() }
+                .accessibilityIdentifier("classSettings.reminder")
+
             SectionTitle(key: "classSettings.notify")
             VStack(spacing: 0) {
                 ForEach(ParentNotice.allCases) { n in
@@ -55,6 +59,11 @@ struct ClassSettingsTab: View {
                 }
             }
             Text("classSettings.notifyCaption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+
+            SectionTitle(key: "classSettings.digestSection")
+            switchRow("classSettings.digest", "classSettings.digestSub", detail.weeklyDigest) { on in
+                Task { await model.setWeeklyDigest(on) }
+            }
 
             SectionTitle(key: "classForm.sectionDanger")
             DhCard(onTap: onArchive) {
@@ -86,6 +95,42 @@ struct ClassSettingsTab: View {
             .padding(TeachHubTokens.Dimens.spacingControl)
             .background(colors.surface)
             .overlay(alignment: .bottom) { Rectangle().fill(colors.surfaceContainerLow).frame(height: 1) }
+    }
+}
+
+func reminderLabel(_ minutes: Int?) -> String {
+    minutes.map { String(localized: "classSettings.reminderValue \($0)") } ?? String(localized: "classSettings.reminderOff")
+}
+
+/// [T06h] Sheet nhắc trước buổi học (Figma I21): Tắt, 15, 30, 60, 120 phút; "Lưu" mới gửi.
+struct ReminderSheet: View {
+    let current: Int?
+    let onSave: (Int?) -> Void
+
+    @State private var picked: Int?
+    @Environment(\.dhColors) private var colors
+
+    init(current: Int?, onSave: @escaping (Int?) -> Void) {
+        self.current = current
+        self.onSave = onSave
+        _picked = State(initialValue: current)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+            Text("classSettings.reminder").dhText(TeachHubTokens.Typo.h2)
+            VStack(spacing: 0) {
+                ForEach(reminderOptions, id: \.self) { m in
+                    DhListRow(title: LocalizedStringKey(reminderLabel(m)), onTap: { picked = m }) { DhRadio(selected: picked == m) }
+                        .accessibilityAddTraits(picked == m ? .isSelected : [])
+                }
+            }
+            Text("classSettings.reminderCaption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            DhPrimaryButton(title: "classSettings.save", identifier: "classSettings.reminderSave") { onSave(picked) }
+        }
+        .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+        .padding(.vertical, TeachHubTokens.Dimens.spacingSection)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

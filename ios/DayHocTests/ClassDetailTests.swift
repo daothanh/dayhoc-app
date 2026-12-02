@@ -169,4 +169,31 @@ struct ClassDetailModelTests {
         #expect(d.notificationSettings.grade == false)
         #expect(d.notificationSettings.absence)
     }
+
+    @Test func reminderSendsMinutesOrNullAndDigestRevertsOnError() async {
+        let api = api()
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        #expect(m.detail?.reminderMinutes == 60)
+        await m.setReminder(30)
+        #expect(api.jsonBodies.last?["reminderMinutes"] == .int(30))
+        await m.setReminder(nil)
+        #expect(api.jsonBodies.last?["reminderMinutes"] == .null)
+        #expect(m.detail?.reminderMinutes == nil)
+
+        api.fail = { $0 == "digest" ? APIError(kind: .offline) : nil }
+        await m.setWeeklyDigest(false)
+        #expect(m.detail?.weeklyDigest == true)
+        #expect(m.message == String(localized: "error.offline"))
+    }
+
+    @Test func reminderMissingKeyDefaults60NullMeansOff() throws {
+        let base = #""id":"c1","name":"A","subject":"T","grade":9,"mode":"offline","startDate":"2026-12-01""#
+        let missing = try JSONDecoder().decode(ClassEditDTO.self, from: Data("{\(base)}".utf8))
+        #expect(missing.reminderMinutes == 60)
+        #expect(missing.weeklyDigest)
+        let off = try JSONDecoder().decode(ClassEditDTO.self, from: Data("{\(base),\"reminderMinutes\":null,\"weeklyDigest\":false}".utf8))
+        #expect(off.reminderMinutes == nil)
+        #expect(!off.weeklyDigest)
+    }
 }
