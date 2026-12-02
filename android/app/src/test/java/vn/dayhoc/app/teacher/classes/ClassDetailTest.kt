@@ -140,4 +140,56 @@ class ClassDetailViewModelTest {
         assertNull(vm.state.value.share)
         assertEquals(2, api.calls.count { it == "roster" })
     }
+
+    @Test
+    fun `tat thong bao chi gui khoa doi, loi thi tra cong tac ve`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.setNotice(ParentNotice.Dunning, false)
+        assertFalse(vm.state.value.detail!!.notificationSettings.dunning)
+        advanceUntilIdle()
+        assertEquals("""{"notificationSettings":{"dunning":false}}""", api.bodies.last().toString())
+
+        api.fail = { if (it == "notify") ApiError.Network else null }
+        vm.setNotice(ParentNotice.Absence, false)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertTrue(s.detail!!.notificationSettings.absence)
+        assertFalse(s.detail!!.notificationSettings.dunning)
+        assertEquals(R.string.error_network, s.snack!!.res)
+    }
+
+    @Test
+    fun `quy tac buoi vang gui du bon truong, het Pro thi bao chi xem`() = runTest {
+        val api = api()
+        api.detail = api.detail!!.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 150000, feeRules = FeeRulesDto(deductCancelled = true, installments = 1))
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.setAbsenceRule(excused = true, on = false)
+        advanceUntilIdle()
+        assertEquals(
+            """{"feeRules":{"chargeExcused":false,"chargeUnexcused":true,"deductCancelled":true,"installments":1}}""",
+            api.bodies.last().toString(),
+        )
+
+        api.fail = { if (it == "absence") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
+        vm.setAbsenceRule(excused = false, on = false)
+        advanceUntilIdle()
+        val r = vm.state.value.detail!!.feeRules!!
+        assertFalse(r.chargeExcused)
+        assertTrue(r.chargeUnexcused)
+        assertEquals(R.string.class_settings_read_only, vm.state.value.snack!!.res)
+    }
+
+    @Test
+    fun `luu tru tu tab Cai dat`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.archive()
+        advanceUntilIdle()
+        assertTrue("archive" in api.calls)
+        assertTrue(vm.state.value.archived)
+    }
 }

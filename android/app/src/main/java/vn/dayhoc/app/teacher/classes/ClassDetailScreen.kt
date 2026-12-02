@@ -73,8 +73,8 @@ import vn.dayhoc.app.teacher.today.formatVnd
 /**
  * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
  * Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
- * shortcut: bảng chia sẻ hệ thống thay lưới Zalo · Messenger · Sao chép · Khác của [T06b]; tab Bài tập, Cài đặt,
- * "+ Thêm học sinh" ([T06a]) và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+ * Tab Cài đặt: [ClassSettingsTab].
+ * shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -86,11 +86,16 @@ fun ClassDetailScreen(
     /** `true` = mở bộ chọn liên hệ ngay khi vào. */
     onAddStudent: (fromContacts: Boolean) -> Unit,
     onImport: () -> Unit,
+    /** Lưu trữ từ tab Cài đặt xong. */
+    onArchived: () -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var addSheet by rememberSaveable { mutableStateOf(false) }
+    var preview by rememberSaveable { mutableStateOf<ParentNotice?>(null) }
+    var confirmArchive by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(s.archived) { if (s.archived) onArchived() }
     val scope = rememberCoroutineScope()
     val comingSoonText = stringResource(R.string.coming_soon)
     val onComingSoon: () -> Unit = {
@@ -154,6 +159,17 @@ fun ClassDetailScreen(
                         stickyHeader { Tabs(tab) { tab = it } }
                         if (tab == 0) {
                             studentsTab(s, viewModel, onComingSoon) { addSheet = true }
+                        } else if (tab == 2) {
+                            item {
+                                ClassSettingsTab(
+                                    d,
+                                    onEdit = onEdit,
+                                    onNotice = viewModel::setNotice,
+                                    onPreview = { preview = it },
+                                    onAbsenceRule = viewModel::setAbsenceRule,
+                                    onArchive = { confirmArchive = true },
+                                )
+                            }
                         } else {
                             item {
                                 Text(
@@ -180,6 +196,21 @@ fun ClassDetailScreen(
             },
             onDismiss = viewModel::shareShown,
         )
+    }
+    val previewing = preview
+    if (previewing != null && d != null) {
+        NoticePreviewSheet(
+            previewing,
+            on = d.notificationSettings.isOn(previewing),
+            onToggle = { viewModel.setNotice(previewing, it) },
+            onDismiss = { preview = null },
+        )
+    }
+    if (confirmArchive && d != null) {
+        ArchiveDialog(d.name, onDismiss = { confirmArchive = false }) {
+            confirmArchive = false
+            viewModel.archive()
+        }
     }
     if (addSheet) {
         AddStudentSheet(

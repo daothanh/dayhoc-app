@@ -286,6 +286,10 @@ fun AppRoot(container: AppContainer) {
                 onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
                 onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
                 onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
+                onArchived = {
+                    container.classNotice.value = ClassFormDone.Archived
+                    nav.popBackStack(TeacherRoute, inclusive = false)
+                },
             )
         }
         composable<StudentImportRoute> { entry ->

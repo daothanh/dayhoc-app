@@ -110,6 +110,18 @@ data class ClassDetailDto(
     val feeAmount: Long? = null,
     val feeRules: FeeRulesDto? = null,
     val scheduleRules: List<ClassRuleDto> = emptyList(),
+    val notificationSettings: NotificationSettingsDto = NotificationSettingsDto(),
+)
+
+/** Bật/tắt 6 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật. */
+@Serializable
+data class NotificationSettingsDto(
+    val absence: Boolean = true,
+    val schedule: Boolean = true,
+    val homework: Boolean = true,
+    val grade: Boolean = true,
+    val invoice: Boolean = true,
+    val dunning: Boolean = true,
 )
 
 /** `not_invited` | `invited` | `activated` | `expired` (US-1.6 AC4). */

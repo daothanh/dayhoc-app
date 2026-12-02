@@ -33,7 +33,15 @@ open class FakeClassesApi : ClassesApi {
     }
 
     override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
-        hit(if ("feeType" in body) "fee" else "info", body)
+        hit(
+            when {
+                "feeType" in body -> "fee"
+                "notificationSettings" in body -> "notify"
+                "feeRules" in body -> "absence"
+                else -> "info"
+            },
+            body,
+        )
         return detail ?: ClassDetailDto(id, "", "", 1, "offline", startDate = "2026-12-01")
     }
 
