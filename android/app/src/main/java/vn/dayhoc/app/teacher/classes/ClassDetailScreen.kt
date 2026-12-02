@@ -1,6 +1,5 @@
 package vn.dayhoc.app.teacher.classes
 
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -35,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -84,11 +83,14 @@ fun ClassDetailScreen(
     notice: MutableStateFlow<ClassFormDone?>,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    /** `true` = mở bộ chọn liên hệ ngay khi vào. */
+    onAddStudent: (fromContacts: Boolean) -> Unit,
+    onImport: () -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val context = LocalContext.current
+    var addSheet by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val comingSoonText = stringResource(R.string.coming_soon)
     val onComingSoon: () -> Unit = {
@@ -117,15 +119,6 @@ fun ClassDetailScreen(
             viewModel.snackShown()
         }
     }
-    val share = s.share
-    val shareTitle = share?.let { stringResource(R.string.class_detail_share_title, it.studentName) }
-    val shareText = share?.let { stringResource(R.string.class_detail_share_text, it.studentName, it.url, it.shortCode) }
-    LaunchedEffect(share) {
-        if (share == null) return@LaunchedEffect
-        viewModel.shareShown()
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
-        context.startActivity(Intent.createChooser(send, shareTitle))
-    }
 
     val d = s.detail
     Scaffold(
@@ -141,7 +134,7 @@ fun ClassDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (d != null && tab == 0) {
-                DhBottomActionBar { DhPrimaryButton("+ " + stringResource(R.string.class_detail_add_student), onComingSoon) }
+                DhBottomActionBar { DhPrimaryButton("+ " + stringResource(R.string.class_detail_add_student), { addSheet = true }) }
             }
         },
     ) { padding ->
@@ -160,7 +153,7 @@ fun ClassDetailScreen(
                         item { SummaryCard(d, s.rows.size) }
                         stickyHeader { Tabs(tab) { tab = it } }
                         if (tab == 0) {
-                            studentsTab(s, viewModel, onComingSoon)
+                            studentsTab(s, viewModel, onComingSoon) { addSheet = true }
                         } else {
                             item {
                                 Text(
@@ -175,6 +168,35 @@ fun ClassDetailScreen(
                 }
             }
         }
+    }
+    s.share?.let { invite ->
+        InviteShareSheet(
+            invite,
+            onMessage = { m ->
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(m)
+                }
+            },
+            onDismiss = viewModel::shareShown,
+        )
+    }
+    if (addSheet) {
+        AddStudentSheet(
+            onManual = {
+                addSheet = false
+                onAddStudent(false)
+            },
+            onContacts = {
+                addSheet = false
+                onAddStudent(true)
+            },
+            onExcel = {
+                addSheet = false
+                onImport()
+            },
+            onDismiss = { addSheet = false },
+        )
     }
 }
 
@@ -252,14 +274,14 @@ private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onComingSoon: () -> Unit) {
+private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onComingSoon: () -> Unit, onAdd: () -> Unit) {
     if (s.rows.isEmpty()) {
         item {
             DhEmptyState(
                 title = stringResource(R.string.class_detail_empty_title),
                 description = stringResource(R.string.class_detail_empty_body),
-                actionText = null,
-                onAction = {},
+                actionText = "+ " + stringResource(R.string.class_detail_add_student),
+                onAction = onAdd,
                 illustration = DhIllustrationType.Notebook,
             )
         }

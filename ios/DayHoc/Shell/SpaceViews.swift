@@ -169,6 +169,18 @@ struct TeacherSpaceView: View {
 
     private var today: TodayModel { app.today }
 
+    /// Form lớp đóng sau khi lưu (tạo ở danh sách, sửa từ T06): toast + tải lại danh sách.
+    /// Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
+    private func classFormDone(_ done: ClassFormDone) {
+        if done == .archived { classDetail = nil }
+        app.toast = switch done {
+        case .created: String(localized: "classForm.doneCreated")
+        case .saved: String(localized: "classForm.doneSaved")
+        case .archived: String(localized: "classForm.doneArchived")
+        }
+        Task { await classes.refresh() }
+    }
+
     private let items = [
         DhNavItem(id: 0, label: "nav.today", icon: "home-2"),
         DhNavItem(id: 1, label: "nav.schedule", icon: "calendar"),
@@ -310,7 +322,9 @@ struct TeacherSpaceView: View {
                         app: app,
                         classId: route.classId,
                         onBack: { classDetail = nil },
-                        onEdit: { classForm = ClassFormRoute(classId: route.classId) },
+                        onFormDone: classFormDone,
+                        // Sĩ số ở danh sách lớp đổi theo.
+                        onStudentsChanged: { Task { await classes.refresh() } },
                         onComingSoon: comingSoon,
                         onMessage: { app.toast = $0 }
                     )
@@ -322,14 +336,7 @@ struct TeacherSpaceView: View {
                         onClose: { classForm = nil },
                         onDone: { done in
                             classForm = nil
-                            // Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
-                            if done == .archived { classDetail = nil }
-                            app.toast = switch done {
-                            case .created: String(localized: "classForm.doneCreated")
-                            case .saved: String(localized: "classForm.doneSaved")
-                            case .archived: String(localized: "classForm.doneArchived")
-                            }
-                            Task { await classes.refresh() }
+                            classFormDone(done)
                         },
                         onMessage: { app.toast = $0 }
                     )

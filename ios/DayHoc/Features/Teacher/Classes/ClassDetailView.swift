@@ -7,36 +7,90 @@ struct ClassDetailRoute: Identifiable, Hashable {
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
+/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
+/// `item:` ngang hàng thì đóng màn con là SwiftUI bật luôn T06 về danh sách.
 struct ClassDetailHost: View {
+    let app: AppModel
+    let classId: String
     let onBack: () -> Void
-    let onEdit: () -> Void
+    let onFormDone: (ClassFormDone) -> Void
+    let onStudentsChanged: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassDetailModel
+    @State private var editing: ClassFormRoute?
+    @State private var adding: AddStudentRoute?
+    @State private var importing: StudentImportRoute?
 
     init(
         app: AppModel,
         classId: String,
         onBack: @escaping () -> Void,
-        onEdit: @escaping () -> Void,
+        onFormDone: @escaping (ClassFormDone) -> Void,
+        onStudentsChanged: @escaping () -> Void,
         onComingSoon: @escaping () -> Void,
         onMessage: @escaping (String) -> Void
     ) {
+        self.app = app
+        self.classId = classId
         self.onBack = onBack
-        self.onEdit = onEdit
+        self.onFormDone = onFormDone
+        self.onStudentsChanged = onStudentsChanged
         self.onComingSoon = onComingSoon
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId))
     }
 
     var body: some View {
-        ClassDetailView(model: model, onBack: onBack, onEdit: onEdit, onComingSoon: onComingSoon, onMessage: onMessage)
+        ClassDetailView(
+            model: model,
+            onBack: onBack,
+            onEdit: { editing = ClassFormRoute(classId: classId) },
+            onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
+            onImportExcel: { importing = StudentImportRoute(classId: classId) },
+            onComingSoon: onComingSoon,
+            onMessage: onMessage
+        )
+        .navigationDestination(item: $editing) { route in
+            ClassFormHost(
+                app: app,
+                classId: route.classId,
+                onClose: { editing = nil },
+                onDone: { done in
+                    editing = nil
+                    onFormDone(done)
+                },
+                onMessage: onMessage
+            )
+        }
+        .navigationDestination(item: $adding) { route in
+            AddStudentHost(
+                app: app,
+                route: route,
+                onDone: {
+                    adding = nil
+                    onStudentsChanged()
+                },
+                onMessage: onMessage
+            )
+        }
+        .navigationDestination(item: $importing) { route in
+            StudentImportHost(
+                app: app,
+                route: route,
+                onDone: {
+                    importing = nil
+                    onStudentsChanged()
+                },
+                onMessage: onMessage
+            )
+        }
     }
 }
 
 /// Bảng chia sẻ của hệ thống.
-private struct ActivityView: UIViewControllerRepresentable {
+struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -48,16 +102,22 @@ private struct ActivityView: UIViewControllerRepresentable {
 
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
-/// shortcut: bảng chia sẻ hệ thống thay lưới Zalo · Messenger · Sao chép · Khác của [T06b]; tab Bài tập, Cài đặt,
-/// "+ Thêm học sinh" ([T06a]) và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). shortcut: tab Bài tập, Cài đặt,
+/// và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
     let onEdit: () -> Void
+    /// `true` = mở bộ chọn liên hệ ngay khi vào.
+    let onAddStudent: (Bool) -> Void
+    let onImportExcel: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
     @State private var tab = 0
+    /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
+    @State private var addSheet = false
+    @State private var afterSheet: (() -> Void)?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -104,8 +164,21 @@ struct ClassDetailView: View {
             }
         }
         .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
-            ActivityView(items: [String(localized: "classDetail.shareText \(s.studentName) \(s.url) \(s.shortCode)")])
-                .presentationDetents([.medium, .large])
+            InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
+                .presentationDetents([.height(250)])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(colors.surface)
+        }
+        .sheet(isPresented: $addSheet, onDismiss: {
+            afterSheet?()
+            afterSheet = nil
+        }) {
+            AddStudentSheet(
+                onManual: { afterSheet = { onAddStudent(false) }; addSheet = false },
+                onContacts: { afterSheet = { onAddStudent(true) }; addSheet = false },
+                onExcel: { afterSheet = onImportExcel; addSheet = false }
+            )
+            .presentationDetents([.medium])
         }
     }
 
@@ -121,7 +194,7 @@ struct ClassDetailView: View {
                     .padding(TeachHubTokens.Dimens.spacingPage)
                 Section {
                     if tab == 0 {
-                        StudentsTab(model: model, onComingSoon: onComingSoon)
+                        StudentsTab(model: model, onAdd: { addSheet = true }, onComingSoon: onComingSoon)
                     } else {
                         Text("space.coming")
                             .dhText(TeachHubTokens.Typo.body)
@@ -136,7 +209,7 @@ struct ClassDetailView: View {
         .refreshable { await model.refresh() }
         .safeAreaInset(edge: .bottom) {
             if tab == 0 {
-                DhBottomActionBar { DhPrimaryButton(title: "classDetail.addStudent", action: onComingSoon) }
+                DhBottomActionBar { DhPrimaryButton(title: "classDetail.addStudent", identifier: "classDetail.addStudent") { addSheet = true } }
             }
         }
     }
@@ -223,6 +296,7 @@ private struct Tabs: View {
 
 private struct StudentsTab: View {
     @Bindable var model: ClassDetailModel
+    let onAdd: () -> Void
     let onComingSoon: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -232,7 +306,9 @@ private struct StudentsTab: View {
             DhEmptyState(
                 title: "classDetail.emptyTitle",
                 description: String(localized: "classDetail.emptyBody"),
-                illustration: .notebook
+                actionTitle: "classDetail.addStudent",
+                illustration: .notebook,
+                action: onAdd
             )
             .frame(maxWidth: .infinity)
             .padding(.top, TeachHubTokens.Dimens.spacingSection)

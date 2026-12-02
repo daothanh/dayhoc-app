@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -97,11 +95,15 @@ class OnboardingViewModel(
     private var createdClassId: String? = null
     private var draftClassId: String? = null
 
-    /** Bước 2: học viên đang tạo (id do app sinh) và học viên đã tạo chờ ghi danh. */
-    private var draftStudentId: String? = null
-    private var pendingStudent: AddedStudent? = null
-    private var pendingStudentId: String? = null
-    private var guardianName: String = ""
+    /** Bước 2: thêm từng học viên vào lớp đang làm. */
+    val adder = StudentAdder(
+        api,
+        viewModelScope,
+        classId = { _state.value.classItem?.id },
+        form = { _state.value.students },
+        setForm = ::setStudents,
+        snack = { s -> _state.update { it.copy(snack = s) } },
+    )
 
     private var nextRowKey = 0
 
@@ -125,7 +127,7 @@ class OnboardingViewModel(
     fun skip() {
         val step = _state.value.step ?: return
         // Đang thêm học viên dở: chờ xong, kẻo kết quả về sau ghi vào bước kế.
-        if (!step.skippable || _state.value.saving || _state.value.students.busy || pendingStudentId != null) return
+        if (!step.skippable || _state.value.saving || !adder.idle) return
         mark(step, "skipped")
     }
 
@@ -197,119 +199,9 @@ class OnboardingViewModel(
 
     // ─────────────────────────── Bước 2 ───────────────────────────
 
-    fun updateStudent(name: String? = null, phone: String? = null) = setStudents {
-        it.copy(name = name ?: it.name, phone = phone ?: it.phone)
-    }
-
-    /** Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được. */
-    fun pickedPhone(raw: String?) {
-        val phone = normalizePhone(raw)
-        if (phone == null) {
-            _state.update { it.copy(snack = Snack(R.string.contacts_no_phone)) }
-        } else {
-            updateStudent(phone = phone)
-        }
-    }
-
-    /** [guardian] = "Phụ huynh của <tên>": bước 2 chỉ hỏi SĐT (Figma B08). */
-    fun addStudent(guardian: String, confirmNew: Boolean = false) {
-        val s = _state.value
-        val form = s.students
-        // Còn học viên đã tạo mà chưa ghi danh: xử lý xong (Thử lại) rồi mới thêm em khác.
-        if (form.busy || s.classItem == null || pendingStudentId != null) return
-        val phone = form.phone.takeIf { it.isNotBlank() }?.let(::normalizePhone)
-        if (form.name.isBlank() || (form.phone.isNotBlank() && phone?.let(::isValidPhone) != true)) {
-            setStudents { it.copy(showErrors = true) }
-            return
-        }
-        guardianName = guardian
-        val retry = draftStudentId != null
-        val id = draftStudentId ?: UUID.randomUUID().toString().also { draftStudentId = it }
-        val body = CreateStudentRequest(
-            id = id,
-            fullName = form.name.trim(),
-            guardians = phone?.let { listOf(GuardianInput(guardian, "guardian", it)) },
-            confirmNew = if (confirmNew) true else null,
-        )
-        setStudents { it.copy(busy = true, showErrors = false, duplicates = null) }
-        viewModelScope.launch {
-            val created = try {
-                keys.run("student", body) { apiCall { api.createStudent(it, body) } }
-            } catch (e: ApiError) {
-                when {
-                    // Lần trước lỗi mạng nhưng server đã tạo học viên với id này: ghi danh tiếp, không tạo thêm.
-                    retry && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> StudentDto(id, body.fullName)
-                    e is ApiError.Http && e.code == ApiError.STUDENT_POSSIBLE_DUPLICATE -> {
-                        setStudents { it.copy(busy = false, duplicates = candidates(e)) }
-                        return@launch
-                    }
-                    else -> {
-                        if (!e.retryable) draftStudentId = null
-                        setStudents { it.copy(busy = false) }
-                        _state.update { it.copy(snack = studentError(e)) }
-                        return@launch
-                    }
-                }
-            }
-            draftStudentId = null
-            pendingStudentId = created.id
-            pendingStudent = AddedStudent(created.fullName, phone)
-            enroll()
-        }
-    }
-
-    /** "Đúng, là em này": ghi danh hồ sơ có sẵn, không tạo mới. */
-    fun pickExisting(candidate: StudentCandidate) {
-        if (_state.value.students.busy || pendingStudentId != null) return
-        draftStudentId = null
-        pendingStudentId = candidate.id
-        pendingStudent = AddedStudent(candidate.fullName, _state.value.students.normalizedPhone)
-        setStudents { it.copy(duplicates = null, busy = true) }
-        viewModelScope.launch { enroll() }
-    }
-
-    fun confirmNewStudent() = addStudent(guardianName, confirmNew = true)
-
-    fun dismissDuplicates() = setStudents { it.copy(duplicates = null) }
-
-    fun retryEnroll() {
-        if (pendingStudentId == null || _state.value.students.busy) return
-        setStudents { it.copy(busy = true, enrollFailed = false) }
-        viewModelScope.launch { enroll() }
-    }
-
-    private suspend fun enroll() {
-        val classId = _state.value.classItem?.id
-        val studentId = pendingStudentId
-        if (classId == null || studentId == null) {
-            setStudents { it.copy(busy = false) }
-            return
-        }
-        val body = EnrollRequest(studentId)
-        try {
-            keys.run("enroll", classId to body) { apiCall { api.enroll(classId, it, body) } }
-        } catch (e: ApiError) {
-            if (e.retryable) {
-                setStudents { it.copy(busy = false, enrollFailed = true) }
-            } else {
-                // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
-                pendingStudentId = null
-                pendingStudent = null
-                setStudents { it.copy(busy = false, enrollFailed = false) }
-                _state.update { it.copy(snack = studentError(e)) }
-            }
-            return
-        }
-        val added = pendingStudent
-        pendingStudentId = null
-        pendingStudent = null
-        // Thêm xong: form trống cho học viên tiếp theo.
-        setStudents { StudentsForm(added = it.added + listOfNotNull(added)) }
-    }
-
     fun finishStudents() {
         val s = _state.value
-        if (s.students.added.isEmpty() || s.students.busy || pendingStudentId != null || s.saving) return
+        if (s.students.added.isEmpty() || !adder.idle || s.saving) return
         mark(OnboardingStep.AddStudents, "done")
     }
 
@@ -458,23 +350,8 @@ class OnboardingViewModel(
     private fun setStudents(change: (StudentsForm) -> StudentsForm) =
         _state.update { it.copy(students = change(it.students)) }
 
-    private fun candidates(e: ApiError.Http): List<StudentCandidate> = try {
-        (e.details["candidates"] as? JsonArray)
-            ?.map { candidateJson.decodeFromJsonElement(StudentCandidate.serializer(), it) }
-            .orEmpty()
-    } catch (ex: IllegalArgumentException) {
-        emptyList()
-    }
-
     private fun classError(e: ApiError): Snack =
         (e as? ApiError.Http)?.firstFieldError()?.let { Snack(text = it) } ?: stepError(e)
-
-    private fun studentError(e: ApiError): Snack = when {
-        e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.students_error_limit)
-        e is ApiError.Http && e.httpStatus == 422 -> e.firstFieldError()?.let { Snack(text = it) }
-            ?: Snack(R.string.onboarding_error_validation)
-        else -> stepError(e)
-    }
 
     private fun stepError(e: ApiError) = Snack(
         when {
@@ -487,7 +364,6 @@ class OnboardingViewModel(
 
     companion object {
         const val MAX_RULES = 14
-        private val candidateJson = Json { ignoreUnknownKeys = true }
     }
 }
 

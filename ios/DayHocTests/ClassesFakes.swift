@@ -3,7 +3,10 @@ import Foundation
 
 /// Fake ghi lại lệnh gọi; `fail` ném lỗi cho lệnh có tên trùng (vd "create", "rules", "fee").
 final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
-    private(set) var calls: [String] = []
+    /// `refresh()` gọi `get` và `roster` song song (`async let`): ghi có khóa, không thì mất lệnh khi CI chạy nặng.
+    private let lock = NSLock()
+    private var _calls: [String] = []
+    var calls: [String] { lock.withLock { _calls } }
     private(set) var rulesBodies: [[RuleDTO]] = []
     private(set) var jsonBodies: [JSONBody] = []
     var fail: (String) -> (any Error)? = { _ in nil }
@@ -14,7 +17,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     var page: (String) -> ClassPageDTO = { _ in ClassPageDTO(items: [], total: 0) }
 
     private func hit(_ name: String) throws {
-        calls.append(name)
+        lock.withLock { _calls.append(name) }
         if let e = fail(name) { throw e }
     }
 
@@ -60,5 +63,29 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO {
         try hit("resend:\(inviteId)")
         return InviteCreatedDTO(url: "https://dayhoc.app/i#t=def", shortCode: "8M4RZ2XN")
+    }
+
+    /// Trả lời của `importStudents`; mặc định mọi dòng có tên là `new`, dòng thiếu tên là `invalid`.
+    var importResult: @Sendable (StudentImportRequest) -> StudentImportResultDTO = { req in
+        let rows = req.rows.map {
+            $0.fullName.isEmpty
+                ? ImportRowResultDTO(row: $0.row, status: "invalid", errors: [ImportRowErrorDTO(field: "fullName", code: "REQUIRED", message: "Thiếu họ tên")])
+                : ImportRowResultDTO(row: $0.row, status: "new")
+        }
+        let valid = rows.filter { $0.status != "invalid" }.count
+        return StudentImportResultDTO(
+            committed: req.commit, total: rows.count, valid: valid, invalid: rows.count - valid, rows: rows,
+            plan: ImportPlanDTO(limit: nil, current: 0, adding: valid, exceeds: false),
+            created: req.commit ? valid : 0, enrolled: req.commit ? valid : 0
+        )
+    }
+    private(set) var importKeys: [String] = []
+    private(set) var importBodies: [StudentImportRequest] = []
+
+    func importStudents(_ classId: String, _ body: StudentImportRequest, key: String) async throws -> StudentImportResultDTO {
+        importKeys.append(key)
+        importBodies.append(body)
+        try hit(body.commit ? "import:commit" : "import:preview")
+        return importResult(body)
     }
 }

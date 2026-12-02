@@ -49,7 +49,11 @@ import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
+import vn.dayhoc.app.teacher.classes.AddStudentScreen
+import vn.dayhoc.app.teacher.classes.AddStudentViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailScreen
+import vn.dayhoc.app.teacher.classes.StudentImportScreen
+import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
@@ -83,6 +87,13 @@ data object NotificationsRoute
 /** [T06] Chi tiết lớp. */
 @Serializable
 data class ClassDetailRoute(val classId: String)
+
+@Serializable
+data class AddStudentRoute(val classId: String, val fromContacts: Boolean = false)
+
+/** [T07c] Nhập học sinh từ Excel/CSV. */
+@Serializable
+data class StudentImportRoute(val classId: String)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
 @Serializable
@@ -273,7 +284,19 @@ fun AppRoot(container: AppContainer) {
                 notice = container.classNotice,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+                onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
+                onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
             )
+        }
+        composable<StudentImportRoute> { entry ->
+            val id = entry.toRoute<StudentImportRoute>().classId
+            val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
+            StudentImportScreen(vm, onDone = { nav.popBackStack() })
+        }
+        composable<AddStudentRoute> { entry ->
+            val route = entry.toRoute<AddStudentRoute>()
+            val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
+            AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
         }
         composable<OnboardingRoute> { entry ->
             val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)

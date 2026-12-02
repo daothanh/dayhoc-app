@@ -50,14 +50,8 @@ final class OnboardingModel {
 
     var classForm = ClassForm()
 
-    // Bước 2
-    var studentName = ""
-    var studentPhone = ""
-    private(set) var showStudentErrors = false
-    private(set) var added: [AddedStudent] = []
-    private(set) var studentBusy = false
-    private(set) var enrollFailed = false
-    var duplicates: [StudentCandidate]?
+    /// Bước 2: thêm từng học viên vào lớp đang làm.
+    let adder: StudentAdder
 
     // Bước 3
     var rows: [ScheduleRow] = []
@@ -72,10 +66,6 @@ final class OnboardingModel {
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var createdClassId: String?
     @ObservationIgnored private var draftClassId: String?
-    @ObservationIgnored private var draftStudentId: String?
-    @ObservationIgnored private var pendingStudentId: String?
-    @ObservationIgnored private var pendingStudent: AddedStudent?
-    @ObservationIgnored private var guardianName = ""
     @ObservationIgnored private var nextRowId = 0
 
     init(
@@ -88,6 +78,9 @@ final class OnboardingModel {
         pendingStart = startStep
         self.pendingFee = pendingFee
         self.today = today
+        adder = StudentAdder(api: api)
+        adder.classId = { [weak self] in self?.classItem?.id }
+        adder.onMessage = { [weak self] in self?.message = $0 }
     }
 
     func load() async {
@@ -108,7 +101,7 @@ final class OnboardingModel {
 
     func skip() async {
         // Đang thêm học viên dở: chờ xong, kẻo kết quả về sau ghi vào bước kế.
-        guard let step, step.skippable, !saving, !studentBusy, pendingStudentId == nil else { return }
+        guard let step, step.skippable, !saving, adder.idle else { return }
         await mark(step, "skipped")
     }
 
@@ -178,122 +171,8 @@ final class OnboardingModel {
 
     // MARK: Bước 2
 
-    var normalizedPhone: String? { normalizePhone(studentPhone) }
-    var nameError: Bool { showStudentErrors && studentName.trimmingCharacters(in: .whitespaces).isEmpty }
-    var phoneError: Bool {
-        showStudentErrors && !studentPhone.trimmingCharacters(in: .whitespaces).isEmpty
-            && normalizedPhone.map(isValidPhone) != true
-    }
-
-    /// Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được.
-    func pickedPhone(_ raw: String?) {
-        if let phone = normalizePhone(raw) {
-            studentPhone = phone
-        } else {
-            message = String(localized: "contacts.noPhone")
-        }
-    }
-
-    /// `guardian` = "Phụ huynh của <tên>": bước 2 chỉ hỏi SĐT (Figma B08).
-    func addStudent(guardian: String, confirmNew: Bool = false) async {
-        // Còn học viên đã tạo mà chưa ghi danh: xử lý xong (Thử lại) rồi mới thêm em khác.
-        guard !studentBusy, classItem != nil, pendingStudentId == nil else { return }
-        let name = studentName.trimmingCharacters(in: .whitespaces)
-        let typed = !studentPhone.trimmingCharacters(in: .whitespaces).isEmpty
-        let phone = typed ? normalizedPhone : nil
-        guard !name.isEmpty, !typed || phone.map(isValidPhone) == true else {
-            showStudentErrors = true
-            return
-        }
-        guardianName = guardian
-        let retry = draftStudentId != nil
-        let id = draftStudentId ?? UUID().uuidString.lowercased()
-        draftStudentId = id
-        let body = CreateStudentRequest(
-            id: id,
-            fullName: name,
-            guardians: phone.map { [GuardianInput(fullName: guardian, relation: "guardian", phone: $0)] },
-            confirmNew: confirmNew ? true : nil
-        )
-        studentBusy = true
-        showStudentErrors = false
-        duplicates = nil
-        let created: StudentDTO
-        do {
-            let api = api
-            created = try await keys.run("student", body) { try await api.createStudent(body, key: $0) }
-        } catch let error as APIError where retry && error.code == "CONFLICT_STALE" {
-            // Lần trước lỗi mạng nhưng server đã tạo học viên với id này: ghi danh tiếp, không tạo thêm.
-            created = StudentDTO(id: id, fullName: name, guardians: nil)
-        } catch let error as APIError where error.code == "STUDENT_POSSIBLE_DUPLICATE" {
-            studentBusy = false
-            duplicates = Self.candidates(error)
-            return
-        } catch {
-            if (error as? APIError)?.retryable != true { draftStudentId = nil }
-            studentBusy = false
-            message = Self.studentError(error)
-            return
-        }
-        draftStudentId = nil
-        pendingStudentId = created.id
-        pendingStudent = AddedStudent(name: created.fullName, phone: phone)
-        await enroll()
-    }
-
-    /// "Đúng, là em này": ghi danh hồ sơ có sẵn, không tạo mới.
-    func pickExisting(_ candidate: StudentCandidate) async {
-        guard !studentBusy, pendingStudentId == nil else { return }
-        draftStudentId = nil
-        pendingStudentId = candidate.id
-        pendingStudent = AddedStudent(name: candidate.fullName, phone: normalizedPhone)
-        duplicates = nil
-        studentBusy = true
-        await enroll()
-    }
-
-    func confirmNewStudent() async { await addStudent(guardian: guardianName, confirmNew: true) }
-
-    func retryEnroll() async {
-        guard pendingStudentId != nil, !studentBusy else { return }
-        studentBusy = true
-        enrollFailed = false
-        await enroll()
-    }
-
-    private func enroll() async {
-        guard let classId = classItem?.id, let studentId = pendingStudentId else {
-            studentBusy = false
-            return
-        }
-        do {
-            let api = api
-            try await keys.run("enroll", "\(classId)|\(studentId)") {
-                try await api.enroll(classId: classId, studentId: studentId, key: $0)
-            }
-        } catch {
-            studentBusy = false
-            if (error as? APIError)?.retryable == false {
-                // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
-                pendingStudentId = nil
-                pendingStudent = nil
-                message = Self.studentError(error)
-            } else {
-                enrollFailed = true
-            }
-            return
-        }
-        if let pendingStudent { added.append(pendingStudent) }
-        pendingStudentId = nil
-        pendingStudent = nil
-        // Thêm xong: form trống cho học viên tiếp theo.
-        studentName = ""
-        studentPhone = ""
-        studentBusy = false
-    }
-
     func finishStudents() async {
-        guard !added.isEmpty, !studentBusy, pendingStudentId == nil, !saving else { return }
+        guard !adder.added.isEmpty, adder.idle, !saving else { return }
         await mark(.addStudents, "done")
     }
 
@@ -372,7 +251,7 @@ final class OnboardingModel {
         classItem = nil
         classChoices = []
         noClass = false
-        added = []
+        adder.added = []
         let classes: [ClassDTO]
         do {
             classes = try await api.classes()
@@ -412,7 +291,7 @@ final class OnboardingModel {
         case .addStudents:
             stepLoading = true
             do {
-                added = try await api.students(classId: cls.id).map {
+                adder.added = try await api.students(classId: cls.id).map {
                     AddedStudent(name: $0.fullName, phone: $0.guardians?.compactMap(\.phone).first)
                 }
                 stepLoading = false
@@ -430,23 +309,8 @@ final class OnboardingModel {
         return nextRowId
     }
 
-    private static func candidates(_ error: APIError) -> [StudentCandidate] {
-        struct Body: Decodable {
-            struct Details: Decodable { let candidates: [StudentCandidate]? }
-            let details: Details?
-        }
-        return error.body.flatMap { try? JSONDecoder().decode(Body.self, from: $0) }?.details?.candidates ?? []
-    }
-
     private static func classError(_ error: any Error) -> String {
         (error as? APIError)?.firstFieldError ?? stepError(error)
-    }
-
-    private static func studentError(_ error: any Error) -> String {
-        guard let e = error as? APIError else { return stepError(error) }
-        if e.code == "PLAN_LIMIT_EXCEEDED" { return String(localized: "students.errorLimit") }
-        if e.status == 422 { return e.firstFieldError ?? String(localized: "onboarding.errorValidation") }
-        return stepError(error)
     }
 
     private static func stepError(_ error: any Error) -> String {

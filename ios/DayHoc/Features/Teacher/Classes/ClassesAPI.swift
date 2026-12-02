@@ -251,6 +251,9 @@ protocol ClassesDataSource: Sendable {
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO
+    /// [T07c] Nhập học sinh từ file (US-1.5). `commit = false` chỉ kiểm tra và trả bản xem trước (không ghi gì);
+    /// `commit = true` tạo + ghi danh trong một giao dịch (còn dòng lỗi → 422, vượt gói → 402).
+    func importStudents(_ classId: String, _ body: StudentImportRequest, key: String) async throws -> StudentImportResultDTO
 }
 
 struct ClassesAPI: ClassesDataSource {
@@ -290,4 +293,87 @@ struct ClassesAPI: ClassesDataSource {
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO {
         try await api.request("POST", "invites/\(inviteId)/resend", headers: ["Idempotency-Key": key])
     }
+
+    func importStudents(_ classId: String, _ body: StudentImportRequest, key: String) async throws -> StudentImportResultDTO {
+        try await api.request("POST", "classes/\(classId)/student-imports", body: body, headers: ["Idempotency-Key": key])
+    }
+}
+
+struct StudentImportRequest: Encodable, Equatable, Sendable {
+    let commit: Bool
+    let rows: [ImportRow]
+}
+
+/// `status`: `new` | `existing` (dùng lại hồ sơ có sẵn) | `already_enrolled` (bỏ qua) | `invalid`.
+struct ImportRowResultDTO: Decodable, Equatable, Sendable {
+    let row: Int
+    let status: String
+    var errors: [ImportRowErrorDTO] = []
+    var studentId: String?
+
+    init(row: Int, status: String, errors: [ImportRowErrorDTO] = [], studentId: String? = nil) {
+        self.row = row
+        self.status = status
+        self.errors = errors
+        self.studentId = studentId
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        row = try c.decode(Int.self, forKey: .row)
+        status = try c.decode(String.self, forKey: .status)
+        errors = try c.decodeIfPresent([ImportRowErrorDTO].self, forKey: .errors) ?? []
+        studentId = try c.decodeIfPresent(String.self, forKey: .studentId)
+    }
+
+    enum CodingKeys: String, CodingKey { case row, status, errors, studentId }
+}
+
+struct ImportRowErrorDTO: Decodable, Equatable, Sendable {
+    let field: String
+    let code: String
+    let message: String
+}
+
+struct ImportPlanDTO: Decodable, Equatable, Sendable {
+    var limit: Int?
+    let current: Int
+    let adding: Int
+    let exceeds: Bool
+}
+
+struct StudentImportResultDTO: Decodable, Equatable, Sendable {
+    let committed: Bool
+    let total: Int
+    let valid: Int
+    let invalid: Int
+    let rows: [ImportRowResultDTO]
+    let plan: ImportPlanDTO
+    var created = 0
+    var enrolled = 0
+
+    init(committed: Bool, total: Int, valid: Int, invalid: Int, rows: [ImportRowResultDTO], plan: ImportPlanDTO, created: Int = 0, enrolled: Int = 0) {
+        self.committed = committed
+        self.total = total
+        self.valid = valid
+        self.invalid = invalid
+        self.rows = rows
+        self.plan = plan
+        self.created = created
+        self.enrolled = enrolled
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        committed = try c.decode(Bool.self, forKey: .committed)
+        total = try c.decode(Int.self, forKey: .total)
+        valid = try c.decode(Int.self, forKey: .valid)
+        invalid = try c.decode(Int.self, forKey: .invalid)
+        rows = try c.decode([ImportRowResultDTO].self, forKey: .rows)
+        plan = try c.decode(ImportPlanDTO.self, forKey: .plan)
+        created = try c.decodeIfPresent(Int.self, forKey: .created) ?? 0
+        enrolled = try c.decodeIfPresent(Int.self, forKey: .enrolled) ?? 0
+    }
+
+    enum CodingKeys: String, CodingKey { case committed, total, valid, invalid, rows, plan, created, enrolled }
 }

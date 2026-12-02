@@ -303,6 +303,24 @@ private fun ColumnScope.CreateClassStep(state: OnboardingUiState, vm: Onboarding
 @Composable
 private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: OnboardingViewModel) {
     val form = state.students
+    ScrollBody {
+        Heading(stringResource(R.string.onboarding_students_title), stringResource(R.string.onboarding_students_caption))
+        StudentEntryFields(form, vm.adder)
+    }
+    if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), vm.adder::retryEnroll)
+    RecordNotice(state, vm)
+    ActionBar(
+        text = stringResource(R.string.onboarding_students_continue, form.added.size),
+        enabled = form.added.isNotEmpty() && !form.busy && !form.enrollFailed && !state.saving && !state.recordFailed,
+        onClick = vm::finishStudents,
+    )
+
+    form.duplicates?.let { candidates -> DuplicateDialog(candidates, vm.adder) }
+}
+
+/** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a]. */
+@Composable
+internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
     val context = LocalContext.current
     // Chọn 1 số từ danh bạ hệ thống: không cần quyền READ_CONTACTS, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
     val pickPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -312,90 +330,78 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
                 if (c.moveToFirst()) c.getString(0) else null
             }
         }.getOrNull()
-        vm.pickedPhone(number)
+        adder.pickedPhone(number)
     }
     val guardian = stringResource(R.string.onboarding_guardian_default_name, form.name.trim())
 
-    ScrollBody {
-        Heading(stringResource(R.string.onboarding_students_title), stringResource(R.string.onboarding_students_caption))
+    DhTextField(
+        value = form.name,
+        onValueChange = { adder.update(name = it.take(120)) },
+        label = stringResource(R.string.onboarding_student_name) + " *",
+        placeholder = stringResource(R.string.onboarding_student_name_hint),
+        isError = form.nameError,
+        supportingText = if (form.nameError) stringResource(R.string.students_full_name_required) else null,
+        enabled = !form.busy,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DhTextField(
-            value = form.name,
-            onValueChange = { vm.updateStudent(name = it.take(120)) },
-            label = stringResource(R.string.onboarding_student_name) + " *",
-            placeholder = stringResource(R.string.onboarding_student_name_hint),
-            isError = form.nameError,
-            supportingText = if (form.nameError) stringResource(R.string.students_full_name_required) else null,
+            value = form.phone,
+            onValueChange = { adder.update(phone = it.take(20)) },
+            label = stringResource(R.string.onboarding_guardian_phone),
+            placeholder = "09xx xxx xxx",
+            isError = form.phoneError,
+            supportingText = if (form.phoneError) stringResource(R.string.students_phone_invalid) else null,
             enabled = !form.busy,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.weight(1f),
         )
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DhTextField(
-                value = form.phone,
-                onValueChange = { vm.updateStudent(phone = it.take(20)) },
-                label = stringResource(R.string.onboarding_guardian_phone),
-                placeholder = "09xx xxx xxx",
-                isError = form.phoneError,
-                supportingText = if (form.phoneError) stringResource(R.string.students_phone_invalid) else null,
-                enabled = !form.busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedIconButton(
-                onClick = {
-                    try {
-                        pickPhone.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI))
-                    } catch (e: ActivityNotFoundException) {
-                        vm.pickedPhone(null)
-                    }
-                },
-                enabled = !form.busy,
-                shape = RoundedCornerShape(Dimens.fieldRadius),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                // Vuông bằng đúng ô nhập bên cạnh (Figma B08); OutlinedTextField có nhãn chừa 8dp phía trên.
-                modifier = Modifier.padding(top = 8.dp).size(OutlinedTextFieldDefaults.MinHeight),
-            ) {
-                Icon(painterResource(R.drawable.ic_address_book), stringResource(R.string.contacts_pick_phone))
-            }
-        }
-        // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
-        val ready = form.name.isNotBlank() && !form.busy && !form.enrollFailed
-        val addBorder by animateColorAsState(
-            if (ready) MaterialTheme.colorScheme.onSurface else LocalButtonBorderColor.current,
-            label = "addStudentBorder",
-        )
-        val addScale by animateFloatAsState(
-            if (ready) 1f else 0.97f,
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            label = "addStudentScale",
-        )
-        CompositionLocalProvider(LocalButtonBorderColor provides addBorder) {
-            DhSecondaryButton(
-                text = stringResource(if (form.busy) R.string.onboarding_saving else R.string.onboarding_add_student),
-                onClick = { vm.addStudent(guardian) },
-                enabled = !form.busy && !form.enrollFailed,
-                icon = painterResource(R.drawable.ic_add),
-                modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
-            )
-        }
-        if (form.added.isNotEmpty()) {
-            Text(
-                stringResource(R.string.onboarding_added_count, form.added.size),
-                style = TeachHubText.section,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            form.added.forEach { s -> AddedRow(s) }
+        OutlinedIconButton(
+            onClick = {
+                try {
+                    pickPhone.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI))
+                } catch (e: ActivityNotFoundException) {
+                    adder.pickedPhone(null)
+                }
+            },
+            enabled = !form.busy,
+            shape = RoundedCornerShape(Dimens.fieldRadius),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            // Vuông bằng đúng ô nhập bên cạnh (Figma B08); OutlinedTextField có nhãn chừa 8dp phía trên.
+            modifier = Modifier.padding(top = 8.dp).size(OutlinedTextFieldDefaults.MinHeight),
+        ) {
+            Icon(painterResource(R.drawable.ic_address_book), stringResource(R.string.contacts_pick_phone))
         }
     }
-    if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), vm::retryEnroll)
-    RecordNotice(state, vm)
-    ActionBar(
-        text = stringResource(R.string.onboarding_students_continue, form.added.size),
-        enabled = form.added.isNotEmpty() && !form.busy && !form.enrollFailed && !state.saving && !state.recordFailed,
-        onClick = vm::finishStudents,
+    // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
+    val ready = form.name.isNotBlank() && !form.busy && !form.enrollFailed
+    val addBorder by animateColorAsState(
+        if (ready) MaterialTheme.colorScheme.onSurface else LocalButtonBorderColor.current,
+        label = "addStudentBorder",
     )
-
-    form.duplicates?.let { candidates -> DuplicateDialog(candidates, vm) }
+    val addScale by animateFloatAsState(
+        if (ready) 1f else 0.97f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "addStudentScale",
+    )
+    CompositionLocalProvider(LocalButtonBorderColor provides addBorder) {
+        DhSecondaryButton(
+            text = stringResource(if (form.busy) R.string.onboarding_saving else R.string.onboarding_add_student),
+            onClick = { adder.add(guardian) },
+            enabled = !form.busy && !form.enrollFailed,
+            icon = painterResource(R.drawable.ic_add),
+            modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
+        )
+    }
+    if (form.added.isNotEmpty()) {
+        Text(
+            stringResource(R.string.onboarding_added_count, form.added.size),
+            style = TeachHubText.section,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        form.added.forEach { s -> AddedRow(s) }
+    }
 }
 
 @Composable
@@ -421,7 +427,7 @@ private fun AddedRow(s: AddedStudent) {
 
 /** Hồ sơ trùng họ tên (409 `STUDENT_POSSIBLE_DUPLICATE`): chọn đúng em, thêm em mới, hoặc quay lại sửa. */
 @Composable
-private fun DuplicateDialog(candidates: List<StudentCandidate>, vm: OnboardingViewModel) {
+internal fun DuplicateDialog(candidates: List<StudentCandidate>, adder: StudentAdder) {
     AlertDialog(
         onDismissRequest = {},
         title = { Text(stringResource(R.string.students_duplicate_title)) },
@@ -433,17 +439,17 @@ private fun DuplicateDialog(candidates: List<StudentCandidate>, vm: OnboardingVi
                     listOfNotNull(c.dob, c.school).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
                     DhSecondaryButton(
                         text = stringResource(R.string.students_duplicate_same),
-                        onClick = { vm.pickExisting(c) },
+                        onClick = { adder.pickExisting(c) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         },
         confirmButton = {
-            DhTextButton(stringResource(R.string.students_duplicate_new), vm::confirmNewStudent)
+            DhTextButton(stringResource(R.string.students_duplicate_new), adder::confirmNew)
         },
         dismissButton = {
-            DhTextButton(stringResource(R.string.students_duplicate_cancel), vm::dismissDuplicates)
+            DhTextButton(stringResource(R.string.students_duplicate_cancel), adder::dismissDuplicates)
         },
     )
 }
@@ -641,7 +647,7 @@ private fun RecordNotice(state: OnboardingUiState, vm: OnboardingViewModel) {
 
 /** Thông báo "đã lưu nhưng chưa xong" kèm Thử lại, nằm trên thanh hành động. */
 @Composable
-private fun Notice(message: String, onRetry: () -> Unit) {
+internal fun Notice(message: String, onRetry: () -> Unit) {
     Column(Modifier.padding(horizontal = Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message)
         DhSecondaryButton(stringResource(R.string.retry), onRetry, Modifier.fillMaxWidth())
