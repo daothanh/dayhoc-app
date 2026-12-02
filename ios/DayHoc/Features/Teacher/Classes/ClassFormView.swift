@@ -123,7 +123,14 @@ struct ClassFormView: View {
                 model.message = nil
             }
         }
-        .overlay { if confirmArchive { archiveDialog } }
+        .overlay {
+            if confirmArchive {
+                ArchiveDialog(name: model.fields.name, onDismiss: { confirmArchive = false }) {
+                    confirmArchive = false
+                    Task { await model.archive() }
+                }
+            }
+        }
     }
 
     private var form: some View {
@@ -183,21 +190,27 @@ struct ClassFormView: View {
             }
         }
     }
+}
 
-    private var archiveDialog: some View {
+/// Dialog xác nhận lưu trữ lớp (Figma I13); dùng ở form sửa lớp và tab Cài đặt.
+struct ArchiveDialog: View {
+    let name: String
+    let onDismiss: () -> Void
+    let onConfirm: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
         ZStack {
             Color.black.opacity(0.4)
                 .ignoresSafeArea()
-                .onTapGesture { confirmArchive = false }
+                .onTapGesture(perform: onDismiss)
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                Text("classArchive.title \(model.fields.name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
                 Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                 HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                    DhSecondaryButton(title: "classArchive.later", identifier: "classArchive.later") { confirmArchive = false }
-                    DhPrimaryButton(title: "classArchive.confirm", identifier: "classArchive.confirm") {
-                        confirmArchive = false
-                        Task { await model.archive() }
-                    }
+                    DhSecondaryButton(title: "classArchive.later", identifier: "classArchive.later", action: onDismiss)
+                    DhPrimaryButton(title: "classArchive.confirm", identifier: "classArchive.confirm", action: onConfirm)
                 }
                 .padding(.top, 4)
             }
@@ -211,7 +224,7 @@ struct ClassFormView: View {
 
 // MARK: - Thành phần form (Figma Inputs/Text Field, nhãn trên ô)
 
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let key: LocalizedStringKey
     @Environment(\.dhColors) private var colors
 
@@ -623,7 +636,7 @@ private struct FeeBlock: View {
     }
 }
 
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey
     @Binding var isOn: Bool
@@ -643,7 +656,7 @@ private struct SwitchRow: View {
 }
 
 /// Công tắc theo Figma I09: rãnh `primary` khi bật, `outlineVariant` khi tắt; nút gạt tối (`onSurface`), không dùng nút trắng của hệ thống.
-private struct DhSwitchStyle: ToggleStyle {
+struct DhSwitchStyle: ToggleStyle {
     let colors: DhColors
 
     func makeBody(configuration: Configuration) -> some View {

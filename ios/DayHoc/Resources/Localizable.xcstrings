@@ -5192,6 +5192,358 @@
           }
         }
       }
+    },
+    "classSettings.notify": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo cho phụ huynh"
+          }
+        }
+      }
+    },
+    "classSettings.notifyCaption": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không gửi trong giờ yên lặng 21:30 đến 7:00. Báo vắng và đổi lịch trong 24 giờ tới vẫn gửi ngay."
+          }
+        }
+      }
+    },
+    "classSettings.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước"
+          }
+        }
+      }
+    },
+    "classSettings.previewChannel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi qua thông báo trên app DayHoc của phụ huynh. Không gửi SMS."
+          }
+        }
+      }
+    },
+    "classSettings.previewSwitch": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi loại thông báo này"
+          }
+        }
+      }
+    },
+    "classSettings.previewTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước · %@"
+          }
+        }
+      }
+    },
+    "classSettings.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để sửa cài đặt."
+          }
+        }
+      }
+    },
+    "classSettings.schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học"
+          }
+        }
+      }
+    },
+    "notice.absence": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vắng học"
+          }
+        }
+      }
+    },
+    "notice.absence.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con bạn được ghi vắng trong buổi học hôm nay. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.absence.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo vắng học"
+          }
+        }
+      }
+    },
+    "notice.absence.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi con được ghi vắng hoặc điểm danh được sửa"
+          }
+        }
+      }
+    },
+    "notice.dunning": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc học phí"
+          }
+        }
+      }
+    },
+    "notice.dunning.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc nhắc: bạn có khoản học phí cần thanh toán. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.dunning.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc nhắc học phí"
+          }
+        }
+      }
+    },
+    "notice.dunning.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc khi hóa đơn quá hạn chưa thanh toán"
+          }
+        }
+      }
+    },
+    "notice.grade": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm mới"
+          }
+        }
+      }
+    },
+    "notice.grade.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con bạn vừa có điểm mới. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.grade.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm mới"
+          }
+        }
+      }
+    },
+    "notice.grade.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi giáo viên nhập điểm cho con"
+          }
+        }
+      }
+    },
+    "notice.homework": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bài tập"
+          }
+        }
+      }
+    },
+    "notice.homework.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con bạn có bài tập mới. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.homework.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bài tập mới"
+          }
+        }
+      }
+    },
+    "notice.homework.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi có bài tập mới hoặc bài sắp hết hạn"
+          }
+        }
+      }
+    },
+    "notice.invoice": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn học phí"
+          }
+        }
+      }
+    },
+    "notice.invoice.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có hóa đơn học phí mới. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.invoice.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn học phí mới"
+          }
+        }
+      }
+    },
+    "notice.invoice.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi có hóa đơn học phí mới"
+          }
+        }
+      }
+    },
+    "notice.schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi lịch"
+          }
+        }
+      }
+    },
+    "notice.schedule.pushBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học có thay đổi. Mở DayHoc để xem."
+          }
+        }
+      }
+    },
+    "notice.schedule.pushTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học thay đổi"
+          }
+        }
+      }
+    },
+    "notice.schedule.sub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi buổi học được dời, học bù hoặc hủy"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
