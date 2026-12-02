@@ -4,6 +4,9 @@ import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
 
 /** Trạng thái mời phụ huynh của một học sinh (gộp theo các phụ huynh, US-1.6 AC4). */
@@ -76,4 +79,49 @@ fun feeSummary(d: ClassDetailDto): FeeSummary? {
     val amount = d.feeAmount ?: return null
     val r = d.feeRules ?: FeeRulesDto()
     return FeeSummary(type, amount, r.chargeExcused, r.chargeUnexcused, if (type == FeeTypes.COURSE) r.installments else 1)
+}
+
+/** Sáu loại thông báo cho phụ huynh của tab Cài đặt (US-6.2), theo thứ tự hiển thị; [key] là khóa của API. */
+enum class ParentNotice(val key: String) {
+    Absence("absence"),
+    Schedule("schedule"),
+    Homework("homework"),
+    Grade("grade"),
+    Invoice("invoice"),
+    Dunning("dunning"),
+}
+
+fun NotificationSettingsDto.isOn(n: ParentNotice) = when (n) {
+    ParentNotice.Absence -> absence
+    ParentNotice.Schedule -> schedule
+    ParentNotice.Homework -> homework
+    ParentNotice.Grade -> grade
+    ParentNotice.Invoice -> invoice
+    ParentNotice.Dunning -> dunning
+}
+
+fun NotificationSettingsDto.with(n: ParentNotice, on: Boolean) = when (n) {
+    ParentNotice.Absence -> copy(absence = on)
+    ParentNotice.Schedule -> copy(schedule = on)
+    ParentNotice.Homework -> copy(homework = on)
+    ParentNotice.Grade -> copy(grade = on)
+    ParentNotice.Invoice -> copy(invoice = on)
+    ParentNotice.Dunning -> copy(dunning = on)
+}
+
+/** PATCH chỉ gửi khóa đổi, server gộp với giá trị đã lưu. */
+fun noticeBody(n: ParentNotice, on: Boolean) = buildJsonObject { putJsonObject("notificationSettings") { put(n.key, on) } }
+
+fun reminderBody(minutes: Int?) = buildJsonObject { put("reminderMinutes", minutes) }
+
+fun weeklyDigestBody(on: Boolean) = buildJsonObject { put("weeklyDigest", on) }
+
+/** `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định. */
+fun feeRulesBody(r: FeeRulesDto) = buildJsonObject {
+    putJsonObject("feeRules") {
+        put("chargeExcused", r.chargeExcused)
+        put("chargeUnexcused", r.chargeUnexcused)
+        put("deductCancelled", r.deductCancelled)
+        put("installments", r.installments)
+    }
 }

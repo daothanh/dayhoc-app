@@ -39,7 +39,20 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
 
     func update(_ id: String, _ body: JSONBody, key: String) async throws {
         jsonBodies.append(body)
-        try hit(body["feeType"] != nil ? "fee" : "info")
+        let name = if body["feeType"] != nil {
+            "fee"
+        } else if body["notificationSettings"] != nil {
+            "notify"
+        } else if body["feeRules"] != nil {
+            "absence"
+        } else if body["reminderMinutes"] != nil {
+            "reminder"
+        } else if body["weeklyDigest"] != nil {
+            "digest"
+        } else {
+            "info"
+        }
+        try hit(name)
     }
 
     func putRules(_ id: String, _ rules: [RuleDTO], key: String) async throws {

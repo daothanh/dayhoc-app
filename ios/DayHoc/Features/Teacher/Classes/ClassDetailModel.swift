@@ -9,7 +9,8 @@ struct ShareInvite: Identifiable, Equatable, Sendable {
     var id: String { url }
 }
 
-/// [T06] Chi tiết lớp, tab Học sinh: thông tin lớp + roster tải song song; mời / gửi lại link phụ huynh (US-1.6).
+/// [T06] Chi tiết lớp. Tab Học sinh: thông tin lớp + roster tải song song; mời / gửi lại link phụ huynh (US-1.6).
+/// Tab Cài đặt ([T06f]): công tắc đổi ngay trên màn rồi PATCH; lỗi thì trả công tắc về như cũ.
 /// Cùng ca kiểm thử với `ClassDetailViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassDetailModel {
@@ -26,6 +27,9 @@ final class ClassDetailModel {
     var share: ShareInvite?
     /// Thông báo một lần (toast); màn nhận rồi xóa.
     var message: String?
+    private(set) var archiving = false
+    /// Lưu trữ xong: màn rời về danh sách lớp.
+    private(set) var archived = false
 
     let classId: String
     private let source: any ClassesDataSource
@@ -107,5 +111,78 @@ final class ClassDetailModel {
             inviting.remove(row.id)
             if stale { await refresh() }
         }
+    }
+
+    /// Bật/tắt một loại thông báo cho phụ huynh (US-6.2).
+    func setNotice(_ n: ParentNotice, _ on: Bool) async {
+        guard var d = detail, d.notificationSettings[n] != on else { return }
+        d.notificationSettings[n] = on
+        detail = d
+        await patch(noticeBody(n, on)) { $0.notificationSettings[n] = !on }
+    }
+
+    /// Quy tắc buổi vắng của lớp thu theo buổi: `excused` = vắng có phép, ngược lại vắng không phép.
+    func setAbsenceRule(excused: Bool, _ on: Bool) async {
+        guard var d = detail, let rules = d.feeRules else { return }
+        var next = rules
+        if excused { next.chargeExcused = on } else { next.chargeUnexcused = on }
+        if next == rules { return }
+        d.feeRules = next
+        detail = d
+        await patch(feeRulesBody(next)) {
+            if excused { $0.feeRules?.chargeExcused = !on } else { $0.feeRules?.chargeUnexcused = !on }
+        }
+    }
+
+    /// [T06h] Nhắc trước buổi; `nil` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần).
+    func setReminder(_ minutes: Int?) async {
+        guard var d = detail, d.reminderMinutes != minutes else { return }
+        let old = d.reminderMinutes
+        d.reminderMinutes = minutes
+        detail = d
+        await patch(reminderBody(minutes)) { $0.reminderMinutes = old }
+    }
+
+    func setWeeklyDigest(_ on: Bool) async {
+        guard var d = detail, d.weeklyDigest != on else { return }
+        d.weeklyDigest = on
+        detail = d
+        await patch(weeklyDigestBody(on)) { $0.weeklyDigest = !on }
+    }
+
+    func archive() async {
+        guard !archiving else { return }
+        archiving = true
+        do {
+            let source = source
+            let cid = classId
+            try await keys.run("archive", cid) { try await source.archive(cid, key: $0) }
+            archiving = false
+            archived = true
+        } catch {
+            archiving = false
+            message = Self.settingsError(error)
+        }
+    }
+
+    /// Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi khác nhau, không phải gửi lại.
+    private func patch(_ body: JSONBody, revert: (inout ClassEditDTO) -> Void) async {
+        do {
+            try await source.update(classId, body, key: UUID().uuidString)
+        } catch {
+            if var d = detail {
+                revert(&d)
+                detail = d
+            }
+            message = Self.settingsError(error)
+        }
+    }
+
+    private static func settingsError(_ error: any Error) -> String {
+        guard let e = error as? APIError else { return String(localized: "onboarding.errorGeneric") }
+        if e.kind == .offline || e.kind == .timeout { return String(localized: "error.offline") }
+        if e.code == "READONLY_PLAN_LIMIT" { return String(localized: "classSettings.readOnly") }
+        if e.status == 409 { return String(localized: "classForm.errorArchived") }
+        return String(localized: "onboarding.errorGeneric")
     }
 }

@@ -171,7 +171,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
 // ───────────────────────────── Thành phần form (Figma Inputs/Text Field, nhãn trên ô) ─────────────────────────────
 
 @Composable
-private fun Section(text: String) {
+internal fun Section(text: String) {
     Text(text.uppercase(), style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
 }
 
@@ -511,7 +511,7 @@ private fun FeeBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifi
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp).selectable(checked, role = Role.Switch) { onChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
@@ -548,7 +548,7 @@ private fun DangerBlock(name: String, onArchive: () -> Unit) {
 }
 
 @Composable
-private fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(Dimens.sheetRadius), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {

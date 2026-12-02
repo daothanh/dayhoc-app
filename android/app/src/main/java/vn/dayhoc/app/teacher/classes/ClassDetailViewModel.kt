@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 import vn.dayhoc.app.teacher.onboarding.Snack
 
 /** Link mời vừa tạo, chờ mở bảng chia sẻ của hệ thống. */
@@ -34,12 +36,18 @@ data class ClassDetailUiState(
     val inviting: Set<String> = emptySet(),
     val share: ShareInvite? = null,
     val snack: Snack? = null,
+    val archiving: Boolean = false,
+    /** Lưu trữ xong: màn rời về danh sách lớp. */
+    val archived: Boolean = false,
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
 }
 
-/** [T06] Chi tiết lớp, tab Học sinh: thông tin lớp + roster tải song song; mời / gửi lại link phụ huynh (US-1.6). */
+/**
+ * [T06] Chi tiết lớp. Tab Học sinh: thông tin lớp + roster tải song song; mời / gửi lại link phụ huynh (US-1.6).
+ * Tab Cài đặt ([T06f]): công tắc đổi ngay trên màn rồi PATCH; lỗi thì trả công tắc về như cũ.
+ */
 class ClassDetailViewModel(
     private val api: ClassesApi,
     private val classId: String,
@@ -132,4 +140,77 @@ class ClassDetailViewModel(
             }
         }
     }
+
+    /** Bật/tắt một loại thông báo cho phụ huynh (US-6.2). */
+    fun setNotice(n: ParentNotice, on: Boolean) {
+        val d = _state.value.detail ?: return
+        if (d.notificationSettings.isOn(n) == on) return
+        editDetail { it.copy(notificationSettings = it.notificationSettings.with(n, on)) }
+        patch(noticeBody(n, on)) { it.copy(notificationSettings = it.notificationSettings.with(n, !on)) }
+    }
+
+    /** Quy tắc buổi vắng của lớp thu theo buổi: [excused] = vắng có phép, ngược lại vắng không phép. */
+    fun setAbsenceRule(excused: Boolean, on: Boolean) {
+        val rules = _state.value.detail?.feeRules ?: return
+        val next = if (excused) rules.copy(chargeExcused = on) else rules.copy(chargeUnexcused = on)
+        if (next == rules) return
+        editDetail { it.copy(feeRules = next) }
+        patch(feeRulesBody(next)) { d ->
+            d.copy(feeRules = d.feeRules?.let { if (excused) it.copy(chargeExcused = !on) else it.copy(chargeUnexcused = !on) })
+        }
+    }
+
+    /** [T06h] Nhắc trước buổi; `null` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần). */
+    fun setReminder(minutes: Int?) {
+        val d = _state.value.detail ?: return
+        val old = d.reminderMinutes
+        if (old == minutes) return
+        editDetail { it.copy(reminderMinutes = minutes) }
+        patch(reminderBody(minutes)) { it.copy(reminderMinutes = old) }
+    }
+
+    fun setWeeklyDigest(on: Boolean) {
+        val d = _state.value.detail ?: return
+        if (d.weeklyDigest == on) return
+        editDetail { it.copy(weeklyDigest = on) }
+        patch(weeklyDigestBody(on)) { it.copy(weeklyDigest = !on) }
+    }
+
+    private val keys = IdempotencyKeys()
+
+    fun archive() {
+        if (_state.value.archiving) return
+        _state.update { it.copy(archiving = true) }
+        viewModelScope.launch {
+            try {
+                keys.run("archive", classId) { apiCall { api.archive(classId, it) } }
+                _state.update { it.copy(archiving = false, archived = true) }
+            } catch (e: ApiError) {
+                _state.update { it.copy(archiving = false, snack = settingsError(e)) }
+            }
+        }
+    }
+
+    private fun editDetail(change: (ClassDetailDto) -> ClassDetailDto) = _state.update { it.copy(detail = it.detail?.let(change)) }
+
+    /** Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi khác nhau, không phải gửi lại. */
+    private fun patch(body: JsonObject, revert: (ClassDetailDto) -> ClassDetailDto) {
+        viewModelScope.launch {
+            try {
+                apiCall { api.update(classId, UUID.randomUUID().toString(), body) }
+            } catch (e: ApiError) {
+                editDetail(revert)
+                _state.update { it.copy(snack = settingsError(e)) }
+            }
+        }
+    }
+
+    private fun settingsError(e: ApiError) = Snack(
+        when {
+            e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
+            e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
+            e is ApiError.Http && e.httpStatus == 409 -> R.string.class_form_error_archived
+            else -> R.string.onboarding_error_generic
+        },
+    )
 }

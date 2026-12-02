@@ -96,3 +96,28 @@ func feeSummary(_ d: ClassEditDTO) -> FeeSummary? {
     let r = d.feeRules ?? FeeRulesDTO()
     return FeeSummary(type: type, amount: amount, excused: r.chargeExcused, unexcused: r.chargeUnexcused, installments: type == FeeTypes.course ? r.installments : 1)
 }
+
+/// Sáu loại thông báo cho phụ huynh của tab Cài đặt (US-6.2), theo thứ tự hiển thị; `rawValue` là khóa của API.
+enum ParentNotice: String, CaseIterable, CodingKey, Identifiable, Sendable {
+    case absence, schedule, homework, grade, invoice, dunning
+    var id: String { rawValue }
+}
+
+/// PATCH chỉ gửi khóa đổi, server gộp với giá trị đã lưu.
+func noticeBody(_ n: ParentNotice, _ on: Bool) -> JSONBody {
+    JSONBody(["notificationSettings": .object([n.rawValue: .bool(on)])])
+}
+
+func reminderBody(_ minutes: Int?) -> JSONBody { JSONBody(["reminderMinutes": minutes.map(JSONValue.int) ?? .null]) }
+
+func weeklyDigestBody(_ on: Bool) -> JSONBody { JSONBody(["weeklyDigest": .bool(on)]) }
+
+/// `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định.
+func feeRulesBody(_ r: FeeRulesDTO) -> JSONBody {
+    JSONBody(["feeRules": .object([
+        "chargeExcused": .bool(r.chargeExcused),
+        "chargeUnexcused": .bool(r.chargeUnexcused),
+        "deductCancelled": .bool(r.deductCancelled),
+        "installments": .int(r.installments),
+    ])])
+}

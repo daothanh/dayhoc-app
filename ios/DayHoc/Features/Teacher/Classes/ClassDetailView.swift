@@ -50,7 +50,8 @@ struct ClassDetailHost: View {
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onComingSoon: onComingSoon,
-            onMessage: onMessage
+            onMessage: onMessage,
+            onArchived: { onFormDone(.archived) }
         )
         .navigationDestination(item: $editing) { route in
             ClassFormHost(
@@ -102,8 +103,8 @@ struct ActivityView: UIViewControllerRepresentable {
 
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
-/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). shortcut: tab Bài tập, Cài đặt,
-/// và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). Tab Cài đặt: `ClassSettingsTab`.
+/// shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
@@ -113,8 +114,13 @@ struct ClassDetailView: View {
     let onImportExcel: () -> Void
     let onComingSoon: () -> Void
     let onMessage: (String) -> Void
+    /// Lưu trữ từ tab Cài đặt xong.
+    let onArchived: () -> Void
 
     @State private var tab = 0
+    @State private var preview: ParentNotice?
+    @State private var confirmArchive = false
+    @State private var reminderSheet = false
     /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
     @State private var addSheet = false
     @State private var afterSheet: (() -> Void)?
@@ -163,6 +169,28 @@ struct ClassDetailView: View {
                 model.message = nil
             }
         }
+        .onChange(of: model.archived) { _, done in if done { onArchived() } }
+        .overlay {
+            if confirmArchive, let d {
+                ArchiveDialog(name: d.name, onDismiss: { confirmArchive = false }) {
+                    confirmArchive = false
+                    Task { await model.archive() }
+                }
+            }
+        }
+        .sheet(isPresented: $reminderSheet) {
+            ReminderSheet(current: d?.reminderMinutes) { m in
+                reminderSheet = false
+                Task { await model.setReminder(m) }
+            }
+            .presentationDetents([.large])
+            .presentationBackground(colors.surface)
+        }
+        .sheet(item: $preview) { n in
+            NoticePreviewSheet(notice: n, model: model) { preview = nil }
+                .presentationDetents([.medium])
+                .presentationBackground(colors.surface)
+        }
         .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
             InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
                 .presentationDetents([.height(250)])
@@ -195,6 +223,15 @@ struct ClassDetailView: View {
                 Section {
                     if tab == 0 {
                         StudentsTab(model: model, onAdd: { addSheet = true }, onComingSoon: onComingSoon)
+                    } else if tab == 2 {
+                        ClassSettingsTab(
+                            detail: d,
+                            model: model,
+                            onEdit: onEdit,
+                            onPreview: { preview = $0 },
+                            onReminder: { reminderSheet = true },
+                            onArchive: { confirmArchive = true }
+                        )
                     } else {
                         Text("space.coming")
                             .dhText(TeachHubTokens.Typo.body)
