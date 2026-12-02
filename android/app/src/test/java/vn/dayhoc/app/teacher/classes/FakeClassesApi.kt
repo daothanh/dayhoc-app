@@ -38,6 +38,8 @@ open class FakeClassesApi : ClassesApi {
                 "feeType" in body -> "fee"
                 "notificationSettings" in body -> "notify"
                 "feeRules" in body -> "absence"
+                "reminderMinutes" in body -> "reminder"
+                "weeklyDigest" in body -> "digest"
                 else -> "info"
             },
             body,

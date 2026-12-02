@@ -160,6 +160,22 @@ class ClassDetailViewModel(
         }
     }
 
+    /** [T06h] Nhắc trước buổi; `null` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần). */
+    fun setReminder(minutes: Int?) {
+        val d = _state.value.detail ?: return
+        val old = d.reminderMinutes
+        if (old == minutes) return
+        editDetail { it.copy(reminderMinutes = minutes) }
+        patch(reminderBody(minutes)) { it.copy(reminderMinutes = old) }
+    }
+
+    fun setWeeklyDigest(on: Boolean) {
+        val d = _state.value.detail ?: return
+        if (d.weeklyDigest == on) return
+        editDetail { it.copy(weeklyDigest = on) }
+        patch(weeklyDigestBody(on)) { it.copy(weeklyDigest = !on) }
+    }
+
     private val keys = IdempotencyKeys()
 
     fun archive() {

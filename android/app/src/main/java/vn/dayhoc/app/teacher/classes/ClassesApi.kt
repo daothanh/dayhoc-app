@@ -111,7 +111,16 @@ data class ClassDetailDto(
     val feeRules: FeeRulesDto? = null,
     val scheduleRules: List<ClassRuleDto> = emptyList(),
     val notificationSettings: NotificationSettingsDto = NotificationSettingsDto(),
+    /** Nhắc giáo viên và học sinh trước buổi (US-2.5): 15/30/60/120 phút; `null` = tắt. Thiếu khóa (server cũ) = 60. */
+    val reminderMinutes: Int? = DEFAULT_REMINDER_MINUTES,
+    /** Bản tin tuần cho phụ huynh lúc 19:00 Chủ nhật (US-6.4). */
+    val weeklyDigest: Boolean = true,
 )
+
+const val DEFAULT_REMINDER_MINUTES = 60
+
+/** Các mốc của sheet [T06h], theo thứ tự hiển thị; `null` = Tắt. */
+val REMINDER_OPTIONS = listOf(null, 15, 30, 60, 120)
 
 /** Bật/tắt 6 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật. */
 @Serializable

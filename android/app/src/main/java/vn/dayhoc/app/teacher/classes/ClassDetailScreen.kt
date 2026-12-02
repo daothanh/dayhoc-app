@@ -95,6 +95,7 @@ fun ClassDetailScreen(
     var addSheet by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf<ParentNotice?>(null) }
     var confirmArchive by rememberSaveable { mutableStateOf(false) }
+    var reminderSheet by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(s.archived) { if (s.archived) onArchived() }
     val scope = rememberCoroutineScope()
     val comingSoonText = stringResource(R.string.coming_soon)
@@ -167,6 +168,8 @@ fun ClassDetailScreen(
                                     onNotice = viewModel::setNotice,
                                     onPreview = { preview = it },
                                     onAbsenceRule = viewModel::setAbsenceRule,
+                                    onReminder = { reminderSheet = true },
+                                    onWeeklyDigest = viewModel::setWeeklyDigest,
                                     onArchive = { confirmArchive = true },
                                 )
                             }
@@ -204,6 +207,16 @@ fun ClassDetailScreen(
             on = d.notificationSettings.isOn(previewing),
             onToggle = { viewModel.setNotice(previewing, it) },
             onDismiss = { preview = null },
+        )
+    }
+    if (reminderSheet && d != null) {
+        ReminderSheet(
+            d.reminderMinutes,
+            onSave = {
+                reminderSheet = false
+                viewModel.setReminder(it)
+            },
+            onDismiss = { reminderSheet = false },
         )
     }
     if (confirmArchive && d != null) {

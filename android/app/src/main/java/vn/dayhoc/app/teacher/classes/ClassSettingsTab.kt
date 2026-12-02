@@ -14,7 +14,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -24,6 +30,8 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhListRow
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhRadio
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
@@ -48,9 +56,8 @@ private fun ParentNotice.text() = when (this) {
 }
 
 /**
- * [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Thông báo cho
- * phụ huynh, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
- * shortcut: chưa có Nhắc lịch ([T06h]) và Bản tin tuần vì backend chưa lưu và chưa gửi hai loại này; thêm khi có API.
+ * [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Nhắc lịch, Thông báo
+ * cho phụ huynh, Bản tin tuần, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
  * shortcut: bản chỉ đọc khi hết Pro (I22) chưa có banner vì API lớp chưa trả cờ chỉ đọc; server từ chối thì báo snackbar.
  */
 @Composable
@@ -60,6 +67,8 @@ internal fun ClassSettingsTab(
     onNotice: (ParentNotice, Boolean) -> Unit,
     onPreview: (ParentNotice) -> Unit,
     onAbsenceRule: (excused: Boolean, on: Boolean) -> Unit,
+    onReminder: () -> Unit,
+    onWeeklyDigest: (Boolean) -> Unit,
     onArchive: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -80,6 +89,14 @@ internal fun ClassSettingsTab(
             }
         }
 
+        Section(stringResource(R.string.class_settings_reminder_section))
+        DhListRow(
+            stringResource(R.string.class_settings_reminder),
+            subtitle = reminderLabel(d.reminderMinutes),
+            onClick = onReminder,
+            trailing = { DhChevron() },
+        )
+
         Section(stringResource(R.string.class_settings_notify))
         Column {
             ParentNotice.entries.forEach { n ->
@@ -99,6 +116,9 @@ internal fun ClassSettingsTab(
             }
         }
         Text(stringResource(R.string.class_settings_notify_caption), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+
+        Section(stringResource(R.string.class_settings_digest_section))
+        SwitchListRow(R.string.class_settings_digest, R.string.class_settings_digest_sub, d.weeklyDigest, onWeeklyDigest)
 
         Section(stringResource(R.string.class_form_section_danger))
         DhCard(onClick = onArchive) {
@@ -121,6 +141,36 @@ private fun SwitchListRow(@StringRes title: Int, @StringRes subtitle: Int, check
         onClick = { onChange(!checked) },
         trailing = { Switch(checked = checked, onCheckedChange = onChange) },
     )
+}
+
+@Composable
+private fun reminderLabel(minutes: Int?): String =
+    if (minutes == null) stringResource(R.string.class_settings_reminder_off) else stringResource(R.string.class_settings_reminder_value, minutes)
+
+/** [T06h] Sheet nhắc trước buổi học (Figma I21): Tắt, 15, 30, 60, 120 phút; "Lưu" mới gửi. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReminderSheet(current: Int?, onSave: (Int?) -> Unit, onDismiss: () -> Unit) {
+    var picked by rememberSaveable { mutableStateOf(current) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+        ) {
+            Text(stringResource(R.string.class_settings_reminder), style = TeachHubText.h2)
+            Column {
+                REMINDER_OPTIONS.forEach { m ->
+                    DhListRow(
+                        reminderLabel(m),
+                        modifier = Modifier.selectable(picked == m, role = Role.RadioButton) { picked = m },
+                        trailing = { DhRadio(selected = picked == m) },
+                    )
+                }
+            }
+            Text(stringResource(R.string.class_settings_reminder_caption), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DhPrimaryButton(stringResource(R.string.class_settings_save), { onSave(picked) }, Modifier.fillMaxWidth())
+        }
+    }
 }
 
 /** [T06g] Sheet xem trước thông báo (Figma I20): khung thông báo như phụ huynh nhận, công tắc của loại này, "Đóng". */

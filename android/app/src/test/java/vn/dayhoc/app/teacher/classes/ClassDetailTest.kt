@@ -192,4 +192,33 @@ class ClassDetailViewModelTest {
         assertTrue("archive" in api.calls)
         assertTrue(vm.state.value.archived)
     }
+
+    @Test
+    fun `nhac lich gui so phut hoac null, ban tin tuan loi thi tra ve`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        assertEquals(60, vm.state.value.detail!!.reminderMinutes)
+        vm.setReminder(30)
+        advanceUntilIdle()
+        assertEquals("""{"reminderMinutes":30}""", api.bodies.last().toString())
+        vm.setReminder(null)
+        advanceUntilIdle()
+        assertEquals("""{"reminderMinutes":null}""", api.bodies.last().toString())
+        assertNull(vm.state.value.detail!!.reminderMinutes)
+
+        api.fail = { if (it == "digest") ApiError.Network else null }
+        vm.setWeeklyDigest(false)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.detail!!.weeklyDigest)
+        assertEquals(R.string.error_network, vm.state.value.snack!!.res)
+    }
+
+    @Test
+    fun `server cu thieu khoa nhac lich thi mac dinh 60, null nghia la tat`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val base = """"id":"c1","name":"A","subject":"T","grade":9,"mode":"offline","startDate":"2026-12-01""""
+        assertEquals(60, json.decodeFromString<ClassDetailDto>("{$base}").reminderMinutes)
+        assertNull(json.decodeFromString<ClassDetailDto>("{$base,\"reminderMinutes\":null}").reminderMinutes)
+    }
 }

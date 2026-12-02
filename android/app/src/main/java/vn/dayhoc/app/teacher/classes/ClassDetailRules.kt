@@ -112,6 +112,10 @@ fun NotificationSettingsDto.with(n: ParentNotice, on: Boolean) = when (n) {
 /** PATCH chỉ gửi khóa đổi, server gộp với giá trị đã lưu. */
 fun noticeBody(n: ParentNotice, on: Boolean) = buildJsonObject { putJsonObject("notificationSettings") { put(n.key, on) } }
 
+fun reminderBody(minutes: Int?) = buildJsonObject { put("reminderMinutes", minutes) }
+
+fun weeklyDigestBody(on: Boolean) = buildJsonObject { put("weeklyDigest", on) }
+
 /** `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định. */
 fun feeRulesBody(r: FeeRulesDto) = buildJsonObject {
     putJsonObject("feeRules") {
