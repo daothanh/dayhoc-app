@@ -74,7 +74,7 @@ import vn.dayhoc.app.teacher.today.formatVnd
  * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
  * Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
  * Tab Cài đặt: [ClassSettingsTab].
- * shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+ * Chạm dòng học sinh mở hồ sơ học sinh ([T07], [onOpenStudent]). tab Bài tập báo "đang hoàn thiện".
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -88,6 +88,8 @@ fun ClassDetailScreen(
     onImport: () -> Unit,
     /** Lưu trữ từ tab Cài đặt xong. */
     onArchived: () -> Unit,
+    /** Mở hồ sơ học sinh ([T07]). */
+    onOpenStudent: (String) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -98,13 +100,6 @@ fun ClassDetailScreen(
     var reminderSheet by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(s.archived) { if (s.archived) onArchived() }
     val scope = rememberCoroutineScope()
-    val comingSoonText = stringResource(R.string.coming_soon)
-    val onComingSoon: () -> Unit = {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(comingSoonText)
-        }
-    }
 
     // Quay lại từ form sửa: tải lại thông tin lớp.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -159,7 +154,7 @@ fun ClassDetailScreen(
                         item { SummaryCard(d, s.rows.size) }
                         stickyHeader { Tabs(tab) { tab = it } }
                         if (tab == 0) {
-                            studentsTab(s, viewModel, onComingSoon) { addSheet = true }
+                            studentsTab(s, viewModel, onOpenStudent) { addSheet = true }
                         } else if (tab == 2) {
                             item {
                                 ClassSettingsTab(
@@ -318,7 +313,7 @@ private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onComingSoon: () -> Unit, onAdd: () -> Unit) {
+private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailViewModel, onOpenStudent: (String) -> Unit, onAdd: () -> Unit) {
     if (s.rows.isEmpty()) {
         item {
             DhEmptyState(
@@ -360,7 +355,7 @@ private fun LazyListScope.studentsTab(s: ClassDetailUiState, vm: ClassDetailView
             )
         }
     }
-    items(rows, key = { it.id }) { r -> StudentRowView(r, r.id in s.inviting, { vm.invite(r) }, onComingSoon) }
+    items(rows, key = { it.id }) { r -> StudentRowView(r, r.id in s.inviting, { vm.invite(r) }, { onOpenStudent(r.id) }) }
 }
 
 /** Chip lọc (Figma D07 E): chọn = nền primary; không chọn = nền surface viền mảnh. */

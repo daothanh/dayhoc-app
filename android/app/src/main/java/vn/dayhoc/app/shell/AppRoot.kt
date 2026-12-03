@@ -55,6 +55,8 @@ import vn.dayhoc.app.teacher.classes.ClassDetailScreen
 import vn.dayhoc.app.teacher.classes.StudentImportScreen
 import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
+import vn.dayhoc.app.teacher.classes.StudentProfileScreen
+import vn.dayhoc.app.teacher.classes.StudentProfileViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
@@ -94,6 +96,10 @@ data class AddStudentRoute(val classId: String, val fromContacts: Boolean = fals
 /** [T07c] Nhập học sinh từ Excel/CSV. */
 @Serializable
 data class StudentImportRoute(val classId: String)
+
+/** [T07] Hồ sơ học sinh. */
+@Serializable
+data class StudentProfileRoute(val studentId: String)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
 @Serializable
@@ -290,7 +296,13 @@ fun AppRoot(container: AppContainer) {
                     container.classNotice.value = ClassFormDone.Archived
                     nav.popBackStack(TeacherRoute, inclusive = false)
                 },
+                onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
             )
+        }
+        composable<StudentProfileRoute> { entry ->
+            val sid = entry.toRoute<StudentProfileRoute>().studentId
+            val vm = viewModel { StudentProfileViewModel(container.classesApi, sid) }
+            StudentProfileScreen(vm, onBack = { nav.popBackStack() })
         }
         composable<StudentImportRoute> { entry ->
             val id = entry.toRoute<StudentImportRoute>().classId

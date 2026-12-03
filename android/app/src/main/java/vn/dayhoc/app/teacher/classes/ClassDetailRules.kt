@@ -61,6 +61,14 @@ fun toStudentRow(d: RosterItemDto, now: Instant): StudentRow {
     return StudentRow(d.studentId, d.fullName, state, d.studentStatus == "paused", d.feeOverride != null, daysAgo, action)
 }
 
+/** [T07] Việc nút "Mời"/"Gửi lại" phải làm với một phụ huynh; `null` = đã kích hoạt, không còn nút. */
+fun inviteActionFor(g: GuardianDto): InviteAction? = when (g.inviteStatus) {
+    "not_invited" -> InviteAction.Create(g.id)
+    // Đã mời hoặc hết hạn: gửi lại bằng lời mời gần nhất (server cấp link, mã mới).
+    "invited", "expired" -> g.latestInvite?.let { InviteAction.Resend(it.id) }
+    else -> null
+}
+
 /** Bỏ dấu, chữ thường: "Nguyễn" khớp "nguyen". */
 fun fold(s: String): String =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd').replace('Đ', 'D').lowercase()
