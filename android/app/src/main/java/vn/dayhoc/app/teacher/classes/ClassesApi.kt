@@ -40,6 +40,10 @@ interface ClassesApi {
     @GET("classes/{id}/roster")
     suspend fun roster(@Path("id") id: String): RosterDto
 
+    /** [T07] Hồ sơ học sinh tổng hợp (US-1.4, US-1.7): thông tin + phụ huynh, ghi danh và học phí riêng, lịch sử trạng thái, công nợ. */
+    @GET("students/{id}")
+    suspend fun studentProfile(@Path("id") studentId: String): StudentProfileDto
+
     /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
@@ -186,3 +190,124 @@ data class ImportRowError(val field: String, val code: String, val message: Stri
 
 @Serializable
 data class ImportPlanDto(val limit: Int? = null, val current: Int, val adding: Int, val exceeds: Boolean)
+
+/** [T07] Hồ sơ học sinh tổng hợp (US-1.4, US-1.7). */
+@Serializable
+data class StudentProfileDto(
+    val id: String,
+    val fullName: String,
+    val dob: String? = null,
+    val school: String? = null,
+    val schoolClass: String? = null,
+    val note: String? = null,
+    /** `active` | `paused` | `left`. */
+    val status: String,
+    val statusEffectiveOn: String? = null,
+    val leftReason: String? = null,
+    /** Hồ sơ chỉ đọc (khóa sửa). */
+    val isReadonly: Boolean = false,
+    val guardians: List<GuardianDto> = emptyList(),
+    /** Ghi danh hiện tại và đã qua; mới nhất trước. */
+    val enrollments: List<StudentProfileEnrollmentDto> = emptyList(),
+    /** Lịch sử đổi trạng thái; mới nhất trước. */
+    val statusHistory: List<StudentStatusChangeDto> = emptyList(),
+    val receivables: StudentReceivableHistoryDto,
+)
+
+/** `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`. */
+@Serializable
+data class GuardianDto(
+    val id: String,
+    val fullName: String,
+    val relation: String,
+    val phone: String? = null,
+    val email: String? = null,
+    val inviteStatus: String,
+    val latestInvite: LatestInviteDto? = null,
+)
+
+/** Ghi danh kèm học phí của lớp và mức riêng; `mode`: `offline` | `online`; `classStatus`: `active` | `archived`. */
+@Serializable
+data class StudentProfileEnrollmentDto(
+    val enrollmentId: String,
+    val classId: String,
+    val className: String,
+    val subject: String,
+    val mode: String,
+    val classStatus: String,
+    val joinedOn: String,
+    /** Ngày rời lớp; `null` = đang học. */
+    val leftOn: String? = null,
+    val dunningEnabled: Boolean = false,
+    /** `per_session` | `monthly` | `course`; `null` = lớp chưa đặt học phí. */
+    val feeType: String? = null,
+    val classFeeAmount: Long? = null,
+    val feeOverrideAmount: Long? = null,
+)
+
+@Serializable
+data class StudentStatusChangeDto(val fromStatus: String, val toStatus: String, val changedAt: String)
+
+/** Lịch sử hóa đơn, thanh toán và nhắc nợ của học viên (US-8.3 AC3). */
+@Serializable
+data class StudentReceivableHistoryDto(
+    val studentId: String,
+    val studentName: String,
+    val outstandingAmount: Long,
+    val invoiceOutstandingAmount: Long,
+    /** Số dư sổ: dương = nợ cũ chưa vào hóa đơn, âm = trả thừa. */
+    val ledgerBalanceAmount: Long,
+    val dunningEnabled: Boolean = false,
+    val enrollments: List<ReceivableEnrollmentDto> = emptyList(),
+    val invoices: List<ReceivableInvoiceDto> = emptyList(),
+    val payments: List<ReceivablePaymentDto> = emptyList(),
+    val reminders: List<ReceivableReminderDto> = emptyList(),
+)
+
+@Serializable
+data class ReceivableEnrollmentDto(val enrollmentId: String, val classId: String, val className: String, val dunningEnabled: Boolean = false)
+
+/** `status`: `draft` | `issued` | `pending_confirmation` | `partially_paid` | `paid` | `void`. */
+@Serializable
+data class ReceivableInvoiceDto(
+    val id: String,
+    val code: String? = null,
+    val periodMonth: String,
+    val status: String,
+    val totalAmount: Long,
+    val paidAmount: Long,
+    val remainingAmount: Long,
+    val dueDate: String,
+)
+
+/** `method`: `bank_transfer` | `cash`. */
+@Serializable
+data class ReceivablePaymentDto(
+    val id: String,
+    val invoiceId: String,
+    val amount: Long,
+    val method: String,
+    val paidOn: String,
+    val note: String? = null,
+    val recordedAt: String,
+    val recordedBy: PaymentActorDto? = null,
+    val voidedAt: String? = null,
+    val voidedBy: PaymentActorDto? = null,
+    val voidReason: String? = null,
+    val invoiceCode: String? = null,
+)
+
+/** `status`: `pending` | `sent` | `cancelled`. */
+@Serializable
+data class ReceivableReminderDto(
+    val invoiceId: String,
+    val invoiceCode: String? = null,
+    val offsetDays: Int,
+    val scheduledFor: String,
+    val status: String,
+    val sentAt: String? = null,
+)
+
+/** Người ghi/hủy thanh toán; `null` khi chưa có. */
+@Serializable
+data class PaymentActorDto(val id: String, val name: String)

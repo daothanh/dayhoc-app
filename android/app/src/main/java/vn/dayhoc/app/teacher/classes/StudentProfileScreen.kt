@@ -1,0 +1,274 @@
+package vn.dayhoc.app.teacher.classes
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhAppBar
+import vn.dayhoc.app.core.designsystem.DhAvatar
+import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhChip
+import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhEmptyState
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhSecondaryButton
+import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.teacher.today.formatVnd
+
+/**
+ * [T07] Hồ sơ học sinh (Figma D14, US-1.4, US-1.7): header, phụ huynh (trạng thái mời + Mời/Gửi lại),
+ * học phí và công nợ, lớp đang học, lịch sử trạng thái. Chỉ đọc, trừ mời / gửi lại link phụ huynh.
+ * shortcut: [T07a] đổi trạng thái học, thêm phụ huynh thứ 2 và card Chuyên cần chờ backend bổ sung API.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudentProfileScreen(
+    viewModel: StudentProfileViewModel,
+    onBack: () -> Unit,
+) {
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val now = remember { Instant.now() }
+    val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
+    LaunchedEffect(s.snack) {
+        if (snackText != null) {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(snackText)
+            viewModel.snackShown()
+        }
+    }
+
+    val p = s.profile
+    Scaffold(
+        topBar = {
+            DhAppBar(
+                title = stringResource(R.string.student_profile_title),
+                onBack = onBack,
+                backDescription = stringResource(R.string.back),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when {
+                s.failed -> DhEmptyState(
+                    title = stringResource(R.string.today_load_failed),
+                    description = null,
+                    actionText = stringResource(R.string.today_retry),
+                    onAction = viewModel::refresh,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                p == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else -> PullToRefreshBox(s.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
+                        item { Header(p) }
+                        item { GuardiansCard(p.guardians, s.invitingGuardianId, now, viewModel::invite) }
+                        item { FeeCard(p) }
+                        item { ClassesCard(p.enrollments) }
+                        item { HistoryCard(p.statusHistory) }
+                    }
+                }
+            }
+        }
+    }
+    s.share?.let { invite ->
+        InviteShareSheet(
+            invite,
+            onMessage = { m ->
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(m)
+                }
+            },
+            onDismiss = viewModel::shareShown,
+        )
+    }
+}
+
+@Composable
+private fun Header(p: StudentProfileDto) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(Dimens.spacingPage),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+    ) {
+        DhAvatar(p.fullName, size = 56.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.spacingInline)) {
+            Text(p.fullName, style = TeachHubText.h1, maxLines = 1)
+            val schoolLine = listOfNotNull(p.schoolClass?.takeIf { it.isNotBlank() }, p.school?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (schoolLine.isNotEmpty()) Text(schoolLine, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
+        }
+        DhChip(stringResource(studentStatusRes(p.status)), style = statusChipStyle(p.status))
+    }
+}
+
+private fun statusChipStyle(status: String) = when (status) {
+    "paused" -> DhChipStyle.Dashed
+    "left" -> DhChipStyle.Outline
+    else -> DhChipStyle.Success
+}
+
+@Composable
+private fun GuardiansCard(guardians: List<GuardianDto>, invitingId: String?, now: Instant, onInvite: (GuardianDto) -> Unit) {
+    CardBox {
+        SectionLabel(stringResource(R.string.student_section_guardians))
+        if (guardians.isEmpty()) {
+            Text(stringResource(R.string.student_no_guardian), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            guardians.forEachIndexed { i, g ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuardianRow(g, inviting = g.id == invitingId, now = now, onInvite = { onInvite(g) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuardianRow(g: GuardianDto, inviting: Boolean, now: Instant, onInvite: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.spacingInline)) {
+                Text(g.fullName, style = TeachHubText.bodyBold, maxLines = 1)
+                val sub = listOfNotNull(stringResource(guardianRelationRes(g.relation)), g.phone?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                Text(sub, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
+            }
+            val (chipText, chipStyle) = inviteChip(g, now)
+            DhChip(chipText, style = chipStyle)
+        }
+        if (inviting) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        } else {
+            when (g.inviteStatus) {
+                "activated" -> Unit
+                "not_invited" -> DhPrimaryButton(stringResource(R.string.student_invite_action), onInvite, fullWidth = false, small = true)
+                "expired" -> DhSecondaryButton(stringResource(R.string.student_resend_action), onInvite, small = true)
+                else -> DhTextButton(stringResource(R.string.student_resend_action), onInvite)
+            }
+        }
+    }
+}
+
+@Composable
+private fun inviteChip(g: GuardianDto, now: Instant): Pair<String, DhChipStyle> = when (g.inviteStatus) {
+    "activated" -> stringResource(R.string.student_invite_activated) to DhChipStyle.Success
+    "expired" -> stringResource(R.string.student_invite_expired) to DhChipStyle.Warning
+    "invited" -> {
+        val days = invitedDaysAgo(g, now)
+        val text = if (days != null && days > 0) stringResource(R.string.student_invite_invited_days, days.toInt()) else stringResource(R.string.student_invite_invited_today)
+        text to DhChipStyle.Dashed
+    }
+    else -> stringResource(R.string.student_invite_not_invited) to DhChipStyle.Outline
+}
+
+@Composable
+private fun FeeCard(p: StudentProfileDto) {
+    val r = p.receivables
+    CardBox {
+        SectionLabel(stringResource(R.string.student_section_fee))
+        val lines = p.enrollments.mapNotNull { e -> feeLine(e)?.let { e.className to it } }
+        if (lines.isEmpty()) {
+            Text(stringResource(R.string.student_fee_none), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            lines.forEach { (className, line) ->
+                val label = if (line.overridden) stringResource(R.string.student_fee_override_label, className) else className
+                InfoRow(label, formatVnd(line.amount) + "/" + stringResource(feeUnitRes(line.feeType)))
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        InfoRow(stringResource(R.string.student_dunning), stringResource(if (r.dunningEnabled) R.string.student_on else R.string.student_off))
+        InfoRow(stringResource(R.string.student_outstanding), formatVnd(r.outstandingAmount))
+    }
+}
+
+@Composable
+private fun ClassesCard(enrollments: List<StudentProfileEnrollmentDto>) {
+    val current = enrollments.filter { it.leftOn == null }
+    CardBox {
+        SectionLabel(stringResource(R.string.student_section_classes))
+        if (current.isEmpty()) {
+            Text(stringResource(R.string.student_no_classes), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            current.forEach { Text(stringResource(R.string.student_class_line, it.className, it.subject), style = TeachHubText.body) }
+        }
+    }
+}
+
+@Composable
+private fun HistoryCard(history: List<StudentStatusChangeDto>) {
+    CardBox {
+        SectionLabel(stringResource(R.string.student_section_history))
+        if (history.isEmpty()) {
+            Text(stringResource(R.string.student_no_history), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            history.forEach {
+                Text(
+                    stringResource(
+                        R.string.student_history_line,
+                        stringResource(studentStatusRes(it.fromStatus)),
+                        stringResource(studentStatusRes(it.toStatus)),
+                        formatDay(it.changedAt),
+                    ),
+                    style = TeachHubText.body,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardBox(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Box(Modifier.padding(horizontal = Dimens.spacingPage)) {
+        DhCard(content = content)
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = TeachHubText.body)
+        Text(value, style = TeachHubText.bodyBold, color = valueColor)
+    }
+}
