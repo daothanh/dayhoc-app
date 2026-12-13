@@ -1,5 +1,10 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(claude mcp list)",
+      "Bash(claude plugin list *)",
+      "Bash(claude plugin list)"
+    ],
     "deny": [
       "Read(./**/*.jks)",
       "Read(./**/*.keystore)",
@@ -8,5 +13,10 @@
       "Bash(git push --force:*)",
       "Bash(git push -f:*)"
     ]
+  },
+  "enabledPlugins": {
+    "swift-lsp@claude-plugins-official": true,
+    "kotlin-lsp@claude-plugins-official": true,
+    "context7@claude-plugins-official": true
   }
 }
