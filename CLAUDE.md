@@ -1,3 +1,16 @@
+## Build và kiểm tra
+
+Stack, môi trường và quy ước đầy đủ ở `README.md`. Lỗi toolchain: `python3 tool/doctor.py`.
+
+Trước khi báo xong, chạy skill `/gate` (cùng lệnh với CI): `python3 tool/gen_tokens.py --check`, Android `./gradlew lint testDevelopmentDebugUnitTest assembleDevelopmentDebug`, iOS `xcodebuild test` trên simulator.
+
+Luật hay vấp:
+
+- Không sửa tay `TeachHubTokens.kt` / `TeachHubTokens.swift`: sửa `tokens/teachhub.tokens.json` rồi chạy `python3 tool/gen_tokens.py`.
+- Không import chéo giữa `teacher`, `parent`, `student`. Thứ dùng chung đặt ở `core`.
+- Màn hình chỉ dùng token và component trong `core/designsystem` (Android), `Core/DesignSystem` (iOS).
+- Feature làm Android trước, iOS theo sau, cùng danh sách màn và ca kiểm thử.
+
 ## Agent skills
 
 ### Issue tracker
