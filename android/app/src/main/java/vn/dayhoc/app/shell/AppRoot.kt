@@ -55,6 +55,7 @@ import vn.dayhoc.app.teacher.classes.ClassDetailScreen
 import vn.dayhoc.app.teacher.classes.StudentImportScreen
 import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
+import vn.dayhoc.app.teacher.classes.ParentNoticesScreen
 import vn.dayhoc.app.teacher.classes.StudentProfileScreen
 import vn.dayhoc.app.teacher.classes.StudentProfileViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -90,6 +91,10 @@ data object NotificationsRoute
 /** [T06] Chi tiết lớp. */
 @Serializable
 data class ClassDetailRoute(val classId: String)
+
+/** [T06i] Thông báo cho phụ huynh của lớp (Figma I18), con của [ClassDetailRoute]: dùng chung ViewModel của chi tiết lớp. */
+@Serializable
+data class ParentNoticesRoute(val classId: String)
 
 @Serializable
 data class AddStudentRoute(val classId: String, val fromContacts: Boolean = false)
@@ -298,7 +303,15 @@ fun AppRoot(container: AppContainer) {
                     nav.popBackStack(TeacherRoute, inclusive = false)
                 },
                 onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
+                onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
             )
+        }
+        composable<ParentNoticesRoute> { entry ->
+            val id = entry.toRoute<ParentNoticesRoute>().classId
+            // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
+            val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
+            val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
+            ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
         }
         composable<StudentProfileRoute> { entry ->
             val sid = entry.toRoute<StudentProfileRoute>().studentId

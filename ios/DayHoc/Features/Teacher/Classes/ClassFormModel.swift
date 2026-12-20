@@ -8,6 +8,8 @@ enum ClassFormDone: Equatable, Sendable { case created, saved, archived }
 /// Sửa: mỗi màn `ClassSection` chỉ sửa được khối của nó nên chỉ khối đó có thể khác bản đã lưu và được gửi
 /// (thông tin: `PATCH` `infoPatch`, lịch: `PUT schedule-rules`, học phí: `PATCH` `feePatch`); lỗi ở khối khác không chặn lưu.
 /// Bước nào thành công thì ghi nhận; lỗi giữa chừng, bấm lưu lần nữa chạy tiếp từ bước lỗi, không tạo trùng.
+/// Sửa lịch và học phí chạy thử trước (`dryRun`): có tác động thì dừng ở sheet J04/J06, "Lưu …" mới gửi thật
+/// (`confirmSchedule`, `confirmFee`); không có tác động thì lưu thẳng.
 /// Cùng ca kiểm thử với `ClassFormViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassFormModel {
@@ -23,6 +25,14 @@ final class ClassFormModel {
     private(set) var done: ClassFormDone?
     /// Lớp đang mở khác, để cảnh báo trùng giờ.
     private(set) var others: [ClassListItemDTO] = []
+    /// Lớp đã có buổi điểm danh: khóa ngày bắt đầu (J02, `firstAttendedOn` hoặc 409 `CLASS_HAS_ATTENDANCE`).
+    private(set) var startLocked = false
+    /// Sheet J04: tác động của lịch mới (chạy thử), chờ "Lưu lịch mới".
+    private(set) var schedulePreview: ScheduleImpactDTO?
+    /// Sheet J06: học phí cũ → mới (chạy thử), chờ "Lưu học phí mới".
+    private(set) var feePreview: FeeChangeDTO?
+    /// J06: bỏ giá riêng của học sinh (`feeOverrides = clear`); mặc định giữ, đặt lại mỗi lần chạy thử.
+    var clearOverrides = false
 
     /// `nil` = tạo lớp mới.
     let classId: String?
@@ -42,6 +52,9 @@ final class ClassFormModel {
     @ObservationIgnored private var draftId: String?
     /// Form lúc mới mở (tạo: điền sẵn; sửa: bản tải về). Khác bản này thì đóng màn phải hỏi (Figma J07).
     private var initial: ClassFields?
+    /// Body giáo viên đã xác nhận ở sheet: lần lưu tiếp với đúng body này không chạy thử lại.
+    @ObservationIgnored private var confirmedRules: [RuleDTO]?
+    @ObservationIgnored private var confirmedFee: JSONBody?
 
     var dirty: Bool { initial.map { $0 != fields } ?? false }
 
@@ -72,10 +85,12 @@ final class ClassFormModel {
         loading = true
         loadFailed = false
         do {
-            let f = fieldsOf(try await source.get(classId)) { [self] in nextKey() }
+            let d = try await source.get(classId)
+            let f = fieldsOf(d) { [self] in nextKey() }
             saved = f
             fields = f
             initial = f
+            startLocked = d.firstAttendedOn != nil
             loading = false
         } catch {
             loading = false
@@ -110,6 +125,26 @@ final class ClassFormModel {
 
     func removeRow(_ rowId: Int) { fields.rows.removeAll { $0.id == rowId } }
 
+    /// Đóng sheet J04/J06 mà không lưu.
+    func dismissPreview() {
+        schedulePreview = nil
+        feePreview = nil
+    }
+
+    /// "Lưu lịch mới" (J04): gửi thật đúng lịch vừa xem trước.
+    func confirmSchedule() async {
+        confirmedRules = rulesOf(fields)
+        schedulePreview = nil
+        await save()
+    }
+
+    /// "Lưu học phí mới" (J06): gửi thật kèm lựa chọn giá riêng.
+    func confirmFee() async {
+        confirmedFee = saved.flatMap { feePatch(old: $0, new: fields) }
+        feePreview = nil
+        await save()
+    }
+
     /// Trả `false` khi form còn lỗi (màn cuộn tới lỗi đầu tiên).
     @discardableResult
     func save() async -> Bool {
@@ -124,7 +159,7 @@ final class ClassFormModel {
             guard let cid = id else { throw APIError(kind: .invalidResponse) }
             let source = source
             if let body = infoPatch(old: base, new: f) {
-                try await keys.run("info", body) { try await source.update(cid, body, key: $0) }
+                _ = try await keys.run("info", body) { try await source.update(cid, body, key: $0) }
                 var s = base
                 s.name = f.name
                 s.subject = f.subject
@@ -138,16 +173,42 @@ final class ClassFormModel {
             }
             let rules = rulesOf(f)
             if let current = saved, rules != rulesOf(current) {
-                try await keys.run("rules", rules) { try await source.putRules(cid, rules, key: $0) }
+                if editing && rules != confirmedRules {
+                    // Chạy thử không cần Idempotency-Key; lần thật dưới dùng khóa riêng của "rules".
+                    let impact = try await source.putRules(cid, RulesRequest(rules: rules, dryRun: true), key: nil).impact
+                    if let impact, impact.changesAnything {
+                        saving = false
+                        schedulePreview = impact
+                        return true
+                    }
+                }
+                _ = try await keys.run("rules", rules) { try await source.putRules(cid, RulesRequest(rules: rules), key: $0) }
                 saved?.rows = f.rows
             }
             if let current = saved, let body = feePatch(old: current, new: f) {
-                try await keys.run("fee", body) { try await source.update(cid, body, key: $0) }
+                if editing && body != confirmedFee {
+                    var dry = body
+                    dry.fields["dryRun"] = .bool(true)
+                    if let change = try await source.update(cid, dry, key: nil).feeChange {
+                        saving = false
+                        clearOverrides = false
+                        feePreview = change
+                        return true
+                    }
+                }
+                var real = body
+                if clearOverrides && body == confirmedFee { real.fields["feeOverrides"] = .string("clear") }
+                _ = try await keys.run("fee", real) { try await source.update(cid, real, key: $0) }
                 saved = f
             }
             saving = false
             done = editing ? .saved : .created
         } catch {
+            if (error as? APIError)?.code == "CLASS_HAS_ATTENDANCE" {
+                // Server khóa ngày bắt đầu: trả về ngày đã lưu và khóa ô, các trường khác giữ nguyên.
+                startLocked = true
+                fields.startDate = saved?.startDate ?? fields.startDate
+            }
             saving = false
             message = Self.errorText(error)
         }
@@ -187,6 +248,7 @@ final class ClassFormModel {
     private static func errorText(_ error: any Error) -> String {
         guard let e = error as? APIError else { return String(localized: "onboarding.errorGeneric") }
         if e.code == "PLAN_LIMIT_EXCEEDED" { return String(localized: "classForm.errorLimit") }
+        if e.code == "CLASS_HAS_ATTENDANCE" { return String(localized: "classForm.startLocked") }
         if e.status == 422 { return e.firstFieldError ?? String(localized: "onboarding.errorValidation") }
         if e.status == 409 { return String(localized: "classForm.errorArchived") }
         if e.kind == .offline || e.kind == .timeout { return String(localized: "error.offline") }

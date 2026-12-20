@@ -32,21 +32,34 @@ open class FakeClassesApi : ClassesApi {
         return detail ?: ClassDetailDto("x", "", "", 1, "offline", startDate = "2026-12-01")
     }
 
-    override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
-        hit(
-            when {
-                "feeType" in body -> "fee"
-                "notificationSettings" in body -> "notify"
-                "reminderMinutes" in body -> "reminder"
-                "weeklyDigest" in body -> "digest"
-                else -> "info"
-            },
-            body,
-        )
-        return detail ?: ClassDetailDto(id, "", "", 1, "offline", startDate = "2026-12-01")
+    /** Idempotency-Key của mỗi lần ghi (`update`, `putRules`); `null` = không gửi header (chạy thử). */
+    val writeKeys = mutableListOf<String?>()
+
+    /** `feeChange` trả về khi body PATCH có trường học phí (cả chạy thử lẫn thật). */
+    var feeChange: FeeChangeDto? = null
+
+    /** `impact` của `PUT schedule-rules`. */
+    var impact: ScheduleImpactDto? = null
+
+    override suspend fun update(id: String, key: String?, body: JsonObject): ClassDetailDto {
+        writeKeys += key
+        val name = when {
+            "feeType" in body -> "fee"
+            "notificationSettings" in body -> "notify"
+            "reminderMinutes" in body -> "reminder"
+            "weeklyDigest" in body -> "digest"
+            else -> "info"
+        }
+        hit(if ("dryRun" in body) "$name:dry" else name, body)
+        val d = detail ?: ClassDetailDto(id, "", "", 1, "offline", startDate = "2026-12-01")
+        return d.copy(feeChange = if ("feeType" in body) feeChange else null)
     }
 
-    override suspend fun putRules(id: String, key: String, body: RulesRequest) = hit("rules", body)
+    override suspend fun putRules(id: String, key: String?, body: RulesRequest): ScheduleRulesResultDto {
+        writeKeys += key
+        hit(if (body.dryRun) "rules:dry" else "rules", body)
+        return ScheduleRulesResultDto(impact)
+    }
 
     override suspend fun archive(id: String, key: String) = hit("archive")
 

@@ -20,22 +20,8 @@ struct InviteShareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingPage) {
-            HStack(spacing: 0) {
-                Text("inviteShare.title \(invite.studentName)")
-                    .dhText(TeachHubTokens.Typo.h2)
-                    .foregroundStyle(colors.onSurface)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: onClose) {
-                    Image("ic_close")
-                        .renderingMode(.template)
-                        .foregroundStyle(colors.onSurface)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("session.sheet.close"))
-            }
-            VStack(alignment: .leading, spacing: 12) {
+            DhSheetHeader(title: "inviteShare.title \(invite.studentName)", onClose: onClose)
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 HStack(alignment: .top) {
                     target("ic_chat_dots", "Zalo") { openApp("zalo://", name: "Zalo", copyFirst: true) }
                     Spacer(minLength: 0)
@@ -65,7 +51,7 @@ struct InviteShareSheet: View {
         }
         .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
         .padding(.top, TeachHubTokens.Dimens.spacingSection)
-        .padding(.bottom, 24)
+        .padding(.bottom, TeachHubTokens.Dimens.spacingSection)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(colors.surface)
         .sheet(isPresented: $systemShare, onDismiss: onClose) {
@@ -76,12 +62,12 @@ struct InviteShareSheet: View {
     /// Ô icon 44 nền primary bo 14 + nhãn Caption bên dưới (Figma Actions/Icon Button).
     private func target(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: TeachHubTokens.Dimens.spacingInline) {
                 Image(icon)
                     .renderingMode(.template)
                     .foregroundStyle(colors.onPrimary)
                     .frame(width: 44, height: 44)
-                    .background(colors.primary, in: RoundedRectangle(cornerRadius: 14))
+                    .background(colors.primary, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.controlRadius))
                 Text(verbatim: label)
                     .dhText(TeachHubTokens.Typo.caption)
                     .foregroundStyle(colors.onSurfaceVariant)

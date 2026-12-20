@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +33,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -67,6 +65,9 @@ import vn.dayhoc.app.core.designsystem.DhRadio
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSegmented
 import vn.dayhoc.app.core.designsystem.DhTextField
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
+import vn.dayhoc.app.core.designsystem.DhSpinner
+import vn.dayhoc.app.core.designsystem.DhSwitch
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.DateDialog
@@ -89,7 +90,7 @@ private const val SCROLL_MARGIN_PX = 120
  * [T06c] Tạo lớp, [T06e] học phí (Figma I05–I12): một màn cuộn ba khối, App Bar `Modal` và nút lưu đứng yên.
  * Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; [ClassFormViewModel.section]).
  * Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
- * shortcut: J03/J05 "Xem thay đổi" và sheet tác động J04/J06 cần API xem trước (dry-run) của backend; tạm lưu thẳng bằng "Lưu thay đổi".
+ * J03/J05: nút lưu là "Xem thay đổi", có tác động thì mở sheet J04 ([ScheduleImpactSheet]) / J06 ([FeeImpactSheet]).
  * shortcut: chưa có dialog TT29 (US-9.3) và màn T14 khi chạm hạn mức gói (chỉ báo snackbar); làm khi có hai màn đó.
  */
 @Composable
@@ -116,7 +117,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     }
 
     // Figma J07: đang lưu thì chưa cho đóng; form đã đổi thì hỏi trước khi bỏ.
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val dirty = viewModel.hasUnsavedChanges()
     val close: () -> Unit = {
         if (dirty && !s.saving) confirmDiscard = true else if (!s.saving) onClose()
@@ -149,7 +150,13 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
             if (!s.loading && !s.loadFailed) {
                 DhBottomActionBar {
                     DhPrimaryButton(
-                        text = stringResource(if (editing) R.string.class_form_save else R.string.class_form_create),
+                        text = stringResource(
+                            when {
+                                !editing -> R.string.class_form_create
+                                section == ClassSection.Schedule || section == ClassSection.Fee -> R.string.class_form_review
+                                else -> R.string.class_form_save
+                            },
+                        ),
                         loading = s.saving,
                         onClick = {
                             if (!viewModel.save()) {
@@ -169,7 +176,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                s.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                s.loading -> DhSpinner(Modifier.align(Alignment.Center))
                 s.loadFailed -> DhEmptyState(
                     title = stringResource(R.string.today_load_failed),
                     description = null,
@@ -188,6 +195,8 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
             }
         }
     }
+    s.schedulePreview?.let { ScheduleImpactSheet(it, s.saving, viewModel::confirmSchedule, viewModel::dismissPreview) }
+    s.feePreview?.let { FeeImpactSheet(it, s.clearOverrides, s.saving, viewModel::setClearOverrides, viewModel::confirmFee, viewModel::dismissPreview) }
 }
 
 // ───────────────────────────── Thành phần form (Figma Inputs/Text Field, nhãn trên ô) ─────────────────────────────
@@ -205,11 +214,12 @@ private fun FormField(
     required: Boolean = false,
     error: String? = null,
     helper: String? = null,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (required) "$label *" else label, style = TeachHubText.label, color = colors.onSurface)
+        Text(if (required) "$label *" else label, style = TeachHubText.label, color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
         content()
         if (error != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -226,14 +236,21 @@ private fun FormField(
  * Tự vẽ thay cho OutlinedTextField: ô nửa hàng trên máy 360dp chỉ còn ~158dp, icon đầu 48dp của M3 làm cắt "29/11/2026".
  */
 @Composable
-internal fun SelectInput(value: String, placeholder: String?, isError: Boolean, onClick: () -> Unit, leadingIcon: Int? = null) {
+internal fun SelectInput(
+    value: String,
+    placeholder: String?,
+    isError: Boolean,
+    onClick: () -> Unit,
+    leadingIcon: Int? = null,
+    enabled: Boolean = true,
+) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Dimens.fieldRadius)
     Surface(
         shape = shape,
-        color = colors.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (isError) colors.error else colors.outline),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).clickable(role = Role.Button, onClick = onClick),
+        color = if (enabled) colors.surface else colors.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (isError) colors.error else if (enabled) colors.outline else colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Row(
             Modifier.padding(start = 12.dp, end = 8.dp).heightIn(min = 56.dp),
@@ -245,12 +262,12 @@ internal fun SelectInput(value: String, placeholder: String?, isError: Boolean, 
             Text(
                 if (empty) placeholder.orEmpty() else value,
                 style = TeachHubText.body,
-                color = if (empty) colors.onSurfaceVariant else colors.onSurface,
+                color = if (empty || !enabled) colors.onSurfaceVariant else colors.onSurface,
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier.weight(1f),
             )
-            Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.size(20.dp), tint = colors.onSurface)
+            Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.size(20.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant)
         }
     }
 }
@@ -298,8 +315,8 @@ private fun errorText(e: FormError, errors: List<FormError>): String? = if (e in
 private fun InfoBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifier.(FormError) -> Modifier) {
     val f = s.fields
     val errors = s.errors
-    var sheet by remember { mutableStateOf<String?>(null) }
-    var pickDate by remember { mutableStateOf<String?>(null) }
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickDate by rememberSaveable { mutableStateOf<String?>(null) }
     val subjects = stringArrayResource(R.array.onboarding_subjects).toList()
     val dateHint = stringResource(R.string.class_form_date_hint)
 
@@ -358,8 +375,19 @@ private fun InfoBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modif
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.anchor(FormError.StartDate)) {
-        FormField(stringResource(R.string.class_form_start), Modifier.weight(1f), required = true, error = errorText(FormError.StartDate, errors)) {
-            SelectInput(f.startDate?.format(DMY).orEmpty(), dateHint, FormError.StartDate in errors, { pickDate = "start" }, R.drawable.ic_calendar_blank)
+        // J02: lớp đã có buổi điểm danh thì khóa ngày bắt đầu (server cũng chặn bằng 409 CLASS_HAS_ATTENDANCE).
+        FormField(
+            stringResource(R.string.class_form_start),
+            Modifier.weight(1f),
+            required = true,
+            error = errorText(FormError.StartDate, errors),
+            helper = if (s.startLocked) stringResource(R.string.class_form_start_locked) else null,
+            enabled = !s.startLocked,
+        ) {
+            SelectInput(
+                f.startDate?.format(DMY).orEmpty(), dateHint, FormError.StartDate in errors, { pickDate = "start" }, R.drawable.ic_calendar_blank,
+                enabled = !s.startLocked,
+            )
         }
         FormField(stringResource(R.string.class_form_end), Modifier.weight(1f), error = errorText(FormError.EndDate, errors)) {
             SelectInput(f.endDate?.format(DMY).orEmpty(), dateHint, FormError.EndDate in errors, { pickDate = "end" }, R.drawable.ic_calendar_blank)
@@ -441,7 +469,7 @@ private fun ScheduleBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: M
 private fun FeeBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifier.(FormError) -> Modifier) {
     val f = s.fields
     val errors = s.errors
-    var pickInstallments by remember { mutableStateOf(false) }
+    var pickInstallments by rememberSaveable { mutableStateOf(false) }
     Section(stringResource(R.string.class_form_section_fee))
     if (vm.editing) {
         DhInfoBanner(stringResource(R.string.class_form_fee_edit_title), stringResource(R.string.class_form_fee_edit_body))
@@ -540,50 +568,36 @@ private fun FeeBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifi
 @Composable
 internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).selectable(checked, role = Role.Switch) { onChange(!checked) },
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = TeachHubText.body)
             Text(subtitle, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        DhSwitch(checked, null)
     }
 }
 
 // ───────────────────────────── Dialog lưu trữ (I13, mở từ tab Cài đặt) và bỏ thay đổi (J07) ─────────────────────────────
 
 @Composable
-internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(Dimens.sheetRadius), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-                Text(stringResource(R.string.class_archive_title, name), style = TeachHubText.h3)
-                Text(stringResource(R.string.class_archive_body), style = TeachHubText.body)
-                DialogButtons(stringResource(R.string.class_archive_later), onDismiss, stringResource(R.string.class_archive_confirm), onConfirm)
-            }
-        }
-    }
-}
+internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = DhConfirmDialog(
+    stringResource(R.string.class_archive_title, name),
+    stringResource(R.string.class_archive_body),
+    stringResource(R.string.class_archive_later),
+    onDismiss,
+    stringResource(R.string.class_archive_confirm),
+    onConfirm,
+)
 
 /** Figma J07 "Bỏ thay đổi chưa lưu?": dùng chung cho form lớp và Thêm học sinh. */
 @Composable
-internal fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
-    Dialog(onDismissRequest = onKeep) {
-        Surface(shape = RoundedCornerShape(Dimens.sheetRadius), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-                Text(stringResource(R.string.discard_changes_title), style = TeachHubText.h3)
-                Text(stringResource(R.string.discard_changes_body), style = TeachHubText.body)
-                DialogButtons(stringResource(R.string.discard_changes_keep), onKeep, stringResource(R.string.discard_changes_confirm), onDiscard)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.DialogButtons(dismissText: String, onDismiss: () -> Unit, confirmText: String, onConfirm: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-        DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f))
-        DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f))
-    }
-}
+internal fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) = DhConfirmDialog(
+    stringResource(R.string.discard_changes_title),
+    stringResource(R.string.discard_changes_body),
+    stringResource(R.string.discard_changes_keep),
+    onKeep,
+    stringResource(R.string.discard_changes_confirm),
+    onDiscard,
+)

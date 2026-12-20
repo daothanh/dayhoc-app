@@ -83,6 +83,15 @@ class ClassDetailRulesTest {
             R.string.fee_type_per_session to "Theo buổi",
             R.string.fee_type_monthly to "Theo tháng",
             R.string.fee_type_course to "Trọn khóa",
+            R.string.class_settings_notify_summary to "%d/%d loại đang bật · đã tắt: %s",
+            R.string.class_settings_notify_all_on to "Đang bật cả %d loại",
+            R.string.class_settings_notify_all_off to "Đã tắt cả %d loại",
+            R.string.notice_absence to "Vắng học",
+            R.string.notice_grade to "Điểm mới",
+            R.string.notice_homework to "Bài tập",
+            R.string.notice_invoice to "Hóa đơn mới",
+            R.string.notice_dunning to "Nhắc nợ",
+            R.string.notice_schedule to "Đổi lịch",
         )
         vi.getValue(id).format(*args.toTypedArray())
     }
@@ -106,6 +115,31 @@ class ClassDetailRulesTest {
     }
 
     @Test
+    fun `tom tat thong bao cho phu huynh theo thu tu Figma`() {
+        val all = NotificationSettingsDto()
+        assertEquals("Đang bật cả 6 loại", noticeSummary(all, str))
+        assertEquals("5/6 loại đang bật · đã tắt: Bài tập", noticeSummary(all.copy(homework = false), str))
+        // Liệt kê theo thứ tự hàng ở I18, không theo thứ tự tắt.
+        assertEquals("4/6 loại đang bật · đã tắt: Điểm mới, Đổi lịch", noticeSummary(all.copy(schedule = false, grade = false), str))
+        val none = NotificationSettingsDto(false, false, false, false, false, false)
+        assertEquals("Đã tắt cả 6 loại", noticeSummary(none, str))
+        assertEquals(
+            listOf("absence", "grade", "homework", "invoice", "dunning", "schedule"),
+            ParentNotice.entries.map { it.key },
+        )
+    }
+
+    @Test
+    fun `chi tat hoa don moi phai xac nhan`() {
+        assertTrue(confirmsNotice(ParentNotice.Invoice, false))
+        assertFalse(confirmsNotice(ParentNotice.Invoice, true))
+        ParentNotice.entries.filter { it != ParentNotice.Invoice }.forEach {
+            assertFalse(confirmsNotice(it, false))
+            assertFalse(confirmsNotice(it, true))
+        }
+    }
+
+    @Test
     fun `hoc phi tren the tom tat`() {
         val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
         assertNull(feeSummary(base))
@@ -113,6 +147,63 @@ class ClassDetailRulesTest {
         assertTrue(per.excused && !per.unexcused)
         assertEquals(1, per.installments)
         assertEquals(3, feeSummary(base.copy(feeType = FeeTypes.COURSE, feeAmount = 4800000, feeRules = FeeRulesDto(installments = 3)))!!.installments)
+    }
+
+    @Test
+    fun `sheet J06 hoc phi cu sang moi va ky ap dung`() {
+        val change = FeeChangeDto(
+            before = FeeSnapshotDto(FeeTypes.PER_SESSION, 200000, FeeRulesDto()),
+            after = FeeSnapshotDto(FeeTypes.MONTHLY, 800000, FeeRulesDto()),
+            appliesFromPeriod = "2027-01",
+            overrideCount = 3,
+        )
+        assertEquals("Theo buổi → Theo tháng" to "200.000 đ/buổi · tính tiền cả buổi vắng → 800.000 đ/tháng", feeChangeLines(change, str))
+        // Cùng kiểu: một tên; lớp chưa có học phí: "Chưa đặt học phí" ở vế cũ.
+        val same = change.copy(before = FeeSnapshotDto(FeeTypes.MONTHLY, 700000))
+        assertEquals("Theo tháng", feeChangeLines(same, str).first)
+        assertEquals("Chưa đặt học phí → 800.000 đ/tháng", feeChangeLines(change.copy(before = FeeSnapshotDto()), str).second)
+        // Kỳ dạng YYYY-MM hiện MM/YYYY, kể cả kỳ đã qua; kỳ trước qua năm.
+        assertEquals("01/2027", periodLabel("2027-01"))
+        assertEquals("12/2026", periodLabel("2027-01", monthsBack = 1))
+        assertEquals("03/2025", periodLabel("2025-03"))
+        assertEquals("abc", periodLabel("abc"))
+    }
+
+    @Test
+    fun `lop chi doc khoa sua`() {
+        val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        assertTrue(editable(base))
+        assertFalse(editable(base.copy(readOnly = true, readOnlyReason = "plan_limit")))
+    }
+
+    @Test
+    fun `DTO doc duoc ca server cu va moi`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val base = """"id":"c1","name":"A","subject":"T","grade":9,"mode":"offline","startDate":"2026-12-01""""
+        val old = json.decodeFromString<ClassDetailDto>("{$base}")
+        assertNull(old.firstAttendedOn)
+        assertFalse(old.readOnly)
+        assertNull(old.feeChange)
+        val new = json.decodeFromString<ClassDetailDto>(
+            "{$base,\"firstAttendedOn\":\"2026-12-03\",\"readOnly\":true,\"readOnlyReason\":\"plan_limit\"," +
+                "\"feeChange\":{\"before\":{\"feeType\":null,\"feeAmount\":null,\"feeRules\":null}," +
+                "\"after\":{\"feeType\":\"monthly\",\"feeAmount\":800000,\"feeRules\":{\"deductCancelled\":true}}," +
+                "\"appliesFromPeriod\":\"2027-01\",\"overrideCount\":2}}",
+        )
+        assertEquals("2026-12-03", new.firstAttendedOn)
+        assertTrue(new.readOnly)
+        assertEquals("plan_limit", new.readOnlyReason)
+        assertEquals(FeeSnapshotDto("monthly", 800000, FeeRulesDto(deductCancelled = true)), new.feeChange!!.after)
+        assertEquals(2, new.feeChange!!.overrideCount)
+
+        assertNull(json.decodeFromString<ScheduleRulesResultDto>("""{"rules":[],"sessionsGenerated":3,"sessionsRemoved":0}""").impact)
+        val impact = json.decodeFromString<ScheduleRulesResultDto>(
+            """{"rules":[],"sessionsGenerated":0,"sessionsRemoved":0,"impact":{"sessionsChanged":6,"sessionsRemoved":0,"sessionsAdded":0,""" +
+                """"sessionsKept":2,"firstAffectedOn":"2026-12-16","parentsToNotify":18}}""",
+        ).impact!!
+        assertEquals(ScheduleImpactDto(6, 0, 0, 2, "2026-12-16", 18), impact)
+        assertTrue(impact.changesAnything)
+        assertFalse(ScheduleImpactDto(sessionsKept = 4).changesAnything)
     }
 }
 
@@ -248,7 +339,7 @@ class ClassDetailViewModelTest {
     @Test
     fun `tai lai trong luc PATCH dang chay khong de cai dat vua doi`() = runTest {
         val api = object : FakeClassesApi() {
-            override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
+            override suspend fun update(id: String, key: String?, body: JsonObject): ClassDetailDto {
                 delay(1_000)
                 return super.update(id, key, body)
             }

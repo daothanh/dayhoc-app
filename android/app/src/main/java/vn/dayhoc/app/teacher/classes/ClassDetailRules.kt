@@ -1,9 +1,12 @@
 package vn.dayhoc.app.teacher.classes
 
+import androidx.annotation.StringRes
 import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -84,10 +87,12 @@ fun filterRows(rows: List<StudentRow>, query: String, notActivatedOnly: Boolean)
 /** Học phí trên thẻ tóm tắt; lớp chưa có học phí thì `null`. */
 data class FeeSummary(val type: String, val amount: Long, val excused: Boolean, val unexcused: Boolean, val installments: Int)
 
-fun feeSummary(d: ClassDetailDto): FeeSummary? {
-    val type = d.feeType ?: return null
-    val amount = d.feeAmount ?: return null
-    val r = d.feeRules ?: FeeRulesDto()
+fun feeSummary(d: ClassDetailDto) = feeSummary(d.feeType, d.feeAmount, d.feeRules)
+
+fun feeSummary(type: String?, amount: Long?, rules: FeeRulesDto?): FeeSummary? {
+    type ?: return null
+    amount ?: return null
+    val r = rules ?: FeeRulesDto()
     return FeeSummary(type, amount, r.chargeExcused, r.chargeUnexcused, if (type == FeeTypes.COURSE) r.installments else 1)
 }
 
@@ -106,8 +111,10 @@ fun infoLine(d: ClassDetailDto, withCapacity: Boolean, str: Str): String {
  * "200.000 đ/buổi · tính tiền cả buổi vắng" (thẻ tóm tắt D07); [withType] thêm kiểu thu ở đầu ("Theo buổi · …")
  * cho dòng Học phí ở tab Cài đặt (I17). Lớp chưa có học phí: "Chưa đặt học phí".
  */
-fun feeLine(d: ClassDetailDto, withType: Boolean, str: Str): String {
-    val f = feeSummary(d) ?: return str(R.string.class_detail_fee_none, emptyList())
+fun feeLine(d: ClassDetailDto, withType: Boolean, str: Str): String = feeLine(feeSummary(d), withType, str)
+
+fun feeLine(f: FeeSummary?, withType: Boolean, str: Str): String {
+    f ?: return str(R.string.class_detail_fee_none, emptyList())
     val amount = formatVnd(f.amount)
     val fee = when (f.type) {
         FeeTypes.MONTHLY -> str(R.string.class_detail_fee_monthly, listOf(amount))
@@ -123,23 +130,67 @@ fun feeLine(d: ClassDetailDto, withType: Boolean, str: Str): String {
         )
     }
     if (!withType) return fee
-    val type = when (f.type) {
-        FeeTypes.MONTHLY -> R.string.fee_type_monthly
-        FeeTypes.COURSE -> R.string.fee_type_course
-        else -> R.string.fee_type_per_session
-    }
-    return str(type, emptyList()) + " · " + fee
+    return str(feeTypeName(f.type), emptyList()) + " · " + fee
 }
 
-/** Sáu loại thông báo cho phụ huynh của tab Cài đặt (US-6.2), theo thứ tự hiển thị; [key] là khóa của API. */
-enum class ParentNotice(val key: String) {
-    Absence("absence"),
-    Schedule("schedule"),
-    Homework("homework"),
-    Grade("grade"),
-    Invoice("invoice"),
-    Dunning("dunning"),
+@StringRes
+fun feeTypeName(type: String) = when (type) {
+    FeeTypes.MONTHLY -> R.string.fee_type_monthly
+    FeeTypes.COURSE -> R.string.fee_type_course
+    else -> R.string.fee_type_per_session
 }
+
+/** Dòng đầu sheet J06: "Theo buổi → Theo tháng" (cùng kiểu thì một tên) và "200.000 đ/buổi → 800.000 đ/tháng". */
+fun feeChangeLines(c: FeeChangeDto, str: Str): Pair<String, String> {
+    val a = c.before.let { feeSummary(it.feeType, it.feeAmount, it.feeRules) }
+    val b = c.after.let { feeSummary(it.feeType, it.feeAmount, it.feeRules) }
+    val names = listOfNotNull(a, b).map { str(feeTypeName(it.type), emptyList()) }.distinct()
+    val title = names.joinToString(" → ").ifEmpty { str(R.string.class_detail_fee_none, emptyList()) }
+    return title to feeLine(a, false, str) + " → " + feeLine(b, false, str)
+}
+
+/** Kỳ thu `2027-01` → "01/2027"; [monthsBack] = 1 cho kỳ trước ("Hóa đơn 12/2026 giữ mức cũ"). Sai định dạng thì trả nguyên. */
+fun periodLabel(period: String, monthsBack: Long = 0): String =
+    runCatching { YearMonth.parse(period).minusMonths(monthsBack).format(MONTH_YEAR) }.getOrDefault(period)
+
+private val MONTH_YEAR = DateTimeFormatter.ofPattern("MM/yyyy")
+
+/** Nút sửa, mời, thêm học sinh và công tắc cài đặt của lớp chỉ đọc bị khóa (D35, I22); lưu trữ vẫn được. */
+fun editable(d: ClassDetailDto) = !d.readOnly
+
+/**
+ * Sáu loại thông báo cho phụ huynh (US-6.2), theo thứ tự của Figma I18; [key] là khóa của API, [title] là tên loại.
+ * shortcut: Figma đổi Bài tập thành "Bài chưa nộp · 1 giờ sau hạn nộp" nhưng backend chưa có thông báo đó; giữ tên và nghĩa
+ * "Bài tập" (bài mới, sắp hết hạn) tới khi backend gửi nhắc bài chưa nộp.
+ */
+enum class ParentNotice(val key: String, @param:StringRes val title: Int) {
+    Absence("absence", R.string.notice_absence),
+    Grade("grade", R.string.notice_grade),
+    Homework("homework", R.string.notice_homework),
+    Invoice("invoice", R.string.notice_invoice),
+    Dunning("dunning", R.string.notice_dunning),
+    Schedule("schedule", R.string.notice_schedule),
+}
+
+/**
+ * Dòng tóm tắt "Thông báo cho phụ huynh" ở tab Cài đặt (Figma I17): "5/6 loại đang bật · đã tắt: Bài tập".
+ * Bật hết: "Đang bật cả 6 loại"; tắt hết: "Đã tắt cả 6 loại".
+ */
+fun noticeSummary(s: NotificationSettingsDto, str: Str): String {
+    val all = ParentNotice.entries
+    val off = all.filterNot { s.isOn(it) }
+    return when (off.size) {
+        0 -> str(R.string.class_settings_notify_all_on, listOf(all.size))
+        all.size -> str(R.string.class_settings_notify_all_off, listOf(all.size))
+        else -> str(
+            R.string.class_settings_notify_summary,
+            listOf(all.size - off.size, all.size, off.joinToString(", ") { str(it.title, emptyList()) }),
+        )
+    }
+}
+
+/** Tắt thông báo hóa đơn mới phải xác nhận (Figma I19): phụ huynh dễ đóng trễ. Bật, hay loại khác, đổi ngay. */
+fun confirmsNotice(n: ParentNotice, on: Boolean) = n == ParentNotice.Invoice && !on
 
 fun NotificationSettingsDto.isOn(n: ParentNotice) = when (n) {
     ParentNotice.Absence -> absence

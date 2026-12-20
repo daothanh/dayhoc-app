@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -47,7 +45,9 @@ import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
-import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
+import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -194,7 +194,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         )
                     }
                 }
-                s.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                s.loading -> DhSpinner(Modifier.align(Alignment.Center))
                 s.previewFailed -> DhEmptyState(
                     title = stringResource(R.string.today_load_failed),
                     description = null,
@@ -205,7 +205,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                 else -> PickFile(s.fileError, openFile) { saveTemplate.launch(TEMPLATE_ASSET) }
             }
             // Đang kiểm tra lại sau khi sửa dòng: giữ danh sách, hiện vòng chờ phía trên.
-            if (s.loading && preview != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (s.loading && preview != null) DhSpinner(Modifier.align(Alignment.Center))
         }
     }
 
@@ -278,26 +278,18 @@ private fun PickFile(error: ImportFileResult.Reason?, onPick: () -> Unit, onTemp
 /** Sửa dòng lỗi (US-1.5 AC3 "sửa trực tiếp"): họ tên, ngày sinh, SĐT phụ huynh. */
 @Composable
 private fun EditRowDialog(row: ImportRow, onDismiss: () -> Unit, onSave: (ImportRow) -> Unit) {
-    var name by remember { mutableStateOf(row.fullName) }
-    var dob by remember { mutableStateOf(row.dob.orEmpty()) }
-    var phone by remember { mutableStateOf(row.guardianPhone.orEmpty()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.import_edit_title, row.row)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-                DhTextField(name, { name = it.take(120) }, label = stringResource(R.string.onboarding_student_name))
-                DhTextField(dob, { dob = it.take(20) }, label = stringResource(R.string.import_field_dob), placeholder = "dd/mm/yyyy")
-                DhTextField(phone, { phone = it.take(20) }, label = stringResource(R.string.onboarding_guardian_phone), placeholder = "09xx xxx xxx")
-            }
-        },
-        confirmButton = {
-            DhTextButton(stringResource(R.string.import_edit_save), {
-                onSave(row.copy(fullName = name.trim(), dob = dob.trim().ifEmpty { null }, guardianPhone = phone.trim().ifEmpty { null }))
-            })
-        },
-        dismissButton = { DhTextButton(stringResource(R.string.import_edit_cancel), onDismiss) },
-    )
+    var name by rememberSaveable { mutableStateOf(row.fullName) }
+    var dob by rememberSaveable { mutableStateOf(row.dob.orEmpty()) }
+    var phone by rememberSaveable { mutableStateOf(row.guardianPhone.orEmpty()) }
+    DhDialog(onDismiss) {
+        Text(stringResource(R.string.import_edit_title, row.row), style = TeachHubText.h3)
+        DhTextField(name, { name = it.take(120) }, label = stringResource(R.string.onboarding_student_name))
+        DhTextField(dob, { dob = it.take(20) }, label = stringResource(R.string.import_field_dob), placeholder = "dd/mm/yyyy")
+        DhTextField(phone, { phone = it.take(20) }, label = stringResource(R.string.onboarding_guardian_phone), placeholder = "09xx xxx xxx")
+        DhDialogButtons(stringResource(R.string.import_edit_cancel), onDismiss, stringResource(R.string.import_edit_save), {
+            onSave(row.copy(fullName = name.trim(), dob = dob.trim().ifEmpty { null }, guardianPhone = phone.trim().ifEmpty { null }))
+        })
+    }
 }
 
 /** Đọc tối đa [MAX_FILE_BYTES]; lớn hơn thì `null` (báo "không đọc được"). */

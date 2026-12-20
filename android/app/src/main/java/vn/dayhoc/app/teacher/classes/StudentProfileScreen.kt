@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +35,7 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
@@ -90,7 +90,7 @@ fun StudentProfileScreen(
                     onAction = viewModel::refresh,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                p == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                p == null -> DhSpinner(Modifier.align(Alignment.Center))
                 else -> PullToRefreshBox(s.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
                         item { Header(p) }
@@ -174,7 +174,7 @@ private fun GuardianRow(g: GuardianDto, inviting: Boolean, now: Instant, onInvit
             DhChip(chipText, style = chipStyle)
         }
         if (inviting) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            DhSpinner(small = true)
         } else {
             when (g.inviteStatus) {
                 "activated" -> Unit

@@ -124,9 +124,23 @@ class ClassDetailViewModel(
 
     fun shareShown() = _state.update { it.copy(share = null) }
 
+    /**
+     * "Nâng cấp" trên banner chỉ đọc (D35, I22).
+     * shortcut: app chưa có màn gói/nâng cấp (T14) nên báo "đang hoàn thiện"; mở T14 khi có màn đó.
+     */
+    fun upgrade() = _state.update { it.copy(snack = Snack(R.string.coming_soon)) }
+
+    /** Lớp chỉ đọc (D35, I22): màn đã khóa nút, đây là chốt chặn cuối; báo snackbar như khi server từ chối. */
+    private fun readOnlyBlocked(): Boolean {
+        if (_state.value.detail?.readOnly != true) return false
+        _state.update { it.copy(snack = Snack(R.string.class_settings_read_only)) }
+        return true
+    }
+
     /** "Mời" / "Gửi lại": tạo link mới rồi mở bảng chia sẻ; xong tải lại roster để phụ đề thành "đã mời". */
     fun invite(row: StudentRow) {
         val action = row.action ?: return
+        if (readOnlyBlocked()) return
         if (row.id in _state.value.inviting) return
         if (action == InviteAction.NoGuardian) {
             _state.update { it.copy(snack = Snack(R.string.class_detail_no_guardian)) }
@@ -170,6 +184,7 @@ class ClassDetailViewModel(
     /** Bật/tắt một loại thông báo cho phụ huynh (US-6.2). */
     fun setNotice(n: ParentNotice, on: Boolean) {
         val d = _state.value.detail ?: return
+        if (readOnlyBlocked()) return
         if (d.notificationSettings.isOn(n) == on) return
         editDetail { it.copy(notificationSettings = it.notificationSettings.with(n, on)) }
         patch("notice-${n.key}", noticeBody(n, on)) { it.copy(notificationSettings = it.notificationSettings.with(n, !on)) }
@@ -178,6 +193,7 @@ class ClassDetailViewModel(
     /** [T06h] Nhắc trước buổi; `null` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần). */
     fun setReminder(minutes: Int?) {
         val d = _state.value.detail ?: return
+        if (readOnlyBlocked()) return
         val old = d.reminderMinutes
         if (old == minutes) return
         editDetail { it.copy(reminderMinutes = minutes) }
@@ -186,6 +202,7 @@ class ClassDetailViewModel(
 
     fun setWeeklyDigest(on: Boolean) {
         val d = _state.value.detail ?: return
+        if (readOnlyBlocked()) return
         if (d.weeklyDigest == on) return
         editDetail { it.copy(weeklyDigest = on) }
         patch("digest", weeklyDigestBody(on)) { it.copy(weeklyDigest = !on) }

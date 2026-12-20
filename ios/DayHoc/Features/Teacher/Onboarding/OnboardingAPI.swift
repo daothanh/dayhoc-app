@@ -113,7 +113,11 @@ enum FeeTypes {
 
 private struct Page<Item: Decodable & Sendable>: Decodable, Sendable { let items: [Item] }
 private struct StepStatus: Encodable, Sendable { let status: String }
-struct RulesRequest: Encodable, Sendable { let rules: [RuleDTO] }
+/// `dryRun` chỉ màn sửa lịch dùng (J04): server chạy thử rồi rollback; `nil` = không gửi.
+struct RulesRequest: Encodable, Equatable, Sendable {
+    let rules: [RuleDTO]
+    var dryRun: Bool?
+}
 private struct EnrollRequest: Encodable, Sendable { let studentId: String }
 
 /// Các lệnh của onboarding. Lệnh ghi nhận `Idempotency-Key` do model giữ khi thử lại.

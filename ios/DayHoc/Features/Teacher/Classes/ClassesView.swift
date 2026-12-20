@@ -55,6 +55,8 @@ struct ClassesView: View {
                 )
                 if archived {
                     Text("classes.archived.caption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                } else if model.active.isEmpty {
+                    DhEmptyState(title: "classes.noActive.title", description: String(localized: "classes.noActive.body"), illustration: .notebook)
                 }
                 ForEach(archived ? model.archived : model.active) { c in
                     ClassCardView(card: c, archived: archived) { if archived { onOpenArchived() } else { onOpenClass(c.id) } }
