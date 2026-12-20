@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -19,11 +21,13 @@ import vn.dayhoc.app.teacher.onboarding.RulesRequest
 import vn.dayhoc.app.teacher.onboarding.ScheduleRow
 import vn.dayhoc.app.teacher.onboarding.Snack
 
-/** Kết quả đóng màn: danh sách lớp báo một lần. */
+/** Kết quả đóng màn: danh sách lớp báo một lần. [Archived] đến từ tab Cài đặt của chi tiết lớp. */
 enum class ClassFormDone { Created, Saved, Archived }
 
 data class ClassFormUiState(
     val fields: ClassFields = ClassFields(),
+    /** Màn sửa đang mở; `null` = tạo lớp (đủ ba khối). */
+    val section: ClassSection? = null,
     /** Sửa lớp: đang tải lớp từ server. */
     val loading: Boolean = false,
     val loadFailed: Boolean = false,
@@ -34,22 +38,35 @@ data class ClassFormUiState(
     val done: ClassFormDone? = null,
     /** Lớp đang mở khác, để cảnh báo trùng giờ. */
     val others: List<ClassDto> = emptyList(),
+    /** Lớp đã có buổi điểm danh: khóa ngày bắt đầu (J02, `firstAttendedOn` hoặc 409 `CLASS_HAS_ATTENDANCE`). */
+    val startLocked: Boolean = false,
+    /** Sheet J04: tác động của lịch mới (chạy thử), chờ "Lưu lịch mới". */
+    val schedulePreview: ScheduleImpactDto? = null,
+    /** Sheet J06: học phí cũ → mới (chạy thử), chờ "Lưu học phí mới". */
+    val feePreview: FeeChangeDto? = null,
+    /** J06: bỏ giá riêng của học sinh (`feeOverrides = clear`); mặc định giữ. */
+    val clearOverrides: Boolean = false,
 ) {
-    val errors: List<FormError> get() = if (showErrors) formErrors(fields) else emptyList()
+    val errors: List<FormError> get() = if (showErrors) formErrors(fields, section) else emptyList()
 }
 
 /**
  * [T06c] Tạo và sửa lớp. Tạo: `POST /classes` (id do app sinh) → `PUT schedule-rules` → `PATCH` học phí.
- * Sửa: chỉ gửi phần đã đổi, theo thứ tự thông tin → lịch → học phí (Trọn khóa cần ngày kết thúc và lịch đã lưu).
+ * Sửa: mỗi màn [ClassSection] chỉ sửa được khối của nó nên chỉ khối đó có thể khác bản đã lưu và được gửi
+ * (thông tin: `PATCH` [infoPatch], lịch: `PUT schedule-rules`, học phí: `PATCH` [feePatch]); lỗi ở khối khác không chặn lưu.
  * Bước nào thành công thì ghi nhận; lỗi giữa chừng, bấm lưu lần nữa chạy tiếp từ bước lỗi, không tạo trùng.
+ * Sửa lịch và học phí chạy thử trước (`dryRun`): có tác động thì dừng ở sheet J04/J06, "Lưu …" mới gửi thật
+ * ([confirmSchedule], [confirmFee]); không có tác động thì lưu thẳng.
  */
 class ClassFormViewModel(
     private val api: ClassesApi,
     /** `null` = tạo lớp mới. */
     val classId: String?,
+    /** Màn sửa; `null` = form đủ ba khối (tạo lớp). */
+    val section: ClassSection? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ClassFormUiState())
+    private val _state = MutableStateFlow(ClassFormUiState(section = section))
     val state: StateFlow<ClassFormUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
@@ -61,6 +78,9 @@ class ClassFormViewModel(
     private var draftId: String? = null
     /** Form lúc mở (tạo) hoặc vừa tải (sửa): mốc hỏi "Bỏ thay đổi?". */
     private var initial = ClassFields()
+    /** Body giáo viên đã xác nhận ở sheet: lần lưu tiếp với đúng body này không chạy thử lại. */
+    private var confirmedRules: RulesRequest? = null
+    private var confirmedFee: JsonObject? = null
 
     val editing get() = classId != null
 
@@ -87,10 +107,11 @@ class ClassFormViewModel(
         _state.update { it.copy(loading = true, loadFailed = false) }
         viewModelScope.launch {
             try {
-                val f = fieldsOf(apiCall { api.get(cid) }) { nextRowKey++ }
+                val d = apiCall { api.get(cid) }
+                val f = fieldsOf(d) { nextRowKey++ }
                 saved = f
                 initial = f
-                _state.update { it.copy(loading = false, fields = f) }
+                _state.update { it.copy(loading = false, fields = f, startLocked = d.firstAttendedOn != null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -119,12 +140,31 @@ class ClassFormViewModel(
 
     fun snackShown() = _state.update { it.copy(snack = null) }
 
+    fun setClearOverrides(on: Boolean) = _state.update { it.copy(clearOverrides = on) }
+
+    /** Đóng sheet J04/J06 mà không lưu. */
+    fun dismissPreview() = _state.update { it.copy(schedulePreview = null, feePreview = null) }
+
+    /** "Lưu lịch mới" (J04): gửi thật đúng lịch vừa xem trước. */
+    fun confirmSchedule() {
+        confirmedRules = RulesRequest(rulesOf(_state.value.fields))
+        _state.update { it.copy(schedulePreview = null) }
+        save()
+    }
+
+    /** "Lưu học phí mới" (J06): gửi thật kèm lựa chọn giá riêng. */
+    fun confirmFee() {
+        confirmedFee = saved?.let { feePatch(it, _state.value.fields) }
+        _state.update { it.copy(feePreview = null) }
+        save()
+    }
+
     /** Trả `false` khi form còn lỗi (màn cuộn tới lỗi đầu tiên). */
     fun save(): Boolean {
         val s = _state.value
         if (s.saving || s.loading) return true
         _state.update { it.copy(showErrors = true) }
-        if (formErrors(s.fields).isNotEmpty()) return false
+        if (formErrors(s.fields, section).isNotEmpty()) return false
         val f = s.fields
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
@@ -141,15 +181,39 @@ class ClassFormViewModel(
                 val rules = rulesOf(f)
                 if (rules != rulesOf(saved!!)) {
                     val body = RulesRequest(rules)
+                    if (editing && body != confirmedRules) {
+                        // Chạy thử không cần Idempotency-Key; lần thật dưới dùng khóa riêng của "rules".
+                        val impact = apiCall { api.putRules(cid, null, body.copy(dryRun = true)) }.impact
+                        if (impact != null && impact.changesAnything) {
+                            _state.update { it.copy(saving = false, schedulePreview = impact) }
+                            return@launch
+                        }
+                    }
                     keys.run("rules", body) { apiCall { api.putRules(cid, it, body) } }
                     saved = saved!!.copy(rows = f.rows)
                 }
                 feePatch(saved!!, f)?.let { body ->
-                    keys.run("fee", body) { apiCall { api.update(cid, it, body) } }
+                    if (editing && body != confirmedFee) {
+                        val change = apiCall { api.update(cid, null, JsonObject(body + ("dryRun" to JsonPrimitive(true)))) }.feeChange
+                        if (change != null) {
+                            _state.update { it.copy(saving = false, feePreview = change, clearOverrides = false) }
+                            return@launch
+                        }
+                    }
+                    val real = if (_state.value.clearOverrides && body == confirmedFee) {
+                        JsonObject(body + ("feeOverrides" to JsonPrimitive("clear")))
+                    } else {
+                        body
+                    }
+                    keys.run("fee", real) { apiCall { api.update(cid, it, real) } }
                     saved = f
                 }
                 _state.update { it.copy(saving = false, done = if (editing) ClassFormDone.Saved else ClassFormDone.Created) }
             } catch (e: ApiError) {
+                if (e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE) {
+                    // Server khóa ngày bắt đầu: trả về ngày đã lưu và khóa ô, các trường khác giữ nguyên.
+                    _state.update { it.copy(startLocked = true, fields = it.fields.copy(startDate = saved?.startDate ?: it.fields.startDate)) }
+                }
                 _state.update { it.copy(saving = false, snack = errorSnack(e)) }
             }
         }
@@ -190,22 +254,9 @@ class ClassFormViewModel(
         startDate = LocalDate.MIN, endDate = LocalDate.MIN,
     )
 
-    fun archive() {
-        val cid = classId ?: return
-        if (_state.value.saving) return
-        _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
-            try {
-                keys.run("archive", cid) { apiCall { api.archive(cid, it) } }
-                _state.update { it.copy(saving = false, done = ClassFormDone.Archived) }
-            } catch (e: ApiError) {
-                _state.update { it.copy(saving = false, snack = errorSnack(e)) }
-            }
-        }
-    }
-
     private fun errorSnack(e: ApiError): Snack = when {
         e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.class_form_error_limit)
+        e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE -> Snack(R.string.class_form_start_locked)
         e is ApiError.Http && e.httpStatus == 422 -> e.firstFieldError()?.let { Snack(text = it) } ?: Snack(R.string.onboarding_error_validation)
         e is ApiError.Http && e.httpStatus == 409 -> Snack(R.string.class_form_error_archived)
         e == ApiError.Network || e == ApiError.Timeout -> Snack(R.string.error_network)

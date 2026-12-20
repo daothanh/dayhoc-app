@@ -31,6 +31,8 @@ fun DhCard(
     modifier: Modifier = Modifier,
     style: DhCardStyle = DhCardStyle.Default,
     onClick: (() -> Unit)? = null,
+    /** Chữ TalkBack đọc cho thao tác chạm ("Nhấn đúp để …"). */
+    onClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -46,7 +48,7 @@ fun DhCard(
             .clip(shape)
             .background(container)
             .border(border, shape)
-            .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(source, null, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick) else Modifier)
             .padding(Dimens.spacingContent),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         content = content,

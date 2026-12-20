@@ -95,7 +95,9 @@ final class ClassDetailModel {
 
     /// "Mời" / "Gửi lại": tạo link mới rồi mở bảng chia sẻ; xong tải lại roster để phụ đề thành "đã mời".
     func invite(_ row: RosterRow) async {
-        guard let action = row.action, !inviting.contains(row.id) else { return }
+        guard let action = row.action else { return }
+        if readOnlyBlocked() { return }
+        if inviting.contains(row.id) { return }
         if action == .noGuardian {
             message = String(localized: "classDetail.noGuardian")
             return
@@ -135,13 +137,6 @@ final class ClassDetailModel {
         await patch(\.notificationSettings[n], on, noticeBody(n, on))
     }
 
-    /// Quy tắc buổi vắng của lớp thu theo buổi: `excused` = vắng có phép, ngược lại vắng không phép.
-    func setAbsenceRule(excused: Bool, _ on: Bool) async {
-        guard var next = detail?.feeRules else { return }
-        if excused { next.chargeExcused = on } else { next.chargeUnexcused = on }
-        await patch(\.feeRules, next, feeRulesBody(next))
-    }
-
     /// [T06h] Nhắc trước buổi; `nil` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần).
     func setReminder(_ minutes: Int?) async {
         await patch(\.reminderMinutes, minutes, reminderBody(minutes))
@@ -149,6 +144,17 @@ final class ClassDetailModel {
 
     func setWeeklyDigest(_ on: Bool) async {
         await patch(\.weeklyDigest, on, weeklyDigestBody(on))
+    }
+
+    /// "Nâng cấp" trên banner chỉ đọc (D35, I22).
+    /// shortcut: app chưa có màn gói/nâng cấp (T14) nên báo "đang hoàn thiện"; mở T14 khi có màn đó.
+    func upgrade() { message = String(localized: "coming.soon") }
+
+    /// Lớp chỉ đọc (D35, I22): màn đã khóa nút, đây là chốt chặn cuối; báo toast như khi server từ chối.
+    private func readOnlyBlocked() -> Bool {
+        guard detail?.readOnly == true else { return false }
+        message = String(localized: "classSettings.readOnly")
+        return true
     }
 
     func archive() async {
@@ -169,6 +175,7 @@ final class ClassDetailModel {
     /// Đổi ngay trên màn rồi xếp hàng PATCH. Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi
     /// khác nhau, không phải gửi lại. Lỗi: chỉ trả về khi chưa có lần đổi nào mới hơn của cùng trường.
     private func patch<V: Equatable & Sendable>(_ path: WritableKeyPath<ClassEditDTO, V> & Sendable, _ value: V, _ body: JSONBody) async {
+        if readOnlyBlocked() { return }
         guard var d = detail, d[keyPath: path] != value else { return }
         d[keyPath: path] = value
         detail = d

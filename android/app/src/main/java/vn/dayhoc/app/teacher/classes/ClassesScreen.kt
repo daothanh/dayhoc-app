@@ -99,6 +99,17 @@ fun ClassesContent(
                             Text(stringResource(R.string.classes_archived_caption), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (!archived && state.active.isEmpty()) {
+                        item {
+                            DhEmptyState(
+                                title = stringResource(R.string.classes_no_active_title),
+                                description = stringResource(R.string.classes_no_active_body),
+                                actionText = null,
+                                onAction = {},
+                                illustration = DhIllustrationType.Notebook,
+                            )
+                        }
+                    }
                     items(if (archived) state.archived else state.active, key = { it.id }) { c -> ClassCardView(c, archived) { if (archived) onOpenArchived(c.id) else onOpenClass(c.id) } }
                 }
             }

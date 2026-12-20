@@ -15,7 +15,7 @@ import vn.dayhoc.app.teacher.onboarding.parseVnd
 import vn.dayhoc.app.teacher.onboarding.rowsValid
 
 /**
- * Nội dung form [T06c] Tạo và sửa lớp (ba khối Thông tin · Lịch · Học phí).
+ * Nội dung form [T06c] Tạo lớp (ba khối Thông tin · Lịch · Học phí); sửa lớp tách ba màn theo [ClassSection].
  * Figma luôn chọn sẵn một kiểu học phí; [amount] trống = lớp chưa có học phí (khối Học phí để trống được).
  */
 data class ClassFields(
@@ -38,6 +38,20 @@ data class ClassFields(
 
 /** Lỗi theo trường, theo thứ tự trên màn (nút lưu cuộn tới lỗi đầu tiên). */
 enum class FormError { Name, Subject, Grade, Location, Capacity, StartDate, EndDate, Rows, Amount, CourseNeedsSchedule }
+
+/** Ba màn sửa lớp tách từ form (Figma J02 Thông tin, J03 Lịch học, J05 Học phí). */
+enum class ClassSection { Info, Schedule, Fee }
+
+val FormError.section: ClassSection
+    get() = when (this) {
+        FormError.Rows -> ClassSection.Schedule
+        FormError.Amount, FormError.CourseNeedsSchedule -> ClassSection.Fee
+        else -> ClassSection.Info
+    }
+
+/** Lỗi của một màn sửa ([section] `null` = form tạo lớp đủ ba khối): màn này không chặn lưu vì lỗi nằm ở màn khác. */
+fun formErrors(f: ClassFields, section: ClassSection?): List<FormError> =
+    formErrors(f).filter { section == null || it.section == section }
 
 fun formErrors(f: ClassFields): List<FormError> = buildList {
     if (f.name.isBlank()) add(FormError.Name)

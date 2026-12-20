@@ -1,8 +1,12 @@
 package vn.dayhoc.app.teacher.classes
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,22 +23,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -94,8 +104,23 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     }
 
     var picker by rememberSaveable { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val deniedForever = stringResource(R.string.contacts_denied_forever)
+    val openSettings = stringResource(R.string.contacts_open_settings)
     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) picker = true else viewModel.notify(Snack(R.string.contacts_denied))
+        when {
+            granted -> picker = true
+            // Từ chối hẳn (hoặc "Không hỏi lại"): hệ thống không hiện hộp thoại nữa, chỉ còn đường vào Cài đặt của app.
+            activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.READ_CONTACTS) -> scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar(deniedForever, actionLabel = openSettings, duration = SnackbarDuration.Long)
+                if (r == SnackbarResult.ActionPerformed) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                }
+            }
+            else -> viewModel.notify(Snack(R.string.contacts_denied))
+        }
     }
     val openContacts = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
@@ -116,7 +141,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     // Đang tạo / ghi danh dở: chưa cho rời màn, kẻo học viên đã tạo mà không vào lớp.
     val locked = form.busy || form.enrollFailed || s.savingAll
     // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
     BackHandler(enabled = locked || s.unsaved) { leave() }
     if (confirmDiscard) {
@@ -218,6 +243,6 @@ private fun DraftRow(d: StudentDraft, enabled: Boolean, vm: AddStudentViewModel)
 /** "Phụ huynh của <tên>" theo ngôn ngữ app. */
 @Composable
 private fun guardianNamer(): (String) -> String {
-    val res = LocalContext.current.resources
+    val res = LocalResources.current
     return { name -> res.getString(R.string.onboarding_guardian_default_name, name) }
 }

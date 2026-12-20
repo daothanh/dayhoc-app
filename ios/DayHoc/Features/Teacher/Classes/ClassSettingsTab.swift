@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Nhắc lịch, Thông
-/// báo cho phụ huynh, Bản tin tuần, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
-/// shortcut: bản chỉ đọc khi hết Pro (I22) chưa có banner vì API lớp chưa trả cờ chỉ đọc; server từ chối thì báo toast.
+/// [T06f] Tab Cài đặt của lớp (Figma I17): Thông tin lớp · Nhắc lịch & bản tin · Thông báo cho phụ huynh (một dòng tóm tắt, mở
+/// `ParentNoticesView`) · Vùng cẩn thận. Ba dòng Thông tin lớp / Lịch học / Học phí mở màn sửa riêng (J02, J03, J05).
+/// Lớp chỉ đọc (`editable` = `false`, Figma I22): banner nằm ở `ClassDetailView`; khóa các dòng sửa, nhắc lịch, thông báo và công tắc,
+/// lưu trữ vẫn được.
 struct ClassSettingsTab: View {
     let detail: ClassEditDTO
     let model: ClassDetailModel
-    let onEdit: () -> Void
-    let onPreview: (ParentNotice) -> Void
+    let editable: Bool
+    let onEdit: (ClassSection) -> Void
+    let onNotices: () -> Void
     let onReminder: () -> Void
     let onArchive: () -> Void
 
@@ -16,64 +18,46 @@ struct ClassSettingsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             SectionTitle(key: "classForm.sectionInfo")
-            VStack(spacing: 0) {
-                DhListRow(title: "classForm.sectionInfo", subtitle: detail.name, onTap: onEdit) { DhChevron() }
-                DhListRow(title: "classSettings.schedule", subtitle: scheduleLine(detail.scheduleRules), onTap: onEdit) { DhChevron() }
-                DhListRow(title: "classForm.sectionFee", onTap: onEdit) { DhChevron() }
-            }
-
-            if detail.feeType == FeeTypes.perSession, let rules = detail.feeRules {
-                SectionTitle(key: "classForm.absenceRules")
-                VStack(spacing: 0) {
-                    switchRow("classForm.chargeExcused", "classForm.chargeExcusedSub", rules.chargeExcused) { on in
-                        Task { await model.setAbsenceRule(excused: true, on) }
-                    }
-                    switchRow("classForm.chargeUnexcused", "classForm.chargeUnexcusedSub", rules.chargeUnexcused) { on in
-                        Task { await model.setAbsenceRule(excused: false, on) }
-                    }
-                }
+            DhListGroup {
+                DhListRow(title: "classForm.sectionInfo", subtitle: infoLine(detail, withCapacity: true), onTap: editable ? { onEdit(.info) } : nil) { DhChevron() }
+                DhListRow(
+                    title: "classSettings.schedule",
+                    subtitle: scheduleLine(detail.scheduleRules) ?? String(localized: "classDetail.noSchedule"),
+                    onTap: editable ? { onEdit(.schedule) } : nil
+                ) { DhChevron() }
+                DhListRow(title: "classForm.sectionFee", subtitle: feeLine(detail, withType: true), onTap: editable ? { onEdit(.fee) } : nil) { DhChevron() }
             }
 
             SectionTitle(key: "classSettings.reminderSection")
-            DhListRow(title: "classSettings.reminder", subtitle: reminderLabel(detail.reminderMinutes), onTap: onReminder) { DhChevron() }
-                .accessibilityIdentifier("classSettings.reminder")
-
-            SectionTitle(key: "classSettings.notify")
-            VStack(spacing: 0) {
-                ForEach(ParentNotice.allCases) { n in
-                    let on = detail.notificationSettings[n]
-                    DhListRow(title: n.title, subtitle: String(localized: n.subtitle), onTap: { Task { await model.setNotice(n, !on) } }) {
-                        HStack(spacing: 4) {
-                            Button { onPreview(n) } label: {
-                                Text("classSettings.preview")
-                                    .dhText(TeachHubTokens.Typo.buttonSmall)
-                                    .foregroundStyle(colors.secondary)
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("classSettings.preview.\(n.rawValue)")
-                            noticeToggle(n, on)
-                        }
+            DhListGroup {
+                DhListRow(title: "classSettings.reminder", onTap: editable ? onReminder : nil) {
+                    HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                        Text(reminderLabel(detail.reminderMinutes)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                        DhChevron()
                     }
                 }
+                .accessibilityIdentifier("classSettings.reminder")
+                switchRow("classSettings.digest", "classSettings.digestSub", detail.weeklyDigest) { on in
+                    Task { await model.setWeeklyDigest(on) }
+                }
+                .disabled(!editable)
             }
-            Text("classSettings.notifyCaption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
 
-            SectionTitle(key: "classSettings.digestSection")
-            switchRow("classSettings.digest", "classSettings.digestSub", detail.weeklyDigest) { on in
-                Task { await model.setWeeklyDigest(on) }
+            SectionTitle(key: "classSettings.notify")
+            DhListGroup {
+                DhListRow(title: "classSettings.notify", subtitle: noticeSummary(detail.notificationSettings), onTap: editable ? onNotices : nil) { DhChevron() }
+                    .accessibilityIdentifier("classSettings.notify")
             }
 
             SectionTitle(key: "classForm.sectionDanger")
-            DhCard(onTap: onArchive) {
+            DhCard(onTap: model.archiving ? nil : onArchive) {
                 HStack {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("classForm.archive").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                         Text("classForm.archiveSub").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                     }
                     Spacer(minLength: 0)
-                    DhChevron()
+                    if model.archiving { DhSpinner() } else { DhChevron() }
                 }
             }
             .accessibilityIdentifier("classSettings.archive")
@@ -82,47 +66,156 @@ struct ClassSettingsTab: View {
         .padding(TeachHubTokens.Dimens.spacingPage)
     }
 
-    private func noticeToggle(_ n: ParentNotice, _ on: Bool) -> some View {
-        Toggle("", isOn: Binding(get: { on }, set: { v in Task { await model.setNotice(n, v) } }))
-            .labelsHidden()
-            .toggleStyle(DhSwitchStyle(colors: colors))
-            .accessibilityLabel(Text(n.title))
-            .accessibilityIdentifier("classSettings.notice.\(n.rawValue)")
-    }
-
     private func switchRow(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, _ on: Bool, _ set: @escaping @Sendable (Bool) -> Void) -> some View {
-        SwitchRow(title: title, subtitle: subtitle, isOn: Binding(get: { on }, set: set))
+        SwitchRow(title: title, subtitle: subtitle, isOn: Binding(get: { on }, set: { set($0) }))
             .padding(TeachHubTokens.Dimens.spacingControl)
             .background(colors.surface)
-            .overlay(alignment: .bottom) { Rectangle().fill(colors.surfaceContainerLow).frame(height: 1) }
     }
 }
 
-func reminderLabel(_ minutes: Int?) -> String {
-    minutes.map { String(localized: "classSettings.reminderValue \($0)") } ?? String(localized: "classSettings.reminderOff")
+/// "60 phút"; trong sheet mốc mặc định thêm "(mặc định)" (Figma I21).
+func reminderLabel(_ minutes: Int?, inSheet: Bool = false) -> String {
+    guard let minutes else { return String(localized: "classSettings.reminderOff") }
+    return inSheet && minutes == defaultReminderMinutes
+        ? String(localized: "classSettings.reminderDefault \(minutes)")
+        : String(localized: "classSettings.reminderValue \(minutes)")
 }
 
-/// [T06h] Sheet nhắc trước buổi học (Figma I21): Tắt, 15, 30, 60, 120 phút; "Lưu" mới gửi.
+/// [T06i] Màn "Thông báo cho phụ huynh" (Figma I18): 6 loại theo thứ tự Figma, mỗi hàng là công tắc; chạm tên loại (gạch chân)
+/// mở sheet xem trước (I20). Tắt Hóa đơn mới phải xác nhận (I19). Dùng chung `ClassDetailModel` với màn chi tiết lớp nên công tắc,
+/// PATCH tuần tự và trả về khi lỗi giống hệt; lỗi báo toast ngay trên màn này.
+struct ParentNoticesView: View {
+    let model: ClassDetailModel
+    let onBack: () -> Void
+
+    @State private var preview: ParentNotice?
+    @State private var confirmInvoiceOff = false
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DhAppBar(title: "classSettings.notify", subtitle: model.detail?.name, onBack: onBack, leading: { EmptyView() }, trailing: { EmptyView() })
+                .accessibilityAddTraits(.isHeader)
+            if let d = model.detail {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                        SectionTitle(key: "classSettings.notifyTypes")
+                        DhListGroup {
+                            ForEach(ParentNotice.allCases) { n in
+                                NoticeRow(notice: n, on: d.notificationSettings[n], onChange: { set(n, $0) }, onPreview: { preview = n })
+                            }
+                        }
+                        Text("classSettings.notifyCaption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .padding(TeachHubTokens.Dimens.spacingPage)
+                }
+            } else {
+                DhSpinner().frame(maxHeight: .infinity)
+            }
+        }
+        .dhScreen()
+        .toolbar(.hidden, for: .navigationBar)
+        .invoiceOffAlert(isPresented: $confirmInvoiceOff, className: model.detail?.name ?? "") {
+            Task { await model.setNotice(.invoice, false) }
+        }
+        .sheet(item: $preview) { n in
+            NoticePreviewSheet(notice: n, model: model) { preview = nil }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(colors.surface)
+        }
+    }
+
+    private func set(_ n: ParentNotice, _ on: Bool) {
+        if confirmsNotice(n, on) { confirmInvoiceOff = true } else { Task { await model.setNotice(n, on) } }
+    }
+}
+
+/// Hàng công tắc của một loại: chạm cả hàng để bật/tắt; tên loại là nút riêng "Xem trước <loại>".
+/// VoiceOver: nút xem trước, rồi công tắc đọc tên, phụ đề và trạng thái.
+private struct NoticeRow: View {
+    let notice: ParentNotice
+    let on: Bool
+    let onChange: @MainActor (Bool) -> Void
+    let onPreview: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let title = String(localized: notice.titleResource)
+        let subtitle = String(localized: notice.subtitle)
+        HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: onPreview) {
+                    Text(verbatim: title)
+                        .dhText(TeachHubTokens.Typo.body)
+                        .underline()
+                        .foregroundStyle(colors.onSurface)
+                        .padding(.vertical, TeachHubTokens.Dimens.spacingInline)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("classSettings.preview \(title)"))
+                .accessibilityIdentifier("classSettings.preview.\(notice.rawValue)")
+                Text(verbatim: subtitle)
+                    .dhText(TeachHubTokens.Typo.caption)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle("", isOn: Binding(get: { on }, set: { onChange($0) }))
+                .labelsHidden()
+                .toggleStyle(DhSwitchStyle(colors: colors))
+                .fixedSize()
+                .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
+                .accessibilityIdentifier("classSettings.notice.\(notice.rawValue)")
+        }
+        .padding(TeachHubTokens.Dimens.spacingControl)
+        .background(colors.surface)
+        .contentShape(Rectangle())
+        .onTapGesture { onChange(!on) }
+    }
+}
+
+extension View {
+    /// Hỏi trước khi tắt thông báo hóa đơn mới (Figma I19); dùng ở màn Thông báo và sheet xem trước.
+    func invoiceOffAlert(isPresented: Binding<Bool>, className: String, onConfirm: @escaping () -> Void) -> some View {
+        alert("classSettings.invoiceOffTitle", isPresented: isPresented) {
+            Button("classSettings.invoiceOffKeep", role: .cancel) {}
+            Button("classSettings.invoiceOffConfirm", role: .destructive, action: onConfirm)
+        } message: {
+            Text("classSettings.invoiceOffBody \(className)")
+        }
+    }
+}
+
+/// [T06h] Sheet nhắc trước buổi học (Figma I21): Tắt, 15, 30, 60 (mặc định), 120 phút; "Lưu" mới gửi.
 struct ReminderSheet: View {
     let current: Int?
     let onSave: (Int?) -> Void
+    let onClose: () -> Void
 
     @State private var picked: Int?
     @Environment(\.dhColors) private var colors
 
-    init(current: Int?, onSave: @escaping (Int?) -> Void) {
+    init(current: Int?, onSave: @escaping (Int?) -> Void, onClose: @escaping () -> Void) {
         self.current = current
         self.onSave = onSave
+        self.onClose = onClose
         _picked = State(initialValue: current)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Text("classSettings.reminder").dhText(TeachHubTokens.Typo.h2)
+            DhSheetHeader(title: "classSettings.reminder", onClose: onClose)
             VStack(spacing: 0) {
                 ForEach(reminderOptions, id: \.self) { m in
-                    DhListRow(title: LocalizedStringKey(reminderLabel(m)), onTap: { picked = m }) { DhRadio(selected: picked == m) }
-                        .accessibilityAddTraits(picked == m ? .isSelected : [])
+                    DhListRow(
+                        title: LocalizedStringKey(reminderLabel(m, inSheet: true)),
+                        onTap: { picked = m },
+                        leading: { DhRadio(selected: picked == m) },
+                        trailing: { EmptyView() }
+                    )
+                    .accessibilityAddTraits(picked == m ? .isSelected : [])
                 }
             }
             Text("classSettings.reminderCaption").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
@@ -140,36 +233,45 @@ struct NoticePreviewSheet: View {
     let model: ClassDetailModel
     let onClose: () -> Void
 
+    @State private var confirmInvoiceOff = false
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         let on = model.detail?.notificationSettings[notice] ?? true
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Text("classSettings.previewTitle \(String(localized: notice.titleResource))").dhText(TeachHubTokens.Typo.h2)
-            DhCard {
-                HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-                    Image(systemName: "bell").font(.system(size: 14)).foregroundStyle(colors.onSurfaceVariant)
-                    Text(verbatim: "DayHoc").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+        let title = String(localized: notice.titleResource)
+        ScrollView {
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhSheetHeader(title: "classSettings.previewTitle \(title)", onClose: onClose)
+                DhCard {
+                    HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                        Image(systemName: "bell").dhText(TeachHubTokens.Typo.caption).accessibilityHidden(true)
+                        Text("classSettings.previewNow").dhText(TeachHubTokens.Typo.caption)
+                    }
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    Text(LocalizedStringKey("notice.\(notice.rawValue).pushTitle")).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                    Text(LocalizedStringKey("notice.\(notice.rawValue).pushBody")).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                 }
-                Text(LocalizedStringKey("notice.\(notice.rawValue).pushTitle")).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
-                Text(LocalizedStringKey("notice.\(notice.rawValue).pushBody")).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                Text("classSettings.previewChannel").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                DhListGroup {
+                    SwitchRow(
+                        title: "classSettings.previewSwitch \(title.lowercased(with: Locale(identifier: "vi")))",
+                        subtitle: "classSettings.previewSwitchSub",
+                        isOn: Binding(get: { on }, set: { set($0) })
+                    )
+                    .padding(TeachHubTokens.Dimens.spacingControl)
+                }
+                DhSecondaryButton(title: "session.sheet.close", identifier: "classSettings.previewClose", action: onClose)
             }
-            Text("classSettings.previewChannel").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-            SwitchRow(
-                title: "classSettings.previewSwitch",
-                subtitle: LocalizedStringKey("notice.\(notice.rawValue).sub"),
-                isOn: Binding(get: { on }, set: { v in Task { await model.setNotice(notice, v) } })
-            )
-            DhSecondaryButton(title: "session.sheet.close", identifier: "classSettings.previewClose", action: onClose)
+            .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+            .padding(.vertical, TeachHubTokens.Dimens.spacingSection)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
-        .padding(.vertical, TeachHubTokens.Dimens.spacingSection)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .invoiceOffAlert(isPresented: $confirmInvoiceOff, className: model.detail?.name ?? "") {
+            Task { await model.setNotice(.invoice, false) }
+        }
     }
-}
 
-extension ParentNotice {
-    var title: LocalizedStringKey { LocalizedStringKey("notice.\(rawValue)") }
-    var titleResource: LocalizedStringResource { LocalizedStringResource(stringLiteral: "notice.\(rawValue)") }
-    var subtitle: LocalizedStringResource { LocalizedStringResource(stringLiteral: "notice.\(rawValue).sub") }
+    private func set(_ on: Bool) {
+        if confirmsNotice(notice, on) { confirmInvoiceOff = true } else { Task { await model.setNotice(notice, on) } }
+    }
 }

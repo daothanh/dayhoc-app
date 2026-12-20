@@ -65,6 +65,80 @@ class ClassDetailRulesTest {
         assertTrue(toStudentRow(item("4", "X", "activated", emptyList(), paused = true, fee = true), NOW).let { it.paused && it.customFee })
     }
 
+    /** Bản giả của `Resources.getString` với các chuỗi tiếng Việt của strings.xml. */
+    private val str: Str = { id, args ->
+        val vi = mapOf(
+            R.string.classes_info to "%s · Khối %d · %s",
+            R.string.classes_mode_offline to "Tại chỗ",
+            R.string.classes_mode_online to "Online",
+            R.string.class_settings_capacity_max to "tối đa %d HS",
+            R.string.class_detail_fee_none to "Chưa đặt học phí",
+            R.string.class_detail_fee_per_session to "%s/buổi",
+            R.string.class_detail_fee_monthly to "%s/tháng",
+            R.string.class_detail_fee_course to "%s/khóa · %d đợt",
+            R.string.class_detail_rule_all to "tính tiền cả buổi vắng",
+            R.string.class_detail_rule_excused to "tính tiền cả buổi vắng có phép",
+            R.string.class_detail_rule_unexcused to "tính tiền buổi vắng không phép",
+            R.string.class_detail_rule_none to "không tính tiền buổi vắng",
+            R.string.fee_type_per_session to "Theo buổi",
+            R.string.fee_type_monthly to "Theo tháng",
+            R.string.fee_type_course to "Trọn khóa",
+            R.string.class_settings_notify_summary to "%d/%d loại đang bật · đã tắt: %s",
+            R.string.class_settings_notify_all_on to "Đang bật cả %d loại",
+            R.string.class_settings_notify_all_off to "Đã tắt cả %d loại",
+            R.string.notice_absence to "Vắng học",
+            R.string.notice_grade to "Điểm mới",
+            R.string.notice_homework to "Bài tập",
+            R.string.notice_invoice to "Hóa đơn mới",
+            R.string.notice_dunning to "Nhắc nợ",
+            R.string.notice_schedule to "Đổi lịch",
+        )
+        vi.getValue(id).format(*args.toTypedArray())
+    }
+
+    @Test
+    fun `dong phu Thong tin lop va Hoc phi o tab Cai dat`() {
+        val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", capacity = 20, startDate = "2026-12-01")
+        assertEquals("Toán · Khối 9 · Tại chỗ · tối đa 20 HS", infoLine(base, withCapacity = true, str))
+        assertEquals("Toán · Khối 9 · Tại chỗ", infoLine(base, withCapacity = false, str))
+        assertEquals("Toán · Khối 9 · Online", infoLine(base.copy(mode = "online", capacity = null), withCapacity = true, str))
+
+        assertEquals("Chưa đặt học phí", feeLine(base, withType = true, str))
+        val per = base.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 200000, feeRules = FeeRulesDto(chargeUnexcused = false))
+        assertEquals("Theo buổi · 200.000 đ/buổi · tính tiền cả buổi vắng có phép", feeLine(per, withType = true, str))
+        assertEquals("200.000 đ/buổi · tính tiền cả buổi vắng có phép", feeLine(per, withType = false, str))
+        assertEquals("Theo tháng · 1.500.000 đ/tháng", feeLine(base.copy(feeType = FeeTypes.MONTHLY, feeAmount = 1500000), withType = true, str))
+        assertEquals(
+            "Trọn khóa · 4.800.000 đ/khóa · 3 đợt",
+            feeLine(base.copy(feeType = FeeTypes.COURSE, feeAmount = 4800000, feeRules = FeeRulesDto(installments = 3)), withType = true, str),
+        )
+    }
+
+    @Test
+    fun `tom tat thong bao cho phu huynh theo thu tu Figma`() {
+        val all = NotificationSettingsDto()
+        assertEquals("Đang bật cả 6 loại", noticeSummary(all, str))
+        assertEquals("5/6 loại đang bật · đã tắt: Bài tập", noticeSummary(all.copy(homework = false), str))
+        // Liệt kê theo thứ tự hàng ở I18, không theo thứ tự tắt.
+        assertEquals("4/6 loại đang bật · đã tắt: Điểm mới, Đổi lịch", noticeSummary(all.copy(schedule = false, grade = false), str))
+        val none = NotificationSettingsDto(false, false, false, false, false, false)
+        assertEquals("Đã tắt cả 6 loại", noticeSummary(none, str))
+        assertEquals(
+            listOf("absence", "grade", "homework", "invoice", "dunning", "schedule"),
+            ParentNotice.entries.map { it.key },
+        )
+    }
+
+    @Test
+    fun `chi tat hoa don moi phai xac nhan`() {
+        assertTrue(confirmsNotice(ParentNotice.Invoice, false))
+        assertFalse(confirmsNotice(ParentNotice.Invoice, true))
+        ParentNotice.entries.filter { it != ParentNotice.Invoice }.forEach {
+            assertFalse(confirmsNotice(it, false))
+            assertFalse(confirmsNotice(it, true))
+        }
+    }
+
     @Test
     fun `hoc phi tren the tom tat`() {
         val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
@@ -73,6 +147,63 @@ class ClassDetailRulesTest {
         assertTrue(per.excused && !per.unexcused)
         assertEquals(1, per.installments)
         assertEquals(3, feeSummary(base.copy(feeType = FeeTypes.COURSE, feeAmount = 4800000, feeRules = FeeRulesDto(installments = 3)))!!.installments)
+    }
+
+    @Test
+    fun `sheet J06 hoc phi cu sang moi va ky ap dung`() {
+        val change = FeeChangeDto(
+            before = FeeSnapshotDto(FeeTypes.PER_SESSION, 200000, FeeRulesDto()),
+            after = FeeSnapshotDto(FeeTypes.MONTHLY, 800000, FeeRulesDto()),
+            appliesFromPeriod = "2027-01",
+            overrideCount = 3,
+        )
+        assertEquals("Theo buổi → Theo tháng" to "200.000 đ/buổi · tính tiền cả buổi vắng → 800.000 đ/tháng", feeChangeLines(change, str))
+        // Cùng kiểu: một tên; lớp chưa có học phí: "Chưa đặt học phí" ở vế cũ.
+        val same = change.copy(before = FeeSnapshotDto(FeeTypes.MONTHLY, 700000))
+        assertEquals("Theo tháng", feeChangeLines(same, str).first)
+        assertEquals("Chưa đặt học phí → 800.000 đ/tháng", feeChangeLines(change.copy(before = FeeSnapshotDto()), str).second)
+        // Kỳ dạng YYYY-MM hiện MM/YYYY, kể cả kỳ đã qua; kỳ trước qua năm.
+        assertEquals("01/2027", periodLabel("2027-01"))
+        assertEquals("12/2026", periodLabel("2027-01", monthsBack = 1))
+        assertEquals("03/2025", periodLabel("2025-03"))
+        assertEquals("abc", periodLabel("abc"))
+    }
+
+    @Test
+    fun `lop chi doc khoa sua`() {
+        val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        assertTrue(editable(base))
+        assertFalse(editable(base.copy(readOnly = true, readOnlyReason = "plan_limit")))
+    }
+
+    @Test
+    fun `DTO doc duoc ca server cu va moi`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val base = """"id":"c1","name":"A","subject":"T","grade":9,"mode":"offline","startDate":"2026-12-01""""
+        val old = json.decodeFromString<ClassDetailDto>("{$base}")
+        assertNull(old.firstAttendedOn)
+        assertFalse(old.readOnly)
+        assertNull(old.feeChange)
+        val new = json.decodeFromString<ClassDetailDto>(
+            "{$base,\"firstAttendedOn\":\"2026-12-03\",\"readOnly\":true,\"readOnlyReason\":\"plan_limit\"," +
+                "\"feeChange\":{\"before\":{\"feeType\":null,\"feeAmount\":null,\"feeRules\":null}," +
+                "\"after\":{\"feeType\":\"monthly\",\"feeAmount\":800000,\"feeRules\":{\"deductCancelled\":true}}," +
+                "\"appliesFromPeriod\":\"2027-01\",\"overrideCount\":2}}",
+        )
+        assertEquals("2026-12-03", new.firstAttendedOn)
+        assertTrue(new.readOnly)
+        assertEquals("plan_limit", new.readOnlyReason)
+        assertEquals(FeeSnapshotDto("monthly", 800000, FeeRulesDto(deductCancelled = true)), new.feeChange!!.after)
+        assertEquals(2, new.feeChange!!.overrideCount)
+
+        assertNull(json.decodeFromString<ScheduleRulesResultDto>("""{"rules":[],"sessionsGenerated":3,"sessionsRemoved":0}""").impact)
+        val impact = json.decodeFromString<ScheduleRulesResultDto>(
+            """{"rules":[],"sessionsGenerated":0,"sessionsRemoved":0,"impact":{"sessionsChanged":6,"sessionsRemoved":0,"sessionsAdded":0,""" +
+                """"sessionsKept":2,"firstAffectedOn":"2026-12-16","parentsToNotify":18}}""",
+        ).impact!!
+        assertEquals(ScheduleImpactDto(6, 0, 0, 2, "2026-12-16", 18), impact)
+        assertTrue(impact.changesAnything)
+        assertFalse(ScheduleImpactDto(sessionsKept = 4).changesAnything)
     }
 }
 
@@ -162,24 +293,14 @@ class ClassDetailViewModelTest {
     }
 
     @Test
-    fun `quy tac buoi vang gui du bon truong, het Pro thi bao chi xem`() = runTest {
+    fun `het Pro thi bao chi xem va tra cong tac ve`() = runTest {
         val api = api()
-        api.detail = api.detail!!.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 150000, feeRules = FeeRulesDto(deductCancelled = true, installments = 1))
         val vm = ClassDetailViewModel(api, "c1") { NOW }
         advanceUntilIdle()
-        vm.setAbsenceRule(excused = true, on = false)
+        api.fail = { if (it == "notify") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
+        vm.setNotice(ParentNotice.Grade, false)
         advanceUntilIdle()
-        assertEquals(
-            """{"feeRules":{"chargeExcused":false,"chargeUnexcused":true,"deductCancelled":true,"installments":1}}""",
-            api.bodies.last().toString(),
-        )
-
-        api.fail = { if (it == "absence") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
-        vm.setAbsenceRule(excused = false, on = false)
-        advanceUntilIdle()
-        val r = vm.state.value.detail!!.feeRules!!
-        assertFalse(r.chargeExcused)
-        assertTrue(r.chargeUnexcused)
+        assertTrue(vm.state.value.detail!!.notificationSettings.grade)
         assertEquals(R.string.class_settings_read_only, vm.state.value.snack!!.res)
     }
 
@@ -218,7 +339,7 @@ class ClassDetailViewModelTest {
     @Test
     fun `tai lai trong luc PATCH dang chay khong de cai dat vua doi`() = runTest {
         val api = object : FakeClassesApi() {
-            override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
+            override suspend fun update(id: String, key: String?, body: JsonObject): ClassDetailDto {
                 delay(1_000)
                 return super.update(id, key, body)
             }

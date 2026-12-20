@@ -2,7 +2,6 @@ package vn.dayhoc.app.teacher.classes
 
 import android.content.Context
 import android.provider.ContactsContract.CommonDataKinds.Phone
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhCheckbox
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -73,7 +72,8 @@ fun ContactsPickerSheet(onPicked: (List<PhoneContact>) -> Unit, onDismiss: () ->
     val context = LocalContext.current
     val contacts by produceState<List<PhoneContact>?>(null) { value = loadPhoneContacts(context) }
     var query by rememberSaveable { mutableStateOf("") }
-    var selected by remember { mutableStateOf(setOf<Long>()) }
+    // LinkedHashSet<Long> là Serializable nên lưu được qua xoay màn / process death.
+    var selected by rememberSaveable { mutableStateOf(setOf<Long>()) }
     val colors = MaterialTheme.colorScheme
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -92,7 +92,7 @@ fun ContactsPickerSheet(onPicked: (List<PhoneContact>) -> Unit, onDismiss: () ->
             val all = contacts
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    all == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    all == null -> DhSpinner(Modifier.align(Alignment.Center))
                     all.isEmpty() -> Text(
                         stringResource(R.string.contacts_empty),
                         style = TeachHubText.body,
@@ -109,12 +109,12 @@ fun ContactsPickerSheet(onPicked: (List<PhoneContact>) -> Unit, onDismiss: () ->
                                     Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 56.dp)
-                                        .clickable(role = Role.Checkbox) { selected = if (on) selected - c.id else selected + c.id }
+                                        .toggleable(on, role = Role.Checkbox) { selected = if (it) selected + c.id else selected - c.id }
                                         .padding(horizontal = Dimens.spacingPage),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
                                 ) {
-                                    Checkbox(checked = on, onCheckedChange = null)
+                                    DhCheckbox(on, null)
                                     Column {
                                         Text(c.name, style = TeachHubText.bodyBold)
                                         Text(c.phone, style = TeachHubText.caption, color = colors.onSurfaceVariant)

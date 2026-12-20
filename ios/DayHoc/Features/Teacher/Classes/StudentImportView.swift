@@ -52,7 +52,7 @@ struct StudentImportView: View {
             )
             ZStack {
                 content
-                if model.loading { ProgressView() }
+                if model.loading { DhSpinner() }
             }
             .frame(maxHeight: .infinity)
         }
@@ -185,7 +185,7 @@ struct StudentImportView: View {
                     .foregroundStyle(colors.onSurfaceVariant)
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
                     .padding(.top, TeachHubTokens.Dimens.spacingPage)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
                 ForEach(rows, id: \.row) { r in row(r).padding(.horizontal, TeachHubTokens.Dimens.spacingPage) }
             }
         }

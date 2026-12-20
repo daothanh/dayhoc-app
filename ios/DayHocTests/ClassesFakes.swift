@@ -9,6 +9,14 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     var calls: [String] { lock.withLock { _calls } }
     private(set) var rulesBodies: [[RuleDTO]] = []
     private(set) var jsonBodies: [JSONBody] = []
+    /// Body `PUT schedule-rules` đủ cả cờ `dryRun`.
+    private(set) var rulesRequests: [RulesRequest] = []
+    /// Idempotency-Key của mỗi lần ghi (`update`, `putRules`); `nil` = không gửi header (chạy thử).
+    private(set) var writeKeys: [String?] = []
+    /// `feeChange` trả về khi body PATCH có trường học phí (cả chạy thử lẫn thật).
+    var feeChange: FeeChangeDTO?
+    /// `impact` của `PUT schedule-rules`.
+    var impact: ScheduleImpactDTO?
     var fail: (String) -> (any Error)? = { _ in nil }
     /// Chờ trước khi trả lời `list`/`update` (vd `Gate.wait`): giữ lệnh đang chạy để thử ca chồng lệnh.
     var hold: @Sendable (String) async -> Void = { _ in }
@@ -16,6 +24,9 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     var rosterResult = RosterDTO(items: [])
     /// Học sinh và phụ huynh của các lệnh mời đã gọi.
     private(set) var invites: [(studentId: String, guardianId: String)] = []
+    /// `Idempotency-Key` của các lệnh mời / gửi lại, theo thứ tự gọi.
+    private(set) var inviteKeys: [String] = []
+    var profile: StudentProfileDTO?
     var page: (String) -> ClassPageDTO = { _ in ClassPageDTO(items: [], total: 0) }
 
     private func hit(_ name: String) throws {
@@ -40,14 +51,13 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         try hit("create")
     }
 
-    func update(_ id: String, _ body: JSONBody, key: String) async throws {
+    func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {
         jsonBodies.append(body)
+        writeKeys.append(key)
         let name = if body["feeType"] != nil {
             "fee"
         } else if body["notificationSettings"] != nil {
             "notify"
-        } else if body["feeRules"] != nil {
-            "absence"
         } else if body["reminderMinutes"] != nil {
             "reminder"
         } else if body["weeklyDigest"] != nil {
@@ -56,12 +66,18 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
             "info"
         }
         await hold(name)
-        try hit(name)
+        try hit(body["dryRun"] != nil ? "\(name):dry" : name)
+        var d = detail ?? ClassEditDTO(id: id, name: "", subject: "", grade: 1, mode: "offline", startDate: "2026-12-01")
+        d.feeChange = body["feeType"] != nil ? feeChange : nil
+        return d
     }
 
-    func putRules(_ id: String, _ rules: [RuleDTO], key: String) async throws {
-        rulesBodies.append(rules)
-        try hit("rules")
+    func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO {
+        rulesBodies.append(body.rules)
+        rulesRequests.append(body)
+        writeKeys.append(key)
+        try hit(body.dryRun == true ? "rules:dry" : "rules")
+        return ScheduleRulesResultDTO(impact: impact)
     }
 
     func archive(_ id: String, key: String) async throws { try hit("archive") }
@@ -71,13 +87,21 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         return rosterResult
     }
 
+    func studentProfile(_ studentId: String) async throws -> StudentProfileDTO {
+        try hit("profile:\(studentId)")
+        guard let profile else { throw URLError(.badServerResponse) }
+        return profile
+    }
+
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         invites.append((studentId, guardianId))
+        inviteKeys.append(key)
         try hit("invite:\(studentId)")
         return InviteCreatedDTO(url: "https://dayhoc.app/i#t=abc", shortCode: "7K3QZ9XM")
     }
 
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO {
+        inviteKeys.append(key)
         try hit("resend:\(inviteId)")
         return InviteCreatedDTO(url: "https://dayhoc.app/i#t=def", shortCode: "8M4RZ2XN")
     }

@@ -134,27 +134,20 @@ struct AddStudentView: View {
                 onBack: { if !locked { close() } },
                 leading: { EmptyView() },
                 trailing: {
-                    Button(action: pickContacts) {
-                        Text("addStudent.contacts")
-                            .dhText(TeachHubTokens.Typo.buttonSmall)
-                            .foregroundStyle(colors.secondary)
-                            .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(locked)
+                    DhTextButton(title: "addStudent.contacts", action: pickContacts)
+                        .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
+                        .disabled(locked)
                     .accessibilityIdentifier("addStudent.contacts")
                 }
             )
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingPage) {
                     StudentEntryFields(adder: adder)
                     if !model.drafts.isEmpty {
                         Text("addStudent.drafts \(model.drafts.count)")
                             .dhText(TeachHubTokens.Typo.section)
                             .foregroundStyle(colors.onSurfaceVariant)
-                            .padding(.top, 8)
+                            .padding(.top, TeachHubTokens.Dimens.spacingControl)
                         ForEach($model.drafts) { $d in
                             DraftRow(draft: $d) { model.removeDraft(d.id) }
                                 .disabled(model.savingAll)
@@ -164,7 +157,7 @@ struct AddStudentView: View {
                 .padding(TeachHubTokens.Dimens.spacingPage)
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
+                VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
                     if adder.enrollFailed {
                         Notice(message: "onboarding.studentNotEnrolled") { await adder.retryEnroll() }
                     }
@@ -216,7 +209,7 @@ private struct DraftRow: View {
 
     var body: some View {
         // Chỉ ô tên và × chung hàng (× canh giữa ô); SĐT nằm dưới, không kéo × lệch xuống.
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
             HStack(spacing: TeachHubTokens.Dimens.spacingInline) {
                 DhTextField(label: nil, text: $draft.name, prompt: "onboarding.studentNameHint")
                 Button(action: onRemove) {

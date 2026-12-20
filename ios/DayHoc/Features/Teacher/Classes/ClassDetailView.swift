@@ -7,7 +7,7 @@ struct ClassDetailRoute: Identifiable, Hashable {
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
-/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
+/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c, hồ sơ học sinh T07) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
 /// `item:` ngang hàng thì đóng màn con là SwiftUI bật luôn T06 về danh sách.
 struct ClassDetailHost: View {
     let app: AppModel
@@ -15,13 +15,15 @@ struct ClassDetailHost: View {
     let onBack: () -> Void
     let onFormDone: (ClassFormDone) -> Void
     let onStudentsChanged: () -> Void
-    let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassDetailModel
     @State private var editing: ClassFormRoute?
     @State private var adding: AddStudentRoute?
     @State private var importing: StudentImportRoute?
+    /// [T06i] Màn Thông báo cho phụ huynh, dùng chung `model`.
+    @State private var notices = false
+    @State private var profile: StudentProfileRoute?
 
     init(
         app: AppModel,
@@ -29,7 +31,6 @@ struct ClassDetailHost: View {
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
-        onComingSoon: @escaping () -> Void,
         onMessage: @escaping (String) -> Void
     ) {
         self.app = app
@@ -37,7 +38,6 @@ struct ClassDetailHost: View {
         self.onBack = onBack
         self.onFormDone = onFormDone
         self.onStudentsChanged = onStudentsChanged
-        self.onComingSoon = onComingSoon
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId))
     }
@@ -46,17 +46,29 @@ struct ClassDetailHost: View {
         ClassDetailView(
             model: model,
             onBack: onBack,
-            onEdit: { editing = ClassFormRoute(classId: classId) },
+            onEdit: { editing = ClassFormRoute(classId: classId, section: $0) },
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
-            onComingSoon: onComingSoon,
+            onNotices: { notices = true },
+            onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
             onMessage: onMessage,
             onArchived: { onFormDone(.archived) }
         )
+        // Ở host (cha của cả T06 lẫn màn Thông báo): lỗi PATCH trên màn con vẫn báo ngay.
+        .onChange(of: model.message) { _, m in
+            if let m {
+                onMessage(m)
+                model.message = nil
+            }
+        }
+        .navigationDestination(isPresented: $notices) {
+            ParentNoticesView(model: model) { notices = false }
+        }
         .navigationDestination(item: $editing) { route in
             ClassFormHost(
                 app: app,
                 classId: route.classId,
+                section: route.section,
                 onClose: { editing = nil },
                 onDone: { done in
                     editing = nil
@@ -87,6 +99,10 @@ struct ClassDetailHost: View {
                 onMessage: onMessage
             )
         }
+        // Quay lại: T06 tự tải lại roster khi hiện (trạng thái mời có thể đã đổi).
+        .navigationDestination(item: $profile) { route in
+            StudentProfileHost(app: app, studentId: route.studentId, onBack: { profile = nil }, onMessage: onMessage)
+        }
     }
 }
 
@@ -101,24 +117,27 @@ struct ActivityView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
+/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
-/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). Tab Cài đặt: `ClassSettingsTab`.
-/// shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet); chạm dòng học sinh mở hồ sơ [T07]. Tab Cài đặt: `ClassSettingsTab`.
+/// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Nâng cấp", chip "Chỉ đọc", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
+/// shortcut: tab Bài tập hiện "đang hoàn thiện". Làm khi có màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
-    let onEdit: () -> Void
+    /// Mở màn sửa một khối của lớp (J02, J03, J05).
+    let onEdit: (ClassSection) -> Void
     /// `true` = mở bộ chọn liên hệ ngay khi vào.
     let onAddStudent: (Bool) -> Void
     let onImportExcel: () -> Void
-    let onComingSoon: () -> Void
+    /// Mở màn Thông báo cho phụ huynh ([T06i], Figma I18).
+    let onNotices: () -> Void
+    let onOpenStudent: (String) -> Void
     let onMessage: (String) -> Void
     /// Lưu trữ từ tab Cài đặt xong.
     let onArchived: () -> Void
 
     @State private var tab = 0
-    @State private var preview: ParentNotice?
     @State private var confirmArchive = false
     @State private var reminderSheet = false
     /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
@@ -133,23 +152,10 @@ struct ClassDetailView: View {
         VStack(spacing: 0) {
             DhAppBar(
                 verbatimTitle: d?.name ?? "",
-                subtitle: d.map(classInfo),
+                subtitle: d.map { infoLine($0, withCapacity: false) },
                 onBack: onBack,
                 leading: { EmptyView() },
-                trailing: {
-                    if d != nil {
-                        Button(action: onEdit) {
-                            Text("classDetail.edit")
-                                .dhText(TeachHubTokens.Typo.buttonSmall)
-                                .foregroundStyle(colors.secondary)
-                                .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("classDetail.edit")
-                    }
-                }
+                trailing: { EmptyView() }
             )
             .accessibilityAddTraits(.isHeader)
             if model.failed {
@@ -158,19 +164,13 @@ struct ClassDetailView: View {
             } else if let d {
                 content(d)
             } else {
-                ProgressView().frame(maxHeight: .infinity)
+                DhSpinner().frame(maxHeight: .infinity)
             }
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         // Cả lần đầu lẫn quay lại từ form sửa: tải lại thông tin lớp.
         .onAppear { Task { await model.refresh() } }
-        .onChange(of: model.message) { _, m in
-            if let m {
-                onMessage(m)
-                model.message = nil
-            }
-        }
         .onChange(of: model.archived) { _, done in if done { onArchived() } }
         .overlay {
             if confirmArchive, let d {
@@ -181,17 +181,12 @@ struct ClassDetailView: View {
             }
         }
         .sheet(isPresented: $reminderSheet) {
-            ReminderSheet(current: d?.reminderMinutes) { m in
+            ReminderSheet(current: d?.reminderMinutes, onSave: { m in
                 reminderSheet = false
                 Task { await model.setReminder(m) }
-            }
+            }, onClose: { reminderSheet = false })
             .presentationDetents([.large])
             .presentationBackground(colors.surface)
-        }
-        .sheet(item: $preview) { n in
-            NoticePreviewSheet(notice: n, model: model) { preview = nil }
-                .presentationDetents([.medium])
-                .presentationBackground(colors.surface)
         }
         .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
             InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
@@ -214,25 +209,32 @@ struct ClassDetailView: View {
         }
     }
 
-    private func classInfo(_ d: ClassEditDTO) -> String {
-        let mode = d.mode == "online" ? String(localized: "classes.mode.online") : String(localized: "classes.mode.offline")
-        return String(localized: "classes.info \(d.subject) \(d.grade) \(mode)")
-    }
-
     private func content(_ d: ClassEditDTO) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                SummaryCard(detail: d, enrolled: model.rows.count)
+                SummaryCard(detail: d, enrolled: model.rows.count) { tab = 2 }
                     .padding(TeachHubTokens.Dimens.spacingPage)
+                if d.readOnly {
+                    let settings = tab == 2
+                    DhInfoBanner(
+                        title: settings ? "classReadOnly.settingsTitle" : "classReadOnly.title",
+                        description: String(localized: settings ? "classReadOnly.settingsBody" : "classReadOnly.body"),
+                        actionTitle: "classReadOnly.upgrade",
+                        onAction: model.upgrade,
+                        warning: true
+                    )
+                    .padding([.horizontal, .bottom], TeachHubTokens.Dimens.spacingPage)
+                }
                 Section {
                     if tab == 0 {
-                        StudentsTab(model: model, onAdd: { addSheet = true }, onComingSoon: onComingSoon)
+                        StudentsTab(model: model, editable: editable(d), onAdd: { addSheet = true }, onOpen: onOpenStudent)
                     } else if tab == 2 {
                         ClassSettingsTab(
                             detail: d,
                             model: model,
+                            editable: editable(d),
                             onEdit: onEdit,
-                            onPreview: { preview = $0 },
+                            onNotices: onNotices,
                             onReminder: { reminderSheet = true },
                             onArchive: { confirmArchive = true }
                         )
@@ -250,51 +252,43 @@ struct ClassDetailView: View {
         .refreshable { await model.refresh() }
         .safeAreaInset(edge: .bottom) {
             if tab == 0 {
-                DhBottomActionBar { DhPrimaryButton(title: "classDetail.addStudent", identifier: "classDetail.addStudent") { addSheet = true } }
+                DhBottomActionBar {
+                    DhPrimaryButton(title: "classDetail.addStudent", identifier: "classDetail.addStudent") { addSheet = true }
+                        .disabled(!editable(d))
+                }
             }
         }
     }
 }
 
+/// Thẻ tóm tắt D07: lịch, sĩ số, học phí; chạm mở tab Cài đặt (nơi sửa lịch, học phí).
 private struct SummaryCard: View {
     let detail: ClassEditDTO
     let enrolled: Int
+    let onTap: () -> Void
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         let cap = detail.capacity
         let size = cap.map { String(localized: "classes.size.of \(enrolled) \($0)") } ?? String(localized: "classes.size \(enrolled)")
-        DhCard {
+        DhCard(onTap: onTap) {
             HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
                 Text(scheduleLine(detail.scheduleRules) ?? String(localized: "classDetail.noSchedule"))
                     .dhText(TeachHubTokens.Typo.bodyBold)
                     .foregroundStyle(colors.onSurface)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                DhChip(text: size, style: cap.map { enrolled >= $0 } == true ? .warning : .outline)
+                if detail.readOnly {
+                    DhChip(text: String(localized: "classReadOnly.chip"), style: .dashed)
+                } else {
+                    DhChip(text: size, style: cap.map { enrolled >= $0 } == true ? .warning : .outline)
+                }
+                DhChevron()
             }
-            Text(feeLine).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            Text(feeLine(detail, withType: false)).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
         }
-    }
-
-    private var feeLine: String {
-        guard let f = feeSummary(detail) else { return String(localized: "classDetail.feeNone") }
-        let amount = formatVnd(f.amount)
-        switch f.type {
-        case FeeTypes.monthly: return String(localized: "classDetail.feeMonthly \(amount)")
-        case FeeTypes.course: return String(localized: "classDetail.feeCourse \(amount) \(f.installments)")
-        default:
-            let rule: String = if f.excused && f.unexcused {
-                String(localized: "classDetail.ruleAll")
-            } else if f.excused {
-                String(localized: "classDetail.ruleExcused")
-            } else if f.unexcused {
-                String(localized: "classDetail.ruleUnexcused")
-            } else {
-                String(localized: "classDetail.ruleNone")
-            }
-            return String(localized: "classDetail.feePerSession \(amount)") + " · " + rule
-        }
+        .accessibilityHint(Text("classDetail.openSettings"))
+        .accessibilityIdentifier("classDetail.summary")
     }
 }
 
@@ -337,8 +331,9 @@ private struct Tabs: View {
 
 private struct StudentsTab: View {
     @Bindable var model: ClassDetailModel
+    let editable: Bool
     let onAdd: () -> Void
-    let onComingSoon: () -> Void
+    let onOpen: (String) -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -347,9 +342,9 @@ private struct StudentsTab: View {
             DhEmptyState(
                 title: "classDetail.emptyTitle",
                 description: String(localized: "classDetail.emptyBody"),
-                actionTitle: "classDetail.addStudent",
+                actionTitle: editable ? "classDetail.addStudent" : nil,
                 illustration: .notebook,
-                action: onAdd
+                action: editable ? onAdd : nil
             )
             .frame(maxWidth: .infinity)
             .padding(.top, TeachHubTokens.Dimens.spacingSection)
@@ -368,13 +363,17 @@ private struct StudentsTab: View {
             .padding(TeachHubTokens.Dimens.spacingPage)
             let rows = model.visible
             if rows.isEmpty {
-                Text("classDetail.noResult \(model.query.trimmingCharacters(in: .whitespaces))")
+                let q = model.query.trimmingCharacters(in: .whitespaces)
+                Text(q.isEmpty ? LocalizedStringKey("classDetail.allActivated") : "classDetail.noResult \(q)")
                     .dhText(TeachHubTokens.Typo.caption)
                     .foregroundStyle(colors.onSurfaceVariant)
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
             }
             ForEach(rows) { r in
-                RosterRowView(row: r, inviting: model.inviting.contains(r.id), onInvite: { Task { await model.invite(r) } }, onOpen: onComingSoon)
+                RosterRowView(
+                    row: r, inviting: model.inviting.contains(r.id), editable: editable,
+                    onInvite: { Task { await model.invite(r) } }, onOpen: { onOpen(r.id) }
+                )
             }
         }
     }
@@ -393,8 +392,8 @@ private struct FilterPill: View {
             Text(text)
                 .dhText(TeachHubTokens.Typo.label)
                 .foregroundStyle(selected ? colors.onPrimary : colors.onSurface)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
+                .padding(.vertical, TeachHubTokens.Dimens.spacingControl)
                 .background(selected ? colors.primary : colors.surface, in: Capsule())
                 .overlay { if !selected { Capsule().stroke(colors.outlineVariant, lineWidth: 1.5) } }
         }
@@ -406,6 +405,7 @@ private struct FilterPill: View {
 private struct RosterRowView: View {
     let row: RosterRow
     let inviting: Bool
+    let editable: Bool
     let onInvite: () -> Void
     let onOpen: () -> Void
 
@@ -452,7 +452,7 @@ private struct RosterRowView: View {
         if row.paused {
             DhChip(text: String(localized: "classDetail.chipPaused"), style: .dashed)
         } else if inviting {
-            ProgressView()
+            DhSpinner()
         } else if row.state == .activated {
             DhChip(text: String(localized: "classDetail.chipActivated"), style: .success)
         } else if row.state == .invited {
@@ -465,6 +465,7 @@ private struct RosterRowView: View {
                 identifier: "classDetail.invite",
                 action: onInvite
             )
+            .disabled(!editable)
         }
     }
 }

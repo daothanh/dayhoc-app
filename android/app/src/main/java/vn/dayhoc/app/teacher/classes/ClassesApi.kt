@@ -27,11 +27,13 @@ interface ClassesApi {
     @POST("classes")
     suspend fun create(@Header("Idempotency-Key") key: String, @Body body: JsonObject): ClassDetailDto
 
+    /** Body có `dryRun: true` thì server chạy thử rồi rollback (J06); [key] `null` = không gửi header (chỉ khi chạy thử). */
     @PATCH("classes/{id}")
-    suspend fun update(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: JsonObject): ClassDetailDto
+    suspend fun update(@Path("id") id: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): ClassDetailDto
 
+    /** [RulesRequest.dryRun] = xem trước tác động (J04), không ghi gì; [key] `null` = không gửi header (chỉ khi chạy thử). */
     @PUT("classes/{id}/schedule-rules")
-    suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: RulesRequest)
+    suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String?, @Body body: RulesRequest): ScheduleRulesResultDto
 
     @POST("classes/{id}/archive")
     suspend fun archive(@Path("id") id: String, @Header("Idempotency-Key") key: String)
@@ -119,7 +121,44 @@ data class ClassDetailDto(
     val reminderMinutes: Int? = DEFAULT_REMINDER_MINUTES,
     /** Bản tin tuần cho phụ huynh lúc 19:00 Chủ nhật (US-6.4). */
     val weeklyDigest: Boolean = true,
+    /** Ngày buổi sớm nhất đã điểm danh; khác `null` thì khóa ngày bắt đầu (J02). */
+    val firstAttendedOn: String? = null,
+    /** Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); [readOnlyReason] `plan_limit` | `null`. */
+    val readOnly: Boolean = false,
+    val readOnlyReason: String? = null,
+    /** Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `null` ở mọi chỗ khác. */
+    val feeChange: FeeChangeDto? = null,
 )
+
+/** Học phí trước/sau một lần sửa (J06). */
+@Serializable
+data class FeeSnapshotDto(val feeType: String? = null, val feeAmount: Long? = null, val feeRules: FeeRulesDto? = null)
+
+/** [appliesFromPeriod] `YYYY-MM`: kỳ đầu chưa tạo bản nháp; [overrideCount] ghi danh đang có giá riêng (đếm trước lần sửa). */
+@Serializable
+data class FeeChangeDto(
+    val before: FeeSnapshotDto,
+    val after: FeeSnapshotDto,
+    val appliesFromPeriod: String,
+    val overrideCount: Int = 0,
+)
+
+/** Tác động của lần thay lịch (J04). [firstAffectedOn] `null` = không buổi nào đổi. */
+@Serializable
+data class ScheduleImpactDto(
+    val sessionsChanged: Int = 0,
+    val sessionsRemoved: Int = 0,
+    val sessionsAdded: Int = 0,
+    val sessionsKept: Int = 0,
+    val firstAffectedOn: String? = null,
+    val parentsToNotify: Int = 0,
+) {
+    val changesAnything get() = sessionsChanged + sessionsRemoved + sessionsAdded > 0
+}
+
+/** Phản hồi `PUT schedule-rules`; server cũ không có [impact]. */
+@Serializable
+data class ScheduleRulesResultDto(val impact: ScheduleImpactDto? = null)
 
 const val DEFAULT_REMINDER_MINUTES = 60
 

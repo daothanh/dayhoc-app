@@ -115,7 +115,8 @@ data class ClassDto(
 data class ClassPage(val items: List<ClassDto>)
 
 @Serializable
-data class RulesRequest(val rules: List<RuleDto>)
+/** [dryRun] chỉ màn sửa lịch dùng (J04): server chạy thử rồi rollback; mặc định không gửi. */
+data class RulesRequest(val rules: List<RuleDto>, val dryRun: Boolean = false)
 
 @Serializable
 data class GuardianInput(val fullName: String, val relation: String, val phone: String)

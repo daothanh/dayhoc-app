@@ -142,16 +142,24 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
     var reminderMinutes: Int? = defaultReminderMinutes
     /// Bản tin tuần cho phụ huynh lúc 19:00 Chủ nhật (US-6.4).
     var weeklyDigest = true
+    /// Ngày buổi sớm nhất đã điểm danh; khác `nil` thì khóa ngày bắt đầu (J02).
+    var firstAttendedOn: String?
+    /// Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); `readOnlyReason` `plan_limit` | `nil`.
+    var readOnly = false
+    var readOnlyReason: String?
+    /// Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `nil` ở mọi chỗ khác.
+    var feeChange: FeeChangeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id, name, subject, grade, mode, location, capacity, startDate, endDate, feeType, feeAmount, feeRules, scheduleRules
-        case notificationSettings, reminderMinutes, weeklyDigest
+        case notificationSettings, reminderMinutes, weeklyDigest, firstAttendedOn, readOnly, readOnlyReason, feeChange
     }
 
     init(
         id: String, name: String, subject: String, grade: Int, mode: String, location: String? = nil, capacity: Int? = nil,
         startDate: String, endDate: String? = nil, feeType: String? = nil, feeAmount: Int? = nil, feeRules: FeeRulesDTO? = nil,
-        scheduleRules: [ClassRuleDTO] = [], notificationSettings: NotificationSettingsDTO = NotificationSettingsDTO()
+        scheduleRules: [ClassRuleDTO] = [], notificationSettings: NotificationSettingsDTO = NotificationSettingsDTO(),
+        firstAttendedOn: String? = nil, readOnly: Bool = false, readOnlyReason: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -167,6 +175,9 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         self.feeRules = feeRules
         self.scheduleRules = scheduleRules
         self.notificationSettings = notificationSettings
+        self.firstAttendedOn = firstAttendedOn
+        self.readOnly = readOnly
+        self.readOnlyReason = readOnlyReason
     }
 
     init(from decoder: any Decoder) throws {
@@ -188,7 +199,84 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         // Có khóa mà `null` = tắt; thiếu khóa = mặc định.
         reminderMinutes = c.contains(.reminderMinutes) ? try c.decodeIfPresent(Int.self, forKey: .reminderMinutes) : defaultReminderMinutes
         weeklyDigest = try c.decodeIfPresent(Bool.self, forKey: .weeklyDigest) ?? true
+        firstAttendedOn = try c.decodeIfPresent(String.self, forKey: .firstAttendedOn)
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+        readOnlyReason = try c.decodeIfPresent(String.self, forKey: .readOnlyReason)
+        feeChange = try c.decodeIfPresent(FeeChangeDTO.self, forKey: .feeChange)
     }
+}
+
+/// Học phí trước/sau một lần sửa (J06).
+struct FeeSnapshotDTO: Decodable, Equatable, Sendable {
+    var feeType: String?
+    var feeAmount: Int?
+    var feeRules: FeeRulesDTO?
+}
+
+/// `appliesFromPeriod` `YYYY-MM`: kỳ đầu chưa tạo bản nháp; `overrideCount` ghi danh đang có giá riêng (đếm trước lần sửa).
+struct FeeChangeDTO: Decodable, Equatable, Sendable {
+    let before: FeeSnapshotDTO
+    let after: FeeSnapshotDTO
+    let appliesFromPeriod: String
+    var overrideCount = 0
+
+    init(before: FeeSnapshotDTO, after: FeeSnapshotDTO, appliesFromPeriod: String, overrideCount: Int = 0) {
+        self.before = before
+        self.after = after
+        self.appliesFromPeriod = appliesFromPeriod
+        self.overrideCount = overrideCount
+    }
+
+    enum CodingKeys: String, CodingKey { case before, after, appliesFromPeriod, overrideCount }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        before = try c.decode(FeeSnapshotDTO.self, forKey: .before)
+        after = try c.decode(FeeSnapshotDTO.self, forKey: .after)
+        appliesFromPeriod = try c.decode(String.self, forKey: .appliesFromPeriod)
+        overrideCount = try c.decodeIfPresent(Int.self, forKey: .overrideCount) ?? 0
+    }
+}
+
+/// Tác động của lần thay lịch (J04). `firstAffectedOn` `nil` = không buổi nào đổi.
+struct ScheduleImpactDTO: Decodable, Equatable, Sendable {
+    var sessionsChanged = 0
+    var sessionsRemoved = 0
+    var sessionsAdded = 0
+    var sessionsKept = 0
+    var firstAffectedOn: String?
+    var parentsToNotify = 0
+
+    var changesAnything: Bool { sessionsChanged + sessionsRemoved + sessionsAdded > 0 }
+
+    init(
+        sessionsChanged: Int = 0, sessionsRemoved: Int = 0, sessionsAdded: Int = 0, sessionsKept: Int = 0,
+        firstAffectedOn: String? = nil, parentsToNotify: Int = 0
+    ) {
+        self.sessionsChanged = sessionsChanged
+        self.sessionsRemoved = sessionsRemoved
+        self.sessionsAdded = sessionsAdded
+        self.sessionsKept = sessionsKept
+        self.firstAffectedOn = firstAffectedOn
+        self.parentsToNotify = parentsToNotify
+    }
+
+    enum CodingKeys: String, CodingKey { case sessionsChanged, sessionsRemoved, sessionsAdded, sessionsKept, firstAffectedOn, parentsToNotify }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionsChanged = try c.decodeIfPresent(Int.self, forKey: .sessionsChanged) ?? 0
+        sessionsRemoved = try c.decodeIfPresent(Int.self, forKey: .sessionsRemoved) ?? 0
+        sessionsAdded = try c.decodeIfPresent(Int.self, forKey: .sessionsAdded) ?? 0
+        sessionsKept = try c.decodeIfPresent(Int.self, forKey: .sessionsKept) ?? 0
+        firstAffectedOn = try c.decodeIfPresent(String.self, forKey: .firstAffectedOn)
+        parentsToNotify = try c.decodeIfPresent(Int.self, forKey: .parentsToNotify) ?? 0
+    }
+}
+
+/// Phản hồi `PUT schedule-rules`; server cũ không có `impact`.
+struct ScheduleRulesResultDTO: Decodable, Equatable, Sendable {
+    var impact: ScheduleImpactDTO?
 }
 
 /// `not_invited` | `invited` | `activated` | `expired` (US-1.6 AC4).
@@ -259,6 +347,57 @@ struct InviteCreatedDTO: Decodable, Equatable, Sendable {
 
 private struct CreateInviteRequest: Encodable, Sendable { let guardianId: String }
 
+/// [T07] Hồ sơ học sinh tổng hợp (US-1.4, US-1.7). Chỉ khai trường màn hồ sơ dùng.
+struct StudentProfileDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let fullName: String
+    var school: String?
+    var schoolClass: String?
+    /// `active` | `paused` | `left`.
+    let status: String
+    var guardians: [GuardianDTO] = []
+    /// Ghi danh hiện tại và đã qua; mới nhất trước.
+    var enrollments: [StudentProfileEnrollmentDTO] = []
+    /// Lịch sử đổi trạng thái; mới nhất trước.
+    var statusHistory: [StudentStatusChangeDTO] = []
+    let receivables: StudentReceivablesDTO
+}
+
+/// `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`.
+struct GuardianDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let fullName: String
+    let relation: String
+    var phone: String?
+    let inviteStatus: String
+    var latestInvite: LatestInviteDTO?
+}
+
+/// Ghi danh kèm học phí của lớp và mức riêng.
+struct StudentProfileEnrollmentDTO: Decodable, Equatable, Sendable {
+    let enrollmentId: String
+    let className: String
+    let subject: String
+    /// Ngày rời lớp; `nil` = đang học.
+    var leftOn: String?
+    /// `per_session` | `monthly` | `course`; `nil` = lớp chưa đặt học phí.
+    var feeType: String?
+    var classFeeAmount: Int?
+    var feeOverrideAmount: Int?
+}
+
+struct StudentStatusChangeDTO: Decodable, Equatable, Sendable {
+    let fromStatus: String
+    let toStatus: String
+    let changedAt: String
+}
+
+/// Công nợ của học viên (US-8.3 AC3); chỉ lấy tổng nợ và cờ nhắc nợ.
+struct StudentReceivablesDTO: Decodable, Equatable, Sendable {
+    let outstandingAmount: Int
+    let dunningEnabled: Bool
+}
+
 /// Giá trị JSON để dựng body PATCH: phải gửi được `null` để xóa trường (Encodable tự sinh bỏ trường `nil`).
 enum JSONValue: Encodable, Equatable, Sendable {
     case null
@@ -299,11 +438,17 @@ protocol ClassesDataSource: Sendable {
     func get(_ id: String) async throws -> ClassEditDTO
     /// Body có `id` do app sinh: gửi lại sau khi mất mạng không tạo lớp thứ hai.
     func create(_ body: JSONBody, key: String) async throws
-    func update(_ id: String, _ body: JSONBody, key: String) async throws
-    func putRules(_ id: String, _ rules: [RuleDTO], key: String) async throws
+    /// Body có `dryRun: true` thì server chạy thử rồi rollback (J06); `key` `nil` = không gửi header (chỉ khi chạy thử).
+    @discardableResult
+    func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO
+    /// `RulesRequest.dryRun` = xem trước tác động (J04), không ghi gì; `key` `nil` = không gửi header (chỉ khi chạy thử).
+    @discardableResult
+    func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO
     func archive(_ id: String, key: String) async throws
     /// Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang.
     func roster(_ classId: String) async throws -> RosterDTO
+    /// [T07] Hồ sơ học sinh: thông tin + phụ huynh, ghi danh và học phí riêng, lịch sử trạng thái, công nợ.
+    func studentProfile(_ studentId: String) async throws -> StudentProfileDTO
     /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
@@ -329,19 +474,23 @@ struct ClassesAPI: ClassesDataSource {
         try await api.send("POST", "classes", body: body, headers: ["Idempotency-Key": key])
     }
 
-    func update(_ id: String, _ body: JSONBody, key: String) async throws {
-        try await api.send("PATCH", "classes/\(id)", body: body, headers: ["Idempotency-Key": key])
+    func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {
+        try await api.request("PATCH", "classes/\(id)", body: body, headers: idempotency(key))
     }
 
-    func putRules(_ id: String, _ rules: [RuleDTO], key: String) async throws {
-        try await api.send("PUT", "classes/\(id)/schedule-rules", body: RulesRequest(rules: rules), headers: ["Idempotency-Key": key])
+    func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO {
+        try await api.request("PUT", "classes/\(id)/schedule-rules", body: body, headers: idempotency(key))
     }
+
+    private func idempotency(_ key: String?) -> [String: String] { key.map { ["Idempotency-Key": $0] } ?? [:] }
 
     func archive(_ id: String, key: String) async throws {
         try await api.send("POST", "classes/\(id)/archive", headers: ["Idempotency-Key": key])
     }
 
     func roster(_ classId: String) async throws -> RosterDTO { try await api.request("GET", "classes/\(classId)/roster") }
+
+    func studentProfile(_ studentId: String) async throws -> StudentProfileDTO { try await api.request("GET", "students/\(studentId)") }
 
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         try await api.request("POST", "students/\(studentId)/invites", body: CreateInviteRequest(guardianId: guardianId), headers: ["Idempotency-Key": key])

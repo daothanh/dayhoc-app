@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Màn đẩy [T06c] đang mở: `classId` = `nil` là tạo lớp. Mỗi lần mở là một `id` mới (model mới).
+/// Màn đẩy [T06c] đang mở: `classId` = `nil` là tạo lớp, sửa thì `section` là khối được sửa (J02, J03, J05).
+/// Mỗi lần mở là một `id` mới (model mới).
 struct ClassFormRoute: Identifiable, Hashable {
     let id = UUID()
     let classId: String?
+    var section: ClassSection?
 }
 
 /// Giữ `ClassFormModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
@@ -17,6 +19,7 @@ struct ClassFormHost: View {
     init(
         app: AppModel,
         classId: String?,
+        section: ClassSection? = nil,
         onClose: @escaping () -> Void,
         onDone: @escaping (ClassFormDone) -> Void,
         onMessage: @escaping (String) -> Void
@@ -24,7 +27,7 @@ struct ClassFormHost: View {
         self.onClose = onClose
         self.onDone = onDone
         self.onMessage = onMessage
-        _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId))
+        _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId, section: section))
     }
 
     var body: some View {
@@ -79,8 +82,10 @@ private func errorKey(_ e: FormError) -> LocalizedStringKey {
     }
 }
 
-/// [T06c] Tạo và sửa lớp, [T06e] học phí, [T06f] dialog lưu trữ (Figma I05–I13). Một màn cuộn ba khối,
-/// App Bar `Modal` và nút lưu đứng yên. Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07).
+/// [T06c] Tạo lớp, [T06e] học phí (Figma I05–I12): một màn cuộn ba khối, App Bar `Modal` và nút lưu đứng yên.
+/// Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; `ClassFormModel.section`).
+/// Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
+/// J03/J05: nút lưu là "Xem thay đổi", có tác động thì mở sheet J04 (`ScheduleImpactSheet`) / J06 (`FeeImpactSheet`).
 /// shortcut: chưa có dialog TT29 (US-9.3) và màn T14 khi chạm hạn mức gói (chỉ báo toast); làm khi có hai màn đó.
 struct ClassFormView: View {
     @Bindable var model: ClassFormModel
@@ -88,7 +93,6 @@ struct ClassFormView: View {
     let onDone: (ClassFormDone) -> Void
     let onMessage: (String) -> Void
 
-    @State private var confirmArchive = false
     @State private var confirmDiscard = false
     @Environment(\.dhColors) private var colors
 
@@ -98,12 +102,20 @@ struct ClassFormView: View {
         if model.dirty { confirmDiscard = true } else { onClose() }
     }
 
+    private var title: String {
+        let name = model.fields.name
+        return switch model.section {
+        case .info: String(localized: "classForm.editInfoTitle \(name)")
+        case .schedule: String(localized: "classForm.editScheduleTitle \(name)")
+        case .fee: String(localized: "classForm.editFeeTitle \(name)")
+        case nil: String(localized: "classForm.createTitle")
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             DhAppBar(
-                verbatimTitle: model.editing
-                    ? String(localized: "classForm.editTitle \(model.fields.name)")
-                    : String(localized: "classForm.createTitle"),
+                verbatimTitle: title,
                 onBack: close,
                 backIcon: "ic_close",
                 backLabel: "classForm.close",
@@ -112,7 +124,7 @@ struct ClassFormView: View {
             )
             .accessibilityAddTraits(.isHeader)
             if model.loading {
-                ProgressView().frame(maxHeight: .infinity)
+                DhSpinner().frame(maxHeight: .infinity)
             } else if model.loadFailed {
                 DhEmptyState(title: "today.loadFailed", actionTitle: "today.retry") { Task { await model.load() } }
                     .frame(maxHeight: .infinity)
@@ -126,18 +138,24 @@ struct ClassFormView: View {
         .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onClose)
         .task { await model.start() }
         .onChange(of: model.done) { _, d in if let d { onDone(d) } }
+        .sheet(isPresented: Binding(get: { model.schedulePreview != nil }, set: { if !$0 { model.dismissPreview() } })) {
+            if let impact = model.schedulePreview {
+                ScheduleImpactSheet(impact: impact, onConfirm: { Task { await model.confirmSchedule() } }, onClose: model.dismissPreview)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackground(colors.surface)
+            }
+        }
+        .sheet(isPresented: Binding(get: { model.feePreview != nil }, set: { if !$0 { model.dismissPreview() } })) {
+            if let change = model.feePreview {
+                FeeImpactSheet(change: change, clearOverrides: $model.clearOverrides, onConfirm: { Task { await model.confirmFee() } }, onClose: model.dismissPreview)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackground(colors.surface)
+            }
+        }
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
                 model.message = nil
-            }
-        }
-        .overlay {
-            if confirmArchive {
-                ArchiveDialog(name: model.fields.name, onDismiss: { confirmArchive = false }) {
-                    confirmArchive = false
-                    Task { await model.archive() }
-                }
             }
         }
     }
@@ -146,10 +164,10 @@ struct ClassFormView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                    InfoBlock(model: model)
-                    ScheduleBlock(model: model)
-                    FeeBlock(model: model)
-                    if model.editing { dangerBlock }
+                    let section = model.section
+                    if section == nil || section == .info { InfoBlock(model: model) }
+                    if section == nil || section == .schedule { ScheduleBlock(model: model) }
+                    if section == nil || section == .fee { FeeBlock(model: model) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TeachHubTokens.Dimens.spacingPage)
@@ -158,7 +176,7 @@ struct ClassFormView: View {
             .safeAreaInset(edge: .bottom) {
                 DhBottomActionBar {
                     DhPrimaryButton(
-                        title: model.editing ? "classForm.save" : "classForm.create",
+                        title: submitTitle,
                         isLoading: model.saving,
                         identifier: "classForm.submit"
                     ) {
@@ -171,33 +189,23 @@ struct ClassFormView: View {
         }
     }
 
+    private var submitTitle: LocalizedStringKey {
+        switch model.section {
+        case .schedule, .fee: "classForm.review"
+        case .info: "classForm.save"
+        case nil: model.editing ? "classForm.save" : "classForm.create"
+        }
+    }
+
     /// Khối, Ngày kết thúc nằm cùng hàng với Môn, Ngày bắt đầu: cuộn tới hàng đó.
     private func scrollToFirstError(_ proxy: ScrollViewProxy) {
-        guard let first = formErrors(model.fields).first else { return }
+        guard let first = formErrors(model.fields, section: model.section).first else { return }
         let target: FormError = switch first {
         case .grade: .subject
         case .endDate: .startDate
         default: first
         }
         withAnimation { proxy.scrollTo(target, anchor: .top) }
-    }
-
-    // MARK: Vùng cẩn thận (I12) và dialog lưu trữ (I13)
-
-    private var dangerBlock: some View {
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-            SectionTitle(key: "classForm.sectionDanger")
-            DhCard(onTap: { confirmArchive = true }) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("classForm.archive").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                        Text("classForm.archiveSub").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    }
-                    Spacer(minLength: 0)
-                    DhChevron()
-                }
-            }
-        }
     }
 }
 
@@ -213,7 +221,7 @@ extension View {
     }
 }
 
-/// Dialog xác nhận lưu trữ lớp (Figma I13); dùng ở form sửa lớp và tab Cài đặt.
+/// Dialog xác nhận lưu trữ lớp (Figma I13), mở từ tab Cài đặt.
 struct ArchiveDialog: View {
     let name: String
     let onDismiss: () -> Void
@@ -222,23 +230,14 @@ struct ArchiveDialog: View {
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.4)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
-            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
-                Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                    DhSecondaryButton(title: "classArchive.later", identifier: "classArchive.later", action: onDismiss)
-                    DhPrimaryButton(title: "classArchive.confirm", identifier: "classArchive.confirm", action: onConfirm)
-                }
-                .padding(.top, 4)
+        DhDialog(onDismiss: onDismiss) {
+            Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+            Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhSecondaryButton(title: "classArchive.later", identifier: "classArchive.later", action: onDismiss)
+                DhPrimaryButton(title: "classArchive.confirm", identifier: "classArchive.confirm", action: onConfirm)
             }
-            .padding(20)
-            .background(colors.surface, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.dialogRadius))
-            .padding(.horizontal, 32)
-            .accessibilityAddTraits(.isModal)
+            .padding(.top, TeachHubTokens.Dimens.spacingInline)
         }
     }
 }
@@ -254,7 +253,7 @@ struct SectionTitle: View {
             .textCase(.uppercase)
             .dhText(TeachHubTokens.Typo.section)
             .foregroundStyle(colors.onSurfaceVariant)
-            .padding(.top, 4)
+            .padding(.top, TeachHubTokens.Dimens.spacingInline)
     }
 }
 
@@ -275,7 +274,7 @@ struct FormField<Content: View>: View {
                 .foregroundStyle(colors.onSurface)
             content()
             if let error {
-                HStack(spacing: 4) {
+                HStack(spacing: TeachHubTokens.Dimens.spacingInline) {
                     Image(systemName: "exclamationmark.circle").font(.system(size: 14))
                     Text(errorKey(error)).dhText(TeachHubTokens.Typo.caption)
                 }
@@ -298,6 +297,7 @@ struct SelectBox: View {
     var icon: String?
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
@@ -307,7 +307,7 @@ struct SelectBox: View {
             }
             Group {
                 if let value {
-                    Text(value).foregroundStyle(colors.onSurface)
+                    Text(value).foregroundStyle(isEnabled ? colors.onSurface : colors.onSurfaceVariant)
                 } else if let placeholder {
                     Text(placeholder).foregroundStyle(colors.placeholder)
                 }
@@ -316,12 +316,12 @@ struct SelectBox: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.down").foregroundStyle(colors.onSurface)
+            Image(systemName: "chevron.down").foregroundStyle(isEnabled ? colors.onSurface : colors.onSurfaceVariant)
         }
         .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
         .frame(maxWidth: .infinity, minHeight: 48)
-        .background(colors.surface, in: shape)
-        .overlay(shape.stroke(invalid ? colors.error : colors.outline))
+        .background(isEnabled ? colors.surface : colors.surfaceContainerLow, in: shape)
+        .overlay(shape.stroke(invalid ? colors.error : isEnabled ? colors.outline : colors.outlineVariant))
         .contentShape(shape)
     }
 }
@@ -384,7 +384,7 @@ struct DateSelect: View {
                 }
                 .frame(minHeight: 44)
                 .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
-                .padding(.top, 8)
+                .padding(.top, TeachHubTokens.Dimens.spacingControl)
                 DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)..., displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
@@ -426,7 +426,7 @@ private struct InfoBlock: View {
             DhTextField(label: nil, text: text(\.name, max: 120), prompt: "classForm.nameHint", identifier: "classForm.name", invalid: invalid(.name))
         }
         .id(FormError.name)
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
             FormField(label: "classForm.subject", required: true, error: error(.subject)) {
                 MenuSelect(
                     value: f.subject.isEmpty ? nil : f.subject,
@@ -474,14 +474,20 @@ private struct InfoBlock: View {
             .keyboardType(.numberPad)
         }
         .id(FormError.capacity)
-        HStack(alignment: .top, spacing: 12) {
-            FormField(label: "classForm.start", required: true, error: error(.startDate)) {
+        HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
+            FormField(
+                label: "classForm.start",
+                required: true,
+                error: error(.startDate),
+                helper: model.startLocked ? "classForm.startLocked" : nil
+            ) {
                 // Lớp đã bắt đầu từ trước vẫn giữ được ngày cũ: không chặn ngày quá khứ.
                 DateSelect(
                     date: f.startDate,
                     invalid: invalid(.startDate),
                     fallback: Calendar(identifier: .gregorian).startOfDay(for: .now)
                 ) { model.fields.startDate = $0 }
+                .disabled(model.startLocked)
             }
             FormField(label: "classForm.end", error: error(.endDate)) {
                 DateSelect(
@@ -538,10 +544,13 @@ private struct ScheduleBlock: View {
         let rules = rulesOf(f)
         if let start = f.startDate, !formErrors(f).contains(.rows), let first = firstSession(rules, start: start, today: .now) {
             let c = Calendar.current.dateComponents([.day, .month], from: first.date)
-            let label = "\(weekdays[first.rule.weekday - 1]) \(c.day ?? 0)/\(c.month ?? 0) · \(span(first.rule.startTime, first.rule.durationMin))"
+            let day = "\(weekdays[first.rule.weekday - 1]) \(c.day ?? 0)/\(c.month ?? 0)"
             let list = rules.map { "\(weekdays[$0.weekday - 1]) \($0.startTime)" }.joined(separator: " · ")
             DhInfoBanner(
-                title: "onboarding.firstSession \(label)",
+                // J03: sửa lịch chỉ đổi từ buổi kế tiếp theo lịch mới.
+                title: model.editing
+                    ? "classForm.scheduleApplyFrom \(day)"
+                    : "onboarding.firstSession \("\(day) · \(span(first.rule.startTime, first.rule.durationMin))")",
                 description: model.editing
                     ? String(localized: "classForm.scheduleEditNote")
                     : f.endDate.map { String(localized: "classForm.previewEnd \(list) \(sessionCount(rules, start: start, end: $0)) \(dmyFormat.string(from: $0))") } ?? list
@@ -593,16 +602,16 @@ private struct FeeBlock: View {
         if model.editing {
             DhInfoBanner(title: "classForm.feeEditTitle", description: String(localized: "classForm.feeEditBody"))
         }
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
             Text("classForm.feeHow").dhText(TeachHubTokens.Typo.label).foregroundStyle(colors.onSurface)
             ForEach(Self.options, id: \.type) { option in
                 Button { model.fields.feeType = option.type } label: {
-                    HStack(spacing: 16) {
+                    HStack(spacing: TeachHubTokens.Dimens.spacingPage) {
                         DhRadio(selected: f.feeType == option.type)
                         Text(option.label).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                         Spacer(minLength: 0)
                     }
-                    .padding(.leading, 12)
+                    .padding(.leading, TeachHubTokens.Dimens.spacingContent)
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
@@ -673,30 +682,5 @@ struct SwitchRow: View {
         }
         .toggleStyle(DhSwitchStyle(colors: colors))
         .frame(minHeight: 44)
-    }
-}
-
-/// Công tắc theo Figma I09: rãnh `primary` khi bật, `outlineVariant` khi tắt; nút gạt tối (`onSurface`), không dùng nút trắng của hệ thống.
-struct DhSwitchStyle: ToggleStyle {
-    let colors: DhColors
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Spacer(minLength: TeachHubTokens.Dimens.spacingContent)
-            Capsule()
-                .fill(configuration.isOn ? colors.primary : colors.surface)
-                .overlay(Capsule().stroke(configuration.isOn ? colors.primary : colors.outline, lineWidth: 1.5))
-                .frame(width: 44, height: 26)
-                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(colors.onSurface).frame(width: 18, height: 18).padding(4)
-                }
-                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { configuration.isOn.toggle() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(configuration.isOn ? Text("switch.on") : Text("switch.off"))
     }
 }
