@@ -488,6 +488,7 @@ private struct InfoBlock: View {
                     fallback: Calendar(identifier: .gregorian).startOfDay(for: .now)
                 ) { model.fields.startDate = $0 }
                 .disabled(model.startLocked)
+                .accessibilityIdentifier("classForm.startDate")
             }
             FormField(label: "classForm.end", error: error(.endDate)) {
                 DateSelect(

@@ -20,12 +20,15 @@ struct ClassSettingsTab: View {
             SectionTitle(key: "classForm.sectionInfo")
             DhListGroup {
                 DhListRow(title: "classForm.sectionInfo", subtitle: infoLine(detail, withCapacity: true), onTap: editable ? { onEdit(.info) } : nil) { DhChevron() }
+                    .accessibilityIdentifier("classSettings.info")
                 DhListRow(
                     title: "classSettings.schedule",
                     subtitle: scheduleLine(detail.scheduleRules) ?? String(localized: "classDetail.noSchedule"),
                     onTap: editable ? { onEdit(.schedule) } : nil
                 ) { DhChevron() }
+                .accessibilityIdentifier("classSettings.schedule")
                 DhListRow(title: "classForm.sectionFee", subtitle: feeLine(detail, withType: true), onTap: editable ? { onEdit(.fee) } : nil) { DhChevron() }
+                    .accessibilityIdentifier("classSettings.fee")
             }
 
             SectionTitle(key: "classSettings.reminderSection")
@@ -41,6 +44,7 @@ struct ClassSettingsTab: View {
                     Task { await model.setWeeklyDigest(on) }
                 }
                 .disabled(!editable)
+                .accessibilityIdentifier("classSettings.digest")
             }
 
             SectionTitle(key: "classSettings.notify")
