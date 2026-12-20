@@ -325,7 +325,6 @@ struct TeacherSpaceView: View {
                         onFormDone: classFormDone,
                         // Sĩ số ở danh sách lớp đổi theo.
                         onStudentsChanged: { Task { await classes.refresh() } },
-                        onComingSoon: comingSoon,
                         onMessage: { app.toast = $0 }
                     )
                 }

@@ -386,6 +386,358 @@
         }
       }
     },
+    "studentProfile.classLine %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "studentProfile.dunning": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc nợ"
+          }
+        }
+      }
+    },
+    "studentProfile.feeNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đặt học phí."
+          }
+        }
+      }
+    },
+    "studentProfile.feeOverride %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (giá riêng)"
+          }
+        }
+      }
+    },
+    "studentProfile.feeUnitCourse": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "khóa"
+          }
+        }
+      }
+    },
+    "studentProfile.feeUnitMonthly": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tháng"
+          }
+        }
+      }
+    },
+    "studentProfile.feeUnitPerSession": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "buổi"
+          }
+        }
+      }
+    },
+    "studentProfile.historyLine %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ → %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "studentProfile.invite": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mời"
+          }
+        }
+      }
+    },
+    "studentProfile.inviteActivated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kích hoạt"
+          }
+        }
+      }
+    },
+    "studentProfile.inviteExpired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết hạn"
+          }
+        }
+      }
+    },
+    "studentProfile.inviteNotInvited": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa mời"
+          }
+        }
+      }
+    },
+    "studentProfile.invitedDays %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã mời %lld ngày"
+          }
+        }
+      }
+    },
+    "studentProfile.invitedToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã mời hôm nay"
+          }
+        }
+      }
+    },
+    "studentProfile.noClasses": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi danh lớp nào."
+          }
+        }
+      }
+    },
+    "studentProfile.noGuardian": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh chưa có phụ huynh."
+          }
+        }
+      }
+    },
+    "studentProfile.noHistory": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có thay đổi trạng thái."
+          }
+        }
+      }
+    },
+    "studentProfile.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt"
+          }
+        }
+      }
+    },
+    "studentProfile.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật"
+          }
+        }
+      }
+    },
+    "studentProfile.outstanding": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Công nợ"
+          }
+        }
+      }
+    },
+    "studentProfile.relationFather": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bố"
+          }
+        }
+      }
+    },
+    "studentProfile.relationGuardian": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Người giám hộ"
+          }
+        }
+      }
+    },
+    "studentProfile.relationMother": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mẹ"
+          }
+        }
+      }
+    },
+    "studentProfile.resend": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lại link"
+          }
+        }
+      }
+    },
+    "studentProfile.sectionClasses": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đang học"
+          }
+        }
+      }
+    },
+    "studentProfile.sectionFee": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí"
+          }
+        }
+      }
+    },
+    "studentProfile.sectionGuardians": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh"
+          }
+        }
+      }
+    },
+    "studentProfile.sectionHistory": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch sử trạng thái"
+          }
+        }
+      }
+    },
+    "studentProfile.statusActive": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang học"
+          }
+        }
+      }
+    },
+    "studentProfile.statusLeft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã rời"
+          }
+        }
+      }
+    },
+    "studentProfile.statusPaused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm nghỉ"
+          }
+        }
+      }
+    },
+    "studentProfile.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hồ sơ học sinh"
+          }
+        }
+      }
+    },
     "switch.off": {
       "extractionState": "manual",
       "localizations": {

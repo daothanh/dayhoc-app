@@ -7,7 +7,7 @@ struct ClassDetailRoute: Identifiable, Hashable {
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
-/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
+/// Màn con (sửa lớp T06c, thêm học sinh T06a, nhập Excel T07c, hồ sơ học sinh T07) khai báo ở đây chứ không ngang hàng với T06 ở gốc: điểm đến
 /// `item:` ngang hàng thì đóng màn con là SwiftUI bật luôn T06 về danh sách.
 struct ClassDetailHost: View {
     let app: AppModel
@@ -15,7 +15,6 @@ struct ClassDetailHost: View {
     let onBack: () -> Void
     let onFormDone: (ClassFormDone) -> Void
     let onStudentsChanged: () -> Void
-    let onComingSoon: () -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassDetailModel
@@ -24,6 +23,7 @@ struct ClassDetailHost: View {
     @State private var importing: StudentImportRoute?
     /// [T06i] Màn Thông báo cho phụ huynh, dùng chung `model`.
     @State private var notices = false
+    @State private var profile: StudentProfileRoute?
 
     init(
         app: AppModel,
@@ -31,7 +31,6 @@ struct ClassDetailHost: View {
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
-        onComingSoon: @escaping () -> Void,
         onMessage: @escaping (String) -> Void
     ) {
         self.app = app
@@ -39,7 +38,6 @@ struct ClassDetailHost: View {
         self.onBack = onBack
         self.onFormDone = onFormDone
         self.onStudentsChanged = onStudentsChanged
-        self.onComingSoon = onComingSoon
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId))
     }
@@ -52,7 +50,7 @@ struct ClassDetailHost: View {
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onNotices: { notices = true },
-            onComingSoon: onComingSoon,
+            onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
             onMessage: onMessage,
             onArchived: { onFormDone(.archived) }
         )
@@ -101,6 +99,10 @@ struct ClassDetailHost: View {
                 onMessage: onMessage
             )
         }
+        // Quay lại: T06 tự tải lại roster khi hiện (trạng thái mời có thể đã đổi).
+        .navigationDestination(item: $profile) { route in
+            StudentProfileHost(app: app, studentId: route.studentId, onBack: { profile = nil }, onMessage: onMessage)
+        }
     }
 }
 
@@ -117,9 +119,9 @@ struct ActivityView: UIViewControllerRepresentable {
 
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
-/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). Tab Cài đặt: `ClassSettingsTab`.
+/// Mời / gửi lại mở sheet [T06b] (InviteShareSheet); chạm dòng học sinh mở hồ sơ [T07]. Tab Cài đặt: `ClassSettingsTab`.
 /// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Nâng cấp", chip "Chỉ đọc", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
-/// shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
+/// shortcut: tab Bài tập hiện "đang hoàn thiện". Làm khi có màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
@@ -130,7 +132,7 @@ struct ClassDetailView: View {
     let onImportExcel: () -> Void
     /// Mở màn Thông báo cho phụ huynh ([T06i], Figma I18).
     let onNotices: () -> Void
-    let onComingSoon: () -> Void
+    let onOpenStudent: (String) -> Void
     let onMessage: (String) -> Void
     /// Lưu trữ từ tab Cài đặt xong.
     let onArchived: () -> Void
@@ -225,7 +227,7 @@ struct ClassDetailView: View {
                 }
                 Section {
                     if tab == 0 {
-                        StudentsTab(model: model, editable: editable(d), onAdd: { addSheet = true }, onComingSoon: onComingSoon)
+                        StudentsTab(model: model, editable: editable(d), onAdd: { addSheet = true }, onOpen: onOpenStudent)
                     } else if tab == 2 {
                         ClassSettingsTab(
                             detail: d,
@@ -331,7 +333,7 @@ private struct StudentsTab: View {
     @Bindable var model: ClassDetailModel
     let editable: Bool
     let onAdd: () -> Void
-    let onComingSoon: () -> Void
+    let onOpen: (String) -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -370,7 +372,7 @@ private struct StudentsTab: View {
             ForEach(rows) { r in
                 RosterRowView(
                     row: r, inviting: model.inviting.contains(r.id), editable: editable,
-                    onInvite: { Task { await model.invite(r) } }, onOpen: onComingSoon
+                    onInvite: { Task { await model.invite(r) } }, onOpen: { onOpen(r.id) }
                 )
             }
         }
