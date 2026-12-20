@@ -10,7 +10,8 @@ enum AttendanceNotice: Equatable, Sendable {
     case stale
 }
 
-enum ReadOnly: Equatable, Sendable { case expired, cancelled }
+/// `planLimit`: lớp chỉ đọc vì vượt gói (`canEdit = false` khi còn hạn sửa, hoặc lô bị từ chối `READONLY_PLAN_LIMIT`).
+enum ReadOnly: Equatable, Sendable { case expired, cancelled, planLimit }
 
 /// Mã lỗi do chính T04 đặt (không phải mã của server).
 enum AttendanceLocalError {
@@ -18,6 +19,8 @@ enum AttendanceLocalError {
     static let ownerMissing = "OWNER_MISSING"
     /// Không xóa được lô đã lưu trên máy khi bỏ thay đổi.
     static let discardFailed = "DISCARD_FAILED"
+    /// "Nâng cấp": màn gói chưa có, báo "đang hoàn thiện".
+    static let comingSoon = "COMING_SOON"
 }
 
 /// Lỗi lưu: `code` có thì hiện thông báo riêng; `retry` = có nút "Thử lại" (lô giữ nguyên khóa).
@@ -159,17 +162,22 @@ final class AttendanceModel {
             return
         }
         // Bản chụp có thể đã cũ: tính lại hạn sửa theo giờ hiện tại.
-        let expired = fromCache && (dto.editableUntil.flatMap(parseInstant).map { now() > $0 } ?? false)
+        let until = dto.editableUntil.flatMap(parseInstant)
+        let expired = fromCache && (until.map { now() > $0 } ?? false)
+        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
+        let planLimit = !dto.canEdit && (until.map { now() <= $0 } ?? false)
         className = dto.className
         startsAt = parseInstant(dto.startsAt)
         rows = overlayPending(rowsOf(dto.items), batches: batches)
         editMode = dto.sessionStatus == "taught" || batches.contains { $0.state == .pending }
             || (fromCache && dto.items.contains { $0.status != nil })
-        readOnly = dto.sessionStatus == "cancelled" ? .cancelled : (!dto.canEdit || expired ? .expired : nil)
+        readOnly = dto.sessionStatus == "cancelled" ? .cancelled : planLimit ? .planLimit : (!dto.canEdit || expired ? .expired : nil)
         lastEditedAt = lastEdit(dto.items)?.at
         lastEditedBy = lastEdit(dto.items)?.by
         failedCode = batches.first { $0.state == .failed }?.errorCode
         loading = false
+        // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
+        if !fromCache && failedCode == readOnlyPlanLimit && readOnly == nil { await resend() }
     }
 
     func toggle(_ studentId: String) {
@@ -199,8 +207,9 @@ final class AttendanceModel {
         error = nil
         do {
             guard let owner = await ownerProvider() else { return fail(SaveError(code: AttendanceLocalError.ownerMissing, retry: true)) }
-            if failedCode != nil, let batch = enqueued {
-                try await engine.retryFailed(sessionId: sessionId)
+            if failedCode != nil, let existing = enqueued {
+                // Lô chỉ đọc được đổi khóa khi gửi lại: theo dõi lô mới.
+                let batch = try await engine.retryFailed(sessionId: sessionId).last { $0.owner == owner } ?? existing
                 failedCode = nil
                 return await submit(batch, fresh: false)
             }
@@ -236,8 +245,7 @@ final class AttendanceModel {
         error = nil
         do {
             guard let owner = await ownerProvider() else { return fail(SaveError(code: AttendanceLocalError.ownerMissing, retry: true)) }
-            try await engine.retryFailed(sessionId: sessionId)
-            let batch = try await outbox.all().last { $0.owner == owner && $0.sessionId == sessionId && $0.state == .pending }
+            let batch = try await engine.retryFailed(sessionId: sessionId).last { $0.owner == owner }
             failedCode = nil
             guard let batch else { saving = false; return }
             enqueued = batch
@@ -284,9 +292,7 @@ final class AttendanceModel {
         case .kept(network: true): finishLocal()
         case .kept(network: false): fail(SaveError(code: nil, retry: true))
         case .failed(let code):
-            saving = false
-            failedCode = code
-            error = SaveError(code: code, retry: false)
+            failed(code)
         case .deleted(let code, let result):
             enqueued = nil
             // Chỉ xem: buổi đã hủy hoặc quá hạn sửa; các mục server đã nhận trước khi từ chối vẫn được áp.
@@ -305,9 +311,7 @@ final class AttendanceModel {
             }
             if let now {
                 if now.state == .failed {
-                    saving = false
-                    failedCode = now.errorCode
-                    error = SaveError(code: now.errorCode, retry: false)
+                    failed(now.errorCode)
                 } else {
                     finishLocal()
                 }
@@ -319,6 +323,20 @@ final class AttendanceModel {
             }
         }
     }
+
+    /// Lô bị từ chối, nằm lại outbox `failed`. Lớp chỉ đọc: khóa sửa (lô vẫn giữ, rời màn không hỏi bỏ).
+    private func failed(_ code: String?) {
+        saving = false
+        failedCode = code
+        error = SaveError(code: code, retry: false)
+        if code == readOnlyPlanLimit {
+            readOnly = .planLimit
+            expandedId = nil
+        }
+    }
+
+    /// "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp.
+    func upgrade() { error = SaveError(code: AttendanceLocalError.comingSoon, retry: false) }
 
     private func finishLocal() {
         onEnqueued()

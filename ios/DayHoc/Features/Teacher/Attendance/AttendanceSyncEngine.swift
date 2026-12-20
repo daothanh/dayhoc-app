@@ -50,14 +50,23 @@ actor AttendanceSyncEngine {
     private let outbox: any OutboxStore
     private let roster: any RosterCache
     private let owner: @Sendable () -> OutboxOwner?
+    private let now: @Sendable () -> Date
+    private let newId: @Sendable () -> String
     private let hub = Broadcaster<SyncEvent>()
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(api: any AttendanceService, outbox: any OutboxStore, roster: any RosterCache, owner: @escaping @Sendable () -> OutboxOwner?) {
+    init(
+        api: any AttendanceService, outbox: any OutboxStore, roster: any RosterCache,
+        now: @escaping @Sendable () -> Date = { .now },
+        newId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+        owner: @escaping @Sendable () -> OutboxOwner?
+    ) {
         self.api = api
         self.outbox = outbox
         self.roster = roster
+        self.now = now
+        self.newId = newId
         self.owner = owner
     }
 
@@ -105,11 +114,47 @@ actor AttendanceSyncEngine {
         for key in keys { try await outbox.remove(key) }
     }
 
-    /// "Gửi lại": lô lỗi của buổi về chờ gửi, trong khóa của engine.
-    func retryFailed(sessionId: String) async throws {
+    /// "Gửi lại": lô lỗi của buổi về chờ gửi, trong khóa của engine; trả các lô đang chờ của buổi (T04 theo dõi lô cuối).
+    @discardableResult
+    func retryFailed(sessionId: String) async throws -> [OutboxBatch] {
         await acquire()
         defer { release() }
+        try await rearmReadOnly { $0.sessionId == sessionId }
         try await outbox.retryFailed(sessionId: sessionId)
+        return try await outbox.all().filter { $0.sessionId == sessionId && $0.state == .pending }
+    }
+
+    /// Lớp hết chỉ đọc (đã nâng cấp): lô `READONLY_PLAN_LIMIT` của chủ hiện tại về chờ gửi rồi gửi. Không có lô nào thì
+    /// không gọi mạng. Lớp vẫn chỉ đọc thì server lại từ chối và lô lại `failed` (không lặp: chỉ chạy khi được gọi).
+    func resumeReadOnly() async throws -> FlushReport {
+        await acquire()
+        defer { release() }
+        let sessions = try await rearmReadOnly { _ in true }
+        if sessions.isEmpty { return FlushReport(result: .done) }
+        for s in sessions { try await outbox.retryFailed(sessionId: s) }
+        return try await flushLocked(nil)
+    }
+
+    /// Server lưu phản hồi 200 theo `Idempotency-Key` và phát lại y nguyên, nên lô bị từ chối `READONLY_PLAN_LIMIT` gửi
+    /// lại cùng khóa vẫn bị từ chối: thay bằng lô cùng nội dung, khóa mới và `deviceTime` lúc gửi lại (giữ
+    /// `clientMutationId`, `clientUpdatedAt`: phần server đã nhận ra `duplicate`, LWW theo giờ sửa gốc). Ghi lô mới trước
+    /// rồi mới xóa lô cũ: dừng giữa chừng thì gửi trùng (ra `duplicate`), không mất. Trả các buổi đã đổi.
+    private func rearmReadOnly(_ match: (OutboxBatch) -> Bool) async throws -> Set<String> {
+        guard let me = owner() else { return [] }
+        let hit = try await outbox.all().filter {
+            $0.owner == me && $0.state == .failed && $0.errorCode == readOnlyPlanLimit && match($0)
+        }
+        for b in hit {
+            var fresh = OutboxBatch(
+                idempotencyKey: newId(), sessionId: b.sessionId, owner: b.owner, deviceId: b.deviceId,
+                deviceTime: formatIso(now(), .autoupdatingCurrent), mutations: b.mutations,
+                markSessionTaught: b.markSessionTaught, createdAt: b.createdAt
+            )
+            fresh.state = .pending
+            try await outbox.enqueue(fresh)
+            try await outbox.remove(b.idempotencyKey)
+        }
+        return Set(hit.map(\.sessionId))
     }
 
     /// Chạy `body` khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL).

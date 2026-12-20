@@ -291,6 +291,7 @@ func scheduleNoticeText(_ n: ScheduleNotice) -> String {
         case (_, "SESSION_HAS_ATTENDANCE"): String(localized: "schedule.error.hasAttendance")
         case (_, "SESSION_CANCELLED"): String(localized: "schedule.error.cancelled")
         case (_, "CONFLICT_STALE"): String(localized: "schedule.error.stale")
+        case (_, "READONLY_PLAN_LIMIT"): String(localized: "classSettings.readOnly")
         case (_, "VALIDATION_FAILED"): String(localized: "schedule.error.past")
         default: String(localized: "schedule.error.generic")
         }

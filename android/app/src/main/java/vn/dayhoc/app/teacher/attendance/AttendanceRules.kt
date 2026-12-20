@@ -125,18 +125,20 @@ fun applyResults(rows: List<AttRow>, mutations: List<OutboxMutation>, results: L
 }
 
 /**
- * Phản hồi 200 của một lô. Kết quả theo từng phần tử: chỉ "cửa sổ sửa đóng" (`ATTENDANCE_EDIT_WINDOW_CLOSED`) làm cả buổi
- * không sửa được nữa ([Rejected]); phần tử `rejected` mã khác (học sinh không còn trong lớp, gói chỉ đọc…) không làm hỏng
- * lô: lô vẫn xong ([Done]) và các học sinh đó được báo riêng ([rejectedStudentIds]).
+ * Phản hồi 200 của một lô. Kết quả theo từng phần tử: "cửa sổ sửa đóng" (`ATTENDANCE_EDIT_WINDOW_CLOSED`) làm cả buổi
+ * không sửa được nữa, "lớp chỉ đọc vì vượt gói" (`READONLY_PLAN_LIMIT`) giữ cả lô chờ nâng cấp ([Rejected]); phần tử
+ * `rejected` mã khác (học sinh không còn trong lớp…) không làm hỏng lô: lô vẫn xong ([Done]) và các học sinh đó được báo
+ * riêng ([rejectedStudentIds]).
  */
 sealed interface BatchVerdict {
     data object Done : BatchVerdict
     data class Rejected(val code: String) : BatchVerdict
 }
 
-fun verdictOf(results: List<MutationResultDto>): BatchVerdict =
-    results.firstOrNull { it.result == "rejected" && it.errorCode == EDIT_WINDOW_CLOSED }?.let { BatchVerdict.Rejected(EDIT_WINDOW_CLOSED) }
-        ?: BatchVerdict.Done
+fun verdictOf(results: List<MutationResultDto>): BatchVerdict {
+    val codes = results.filter { it.result == "rejected" }.mapNotNull { it.errorCode }
+    return listOf(EDIT_WINDOW_CLOSED, ApiError.READONLY_PLAN_LIMIT).firstOrNull { it in codes }?.let { BatchVerdict.Rejected(it) } ?: BatchVerdict.Done
+}
 
 /** Học sinh có phần tử bị `rejected` (không ghi được) trong phản hồi. */
 fun rejectedStudentIds(results: List<MutationResultDto>): List<String> = results.filter { it.result == "rejected" }.map { it.studentId }

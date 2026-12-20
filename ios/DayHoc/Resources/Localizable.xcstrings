@@ -414,7 +414,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên."
+            "value": "Học sinh rời lớp từ hôm nay, lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên."
           }
         }
       }
@@ -811,17 +811,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gói hiện tại đã đủ số lớp. Nâng cấp để tạo thêm lớp."
-          }
-        }
-      }
-    },
-    "classForm.errorLocation": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lớp học tại chỗ cần có địa điểm"
           }
         }
       }
@@ -5276,7 +5265,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để sửa cài đặt."
+            "value": "Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để chỉnh sửa."
           }
         }
       }
@@ -6168,6 +6157,83 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chỉ đọc"
+          }
+        }
+      }
+    },
+    "classImpact.notify": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo phụ huynh"
+          }
+        }
+      }
+    },
+    "classImpact.notifyNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi ngay"
+          }
+        }
+      }
+    },
+    "classImpact.notifySub %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo Đổi lịch tới %lld phụ huynh"
+          }
+        }
+      }
+    },
+    "attendance.readonlyPlan.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đang ở chế độ chỉ xem"
+          }
+        }
+      }
+    },
+    "attendance.readonlyPlan.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro."
+          }
+        }
+      }
+    },
+    "attendance.readonlyPlan.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nâng cấp Pro để điểm danh buổi này."
+          }
+        }
+      }
+    },
+    "attendance.error.readonly": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đang ở chế độ chỉ xem. Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro."
           }
         }
       }

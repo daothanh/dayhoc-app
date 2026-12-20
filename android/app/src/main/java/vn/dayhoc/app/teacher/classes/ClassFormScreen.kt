@@ -296,7 +296,6 @@ private fun errorText(e: FormError, errors: List<FormError>): String? = if (e in
             FormError.Name -> R.string.class_form_error_name
             FormError.Subject -> R.string.class_form_error_subject
             FormError.Grade -> R.string.class_form_error_grade
-            FormError.Location -> R.string.class_form_error_location
             FormError.Capacity -> R.string.class_form_error_capacity
             FormError.StartDate -> R.string.class_form_error_start
             FormError.EndDate -> R.string.class_form_error_end
@@ -347,19 +346,12 @@ private fun InfoBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modif
         )
     }
     if (!f.online) {
-        FormField(
-            stringResource(R.string.class_form_location),
-            Modifier.anchor(FormError.Location),
-            required = true,
-            error = errorText(FormError.Location, errors),
-            helper = stringResource(R.string.class_form_location_helper),
-        ) {
+        FormField(stringResource(R.string.class_form_location), helper = stringResource(R.string.class_form_location_helper)) {
             DhTextField(
                 value = f.location,
                 onValueChange = { v -> vm.update { it.copy(location = v.take(200)) } },
                 label = null,
                 placeholder = stringResource(R.string.class_form_location_hint),
-                isError = FormError.Location in errors,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

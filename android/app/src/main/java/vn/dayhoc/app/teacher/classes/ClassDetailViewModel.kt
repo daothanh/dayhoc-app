@@ -173,6 +173,7 @@ class ClassDetailViewModel(
                 val res = when {
                     e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
                     stale -> R.string.class_detail_invite_stale
+                    e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
                     else -> R.string.onboarding_error_generic
                 }
                 _state.update { it.copy(inviting = it.inviting - row.id, snack = Snack(res)) }

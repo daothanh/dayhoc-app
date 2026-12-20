@@ -225,7 +225,7 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "roster"):
             return .ok(Self.json(["items": rosters[id] ?? []]))
         case ("PATCH", ""):
-            if managed[index]["readOnly"] as? Bool == true { return .error(403, "READONLY_PLAN_LIMIT") }
+            if managed[index]["readOnly"] as? Bool == true { return .error(402, "READONLY_PLAN_LIMIT") }
             return .ok(Self.json(patchClass(index, body)))
         case ("PUT", "schedule-rules"):
             if body["dryRun"] as? Bool != true { managed[index]["scheduleRules"] = body["rules"] ?? [] }

@@ -310,6 +310,10 @@
     <string name="today_chip_sync_failed">Đồng bộ lỗi</string>
     <string name="attendance_sync_failed_title">Điểm danh trước chưa đồng bộ được</string>
     <string name="attendance_sync_failed_resend">Gửi lại</string>
+    <string name="attendance_readonly_plan_title">Lớp đang ở chế độ chỉ xem</string>
+    <string name="attendance_readonly_plan_kept">Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro.</string>
+    <string name="attendance_readonly_plan_body">Nâng cấp Pro để điểm danh buổi này.</string>
+    <string name="attendance_error_readonly">Lớp đang ở chế độ chỉ xem. Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro.</string>
     <string name="attendance_error_corrupt">Dữ liệu điểm danh lưu trên máy bị lỗi. Hãy điểm danh lại.</string>
     <string name="attendance_time_range">%1$s–%2$s</string>
     <string name="attendance_subtitle">%1$s · %2$s</string>
@@ -355,6 +359,9 @@
     <string name="class_impact_kept">Giữ nguyên</string>
     <string name="class_impact_kept_sub">Buổi đã điểm danh, đã dời hoặc hủy riêng</string>
     <string name="class_impact_sessions">%1$d buổi</string>
+    <string name="class_impact_notify">Báo phụ huynh</string>
+    <string name="class_impact_notify_sub">Thông báo Đổi lịch tới %1$d phụ huynh</string>
+    <string name="class_impact_notify_now">Gửi ngay</string>
     <string name="class_impact_schedule_note">Lưu xong, lịch tuần này trên màn Hôm nay và Lịch cập nhật ngay.</string>
     <string name="class_impact_schedule_confirm">Lưu lịch mới</string>
     <string name="class_impact_fee_title">Xác nhận đổi học phí</string>
@@ -394,7 +401,7 @@
     <string name="class_form_installments_value">%1$d đợt</string>
     <string name="class_form_archive">Lưu trữ lớp</string>
     <string name="class_archive_title">Lưu trữ lớp %1$s?</string>
-    <string name="class_archive_body">Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên.</string>
+    <string name="class_archive_body">Học sinh rời lớp từ hôm nay, lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên.</string>
     <string name="class_archive_later">Để sau</string>
     <string name="class_archive_confirm">Lưu trữ</string>
     <string name="discard_changes_title">Bỏ thay đổi?</string>
@@ -404,7 +411,6 @@
     <string name="class_form_error_name">Vui lòng nhập tên lớp</string>
     <string name="class_form_error_subject">Vui lòng chọn môn</string>
     <string name="class_form_error_grade">Vui lòng chọn khối</string>
-    <string name="class_form_error_location">Lớp học tại chỗ cần có địa điểm</string>
     <string name="class_form_error_capacity">Sĩ số từ 1 đến 500</string>
     <string name="class_form_error_start">Vui lòng chọn ngày bắt đầu</string>
     <string name="class_form_error_end">Phải sau ngày bắt đầu</string>
@@ -485,7 +491,7 @@
     <string name="class_settings_save">Lưu</string>
     <string name="class_settings_digest">Bản tin tuần cho phụ huynh</string>
     <string name="class_settings_digest_sub">19:00 Chủ nhật hằng tuần</string>
-    <string name="class_settings_read_only">Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để sửa cài đặt.</string>
+    <string name="class_settings_read_only">Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để chỉnh sửa.</string>
     <string name="notice_absence">Vắng học</string>
     <string name="notice_absence_sub">Gửi ngay khi lưu điểm danh</string>
     <string name="notice_absence_push_title">Thông báo vắng học</string>

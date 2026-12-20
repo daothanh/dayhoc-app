@@ -114,6 +114,12 @@ final class AttendanceServices: Sendable {
         }
     }
 
+    /// Không còn lớp chỉ đọc (đã nâng cấp): gửi lại lô điểm danh bị từ chối `READONLY_PLAN_LIMIT`.
+    func resumeReadOnly() {
+        let engine = engine
+        Task { if (try? await engine.resumeReadOnly().result) == .retry { Self.scheduleBackground() } }
+    }
+
     /// Vừa lưu một lô vào outbox: hẹn chạy nền khi có mạng và thử gửi ngay (cờ ngoại tuyến có thể đã cũ).
     func onEnqueued() {
         Self.scheduleBackground()

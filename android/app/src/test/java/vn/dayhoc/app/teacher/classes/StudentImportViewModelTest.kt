@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -61,6 +62,20 @@ class StudentImportViewModelTest {
         assertEquals(listOf(listOf(2, 4), listOf(2, 4)), sent.map { b -> b.rows.map { it.row } })
         assertEquals(1, api.importKeys.takeLast(2).distinct().size)
         assertEquals(2, vm.state.value.done)
+    }
+
+    @Test
+    fun `lop chi xem thi server tu choi nhap, bao che do chi xem`() = runTest {
+        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        api.fail = { if (it == "import:commit") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
+
+        vm.commit()
+        advanceUntilIdle()
+
+        assertEquals(R.string.class_settings_read_only, vm.state.value.snack?.res)
+        assertNull(vm.state.value.done)
     }
 
     @Test

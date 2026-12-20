@@ -156,6 +156,7 @@ final class StudentAdder {
     private static func studentError(_ error: any Error) -> String {
         let e = error as? APIError
         if e?.code == "PLAN_LIMIT_EXCEEDED" { return String(localized: "students.errorLimit") }
+        if e?.code == "READONLY_PLAN_LIMIT" { return String(localized: "classSettings.readOnly") }
         if e?.status == 422 { return e?.firstFieldError ?? String(localized: "onboarding.errorValidation") }
         if e?.kind == .offline || e?.kind == .timeout { return String(localized: "error.offline") }
         if e?.status == 409 { return String(localized: "onboarding.errorBusy") }

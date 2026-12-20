@@ -19,10 +19,12 @@ struct ClassListItemDTO: Decodable, Equatable, Sendable {
     var capacity: Int?
     var enrolledCount = 0
     var scheduleRules: [ClassRuleDTO] = []
+    /// Lớp chỉ đọc vì vượt gói (như `ClassEditDTO.readOnly`).
+    var readOnly = false
 
-    enum CodingKeys: String, CodingKey { case id, name, subject, grade, mode, capacity, enrolledCount, scheduleRules }
+    enum CodingKeys: String, CodingKey { case id, name, subject, grade, mode, capacity, enrolledCount, scheduleRules, readOnly }
 
-    init(id: String, name: String, subject: String, grade: Int, mode: String, capacity: Int? = nil, enrolledCount: Int = 0, scheduleRules: [ClassRuleDTO] = []) {
+    init(id: String, name: String, subject: String, grade: Int, mode: String, capacity: Int? = nil, enrolledCount: Int = 0, scheduleRules: [ClassRuleDTO] = [], readOnly: Bool = false) {
         self.id = id
         self.name = name
         self.subject = subject
@@ -31,6 +33,7 @@ struct ClassListItemDTO: Decodable, Equatable, Sendable {
         self.capacity = capacity
         self.enrolledCount = enrolledCount
         self.scheduleRules = scheduleRules
+        self.readOnly = readOnly
     }
 
     init(from decoder: any Decoder) throws {
@@ -43,6 +46,7 @@ struct ClassListItemDTO: Decodable, Equatable, Sendable {
         capacity = try c.decodeIfPresent(Int.self, forKey: .capacity)
         enrolledCount = try c.decodeIfPresent(Int.self, forKey: .enrolledCount) ?? 0
         scheduleRules = try c.decodeIfPresent([ClassRuleDTO].self, forKey: .scheduleRules) ?? []
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     }
 }
 

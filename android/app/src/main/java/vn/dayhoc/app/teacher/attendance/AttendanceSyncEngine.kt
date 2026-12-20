@@ -1,5 +1,7 @@
 package vn.dayhoc.app.teacher.attendance
 
+import java.time.Clock
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,6 +57,8 @@ class AttendanceSyncEngine(
     private val api: AttendanceApi,
     private val outbox: OutboxStore,
     private val roster: RosterCache,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val newId: () -> String = { UUID.randomUUID().toString() },
     private val owner: () -> OutboxOwner?,
 ) {
     private val mutex = Mutex()
@@ -80,6 +84,40 @@ class AttendanceSyncEngine(
     /** Chủ đã đổi hoặc mất (đăng xuất, hết phiên, đổi tài khoản) từ lúc lập lô: không ghi lô của chủ khác vào outbox. */
     private fun checkOwner(batch: OutboxBatch) {
         if (owner() != batch.owner) throw OwnerMismatchException()
+    }
+
+    /** "Gửi lại": lô lỗi của buổi về chờ gửi; trả các lô đang chờ của buổi (lô T04 sẽ theo dõi là lô cuối). */
+    suspend fun retryFailed(sessionId: String): List<OutboxBatch> = mutex.withLock {
+        rearmReadOnly { it.sessionId == sessionId }
+        outbox.retryFailed(sessionId)
+        outbox.all().filter { it.sessionId == sessionId && it.state == OutboxState.Pending }
+    }
+
+    /**
+     * Lớp hết chỉ đọc (đã nâng cấp): lô `READONLY_PLAN_LIMIT` của chủ hiện tại về chờ gửi rồi gửi. Không có lô nào thì
+     * không gọi mạng. Lớp vẫn chỉ đọc thì server lại từ chối và lô lại `failed` (không lặp: chỉ chạy khi được gọi).
+     */
+    suspend fun resumeReadOnly(): FlushReport = mutex.withLock {
+        val sessions = rearmReadOnly { true }
+        if (sessions.isEmpty()) return@withLock FlushReport(FlushResult.Done)
+        sessions.forEach { outbox.retryFailed(it) }
+        flushLocked(null)
+    }
+
+    /**
+     * Server lưu phản hồi 200 theo `Idempotency-Key` và phát lại y nguyên, nên lô bị từ chối `READONLY_PLAN_LIMIT` gửi lại
+     * cùng khóa vẫn bị từ chối: thay bằng lô cùng nội dung, khóa mới và `deviceTime` lúc gửi lại (giữ `clientMutationId`,
+     * `clientUpdatedAt`: phần server đã nhận ra `duplicate`, LWW theo giờ sửa gốc). Ghi lô mới trước rồi mới xóa lô cũ:
+     * dừng giữa chừng thì gửi trùng (ra `duplicate`), không mất. Trả các buổi đã đổi.
+     */
+    private suspend fun rearmReadOnly(match: (OutboxBatch) -> Boolean): Set<String> {
+        val me = owner() ?: return emptySet()
+        val hit = outbox.all().filter { it.owner == me && it.state == OutboxState.Failed && it.errorCode == ApiError.READONLY_PLAN_LIMIT && match(it) }
+        for (b in hit) {
+            outbox.enqueue(b.copy(idempotencyKey = newId(), deviceTime = formatIso(clock.instant(), clock.zone), state = OutboxState.Pending, errorCode = null, attempts = 0))
+            outbox.remove(b.idempotencyKey)
+        }
+        return hit.mapTo(HashSet()) { it.sessionId }
     }
 
     /** Chạy [block] khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL). */

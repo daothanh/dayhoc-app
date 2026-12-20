@@ -72,6 +72,66 @@ class AttendanceSyncEngineTest {
         assertTrue(api.syncCalls.isEmpty())
     }
 
+    private var seq = 0
+    private fun clockAt(iso: String) = java.time.Clock.fixed(java.time.Instant.parse(iso), java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+    private fun readOnlyEngine(outbox: OutboxStore) =
+        AttendanceSyncEngine(api, outbox, roster, clockAt("2026-11-10T03:00:00Z"), { "new-${++seq}" }) { owner }
+
+    @Test
+    fun `lop chi doc - giu lo failed kem ma, khong tu gui lai, buoi khac van gui`() = runTest {
+        val ro = readOnlyUntilUpgrade { false }
+        api.syncHandler = { key, req -> if (req.sessionId == "sess-2") FakeAttendanceApi.okResult(req) else ro(key, req) }
+        val outbox = InMemoryOutbox(listOf(batch("k1"), batch("k2", "sess-2")))
+        val e = readOnlyEngine(outbox)
+        val report = e.flush()
+        assertEquals(FlushResult.Done, report.result)
+        assertEquals(BatchOutcome.Failed(ApiError.READONLY_PLAN_LIMIT), report.outcomes["k1"])
+        assertEquals(listOf("k1"), outbox.all().map { it.idempotencyKey })
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, outbox.all().single().errorCode)
+        // Lần flush sau (worker, có mạng lại…) không gửi lại lô failed.
+        e.flush()
+        assertEquals(listOf("k1", "k2"), api.syncCalls.map { it.first })
+    }
+
+    @Test
+    fun `nang cap roi thi resumeReadOnly gui lai bang khoa moi, giu clientMutationId, lo duoc ap`() = runTest {
+        var upgraded = false
+        api.syncHandler = readOnlyUntilUpgrade { upgraded }
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        val e = readOnlyEngine(outbox)
+        e.flush()
+        // Lớp vẫn chỉ đọc: gửi lại bị từ chối, lô lại failed (không lặp).
+        e.resumeReadOnly()
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, outbox.all().single().errorCode)
+        upgraded = true
+        assertEquals(FlushResult.Done, e.resumeReadOnly().result)
+        assertTrue(outbox.all().isEmpty())
+        assertEquals(listOf("k1", "new-1", "new-2"), api.syncCalls.map { it.first })
+        val last = api.syncCalls.last().second
+        assertEquals("m-k1", last.mutations.single().clientMutationId)
+        assertEquals("2026-11-09T17:40:00.000+07:00", last.mutations.single().clientUpdatedAt)
+        assertEquals("2026-11-10T10:00:00.000+07:00", last.deviceTime)
+    }
+
+    @Test
+    fun `resumeReadOnly khong co lo chi doc thi khong goi mang, khong dung lo loi khac`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = "FORBIDDEN")))
+        readOnlyEngine(outbox).resumeReadOnly()
+        assertTrue(api.syncCalls.isEmpty())
+        assertEquals(listOf("k1" to OutboxState.Failed), outbox.all().map { it.idempotencyKey to it.state })
+    }
+
+    @Test
+    fun `retryFailed cua engine doi khoa lo chi doc, giu khoa lo loi khac`() = runTest {
+        val outbox = InMemoryOutbox(listOf(
+            batch("k1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT),
+            batch("k2", "sess-2", state = OutboxState.Failed, errorCode = "FORBIDDEN"),
+        ))
+        val e = readOnlyEngine(outbox)
+        assertEquals(listOf("new-1"), e.retryFailed("sess-1").map { it.idempotencyKey })
+        assertEquals(listOf("k2"), e.retryFailed("sess-2").map { it.idempotencyKey })
+    }
+
     @Test
     fun `retryFailed khong dua lo CORRUPT ve pending`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = "CORRUPT"), batch("k2", state = OutboxState.Failed, errorCode = "FORBIDDEN")))

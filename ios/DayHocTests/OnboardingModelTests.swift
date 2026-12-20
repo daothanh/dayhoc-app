@@ -167,6 +167,24 @@ struct OnboardingModelTests {
         #expect(model.adder.added.isEmpty)
     }
 
+    @Test func readOnlyClassEnrollmentShowsReadOnlyMessage() async {
+        let server = FakeBackend(current: nil).server { request in
+            request.url?.path == "/v1/classes/c7/enrollments" ? .error(402, "READONLY_PLAN_LIMIT") : nil
+        }
+        let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
+        adder.classId = { "c7" }
+        var messages: [String] = []
+        adder.onMessage = { messages.append($0) }
+
+        adder.name = "Lê Chi"
+        await adder.add(guardian: "Phụ huynh của Lê Chi")
+
+        #expect(messages == [String(localized: "classSettings.readOnly")])
+        #expect(!adder.enrollFailed)
+        #expect(!adder.busy)
+        #expect(adder.added.isEmpty)
+    }
+
     @Test func reopeningWithExistingClassOnlyRecordsStep() async {
         let server = FakeBackend(current: "create_class", classes: Self.oneClass).server()
         let model = makeModel(server)

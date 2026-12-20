@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// [J04] Xác nhận đổi lịch: số buổi đổi giờ / bỏ / thêm (chỉ dòng khác 0), giữ nguyên, áp dụng từ buổi sớm nhất bị ảnh hưởng.
-/// shortcut: ẩn dòng "Báo phụ huynh · Gửi ngay" (`impact.parentsToNotify`) vì server chưa tạo thông báo đổi lịch; hiện khi có consumer `schedule_changed`.
+/// [J04] Xác nhận đổi lịch: số buổi đổi giờ / bỏ / thêm (chỉ dòng khác 0), giữ nguyên, áp dụng từ buổi sớm nhất bị ảnh hưởng;
+/// "Báo phụ huynh" chỉ khi server sẽ gửi thông báo Đổi lịch cho ít nhất một phụ huynh.
 struct ScheduleImpactSheet: View {
     let impact: ScheduleImpactDTO
     let onConfirm: () -> Void
@@ -24,6 +24,11 @@ struct ScheduleImpactSheet: View {
                     if counts[i].1 > 0 { countRow(counts[i].0, nil, counts[i].1) }
                 }
                 countRow("classImpact.kept", String(localized: "classImpact.keptSub"), impact.sessionsKept)
+                if impact.parentsToNotify > 0 {
+                    DhListRow(title: "classImpact.notify", subtitle: String(localized: "classImpact.notifySub \(impact.parentsToNotify)")) {
+                        Text("classImpact.notifyNow").dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                    }
+                }
             }
             Text("classImpact.scheduleNote").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
         }

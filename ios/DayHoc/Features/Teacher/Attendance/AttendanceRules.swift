@@ -119,17 +119,19 @@ func applyResults(_ rows: [AttRow], mutations: [OutboxMutation], results: [Mutat
 }
 
 let editWindowClosed = "ATTENDANCE_EDIT_WINDOW_CLOSED"
+let readOnlyPlanLimit = "READONLY_PLAN_LIMIT"
 
-/// Phản hồi 200 của một lô. Kết quả theo từng phần tử: chỉ "cửa sổ sửa đóng" làm cả buổi không sửa được nữa
-/// (`rejected`); phần tử `rejected` mã khác (học sinh không còn trong lớp, gói chỉ đọc…) không làm hỏng lô: lô vẫn xong
-/// (`done`) và các học sinh đó được báo riêng (`rejectedStudentIds`).
+/// Phản hồi 200 của một lô. Kết quả theo từng phần tử: "cửa sổ sửa đóng" làm cả buổi không sửa được nữa, "lớp chỉ đọc vì
+/// vượt gói" (`READONLY_PLAN_LIMIT`) giữ cả lô chờ nâng cấp (`rejected`); phần tử `rejected` mã khác (học sinh không còn
+/// trong lớp…) không làm hỏng lô: lô vẫn xong (`done`) và các học sinh đó được báo riêng (`rejectedStudentIds`).
 enum BatchVerdict: Equatable, Sendable {
     case done
     case rejected(String)
 }
 
 func verdictOf(_ results: [MutationResultDTO]) -> BatchVerdict {
-    results.contains { $0.result == "rejected" && $0.errorCode == editWindowClosed } ? .rejected(editWindowClosed) : .done
+    let codes = Set(results.filter { $0.result == "rejected" }.compactMap(\.errorCode))
+    return [editWindowClosed, readOnlyPlanLimit].first { codes.contains($0) }.map { .rejected($0) } ?? .done
 }
 
 /// Học sinh có phần tử `rejected` (không ghi được) trong phản hồi.

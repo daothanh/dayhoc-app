@@ -32,8 +32,8 @@ import vn.dayhoc.app.teacher.today.formatVnd
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
 
 /**
- * [J04] Xác nhận đổi lịch: số buổi đổi giờ / bỏ / thêm (chỉ dòng khác 0), giữ nguyên, áp dụng từ buổi sớm nhất bị ảnh hưởng.
- * shortcut: ẩn dòng "Báo phụ huynh · Gửi ngay" (impact.parentsToNotify) vì server chưa tạo thông báo đổi lịch; hiện khi có consumer `schedule_changed`.
+ * [J04] Xác nhận đổi lịch: số buổi đổi giờ / bỏ / thêm (chỉ dòng khác 0), giữ nguyên, áp dụng từ buổi sớm nhất bị ảnh hưởng;
+ * "Báo phụ huynh" chỉ khi server sẽ gửi thông báo Đổi lịch cho ít nhất một phụ huynh.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +54,14 @@ internal fun ScheduleImpactSheet(impact: ScheduleImpactDto, saving: Boolean, onC
                 R.string.class_impact_added to impact.sessionsAdded,
             ).filter { it.second > 0 }.forEach { (label, n) -> CountRow(stringResource(label), null, n) }
             CountRow(stringResource(R.string.class_impact_kept), stringResource(R.string.class_impact_kept_sub), impact.sessionsKept)
+            if (impact.parentsToNotify > 0) {
+                DhListRow(
+                    stringResource(R.string.class_impact_notify),
+                    subtitle = stringResource(R.string.class_impact_notify_sub, impact.parentsToNotify),
+                    trailing = { Text(stringResource(R.string.class_impact_notify_now), style = TeachHubText.bodyBold) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
+            }
         }
         Text(stringResource(R.string.class_impact_schedule_note), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

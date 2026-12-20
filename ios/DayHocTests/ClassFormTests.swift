@@ -25,9 +25,11 @@ private func with(_ f: ClassFields = valid(), _ change: (inout ClassFields) -> V
 // Cùng ca với ClassFormRulesTest bên Android.
 struct ClassFormRulesTests {
     @Test func errorsFollowScreenOrder() {
-        #expect(formErrors(ClassFields()) == [.name, .subject, .grade, .location, .startDate])
+        #expect(formErrors(ClassFields()) == [.name, .subject, .grade, .startDate])
         #expect(formErrors(valid()).isEmpty)
         #expect(formErrors(with { $0.online = true; $0.location = "" }).isEmpty)
+        // Lớp tại chỗ không bắt buộc địa điểm (quyết định PO).
+        #expect(formErrors(with { $0.location = " " }).isEmpty)
         #expect(formErrors(with { $0.endDate = day(-1) }) == [.endDate])
         #expect(formErrors(with { $0.capacity = "0" }) == [.capacity])
         #expect(formErrors(with { $0.rows = [ScheduleRow(id: 0, weekday: nil)] }) == [.rows])
@@ -44,7 +46,7 @@ struct ClassFormRulesTests {
             $0.feeType = FeeTypes.monthly
             $0.amount = "0"
         }
-        #expect(formErrors(bad, section: .info) == [.name, .subject, .grade, .location, .startDate])
+        #expect(formErrors(bad, section: .info) == [.name, .subject, .grade, .startDate])
         #expect(formErrors(bad, section: .schedule) == [.rows])
         #expect(formErrors(bad, section: .fee) == [.amount])
         #expect(formErrors(bad, section: nil) == formErrors(bad))
@@ -58,12 +60,14 @@ struct ClassFormRulesTests {
         #expect(body["mode"] == .string("offline"))
         #expect(body["capacity"] == nil)
         #expect(body["endDate"] == nil)
+        #expect(createBody(id: "id1", with { $0.location = " " })["location"] == nil)
 
         let old = with { $0.capacity = "20" }
         #expect(infoPatch(old: old, new: old) == nil)
         let patch = infoPatch(old: old, new: with(old) { $0.capacity = ""; $0.online = true })
         #expect(patch?.keys == ["capacity", "mode"])
         #expect(patch?["capacity"] == .null)
+        #expect(infoPatch(old: old, new: with(old) { $0.location = "" })?["location"] == .null)
     }
 
     @Test func feeSentOnlyWhenChangedRulesFollowTypeClearSendsNull() {
@@ -293,8 +297,8 @@ struct ClassFormModelTests {
 
     @Test func errorInOtherBlockDoesNotBlockThisScreen() async {
         let api = FakeClassesAPI()
-        // Dữ liệu cũ thiếu địa điểm cho lớp tại chỗ: màn Học phí vẫn lưu được.
-        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
+        // Dữ liệu cũ có sức chứa sai: màn Học phí vẫn lưu được.
+        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", capacity: 0, startDate: "2026-12-01")
         let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
         await m.start()
         m.fields.feeType = FeeTypes.monthly
@@ -306,6 +310,6 @@ struct ClassFormModelTests {
         let info = ClassFormModel(source: api, classId: "c1", section: .info) { start }
         await info.start()
         #expect(await !info.save())
-        #expect(info.errors == [.location])
+        #expect(info.errors == [.capacity])
     }
 }

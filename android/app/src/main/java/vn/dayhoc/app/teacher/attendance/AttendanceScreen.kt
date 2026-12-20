@@ -46,6 +46,7 @@ import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSegmented
 import vn.dayhoc.app.core.designsystem.DhSkeletonRow
 import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.today.formatShortDay
 import vn.dayhoc.app.teacher.today.formatTime
@@ -126,7 +127,22 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
     }
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.spacingPage)) {
-        s.readOnly?.let { ro ->
+        val planLocked = s.readOnly == ReadOnly.PlanLimit || s.failedCode == ApiError.READONLY_PLAN_LIMIT
+        if (planLocked) item {
+            // Lớp chỉ đọc vì vượt gói: lô (nếu có) vẫn nằm trong outbox, gửi khi nâng cấp hoặc khi bấm "Gửi lại".
+            val kept = s.failedCode == ApiError.READONLY_PLAN_LIMIT
+            Column(Modifier.padding(bottom = Dimens.spacingControl), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+                DhInfoBanner(
+                    title = stringResource(R.string.attendance_readonly_plan_title),
+                    description = stringResource(if (kept) R.string.attendance_readonly_plan_kept else R.string.attendance_readonly_plan_body),
+                    actionText = stringResource(R.string.class_read_only_upgrade),
+                    onAction = vm::upgrade,
+                    warning = true,
+                )
+                if (kept) DhSecondaryButton(stringResource(R.string.attendance_sync_failed_resend), vm::resend, enabled = !s.saving, small = true)
+            }
+        }
+        s.readOnly?.takeIf { it != ReadOnly.PlanLimit }?.let { ro ->
             item {
                 Text(
                     stringResource(if (ro == ReadOnly.Cancelled) R.string.attendance_readonly_cancelled else R.string.attendance_readonly_expired),
@@ -136,7 +152,7 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
                 )
             }
         }
-        s.failedCode?.let { code ->
+        s.failedCode?.takeIf { !planLocked }?.let { code ->
             item {
                 DhInfoBanner(
                     title = stringResource(R.string.attendance_sync_failed_title),
@@ -255,6 +271,8 @@ private fun errorRes(code: String?) = when (code) {
     "SESSION_CANCELLED" -> R.string.attendance_error_cancelled
     "NOT_FOUND" -> R.string.attendance_error_not_found
     "CORRUPT" -> R.string.attendance_error_corrupt
+    ApiError.READONLY_PLAN_LIMIT -> R.string.attendance_error_readonly
+    AttendanceViewModel.COMING_SOON -> R.string.coming_soon
     AttendanceViewModel.OWNER_MISSING -> R.string.attendance_error_owner
     AttendanceViewModel.DISCARD_FAILED -> R.string.attendance_error_discard
     else -> R.string.attendance_error_generic

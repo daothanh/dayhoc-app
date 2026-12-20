@@ -37,7 +37,7 @@ data class ClassFields(
 )
 
 /** Lỗi theo trường, theo thứ tự trên màn (nút lưu cuộn tới lỗi đầu tiên). */
-enum class FormError { Name, Subject, Grade, Location, Capacity, StartDate, EndDate, Rows, Amount, CourseNeedsSchedule }
+enum class FormError { Name, Subject, Grade, Capacity, StartDate, EndDate, Rows, Amount, CourseNeedsSchedule }
 
 /** Ba màn sửa lớp tách từ form (Figma J02 Thông tin, J03 Lịch học, J05 Học phí). */
 enum class ClassSection { Info, Schedule, Fee }
@@ -57,7 +57,6 @@ fun formErrors(f: ClassFields): List<FormError> = buildList {
     if (f.name.isBlank()) add(FormError.Name)
     if (f.subject.isBlank()) add(FormError.Subject)
     if (f.grade == null) add(FormError.Grade)
-    if (!f.online && f.location.isBlank()) add(FormError.Location)
     if (f.capacity.isNotBlank() && f.capacity.toIntOrNull() !in 1..500) add(FormError.Capacity)
     if (f.startDate == null) add(FormError.StartDate)
     if (f.startDate != null && f.endDate != null && f.endDate < f.startDate) add(FormError.EndDate)
