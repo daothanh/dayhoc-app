@@ -12,10 +12,16 @@ enum UITestLaunch {
         case onboarding
         case onboardingStudents = "onboarding-students"
         case onboardingSchedule = "onboarding-schedule"
+        /// Đã đăng nhập, xong onboarding, có sẵn ba lớp (thường, đã điểm danh, chỉ đọc) để kiểm thử quản lý lớp.
+        case classes
     }
 
-    /// `nil` khi chạy app thật.
+    /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
+    #if DEBUG
     static let mode: Mode? = parse()
+    #else
+    static let mode: Mode? = nil
+    #endif
 
     private static func parse() -> Mode? {
         let args = ProcessInfo.processInfo.arguments
@@ -31,6 +37,7 @@ enum UITestLaunch {
     }
 }
 
+#if DEBUG
 /// Token trong bộ nhớ cho UI test: thay Keychain, an toàn về luồng.
 final class UITestTokenStore: TokenStore, @unchecked Sendable {
     private let lock = NSLock()
@@ -52,7 +59,7 @@ extension AppEnvironment {
         configuration.protocolClasses = [UITestMockURLProtocol.self]
         let tokenStore = UITestTokenStore()
         switch mode {
-        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule:
+        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -101,7 +108,8 @@ struct UITestStub: Sendable {
 }
 
 /// Máy chủ giả trong tiến trình app cho UI test. Trạng thái onboarding tiến theo từng bước
-/// giống backend thật để một bài test có thể đi hết 3 bước.
+/// giống backend thật để một bài test có thể đi hết 3 bước. Mode `classes` giữ ba lớp đủ trường (chi tiết, roster)
+/// và áp dụng thật các lệnh sửa, đổi lịch, lưu trữ để màn hiện đúng kết quả sau khi lưu.
 final class UITestBackend: @unchecked Sendable {
     static let shared = UITestBackend()
 
@@ -112,10 +120,15 @@ final class UITestBackend: @unchecked Sendable {
     private let lock = NSLock()
     private var onboardingCurrent: String? = "create_class"
     private var classes: [String] = []
+    /// Mode `classes`: chi tiết lớp (thêm khóa `status` active/archived) và roster theo lớp, dạng JSON object.
+    private var managed: [[String: Any]] = []
+    private var rosters: [String: [[String: Any]]] = [:]
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
         lock.withLock {
+            managed = []
+            rosters = [:]
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -123,6 +136,10 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
+            case .classes:
+                onboardingCurrent = nil
+                classes = []
+                (managed, rosters) = Self.seedClasses()
             default:
                 onboardingCurrent = "create_class"
                 classes = []
@@ -133,6 +150,7 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
+        if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         switch (method, path) {
         case (_, "/v1/app-config"):
             return .ok(#"{"minSupportedVersion":{"android":"0.0.0","ios":"0.0.0"}}"#)
@@ -165,10 +183,151 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"items":[]}"#)
         case ("POST", "/v1/students"):
             return .created(#"{"id":"s1","fullName":"Nguyễn Văn Nam","guardians":[]}"#)
+        case ("GET", "/v1/sessions"), ("GET", "/v1/receivables"), ("GET", "/v1/notifications"):
+            return .ok(#"{"items":[]}"#)
         default:
             return .ok("{}")
         }
     }
+
+    // MARK: - Quản lý lớp (mode `classes`)
+
+    /// Số liệu J04 cố định cho mọi lần đổi lịch.
+    private static var scheduleImpact: [String: Any] { [
+        "sessionsChanged": 0, "sessionsRemoved": 4, "sessionsAdded": 0, "sessionsKept": 3,
+        "firstAffectedOn": "2026-12-23", "parentsToNotify": 3,
+    ] }
+    private static let invite = #"{"url":"https://dayhoc.vn/i/ABC123","shortCode":"ABC123"}"#
+
+    /// `nil` = để các nhánh chung (học sinh, ghi danh…) trả lời. Gọi trong `lock`.
+    private func classRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        let parts = path.split(separator: "/").map(String.init) // ["v1", "classes", id, sub?]
+        if method == "GET", path == "/v1/classes" {
+            let status = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "status" }?.value ?? "active"
+            let items = managed.filter { $0["status"] as? String == status }.map { c -> [String: Any] in
+                var c = c
+                c["enrolledCount"] = rosters[c["id"] as! String]?.count ?? 0
+                return c
+            }
+            return .ok(Self.json(["items": items, "total": items.count]))
+        }
+        if method == "POST", parts.count == 4, parts[1] == "students", parts[3] == "invites" { return .created(Self.invite) }
+        if method == "POST", parts.count == 4, parts[1] == "invites", parts[3] == "resend" { return .created(Self.invite) }
+        guard parts.count >= 3, parts[1] == "classes", let index = managed.firstIndex(where: { $0["id"] as? String == parts[2] }) else {
+            return nil
+        }
+        let id = parts[2]
+        let body = Self.body(of: request)
+        switch (method, parts.count > 3 ? parts[3] : "") {
+        case ("GET", ""):
+            return .ok(Self.json(managed[index]))
+        case ("GET", "roster"):
+            return .ok(Self.json(["items": rosters[id] ?? []]))
+        case ("PATCH", ""):
+            if managed[index]["readOnly"] as? Bool == true { return .error(403, "READONLY_PLAN_LIMIT") }
+            return .ok(Self.json(patchClass(index, body)))
+        case ("PUT", "schedule-rules"):
+            if body["dryRun"] as? Bool != true { managed[index]["scheduleRules"] = body["rules"] ?? [] }
+            return .ok(Self.json(["impact": Self.scheduleImpact]))
+        case ("POST", "archive"):
+            managed[index]["status"] = "archived"
+            return .noContent
+        case ("POST", "student-imports"):
+            let commit = body["commit"] as? Bool == true
+            return .ok(#"{"committed":\#(commit),"total":0,"valid":0,"invalid":0,"rows":[],"plan":{"current":3,"adding":0,"exceeds":false}}"#)
+        default:
+            return nil
+        }
+    }
+
+    /// `dryRun` trả bản sau khi sửa kèm `feeChange` nhưng không ghi gì; `feeOverrides = clear` bỏ giá riêng trong roster.
+    private func patchClass(_ index: Int, _ body: [String: Any]) -> [String: Any] {
+        let before = managed[index]
+        var after = before
+        for (key, value) in body where !["dryRun", "feeOverrides"].contains(key) {
+            if key == "notificationSettings", let changes = value as? [String: Any] {
+                after[key] = (after[key] as? [String: Any] ?? [:]).merging(changes) { $1 }
+            } else {
+                after[key] = value
+            }
+        }
+        var response = after
+        if body["feeType"] != nil || body["feeAmount"] != nil {
+            let id = before["id"] as! String
+            let overrides = rosters[id]?.filter { !($0["feeOverride"] is NSNull) && $0["feeOverride"] != nil }.count ?? 0
+            func fee(_ c: [String: Any]) -> [String: Any] {
+                ["feeType": c["feeType"] ?? NSNull(), "feeAmount": c["feeAmount"] ?? NSNull(), "feeRules": c["feeRules"] ?? NSNull()]
+            }
+            response["feeChange"] = ["before": fee(before), "after": fee(after), "appliesFromPeriod": "2027-01", "overrideCount": overrides]
+        }
+        if body["dryRun"] as? Bool == true { return response }
+        managed[index] = after
+        if body["feeOverrides"] as? String == "clear", let id = before["id"] as? String {
+            rosters[id] = rosters[id]?.map { var s = $0; s["feeOverride"] = NSNull(); return s }
+        }
+        return response
+    }
+
+    private static func body(of request: URLRequest) -> [String: Any] {
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = Data()
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let n = stream.read(&chunk, maxLength: chunk.count)
+                if n <= 0 { break }
+                buffer.append(chunk, count: n)
+            }
+            data = buffer
+        }
+        return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
+    private static func json(_ object: Any) -> String {
+        String(decoding: (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8), as: UTF8.self)
+    }
+
+    /// Toán 9A: lớp thường, 3 học sinh (2 em có giá riêng). Lý 8B: đã có buổi điểm danh. Hóa 10: chỉ đọc (hết Pro).
+    private static func seedClasses() -> ([[String: Any]], [String: [[String: Any]]]) {
+        let notices: [String: Any] = ["absence": true, "grade": true, "homework": true, "invoice": true, "dunning": true, "schedule": true]
+        func rule(_ weekday: Int, _ start: String) -> [String: Any] { ["weekday": weekday, "startTime": start, "durationMin": 90] }
+        func cls(_ id: String, _ name: String, _ subject: String, _ grade: Int, _ rules: [[String: Any]]) -> [String: Any] {
+            [
+                "id": id, "name": name, "subject": subject, "grade": grade, "mode": "offline", "location": "Phòng 201",
+                "capacity": 20, "startDate": "2026-09-07", "feeType": "per_session", "feeAmount": 150_000,
+                "feeRules": ["chargeExcused": true, "chargeUnexcused": true], "scheduleRules": rules,
+                "notificationSettings": notices, "reminderMinutes": 60, "weeklyDigest": true, "readOnly": false, "status": "active",
+            ]
+        }
+        func student(_ id: String, _ name: String, _ invite: String, feeOverride: Int?) -> [String: Any] {
+            [
+                "studentId": id, "fullName": name, "studentStatus": "active", "inviteStatus": invite,
+                "guardians": [["id": "g-\(id)", "fullName": "Phụ huynh của \(name)", "inviteStatus": invite]],
+                "feeOverride": feeOverride.map { $0 as Any } ?? NSNull(),
+            ]
+        }
+        var attended = cls("c-attended", "Lý 8B", "Lý", 8, [rule(2, "19:00")])
+        attended["firstAttendedOn"] = "2026-09-08"
+        var readOnly = cls("c-readonly", "Hóa 10", "Hóa", 10, [rule(5, "08:00")])
+        readOnly["readOnly"] = true
+        readOnly["readOnlyReason"] = "plan_limit"
+        let classes = [cls("c-normal", "Toán 9A", "Toán", 9, [rule(1, "17:30"), rule(3, "17:30")]), attended, readOnly]
+        let rosters: [String: [[String: Any]]] = [
+            "c-normal": [
+                student("s1", "Nguyễn Văn An", "activated", feeOverride: 120_000),
+                student("s2", "Trần Thị Bình", "not_invited", feeOverride: 130_000),
+                student("s3", "Lê Minh Châu", "not_invited", feeOverride: nil),
+            ],
+            "c-attended": [student("s4", "Phạm Thu Dung", "activated", feeOverride: nil)],
+            "c-readonly": [student("s5", "Hoàng Gia Huy", "not_invited", feeOverride: nil)],
+        ]
+        return (classes, rosters)
+    }
+
+    // MARK: - Đăng nhập, onboarding
 
     private func login(for mode: UITestLaunch.Mode) -> UITestStub {
         switch mode {
@@ -201,3 +360,4 @@ final class UITestBackend: @unchecked Sendable {
         order.firstIndex(of: step).flatMap { $0 + 1 < order.count ? order[$0 + 1] : nil }
     }
 }
+#endif

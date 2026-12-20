@@ -20,10 +20,12 @@ struct DayHocApp: App {
     /// UI test (`-uiTestMode <mode>`): khởi động thẳng với máy chủ giả trong tiến trình, xóa trạng thái đã lưu
     /// để mỗi bài test độc lập. Không có launch argument thì giữ nguyên hành vi cũ.
     private static func makeModel() -> AppModel? {
+        #if DEBUG
         if let mode = UITestLaunch.mode {
             UITestLaunch.resetPersistedState()
             return AppModel(env: .uiTest(mode: mode))
         }
+        #endif
         guard !isTestHost else { return nil }
         let model = AppModel(env: .live())
         // Phải đăng ký trước khi app chạy xong khởi động.
