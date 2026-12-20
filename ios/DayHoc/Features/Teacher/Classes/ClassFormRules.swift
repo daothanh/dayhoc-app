@@ -1,6 +1,6 @@
 import Foundation
 
-/// Luật thuần của form [T06c] Tạo và sửa lớp (ba khối Thông tin · Lịch · Học phí), cùng ca kiểm thử với
+/// Luật thuần của form [T06c] Tạo lớp (ba khối Thông tin · Lịch · Học phí; sửa lớp tách ba màn theo `ClassSection`), cùng ca kiểm thử với
 /// `ClassFormRulesTest` bên Android. Figma luôn chọn sẵn một kiểu học phí; `amount` trống = lớp chưa có học phí.
 struct ClassFields: Equatable {
     var name = ""
@@ -23,6 +23,24 @@ struct ClassFields: Equatable {
 /// Lỗi theo trường, theo thứ tự trên màn (nút lưu cuộn tới lỗi đầu tiên).
 enum FormError: CaseIterable, Sendable {
     case name, subject, grade, location, capacity, startDate, endDate, rows, amount, courseNeedsSchedule
+}
+
+/// Ba màn sửa lớp tách từ form (Figma J02 Thông tin, J03 Lịch học, J05 Học phí).
+enum ClassSection: Hashable, Sendable { case info, schedule, fee }
+
+extension FormError {
+    var section: ClassSection {
+        switch self {
+        case .rows: .schedule
+        case .amount, .courseNeedsSchedule: .fee
+        default: .info
+        }
+    }
+}
+
+/// Lỗi của một màn sửa (`section` `nil` = form tạo lớp đủ ba khối): màn này không chặn lưu vì lỗi nằm ở màn khác.
+func formErrors(_ f: ClassFields, section: ClassSection?) -> [FormError] {
+    formErrors(f).filter { section == nil || $0.section == section }
 }
 
 func formErrors(_ f: ClassFields) -> [FormError] {

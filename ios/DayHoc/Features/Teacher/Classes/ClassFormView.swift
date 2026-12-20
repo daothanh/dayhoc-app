@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Màn đẩy [T06c] đang mở: `classId` = `nil` là tạo lớp. Mỗi lần mở là một `id` mới (model mới).
+/// Màn đẩy [T06c] đang mở: `classId` = `nil` là tạo lớp, sửa thì `section` là khối được sửa (J02, J03, J05).
+/// Mỗi lần mở là một `id` mới (model mới).
 struct ClassFormRoute: Identifiable, Hashable {
     let id = UUID()
     let classId: String?
+    var section: ClassSection?
 }
 
 /// Giữ `ClassFormModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
@@ -17,6 +19,7 @@ struct ClassFormHost: View {
     init(
         app: AppModel,
         classId: String?,
+        section: ClassSection? = nil,
         onClose: @escaping () -> Void,
         onDone: @escaping (ClassFormDone) -> Void,
         onMessage: @escaping (String) -> Void
@@ -24,7 +27,7 @@ struct ClassFormHost: View {
         self.onClose = onClose
         self.onDone = onDone
         self.onMessage = onMessage
-        _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId))
+        _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId, section: section))
     }
 
     var body: some View {
@@ -79,8 +82,10 @@ private func errorKey(_ e: FormError) -> LocalizedStringKey {
     }
 }
 
-/// [T06c] Tạo và sửa lớp, [T06e] học phí, [T06f] dialog lưu trữ (Figma I05–I13). Một màn cuộn ba khối,
-/// App Bar `Modal` và nút lưu đứng yên. Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07).
+/// [T06c] Tạo lớp, [T06e] học phí (Figma I05–I12): một màn cuộn ba khối, App Bar `Modal` và nút lưu đứng yên.
+/// Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; `ClassFormModel.section`).
+/// Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
+/// shortcut: J03/J05 "Xem thay đổi" và sheet tác động J04/J06 cần API xem trước (dry-run) của backend; tạm lưu thẳng bằng "Lưu thay đổi".
 /// shortcut: chưa có dialog TT29 (US-9.3) và màn T14 khi chạm hạn mức gói (chỉ báo toast); làm khi có hai màn đó.
 struct ClassFormView: View {
     @Bindable var model: ClassFormModel
@@ -88,7 +93,6 @@ struct ClassFormView: View {
     let onDone: (ClassFormDone) -> Void
     let onMessage: (String) -> Void
 
-    @State private var confirmArchive = false
     @State private var confirmDiscard = false
     @Environment(\.dhColors) private var colors
 
@@ -98,12 +102,20 @@ struct ClassFormView: View {
         if model.dirty { confirmDiscard = true } else { onClose() }
     }
 
+    private var title: String {
+        let name = model.fields.name
+        return switch model.section {
+        case .info: String(localized: "classForm.editInfoTitle \(name)")
+        case .schedule: String(localized: "classForm.editScheduleTitle \(name)")
+        case .fee: String(localized: "classForm.editFeeTitle \(name)")
+        case nil: String(localized: "classForm.createTitle")
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             DhAppBar(
-                verbatimTitle: model.editing
-                    ? String(localized: "classForm.editTitle \(model.fields.name)")
-                    : String(localized: "classForm.createTitle"),
+                verbatimTitle: title,
                 onBack: close,
                 backIcon: "ic_close",
                 backLabel: "classForm.close",
@@ -132,24 +144,16 @@ struct ClassFormView: View {
                 model.message = nil
             }
         }
-        .overlay {
-            if confirmArchive {
-                ArchiveDialog(name: model.fields.name, onDismiss: { confirmArchive = false }) {
-                    confirmArchive = false
-                    Task { await model.archive() }
-                }
-            }
-        }
     }
 
     private var form: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                    InfoBlock(model: model)
-                    ScheduleBlock(model: model)
-                    FeeBlock(model: model)
-                    if model.editing { dangerBlock }
+                    let section = model.section
+                    if section == nil || section == .info { InfoBlock(model: model) }
+                    if section == nil || section == .schedule { ScheduleBlock(model: model) }
+                    if section == nil || section == .fee { FeeBlock(model: model) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TeachHubTokens.Dimens.spacingPage)
@@ -173,31 +177,13 @@ struct ClassFormView: View {
 
     /// Khối, Ngày kết thúc nằm cùng hàng với Môn, Ngày bắt đầu: cuộn tới hàng đó.
     private func scrollToFirstError(_ proxy: ScrollViewProxy) {
-        guard let first = formErrors(model.fields).first else { return }
+        guard let first = formErrors(model.fields, section: model.section).first else { return }
         let target: FormError = switch first {
         case .grade: .subject
         case .endDate: .startDate
         default: first
         }
         withAnimation { proxy.scrollTo(target, anchor: .top) }
-    }
-
-    // MARK: Vùng cẩn thận (I12) và dialog lưu trữ (I13)
-
-    private var dangerBlock: some View {
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-            SectionTitle(key: "classForm.sectionDanger")
-            DhCard(onTap: { confirmArchive = true }) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("classForm.archive").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                        Text("classForm.archiveSub").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    }
-                    Spacer(minLength: 0)
-                    DhChevron()
-                }
-            }
-        }
     }
 }
 
@@ -213,7 +199,7 @@ extension View {
     }
 }
 
-/// Dialog xác nhận lưu trữ lớp (Figma I13); dùng ở form sửa lớp và tab Cài đặt.
+/// Dialog xác nhận lưu trữ lớp (Figma I13), mở từ tab Cài đặt.
 struct ArchiveDialog: View {
     let name: String
     let onDismiss: () -> Void
@@ -538,10 +524,13 @@ private struct ScheduleBlock: View {
         let rules = rulesOf(f)
         if let start = f.startDate, !formErrors(f).contains(.rows), let first = firstSession(rules, start: start, today: .now) {
             let c = Calendar.current.dateComponents([.day, .month], from: first.date)
-            let label = "\(weekdays[first.rule.weekday - 1]) \(c.day ?? 0)/\(c.month ?? 0) · \(span(first.rule.startTime, first.rule.durationMin))"
+            let day = "\(weekdays[first.rule.weekday - 1]) \(c.day ?? 0)/\(c.month ?? 0)"
             let list = rules.map { "\(weekdays[$0.weekday - 1]) \($0.startTime)" }.joined(separator: " · ")
             DhInfoBanner(
-                title: "onboarding.firstSession \(label)",
+                // J03: sửa lịch chỉ đổi từ buổi kế tiếp theo lịch mới.
+                title: model.editing
+                    ? "classForm.scheduleApplyFrom \(day)"
+                    : "onboarding.firstSession \("\(day) · \(span(first.rule.startTime, first.rule.durationMin))")",
                 description: model.editing
                     ? String(localized: "classForm.scheduleEditNote")
                     : f.endDate.map { String(localized: "classForm.previewEnd \(list) \(sessionCount(rules, start: start, end: $0)) \(dmyFormat.string(from: $0))") } ?? list

@@ -60,6 +60,7 @@ import vn.dayhoc.app.teacher.classes.StudentProfileViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
+import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.notifications.NotificationsScreen
 import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
@@ -101,9 +102,9 @@ data class StudentImportRoute(val classId: String)
 @Serializable
 data class StudentProfileRoute(val studentId: String)
 
-/** [T06c] Tạo lớp ([classId] `null`) hoặc sửa lớp. */
+/** [T06c] Tạo lớp ([classId] `null`) hoặc sửa một khối [section] của lớp (J02, J03, J05). */
 @Serializable
-data class ClassFormRoute(val classId: String? = null)
+data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null)
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. */
 @Serializable
@@ -274,12 +275,12 @@ fun AppRoot(container: AppContainer) {
             NotificationsScreen(vm, ZoneId.systemDefault(), onBack = { nav.popBackStack() })
         }
         composable<ClassFormRoute> { entry ->
-            val id = entry.toRoute<ClassFormRoute>().classId
-            val vm = viewModel { ClassFormViewModel(container.classesApi, id) }
+            val route = entry.toRoute<ClassFormRoute>()
+            val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
             ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
+                // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
                 container.classNotice.value = done
-                // Lưu trữ từ form mở qua T06: về thẳng danh sách lớp, T06 của lớp đã lưu trữ không còn sửa được.
-                if (done == ClassFormDone.Archived) nav.popBackStack(TeacherRoute, inclusive = false) else nav.popBackStack()
+                nav.popBackStack()
             })
         }
         composable<ClassDetailRoute> { entry ->
@@ -289,7 +290,7 @@ fun AppRoot(container: AppContainer) {
                 vm,
                 notice = container.classNotice,
                 onBack = { nav.popBackStack() },
-                onEdit = { nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+                onEdit = { section -> nav.navigate(ClassFormRoute(id, section)) { launchSingleTop = true } },
                 onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
                 onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
                 onArchived = {

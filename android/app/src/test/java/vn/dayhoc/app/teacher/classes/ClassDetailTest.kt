@@ -65,6 +65,46 @@ class ClassDetailRulesTest {
         assertTrue(toStudentRow(item("4", "X", "activated", emptyList(), paused = true, fee = true), NOW).let { it.paused && it.customFee })
     }
 
+    /** Bản giả của `Resources.getString` với các chuỗi tiếng Việt của strings.xml. */
+    private val str: Str = { id, args ->
+        val vi = mapOf(
+            R.string.classes_info to "%s · Khối %d · %s",
+            R.string.classes_mode_offline to "Tại chỗ",
+            R.string.classes_mode_online to "Online",
+            R.string.class_settings_capacity_max to "tối đa %d HS",
+            R.string.class_detail_fee_none to "Chưa đặt học phí",
+            R.string.class_detail_fee_per_session to "%s/buổi",
+            R.string.class_detail_fee_monthly to "%s/tháng",
+            R.string.class_detail_fee_course to "%s/khóa · %d đợt",
+            R.string.class_detail_rule_all to "tính tiền cả buổi vắng",
+            R.string.class_detail_rule_excused to "tính tiền cả buổi vắng có phép",
+            R.string.class_detail_rule_unexcused to "tính tiền buổi vắng không phép",
+            R.string.class_detail_rule_none to "không tính tiền buổi vắng",
+            R.string.fee_type_per_session to "Theo buổi",
+            R.string.fee_type_monthly to "Theo tháng",
+            R.string.fee_type_course to "Trọn khóa",
+        )
+        vi.getValue(id).format(*args.toTypedArray())
+    }
+
+    @Test
+    fun `dong phu Thong tin lop va Hoc phi o tab Cai dat`() {
+        val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", capacity = 20, startDate = "2026-12-01")
+        assertEquals("Toán · Khối 9 · Tại chỗ · tối đa 20 HS", infoLine(base, withCapacity = true, str))
+        assertEquals("Toán · Khối 9 · Tại chỗ", infoLine(base, withCapacity = false, str))
+        assertEquals("Toán · Khối 9 · Online", infoLine(base.copy(mode = "online", capacity = null), withCapacity = true, str))
+
+        assertEquals("Chưa đặt học phí", feeLine(base, withType = true, str))
+        val per = base.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 200000, feeRules = FeeRulesDto(chargeUnexcused = false))
+        assertEquals("Theo buổi · 200.000 đ/buổi · tính tiền cả buổi vắng có phép", feeLine(per, withType = true, str))
+        assertEquals("200.000 đ/buổi · tính tiền cả buổi vắng có phép", feeLine(per, withType = false, str))
+        assertEquals("Theo tháng · 1.500.000 đ/tháng", feeLine(base.copy(feeType = FeeTypes.MONTHLY, feeAmount = 1500000), withType = true, str))
+        assertEquals(
+            "Trọn khóa · 4.800.000 đ/khóa · 3 đợt",
+            feeLine(base.copy(feeType = FeeTypes.COURSE, feeAmount = 4800000, feeRules = FeeRulesDto(installments = 3)), withType = true, str),
+        )
+    }
+
     @Test
     fun `hoc phi tren the tom tat`() {
         val base = ClassDetailDto("c", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
@@ -162,24 +202,14 @@ class ClassDetailViewModelTest {
     }
 
     @Test
-    fun `quy tac buoi vang gui du bon truong, het Pro thi bao chi xem`() = runTest {
+    fun `het Pro thi bao chi xem va tra cong tac ve`() = runTest {
         val api = api()
-        api.detail = api.detail!!.copy(feeType = FeeTypes.PER_SESSION, feeAmount = 150000, feeRules = FeeRulesDto(deductCancelled = true, installments = 1))
         val vm = ClassDetailViewModel(api, "c1") { NOW }
         advanceUntilIdle()
-        vm.setAbsenceRule(excused = true, on = false)
+        api.fail = { if (it == "notify") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
+        vm.setNotice(ParentNotice.Grade, false)
         advanceUntilIdle()
-        assertEquals(
-            """{"feeRules":{"chargeExcused":false,"chargeUnexcused":true,"deductCancelled":true,"installments":1}}""",
-            api.bodies.last().toString(),
-        )
-
-        api.fail = { if (it == "absence") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
-        vm.setAbsenceRule(excused = false, on = false)
-        advanceUntilIdle()
-        val r = vm.state.value.detail!!.feeRules!!
-        assertFalse(r.chargeExcused)
-        assertTrue(r.chargeUnexcused)
+        assertTrue(vm.state.value.detail!!.notificationSettings.grade)
         assertEquals(R.string.class_settings_read_only, vm.state.value.snack!!.res)
     }
 

@@ -86,8 +86,10 @@ private const val MAX_INSTALLMENTS = 12
 private const val SCROLL_MARGIN_PX = 120
 
 /**
- * [T06c] Tạo và sửa lớp, [T06e] học phí, [T06f] dialog lưu trữ (Figma I05–I13). Một màn cuộn ba khối,
- * App Bar `Modal` và nút lưu đứng yên. Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07).
+ * [T06c] Tạo lớp, [T06e] học phí (Figma I05–I12): một màn cuộn ba khối, App Bar `Modal` và nút lưu đứng yên.
+ * Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; [ClassFormViewModel.section]).
+ * Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
+ * shortcut: J03/J05 "Xem thay đổi" và sheet tác động J04/J06 cần API xem trước (dry-run) của backend; tạm lưu thẳng bằng "Lưu thay đổi".
  * shortcut: chưa có dialog TT29 (US-9.3) và màn T14 khi chạm hạn mức gói (chỉ báo snackbar); làm khi có hai màn đó.
  */
 @Composable
@@ -95,6 +97,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     val s by viewModel.state.collectAsStateWithLifecycle()
     val f = s.fields
     val editing = viewModel.editing
+    val section = viewModel.section
     val snackbar = remember { SnackbarHostState() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -126,7 +129,12 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
         }
     }
 
-    val title = if (editing) stringResource(R.string.class_form_edit_title, f.name) else stringResource(R.string.class_form_create_title)
+    val title = when (section) {
+        ClassSection.Info -> stringResource(R.string.class_edit_info_title, f.name)
+        ClassSection.Schedule -> stringResource(R.string.class_edit_schedule_title, f.name)
+        ClassSection.Fee -> stringResource(R.string.class_edit_fee_title, f.name)
+        null -> stringResource(R.string.class_form_create_title)
+    }
     Scaffold(
         topBar = {
             DhAppBar(
@@ -146,7 +154,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
                         onClick = {
                             if (!viewModel.save()) {
                                 // Khối, Ngày kết thúc nằm cùng hàng với Môn, Ngày bắt đầu: cuộn tới hàng đó.
-                                val first = when (val e = formErrors(viewModel.state.value.fields).firstOrNull()) {
+                                val first = when (val e = formErrors(viewModel.state.value.fields, section).firstOrNull()) {
                                     FormError.Grade -> FormError.Subject
                                     FormError.EndDate -> FormError.StartDate
                                     else -> e
@@ -173,10 +181,9 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(Dimens.spacingPage),
                     verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
                 ) {
-                    InfoBlock(s, viewModel, anchor)
-                    ScheduleBlock(s, viewModel, anchor)
-                    FeeBlock(s, viewModel, anchor)
-                    if (editing) DangerBlock(f.name, viewModel::archive)
+                    if (section == null || section == ClassSection.Info) InfoBlock(s, viewModel, anchor)
+                    if (section == null || section == ClassSection.Schedule) ScheduleBlock(s, viewModel, anchor)
+                    if (section == null || section == ClassSection.Fee) FeeBlock(s, viewModel, anchor)
                 }
             }
         }
@@ -410,10 +417,15 @@ private fun ScheduleBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: M
         val list = rules.joinToString(" · ") { "${days[it.weekday - 1]} ${it.startTime}" }
         val end = f.endDate
         DhInfoBanner(
-            title = stringResource(
-                R.string.onboarding_first_session,
-                "${days[rule.weekday - 1]} ${date.dayOfMonth}/${date.monthValue} · ${span(rule.startTime, rule.durationMin)}",
-            ),
+            // J03: sửa lịch chỉ đổi từ buổi kế tiếp theo lịch mới.
+            title = if (vm.editing) {
+                stringResource(R.string.class_form_schedule_apply_from, "${days[rule.weekday - 1]} ${date.dayOfMonth}/${date.monthValue}")
+            } else {
+                stringResource(
+                    R.string.onboarding_first_session,
+                    "${days[rule.weekday - 1]} ${date.dayOfMonth}/${date.monthValue} · ${span(rule.startTime, rule.durationMin)}",
+                )
+            },
             description = when {
                 vm.editing -> stringResource(R.string.class_form_schedule_edit_note)
                 end != null && start != null -> stringResource(R.string.class_form_preview_end, list, sessionCount(rules, start, end), end.format(DMY))
@@ -539,28 +551,7 @@ internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChan
     }
 }
 
-// ───────────────────────────── Vùng cẩn thận (I12) và dialog lưu trữ (I13) ─────────────────────────────
-
-@Composable
-private fun DangerBlock(name: String, onArchive: () -> Unit) {
-    var confirm by remember { mutableStateOf(false) }
-    Section(stringResource(R.string.class_form_section_danger))
-    DhCard(onClick = { confirm = true }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.class_form_archive), style = TeachHubText.body)
-                Text(stringResource(R.string.class_form_archive_sub), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(20.dp))
-        }
-    }
-    if (confirm) {
-        ArchiveDialog(name, onDismiss = { confirm = false }) {
-            confirm = false
-            onArchive()
-        }
-    }
-}
+// ───────────────────────────── Dialog lưu trữ (I13, mở từ tab Cài đặt) và bỏ thay đổi (J07) ─────────────────────────────
 
 @Composable
 internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {

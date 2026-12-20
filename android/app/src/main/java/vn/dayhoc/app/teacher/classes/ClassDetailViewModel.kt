@@ -175,18 +175,6 @@ class ClassDetailViewModel(
         patch("notice-${n.key}", noticeBody(n, on)) { it.copy(notificationSettings = it.notificationSettings.with(n, !on)) }
     }
 
-    /** Quy tắc buổi vắng của lớp thu theo buổi: [excused] = vắng có phép, ngược lại vắng không phép. */
-    fun setAbsenceRule(excused: Boolean, on: Boolean) {
-        val rules = _state.value.detail?.feeRules ?: return
-        val next = if (excused) rules.copy(chargeExcused = on) else rules.copy(chargeUnexcused = on)
-        if (next == rules) return
-        editDetail { it.copy(feeRules = next) }
-        // Một khóa chung: body gửi đủ bốn trường nên lần sau đã mang luôn giá trị của lần trước.
-        patch("feeRules", feeRulesBody(next)) { d ->
-            d.copy(feeRules = d.feeRules?.let { if (excused) it.copy(chargeExcused = !on) else it.copy(chargeUnexcused = !on) })
-        }
-    }
-
     /** [T06h] Nhắc trước buổi; `null` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần). */
     fun setReminder(minutes: Int?) {
         val d = _state.value.detail ?: return

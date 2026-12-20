@@ -135,13 +135,6 @@ final class ClassDetailModel {
         await patch(\.notificationSettings[n], on, noticeBody(n, on))
     }
 
-    /// Quy tắc buổi vắng của lớp thu theo buổi: `excused` = vắng có phép, ngược lại vắng không phép.
-    func setAbsenceRule(excused: Bool, _ on: Bool) async {
-        guard var next = detail?.feeRules else { return }
-        if excused { next.chargeExcused = on } else { next.chargeUnexcused = on }
-        await patch(\.feeRules, next, feeRulesBody(next))
-    }
-
     /// [T06h] Nhắc trước buổi; `nil` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần).
     func setReminder(_ minutes: Int?) async {
         await patch(\.reminderMinutes, minutes, reminderBody(minutes))

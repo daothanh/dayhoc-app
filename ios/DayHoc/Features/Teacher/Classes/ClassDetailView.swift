@@ -46,7 +46,7 @@ struct ClassDetailHost: View {
         ClassDetailView(
             model: model,
             onBack: onBack,
-            onEdit: { editing = ClassFormRoute(classId: classId) },
+            onEdit: { editing = ClassFormRoute(classId: classId, section: $0) },
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onComingSoon: onComingSoon,
@@ -57,6 +57,7 @@ struct ClassDetailHost: View {
             ClassFormHost(
                 app: app,
                 classId: route.classId,
+                section: route.section,
                 onClose: { editing = nil },
                 onDone: { done in
                     editing = nil
@@ -101,14 +102,15 @@ struct ActivityView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
+/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
 /// Mời / gửi lại mở sheet [T06b] (InviteShareSheet). Tab Cài đặt: `ClassSettingsTab`.
 /// shortcut: tab Bài tập và chạm dòng học sinh ([T07]) báo "đang hoàn thiện". Làm khi có các màn đó.
 struct ClassDetailView: View {
     @Bindable var model: ClassDetailModel
     let onBack: () -> Void
-    let onEdit: () -> Void
+    /// Mở màn sửa một khối của lớp (J02, J03, J05).
+    let onEdit: (ClassSection) -> Void
     /// `true` = mở bộ chọn liên hệ ngay khi vào.
     let onAddStudent: (Bool) -> Void
     let onImportExcel: () -> Void
@@ -133,23 +135,10 @@ struct ClassDetailView: View {
         VStack(spacing: 0) {
             DhAppBar(
                 verbatimTitle: d?.name ?? "",
-                subtitle: d.map(classInfo),
+                subtitle: d.map { infoLine($0, withCapacity: false) },
                 onBack: onBack,
                 leading: { EmptyView() },
-                trailing: {
-                    if d != nil {
-                        Button(action: onEdit) {
-                            Text("classDetail.edit")
-                                .dhText(TeachHubTokens.Typo.buttonSmall)
-                                .foregroundStyle(colors.secondary)
-                                .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("classDetail.edit")
-                    }
-                }
+                trailing: { EmptyView() }
             )
             .accessibilityAddTraits(.isHeader)
             if model.failed {
@@ -214,15 +203,10 @@ struct ClassDetailView: View {
         }
     }
 
-    private func classInfo(_ d: ClassEditDTO) -> String {
-        let mode = d.mode == "online" ? String(localized: "classes.mode.online") : String(localized: "classes.mode.offline")
-        return String(localized: "classes.info \(d.subject) \(d.grade) \(mode)")
-    }
-
     private func content(_ d: ClassEditDTO) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                SummaryCard(detail: d, enrolled: model.rows.count)
+                SummaryCard(detail: d, enrolled: model.rows.count) { tab = 2 }
                     .padding(TeachHubTokens.Dimens.spacingPage)
                 Section {
                     if tab == 0 {
@@ -256,45 +240,30 @@ struct ClassDetailView: View {
     }
 }
 
+/// Thẻ tóm tắt D07: lịch, sĩ số, học phí; chạm mở tab Cài đặt (nơi sửa lịch, học phí).
 private struct SummaryCard: View {
     let detail: ClassEditDTO
     let enrolled: Int
+    let onTap: () -> Void
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         let cap = detail.capacity
         let size = cap.map { String(localized: "classes.size.of \(enrolled) \($0)") } ?? String(localized: "classes.size \(enrolled)")
-        DhCard {
+        DhCard(onTap: onTap) {
             HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
                 Text(scheduleLine(detail.scheduleRules) ?? String(localized: "classDetail.noSchedule"))
                     .dhText(TeachHubTokens.Typo.bodyBold)
                     .foregroundStyle(colors.onSurface)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DhChip(text: size, style: cap.map { enrolled >= $0 } == true ? .warning : .outline)
+                DhChevron()
             }
-            Text(feeLine).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            Text(feeLine(detail, withType: false)).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
         }
-    }
-
-    private var feeLine: String {
-        guard let f = feeSummary(detail) else { return String(localized: "classDetail.feeNone") }
-        let amount = formatVnd(f.amount)
-        switch f.type {
-        case FeeTypes.monthly: return String(localized: "classDetail.feeMonthly \(amount)")
-        case FeeTypes.course: return String(localized: "classDetail.feeCourse \(amount) \(f.installments)")
-        default:
-            let rule: String = if f.excused && f.unexcused {
-                String(localized: "classDetail.ruleAll")
-            } else if f.excused {
-                String(localized: "classDetail.ruleExcused")
-            } else if f.unexcused {
-                String(localized: "classDetail.ruleUnexcused")
-            } else {
-                String(localized: "classDetail.ruleNone")
-            }
-            return String(localized: "classDetail.feePerSession \(amount)") + " · " + rule
-        }
+        .accessibilityHint(Text("classDetail.openSettings"))
+        .accessibilityIdentifier("classDetail.summary")
     }
 }
 

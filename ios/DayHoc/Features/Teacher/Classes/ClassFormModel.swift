@@ -1,11 +1,12 @@
 import Foundation
 import Observation
 
-/// Kết quả đóng màn: danh sách lớp báo một lần.
+/// Kết quả đóng màn: danh sách lớp báo một lần. `archived` đến từ tab Cài đặt của chi tiết lớp.
 enum ClassFormDone: Equatable, Sendable { case created, saved, archived }
 
 /// [T06c] Tạo và sửa lớp. Tạo: `POST /classes` (id do app sinh) → `PUT schedule-rules` → `PATCH` học phí.
-/// Sửa: chỉ gửi phần đã đổi, theo thứ tự thông tin → lịch → học phí (Trọn khóa cần ngày kết thúc và lịch đã lưu).
+/// Sửa: mỗi màn `ClassSection` chỉ sửa được khối của nó nên chỉ khối đó có thể khác bản đã lưu và được gửi
+/// (thông tin: `PATCH` `infoPatch`, lịch: `PUT schedule-rules`, học phí: `PATCH` `feePatch`); lỗi ở khối khác không chặn lưu.
 /// Bước nào thành công thì ghi nhận; lỗi giữa chừng, bấm lưu lần nữa chạy tiếp từ bước lỗi, không tạo trùng.
 /// Cùng ca kiểm thử với `ClassFormViewModelTest` bên Android.
 @Observable @MainActor
@@ -25,8 +26,10 @@ final class ClassFormModel {
 
     /// `nil` = tạo lớp mới.
     let classId: String?
+    /// Màn sửa đang mở; `nil` = form đủ ba khối (tạo lớp).
+    let section: ClassSection?
     var editing: Bool { classId != nil }
-    var errors: [FormError] { showErrors ? formErrors(fields) : [] }
+    var errors: [FormError] { showErrors ? formErrors(fields, section: section) : [] }
 
     private let source: any ClassesDataSource
     private let today: () -> Date
@@ -42,9 +45,10 @@ final class ClassFormModel {
 
     var dirty: Bool { initial.map { $0 != fields } ?? false }
 
-    init(source: any ClassesDataSource, classId: String?, today: @escaping () -> Date = { .now }) {
+    init(source: any ClassesDataSource, classId: String?, section: ClassSection? = nil, today: @escaping () -> Date = { .now }) {
         self.source = source
         self.classId = classId
+        self.section = section
         self.today = today
         id = classId
         loading = classId != nil
@@ -112,7 +116,7 @@ final class ClassFormModel {
         if saving || loading { return true }
         showErrors = true
         let f = fields
-        if !formErrors(f).isEmpty { return false }
+        if !formErrors(f, section: section).isEmpty { return false }
         saving = true
         do {
             let base: ClassFields
@@ -178,20 +182,6 @@ final class ClassFormModel {
         s.amount = ""
         saved = s
         return s
-    }
-
-    func archive() async {
-        guard let cid = classId, !saving else { return }
-        saving = true
-        do {
-            let source = source
-            try await keys.run("archive", cid) { try await source.archive(cid, key: $0) }
-            saving = false
-            done = .archived
-        } catch {
-            saving = false
-            message = Self.errorText(error)
-        }
     }
 
     private static func errorText(_ error: any Error) -> String {

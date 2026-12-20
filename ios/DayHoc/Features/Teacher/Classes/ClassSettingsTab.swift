@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Nhắc lịch, Thông
-/// báo cho phụ huynh, Bản tin tuần, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
+/// [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Nhắc lịch, Thông báo cho phụ huynh, Bản tin tuần, Vùng cẩn thận.
+/// Ba dòng Thông tin lớp / Lịch học / Học phí mở màn sửa riêng (J02, J03, J05); quy tắc buổi vắng nằm ở màn Học phí.
 /// shortcut: bản chỉ đọc khi hết Pro (I22) chưa có banner vì API lớp chưa trả cờ chỉ đọc; server từ chối thì báo toast.
 struct ClassSettingsTab: View {
     let detail: ClassEditDTO
     let model: ClassDetailModel
-    let onEdit: () -> Void
+    let onEdit: (ClassSection) -> Void
     let onPreview: (ParentNotice) -> Void
     let onReminder: () -> Void
     let onArchive: () -> Void
@@ -17,21 +17,13 @@ struct ClassSettingsTab: View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             SectionTitle(key: "classForm.sectionInfo")
             VStack(spacing: 0) {
-                DhListRow(title: "classForm.sectionInfo", subtitle: detail.name, onTap: onEdit) { DhChevron() }
-                DhListRow(title: "classSettings.schedule", subtitle: scheduleLine(detail.scheduleRules), onTap: onEdit) { DhChevron() }
-                DhListRow(title: "classForm.sectionFee", onTap: onEdit) { DhChevron() }
-            }
-
-            if detail.feeType == FeeTypes.perSession, let rules = detail.feeRules {
-                SectionTitle(key: "classForm.absenceRules")
-                VStack(spacing: 0) {
-                    switchRow("classForm.chargeExcused", "classForm.chargeExcusedSub", rules.chargeExcused) { on in
-                        Task { await model.setAbsenceRule(excused: true, on) }
-                    }
-                    switchRow("classForm.chargeUnexcused", "classForm.chargeUnexcusedSub", rules.chargeUnexcused) { on in
-                        Task { await model.setAbsenceRule(excused: false, on) }
-                    }
-                }
+                DhListRow(title: "classForm.sectionInfo", subtitle: infoLine(detail, withCapacity: true), onTap: { onEdit(.info) }) { DhChevron() }
+                DhListRow(
+                    title: "classSettings.schedule",
+                    subtitle: scheduleLine(detail.scheduleRules) ?? String(localized: "classDetail.noSchedule"),
+                    onTap: { onEdit(.schedule) }
+                ) { DhChevron() }
+                DhListRow(title: "classForm.sectionFee", subtitle: feeLine(detail, withType: true), onTap: { onEdit(.fee) }) { DhChevron() }
             }
 
             SectionTitle(key: "classSettings.reminderSection")

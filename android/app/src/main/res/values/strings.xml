@@ -340,7 +340,9 @@
     <string name="classes_empty_action">Tạo lớp</string>
     <!-- T06c Tạo và sửa lớp, T06e học phí, T06f lưu trữ -->
     <string name="class_form_create_title">Tạo lớp mới</string>
-    <string name="class_form_edit_title">Sửa lớp · %1$s</string>
+    <string name="class_edit_info_title">Sửa thông tin · %1$s</string>
+    <string name="class_edit_schedule_title">Sửa lịch học · %1$s</string>
+    <string name="class_edit_fee_title">Sửa học phí · %1$s</string>
     <string name="class_form_create">Tạo lớp</string>
     <string name="class_form_save">Lưu thay đổi</string>
     <string name="class_form_section_info">Thông tin lớp</string>
@@ -355,6 +357,7 @@
     <string name="class_form_end">Ngày kết thúc</string>
     <string name="class_form_end_caption">Để trống ngày kết thúc: hệ thống tạo buổi cho 8 tuần tới và tự nối dài.</string>
     <string name="class_form_clash">Trùng giờ với %1$s</string>
+    <string name="class_form_schedule_apply_from">Áp dụng từ buổi kế tiếp · %1$s</string>
     <string name="class_form_schedule_edit_note">Chỉ các buổi sắp tới chưa điểm danh thay đổi.</string>
     <string name="class_form_fee_edit_title">Đổi học phí áp dụng từ kỳ chưa chốt</string>
     <string name="class_form_fee_edit_body">Hóa đơn đã phát hành giữ nguyên mức cũ.</string>
@@ -408,7 +411,7 @@
     <string name="class_form_installments_each">Mỗi đợt %1$s</string>
     <string name="class_form_archive_sub">Ẩn khỏi lịch, lịch sử vẫn còn trong báo cáo</string>
     <!-- T06 Chi tiết lớp -->
-    <string name="class_detail_edit">Sửa</string>
+    <string name="class_detail_open_settings">mở cài đặt lớp</string>
     <string name="class_detail_tab_students">Học sinh</string>
     <string name="class_detail_tab_homework">Bài tập</string>
     <string name="class_detail_tab_settings">Cài đặt</string>
@@ -431,6 +434,7 @@
     <string name="class_detail_ph_expired">Link mời hết hạn</string>
     <string name="class_detail_custom_fee">Giá riêng</string>
     <string name="class_settings_schedule">Lịch học</string>
+    <string name="class_settings_capacity_max">tối đa %1$d HS</string>
     <string name="class_settings_notify">Thông báo cho phụ huynh</string>
     <string name="class_settings_notify_caption">Không gửi trong giờ yên lặng 21:30 đến 7:00. Báo vắng và đổi lịch trong 24 giờ tới vẫn gửi ngay.</string>
     <string name="class_settings_preview">Xem trước</string>
