@@ -35,22 +35,18 @@ struct RosterRow: Identifiable, Equatable, Sendable {
 /// Lời mời sống 7 ngày (server): ngày tạo = hạn − 7 ngày, roster không trả ngày tạo.
 private let inviteDays = 7
 
-private func parseInviteExpiry(_ text: String) -> Date? {
-    let plain = ISO8601DateFormatter()
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return plain.date(from: text) ?? fractional.date(from: text)
+/// Số ngày từ lúc tạo lời mời (= hạn − 7 ngày), kẹp trong 0…7.
+func daysSinceInvite(expiry: Date, now: Date) -> Int {
+    let created = expiry.addingTimeInterval(-Double(inviteDays) * 86_400)
+    return min(max(Int(now.timeIntervalSince(created) / 86_400), 0), inviteDays)
 }
 
 func toStudentRow(_ d: RosterItemDTO, now: Date) -> RosterRow {
     let state = inviteState(d.inviteStatus)
     let expiry = d.guardians.filter { $0.inviteStatus == "invited" }
-        .compactMap { g in g.latestInvite.flatMap { parseInviteExpiry($0.expiresAt) } }
+        .compactMap { g in g.latestInvite.flatMap { parseInstant($0.expiresAt) } }
         .max()
-    let daysAgo = expiry.map { exp in
-        let created = exp.addingTimeInterval(-Double(inviteDays) * 86_400)
-        return min(max(Int(now.timeIntervalSince(created) / 86_400), 0), inviteDays)
-    }
+    let daysAgo = expiry.map { daysSinceInvite(expiry: $0, now: now) }
     // Nút chỉ hiện khi chưa ai kích hoạt và không còn lời mời hiệu lực: ưu tiên gửi lại link hết hạn, rồi mời người chưa mời.
     let action: InviteAction? = switch state {
     case .expired, .notInvited:
