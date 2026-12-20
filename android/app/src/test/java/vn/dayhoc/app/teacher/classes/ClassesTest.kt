@@ -74,6 +74,20 @@ class ClassesViewModelTest {
     }
 
     @Test
+    fun `khong lop dang mo nao chi doc thi bao de gui lai diem danh chi doc`() = runTest {
+        val api = FakeApi()
+        var resumed = 0
+        val vm = ClassesViewModel(api) { resumed++ }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(1, resumed)
+        api.page = { s -> if (s == "active") ClassPageDto(listOf(cls("a1").copy(readOnly = true)), 1) else ClassPageDto(emptyList(), 0) }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(1, resumed)
+    }
+
+    @Test
     fun `lan dau loi thi failed, lam moi loi giu du lieu va bao mot lan`() = runTest {
         val api = FakeApi().apply { failAll = true }
         val vm = ClassesViewModel(api)

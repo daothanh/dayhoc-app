@@ -348,6 +348,7 @@ private fun scheduleErrorText(e: ApiError): Int = when {
     e is ApiError.Http && e.code == "SESSION_HAS_ATTENDANCE" -> R.string.schedule_error_has_attendance
     e is ApiError.Http && e.code == "SESSION_CANCELLED" -> R.string.schedule_error_cancelled
     e is ApiError.Http && e.code == "CONFLICT_STALE" -> R.string.schedule_error_stale
+    e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
     e is ApiError.Http && e.code == "VALIDATION_FAILED" -> R.string.schedule_error_past
     else -> R.string.schedule_error_generic
 }

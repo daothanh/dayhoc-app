@@ -30,7 +30,8 @@ sealed interface AttendanceNotice {
     data class Dropped(val code: String) : AttendanceNotice
 }
 
-enum class ReadOnly { Expired, Cancelled }
+/** [PlanLimit]: lớp chỉ đọc vì vượt gói (`canEdit = false` khi còn hạn sửa, hoặc lô bị từ chối `READONLY_PLAN_LIMIT`). */
+enum class ReadOnly { Expired, Cancelled, PlanLimit }
 
 /** Lỗi lưu: [code] có thì hiện thông báo riêng; [retry] = có nút "Thử lại" (lô giữ nguyên khóa). */
 data class SaveError(val code: String?, val retry: Boolean)
@@ -132,7 +133,9 @@ class AttendanceViewModel(
                 return@launch
             }
             // Bản chụp có thể đã cũ: tính lại hạn sửa theo giờ hiện tại.
-            val expired = fromCache && dto.editableUntil?.let(::toInstantOrNull)?.let { clock.instant() > it } == true
+            val until = dto.editableUntil?.let(::toInstantOrNull)
+            val expired = fromCache && until != null && clock.instant() > until
+            val failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode
             _state.update {
                 it.copy(
                     loading = false,
@@ -143,14 +146,18 @@ class AttendanceViewModel(
                         (fromCache && dto.items.any { i -> i.status != null }),
                     readOnly = when {
                         dto.sessionStatus == "cancelled" -> ReadOnly.Cancelled
+                        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
+                        !dto.canEdit && until != null && clock.instant() <= until -> ReadOnly.PlanLimit
                         !dto.canEdit || expired -> ReadOnly.Expired
                         else -> null
                     },
                     lastEditedAt = lastEdit(dto.items)?.at,
                     lastEditedBy = lastEdit(dto.items)?.by,
-                    failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode,
+                    failedCode = failedCode,
                 )
             }
+            // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
+            if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && _state.value.readOnly == null) resend()
         }
     }
 
@@ -182,9 +189,10 @@ class AttendanceViewModel(
                 val owner = ownerProvider() ?: return@launch fail(SaveError(OWNER_MISSING, retry = true))
                 val existing = enqueued
                 if (s.failedCode != null && existing != null) {
-                    engine.exclusive { outbox.retryFailed(sessionId) }
+                    // Lô chỉ đọc được đổi khóa khi gửi lại: theo dõi lô mới.
+                    val batch = engine.retryFailed(sessionId).lastOrNull { it.owner == owner } ?: existing
                     _state.update { it.copy(failedCode = null) }
-                    return@launch submit(existing, fresh = false)
+                    return@launch submit(batch, fresh = false)
                 }
                 val batch = existing ?: run {
                     discardSuperseded(owner)
@@ -216,10 +224,7 @@ class AttendanceViewModel(
             try {
                 val owner = ownerProvider() ?: return@launch fail(SaveError(OWNER_MISSING, retry = true))
                 // Đổi trạng thái và đọc lại trong cùng một lần giữ khóa: không flush nào chen vào giữa.
-                val batch = engine.exclusive {
-                    outbox.retryFailed(sessionId)
-                    outbox.all().lastOrNull { it.owner == owner && it.sessionId == sessionId && it.state == OutboxState.Pending }
-                }
+                val batch = engine.retryFailed(sessionId).lastOrNull { it.owner == owner }
                 _state.update { it.copy(failedCode = null) }
                 if (batch == null) {
                     _state.update { it.copy(saving = false) }
@@ -260,7 +265,7 @@ class AttendanceViewModel(
                 }
             }
             is BatchOutcome.Kept -> if (o.network) finishLocal() else fail(SaveError(null, retry = true))
-            is BatchOutcome.Failed -> _state.update { it.copy(saving = false, failedCode = o.code, error = SaveError(o.code, retry = false)) }
+            is BatchOutcome.Failed -> failed(o.code)
             is BatchOutcome.Deleted -> {
                 enqueued = null
                 _state.update { s ->
@@ -285,13 +290,25 @@ class AttendanceViewModel(
                     _state.update { it.copy(saving = false, done = true) }
                 }
                 else -> if (now.state == OutboxState.Failed) {
-                    _state.update { it.copy(saving = false, failedCode = now.errorCode, error = SaveError(now.errorCode, retry = false)) }
+                    failed(now.errorCode)
                 } else {
                     finishLocal()
                 }
             }
         }
     }
+
+    /** Lô bị từ chối, nằm lại outbox `failed`. Lớp chỉ đọc: khóa sửa (lô vẫn giữ, rời màn không hỏi bỏ). */
+    private fun failed(code: String?) = _state.update {
+        val plan = code == ApiError.READONLY_PLAN_LIMIT
+        it.copy(
+            saving = false, failedCode = code, error = SaveError(code, retry = false),
+            readOnly = if (plan) ReadOnly.PlanLimit else it.readOnly, expandedId = if (plan) null else it.expandedId,
+        )
+    }
+
+    /** "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp. */
+    fun upgrade() = _state.update { it.copy(error = SaveError(COMING_SOON, retry = false)) }
 
     private fun finishLocal() {
         onEnqueued()
@@ -347,5 +364,6 @@ class AttendanceViewModel(
     companion object {
         const val OWNER_MISSING = "OWNER_MISSING"
         const val DISCARD_FAILED = "DISCARD_FAILED"
+        const val COMING_SOON = "COMING_SOON"
     }
 }

@@ -123,6 +123,16 @@ struct StudentImportModelTests {
         #expect(m.done == nil)
     }
 
+    @Test func readOnlyClassCommitShowsReadOnlyMessage() async {
+        let api = FakeClassesAPI()
+        let m = StudentImportModel(source: api, classId: "c1")
+        await m.load(csv, fileName: "ds.csv")
+        api.fail = { $0 == "import:commit" ? APIError(kind: .http, status: 402, code: "READONLY_PLAN_LIMIT") : nil }
+        await m.commit()
+        #expect(m.message == String(localized: "classSettings.readOnly"))
+        #expect(m.done == nil)
+    }
+
     @Test func staleCommitReChecksPreview() async {
         let api = FakeClassesAPI()
         let m = StudentImportModel(source: api, classId: "c1")

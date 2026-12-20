@@ -249,6 +249,7 @@ final class ClassFormModel {
         guard let e = error as? APIError else { return String(localized: "onboarding.errorGeneric") }
         if e.code == "PLAN_LIMIT_EXCEEDED" { return String(localized: "classForm.errorLimit") }
         if e.code == "CLASS_HAS_ATTENDANCE" { return String(localized: "classForm.startLocked") }
+        if e.code == "READONLY_PLAN_LIMIT" { return String(localized: "classSettings.readOnly") }
         if e.status == 422 { return e.firstFieldError ?? String(localized: "onboarding.errorValidation") }
         if e.status == 409 { return String(localized: "classForm.errorArchived") }
         if e.kind == .offline || e.kind == .timeout { return String(localized: "error.offline") }

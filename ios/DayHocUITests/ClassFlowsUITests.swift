@@ -61,6 +61,8 @@ final class ClassFlowsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["4 buổi"].exists, "Số buổi bỏ phải là 4")
         XCTAssertTrue(app.staticTexts["3 buổi"].exists, "Số buổi giữ nguyên phải là 3")
         XCTAssertFalse(app.staticTexts["Đổi giờ"].exists, "Dòng bằng 0 phải ẩn")
+        XCTAssertTrue(app.staticTexts["Thông báo Đổi lịch tới 3 phụ huynh"].exists, "Có phụ huynh nhận thì hiện dòng Báo phụ huynh")
+        XCTAssertTrue(app.staticTexts["Gửi ngay"].exists)
         // Lúc này máy chủ chưa đổi lịch: lệnh vừa gửi là chạy thử.
         confirm.tap()
 

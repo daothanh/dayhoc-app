@@ -218,6 +218,65 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `lop chi doc - lo giu failed READONLY_PLAN_LIMIT, khoa sua, khong dong man, Gui lai sau nang cap thi duoc ap`() = runTest {
+        var upgraded = false
+        api.syncHandler = readOnlyUntilUpgrade { upgraded }
+        val vm = vm()
+        vm.select("s1", AttStatus.Unexcused)
+        vm.save()
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, s.failedCode)
+        assertEquals(ReadOnly.PlanLimit, s.readOnly)
+        assertEquals(SaveError(ApiError.READONLY_PLAN_LIMIT, retry = false), s.error)
+        assertFalse(s.done)
+        assertTrue(notices.isEmpty())
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, outbox.all().single().errorCode)
+
+        upgraded = true
+        vm.resend()
+        advanceUntilIdle()
+        assertEquals(2, api.syncCalls.size)
+        assertTrue(api.syncCalls[0].first != api.syncCalls[1].first)
+        assertEquals(api.syncCalls[0].second.mutations, api.syncCalls[1].second.mutations)
+        assertTrue(vm.state.value.done)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `canEdit false khi con han sua la lop chi doc, qua han la het han`() = runTest {
+        val plan = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
+        assertEquals(ReadOnly.PlanLimit, plan.state.value.readOnly)
+        assertFalse(plan.state.value.canSave)
+        val expired = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-08T23:59:59+07:00"))
+        assertEquals(ReadOnly.Expired, expired.state.value.readOnly)
+        val unknown = vm(attendanceDto(students, canEdit = false))
+        assertEquals(ReadOnly.Expired, unknown.state.value.readOnly)
+    }
+
+    @Test
+    fun `mo lai buoi co lo chi doc ma server da cho sua thi tu gui lai`() = runTest {
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT))
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        val vm = vm()
+        assertEquals(1, api.syncCalls.size)
+        assertTrue(api.syncCalls.single().first != "kr")
+        assertTrue(vm.state.value.done)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `mo lai buoi co lo chi doc khi lop van chi doc thi khong tu gui, nang cap bao dang hoan thien`() = runTest {
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT))
+        val vm = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
+        assertTrue(api.syncCalls.isEmpty())
+        assertEquals(ReadOnly.PlanLimit, vm.state.value.readOnly)
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, vm.state.value.failedCode)
+        vm.upgrade()
+        assertEquals(SaveError(AttendanceViewModel.COMING_SOON, retry = false), vm.state.value.error)
+    }
+
+    @Test
     fun `mo lai buoi co lo failed - hien gia tri lo, original giu cua server, nut Gui lai`() = runTest {
         outbox.enqueue(batch("kf", "sess-1", state = OutboxState.Failed, errorCode = "FORBIDDEN"))
         val vm = vm()

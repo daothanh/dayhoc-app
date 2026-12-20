@@ -185,6 +185,58 @@ struct AttendanceModelTests {
         #expect(await outbox.snapshot().isEmpty)
     }
 
+    @Test func readOnlyKeepsFailedBatchLocksEditingStaysAndResendsAfterUpgrade() async {
+        let upgraded = Flag()
+        service.setSync(readOnlyUntilUpgrade { upgraded.on })
+        let m = await model()
+        m.select("s1", .unexcused)
+        await m.save()
+        #expect(m.failedCode == readOnlyPlanLimit)
+        #expect(m.readOnly == .planLimit)
+        #expect(m.error == SaveError(code: readOnlyPlanLimit, retry: false))
+        #expect(!m.done)
+        #expect(box.notices.isEmpty)
+        #expect(await outbox.snapshot().single?.errorCode == readOnlyPlanLimit)
+
+        upgraded.on = true
+        await m.resend()
+        #expect(service.syncCalls.count == 2)
+        #expect(service.syncCalls[0].key != service.syncCalls[1].key)
+        #expect(service.syncCalls[0].body.mutations == service.syncCalls[1].body.mutations)
+        #expect(m.done)
+        #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func canEditFalseWithinWindowIsPlanLimitOtherwiseExpired() async {
+        let plan = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        #expect(plan.readOnly == .planLimit)
+        #expect(!plan.canSave)
+        let expired = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-08T23:59:59+07:00"))
+        #expect(expired.readOnly == .expired)
+        let unknown = await model(attendanceDto(students, canEdit: false))
+        #expect(unknown.readOnly == .expired)
+    }
+
+    @Test func reopenWithReadOnlyBatchAutoResendsWhenServerAllowsEdit() async {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        service.setSync { _, req in FakeService.ok(req) }
+        let m = await model()
+        #expect(service.syncCalls.count == 1)
+        #expect(service.syncCalls.first?.key != "kr")
+        #expect(m.done)
+        #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func reopenWithReadOnlyBatchWhileStillReadOnlyDoesNotSendAndUpgradeSaysComingSoon() async {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        #expect(service.syncCalls.isEmpty)
+        #expect(m.readOnly == .planLimit)
+        #expect(m.failedCode == readOnlyPlanLimit)
+        m.upgrade()
+        #expect(m.error == SaveError(code: AttendanceLocalError.comingSoon, retry: false))
+    }
+
     @Test func staleResultAppliesServerValueStaysAndNotifies() async {
         let m = await model()
         m.select("s2", .unexcused)

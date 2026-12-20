@@ -177,6 +177,11 @@ class AppContainer(context: Context) {
         }
     }
 
+    /** Không còn lớp chỉ đọc (đã nâng cấp): gửi lại lô điểm danh bị từ chối `READONLY_PLAN_LIMIT`. */
+    fun resumeReadOnlyAttendance() {
+        appScope.launch { if (syncEngine.resumeReadOnly().result == FlushResult.Retry) AttendanceSyncWorker.schedule(appContext) }
+    }
+
     /** Vừa lưu một lô vào outbox: gửi ngay, và hẹn chạy nền khi có mạng. */
     fun onOutboxEnqueued() {
         AttendanceSyncWorker.schedule(appContext)

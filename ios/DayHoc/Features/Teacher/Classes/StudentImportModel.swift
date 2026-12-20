@@ -114,6 +114,7 @@ final class StudentImportModel {
         let e = error as? APIError
         if e?.kind == .offline || e?.kind == .timeout { return String(localized: "error.offline") }
         if e?.code == "PLAN_LIMIT_EXCEEDED" { return String(localized: "students.errorLimit") }
+        if e?.code == "READONLY_PLAN_LIMIT" { return String(localized: "classSettings.readOnly") }
         if e?.code == "CONFLICT_STALE" { return String(localized: "import.errorArchived") }
         if e?.status == 422 { return String(localized: "import.errorChanged") }
         return String(localized: "onboarding.errorGeneric")

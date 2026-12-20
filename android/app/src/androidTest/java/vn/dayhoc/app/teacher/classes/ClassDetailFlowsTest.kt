@@ -88,7 +88,7 @@ class ClassDetailFlowsTest {
 
         compose.onNodeWithText("Lưu trữ lớp").performScrollTo().performClick()
         compose.waitForText("Lưu trữ lớp Toán 9A?")
-        compose.onNodeWithText("Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên.")
+        compose.onNodeWithText("Học sinh rời lớp từ hôm nay, lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên.")
             .assertIsDisplayed()
         compose.onAllNodes(hasText("khôi phục", substring = true, ignoreCase = true)).assertCountEquals(0)
         compose.onNodeWithText("Để sau").assertIsDisplayed()

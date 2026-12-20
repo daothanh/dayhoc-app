@@ -194,17 +194,21 @@
       }
     },
     {
-      "name": "gói chỉ đọc từng phần tử cũng không làm hỏng lô",
+      "name": "gói chỉ đọc (READONLY_PLAN_LIMIT) giữ cả lô để gửi lại khi nâng cấp",
       "results": [
+        {
+          "result": "applied"
+        },
         {
           "result": "rejected",
           "errorCode": "READONLY_PLAN_LIMIT"
         }
       ],
       "expected": {
-        "verdict": "done",
+        "verdict": "rejected",
+        "code": "READONLY_PLAN_LIMIT",
         "rejectedStudentIds": [
-          "s0"
+          "s1"
         ]
       }
     }

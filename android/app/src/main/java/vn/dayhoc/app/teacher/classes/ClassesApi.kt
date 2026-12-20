@@ -85,6 +85,8 @@ data class ClassDto(
     val capacity: Int? = null,
     val enrolledCount: Int = 0,
     val scheduleRules: List<ClassRuleDto> = emptyList(),
+    /** Lớp chỉ đọc vì vượt gói (như [ClassDetailDto.readOnly]). */
+    val readOnly: Boolean = false,
 )
 
 /** `weekday` theo ISO 8601: 1 = Thứ Hai … 7 = Chủ Nhật; `startTime` là `HH:mm`. */

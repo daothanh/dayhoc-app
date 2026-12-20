@@ -93,7 +93,7 @@ class ClassEditFlowsTest {
     @Test
     fun sua_lich_xem_thay_doi_mo_sheet_tac_dong_roi_luu_lich_moi_gui_chay_thu_va_ban_that() {
         val api = fakeApi()
-        api.impact = ScheduleImpactDto(sessionsChanged = 3, sessionsKept = 2, firstAffectedOn = "2026-12-21")
+        api.impact = ScheduleImpactDto(sessionsChanged = 3, sessionsKept = 2, firstAffectedOn = "2026-12-21", parentsToNotify = 18)
         launch(api)
         openEdit("Lịch học", "Sửa lịch học · Toán 9A", "Xem thay đổi")
 
@@ -107,6 +107,8 @@ class ClassEditFlowsTest {
         compose.onNodeWithText("Giữ nguyên").assertIsDisplayed()
         compose.onNodeWithText("2 buổi").assertIsDisplayed()
         compose.onAllNodesWithText("Bỏ buổi").assertCountEquals(0)
+        compose.onNodeWithText("Thông báo Đổi lịch tới 18 phụ huynh").assertIsDisplayed()
+        compose.onNodeWithText("Gửi ngay").assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("rules:dry"), api.calls.filter { it.startsWith("rules") }) }
 
         compose.onNodeWithText("Lưu lịch mới").performClick()

@@ -22,7 +22,7 @@ struct ClassFields: Equatable {
 
 /// Lỗi theo trường, theo thứ tự trên màn (nút lưu cuộn tới lỗi đầu tiên).
 enum FormError: CaseIterable, Sendable {
-    case name, subject, grade, location, capacity, startDate, endDate, rows, amount, courseNeedsSchedule
+    case name, subject, grade, capacity, startDate, endDate, rows, amount, courseNeedsSchedule
 }
 
 /// Ba màn sửa lớp tách từ form (Figma J02 Thông tin, J03 Lịch học, J05 Học phí).
@@ -48,7 +48,6 @@ func formErrors(_ f: ClassFields) -> [FormError] {
     if f.name.trimmingCharacters(in: .whitespaces).isEmpty { e.append(.name) }
     if f.subject.trimmingCharacters(in: .whitespaces).isEmpty { e.append(.subject) }
     if f.grade == nil { e.append(.grade) }
-    if !f.online, f.location.trimmingCharacters(in: .whitespaces).isEmpty { e.append(.location) }
     if !f.capacity.trimmingCharacters(in: .whitespaces).isEmpty, Int(f.capacity).map({ (1...500).contains($0) }) != true {
         e.append(.capacity)
     }

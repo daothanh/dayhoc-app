@@ -111,18 +111,37 @@ func item(_ id: String, _ name: String, _ status: String? = nil, note: String? =
     AttendanceItemDTO(studentId: id, fullName: name, status: status, note: note)
 }
 
-func attendanceDto(_ items: [AttendanceItemDTO], status: String = "planned", canEdit: Bool = true) -> SessionAttendanceDTO {
+func attendanceDto(_ items: [AttendanceItemDTO], status: String = "planned", canEdit: Bool = true, editableUntil: String? = nil) -> SessionAttendanceDTO {
     SessionAttendanceDTO(
         sessionId: "sess-1", classId: "class-1", className: "Toán 9A", sessionDate: "2026-11-09",
-        startsAt: "2026-11-09T17:30:00+07:00", sessionStatus: status, canEdit: canEdit, editableUntil: nil, items: items
+        startsAt: "2026-11-09T17:30:00+07:00", sessionStatus: status, canEdit: canEdit, editableUntil: editableUntil, items: items
     )
 }
 
-func makeBatch(_ key: String, session: String = "sess-1", attempts: Int = 0, owner: OutboxOwner = testOwner) -> OutboxBatch {
+/// Server lưu phản hồi theo `Idempotency-Key`: khóa đã bị từ chối `READONLY_PLAN_LIMIT` gửi lại vẫn ra đúng phản hồi đó.
+func readOnlyUntilUpgrade(_ upgraded: @escaping @Sendable () -> Bool) -> @Sendable (String, SyncRequestDTO) async throws -> SyncResultDTO {
+    let replay = OSAllocatedUnfairLock(initialState: [String: SyncResultDTO]())
+    return { key, req in
+        if let r = replay.withLock({ $0[key] }) { return r }
+        let r = upgraded() ? FakeService.ok(req) : FakeService.ok(req, results: FakeService.each(req, "rejected", code: readOnlyPlanLimit))
+        replay.withLock { $0[key] = r }
+        return r
+    }
+}
+
+final class Flag: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: false)
+    var on: Bool {
+        get { lock.withLock { $0 } }
+        set { lock.withLock { $0 = newValue } }
+    }
+}
+
+func makeBatch(_ key: String, session: String = "sess-1", attempts: Int = 0, owner: OutboxOwner = testOwner, state: OutboxState = .pending, errorCode: String? = nil) -> OutboxBatch {
     OutboxBatch(
         idempotencyKey: key, sessionId: session, owner: owner, deviceId: "device-1", deviceTime: "2026-11-09T17:45:00.000+07:00",
         mutations: [OutboxMutation(clientMutationId: "m-\(key)", studentId: "s1", status: "unexcused", note: nil, clientUpdatedAt: "2026-11-09T17:40:00.000+07:00")],
-        markSessionTaught: true, createdAt: 1, attempts: attempts
+        markSessionTaught: true, createdAt: 1, attempts: attempts, state: state, errorCode: errorCode
     )
 }
 

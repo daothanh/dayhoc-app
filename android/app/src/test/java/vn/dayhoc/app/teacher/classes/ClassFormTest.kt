@@ -37,11 +37,13 @@ class ClassFormRulesTest {
     @Test
     fun `loi theo truong theo thu tu tren man`() {
         assertEquals(
-            listOf(FormError.Name, FormError.Subject, FormError.Grade, FormError.Location, FormError.StartDate),
+            listOf(FormError.Name, FormError.Subject, FormError.Grade, FormError.StartDate),
             formErrors(ClassFields()),
         )
         assertEquals(emptyList<FormError>(), formErrors(valid()))
         assertEquals(emptyList<FormError>(), formErrors(valid().copy(online = true, location = "")))
+        // Lớp tại chỗ không bắt buộc địa điểm (quyết định PO).
+        assertEquals(emptyList<FormError>(), formErrors(valid().copy(location = " ")))
         assertEquals(listOf(FormError.EndDate), formErrors(valid().copy(endDate = START.minusDays(1))))
         assertEquals(listOf(FormError.Capacity), formErrors(valid().copy(capacity = "0")))
         assertEquals(listOf(FormError.Rows), formErrors(valid().copy(rows = listOf(ScheduleRow(0, null)))))
@@ -59,7 +61,7 @@ class ClassFormRulesTest {
     fun `man sua chi chan luu boi loi cua khoi minh`() {
         val bad = ClassFields(rows = listOf(ScheduleRow(0, null)), feeType = FeeTypes.MONTHLY, amount = "0")
         assertEquals(
-            listOf(FormError.Name, FormError.Subject, FormError.Grade, FormError.Location, FormError.StartDate),
+            listOf(FormError.Name, FormError.Subject, FormError.Grade, FormError.StartDate),
             formErrors(bad, ClassSection.Info),
         )
         assertEquals(listOf(FormError.Rows), formErrors(bad, ClassSection.Schedule))
@@ -79,12 +81,14 @@ class ClassFormRulesTest {
         assertEquals(JsonPrimitive("offline"), body["mode"])
         assertFalse("capacity" in body)
         assertFalse("endDate" in body)
+        assertFalse("location" in createBody("id1", valid().copy(location = " ")))
 
         val old = valid().copy(capacity = "20")
         assertNull(infoPatch(old, old))
         val patch = infoPatch(old, old.copy(capacity = "", online = true))!!
         assertEquals(setOf("capacity", "mode"), patch.keys)
         assertEquals(JsonNull, patch["capacity"])
+        assertEquals(JsonNull, infoPatch(old, old.copy(location = ""))!!["location"])
     }
 
     @Test
@@ -267,8 +271,8 @@ class ClassFormViewModelTest {
     @Test
     fun `loi o khoi khac khong chan luu man dang sua`() = runTest {
         val api = FakeClassesApi()
-        // Dữ liệu cũ thiếu địa điểm cho lớp tại chỗ: màn Học phí vẫn lưu được.
-        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        // Dữ liệu cũ có sức chứa sai: màn Học phí vẫn lưu được.
+        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "offline", capacity = 0, startDate = "2026-12-01")
         val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(feeType = FeeTypes.MONTHLY, amount = "800000") }
@@ -280,7 +284,7 @@ class ClassFormViewModelTest {
         val info = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         assertFalse(info.save())
-        assertEquals(listOf(FormError.Location), info.state.value.errors)
+        assertEquals(listOf(FormError.Capacity), info.state.value.errors)
     }
 
     /** Lần tạo đầu mất mạng (server vẫn tạo), giáo viên sửa form rồi lưu lại → CONFLICT_STALE. */
