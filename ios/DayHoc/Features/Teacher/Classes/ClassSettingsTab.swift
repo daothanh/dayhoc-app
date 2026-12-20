@@ -67,7 +67,7 @@ struct ClassSettingsTab: View {
     }
 
     private func switchRow(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, _ on: Bool, _ set: @escaping @Sendable (Bool) -> Void) -> some View {
-        SwitchRow(title: title, subtitle: subtitle, isOn: Binding(get: { on }, set: set))
+        SwitchRow(title: title, subtitle: subtitle, isOn: Binding(get: { on }, set: { set($0) }))
             .padding(TeachHubTokens.Dimens.spacingControl)
             .background(colors.surface)
     }
@@ -162,7 +162,7 @@ private struct NoticeRow: View {
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: Binding(get: { on }, set: onChange))
+            Toggle("", isOn: Binding(get: { on }, set: { onChange($0) }))
                 .labelsHidden()
                 .toggleStyle(DhSwitchStyle(colors: colors))
                 .fixedSize()
@@ -256,7 +256,7 @@ struct NoticePreviewSheet: View {
                     SwitchRow(
                         title: "classSettings.previewSwitch \(title.lowercased(with: Locale(identifier: "vi")))",
                         subtitle: "classSettings.previewSwitchSub",
-                        isOn: Binding(get: { on }, set: set)
+                        isOn: Binding(get: { on }, set: { set($0) })
                     )
                     .padding(TeachHubTokens.Dimens.spacingControl)
                 }
