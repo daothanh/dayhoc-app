@@ -98,6 +98,13 @@ class StudentProfileRulesTest {
         assertEquals("01/12/2026", formatDay("2026-12-01T09:00:00+07:00"))
         assertEquals("không phải ngày", formatDay("không phải ngày"))
     }
+
+    @Test
+    fun `thoi diem UTC doi sang gio Viet Nam truoc khi lay ngay`() {
+        val vn = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+        assertEquals("20/12/2026", formatDay("2026-12-19T18:30:00.000Z", vn))
+        assertEquals("19/12/2026", formatDay("2026-12-19", vn))
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -187,6 +194,21 @@ class StudentProfileViewModelTest {
         assertEquals(R.string.error_network, vm.state.value.snack!!.res)
         assertNull(vm.state.value.share)
         assertEquals(1, api.calls.count { it == "profile:s1" })
+    }
+
+    @Test
+    fun `moi lai sau loi mang dung lai khoa`() = runTest {
+        val api = api()
+        api.fail = { if (it == "invite:s1") ApiError.Network else null }
+        val vm = StudentProfileViewModel(api, "s1") { NOW }
+        advanceUntilIdle()
+        vm.invite(vm.state.value.profile!!.guardians[0])
+        advanceUntilIdle()
+        api.fail = { null }
+        vm.invite(vm.state.value.profile!!.guardians[0])
+        advanceUntilIdle()
+        assertEquals(2, api.inviteKeys.size)
+        assertEquals(1, api.inviteKeys.distinct().size)
     }
 
     @Test

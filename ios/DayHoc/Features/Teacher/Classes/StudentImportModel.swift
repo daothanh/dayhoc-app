@@ -38,8 +38,17 @@ final class StudentImportModel {
     var valid: [ImportRowResultDTO] { results(["new", "existing"]) }
     func row(_ n: Int) -> ImportRow? { rows.first { $0.row == n } }
 
-    func load(_ data: Data, fileName: String) async {
-        switch readImportFile(data, fileName: fileName) {
+    func load(_ data: Data, fileName: String) async { await load(fileName: fileName) { data } }
+
+    /// `read` trả `nil` khi file quá lớn.
+
+    /// Đọc và phân tích file ngoài main actor (file lớn, iCloud phải tải về); trong lúc đó màn hiện vòng quay.
+    func load(fileName: String, read: @escaping @Sendable () -> Data?) async {
+        guard !loading, !saving else { return }
+        loading = true
+        let result = await Task.detached { read().map { readImportFile($0, fileName: fileName) } ?? .failed(.tooLarge) }.value
+        loading = false
+        switch result {
         case .failed(let reason):
             self.fileName = fileName
             rows = []

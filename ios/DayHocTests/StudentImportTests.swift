@@ -42,6 +42,25 @@ struct StudentImportFileTests {
             == [ImportRow(row: 2, fullName: "An", dob: "01/02/2010", school: "THCS X")])
     }
 
+    @Test func csvNotUtf8AsksForCsvUtf8BomStripped() {
+        // "Họ tên" theo Windows-1258/1252: byte 0xCD... không phải UTF-8 hợp lệ.
+        let latin = Data([0x48, 0x6F, 0x20, 0x74, 0xEA, 0x6E, 0x0A, 0x41, 0x6E, 0xE0, 0x0A])
+        #expect(readImportFile(latin, fileName: "ds.csv") == .failed(.notUtf8))
+        let bom = Data([0xEF, 0xBB, 0xBF]) + Data("Họ tên\nAn\n".utf8)
+        #expect(rows(readImportFile(bom, fileName: "ds.csv")) == [ImportRow(row: 2, fullName: "An")])
+    }
+
+    @Test func headerFoundBelowTitleRowsWithinFirstTen() {
+        let csv = "DANH SÁCH HỌC SINH,\nNăm học 2026-2027,\n,\nSĐT phụ huynh,Họ tên\n0912345678,An\n"
+        #expect(rows(readImportFile(Data(csv.utf8), fileName: "ds.csv")) == [ImportRow(row: 5, fullName: "An", guardianPhone: "0912345678")])
+        // Dòng chỉ có một ô giống "tên" (em tên Tên) không phải tiêu đề.
+        #expect(rows(readImportFile(Data("A,B\nLê Tên,01/02/2010\n".utf8), fileName: "ds.csv"))
+            == [ImportRow(row: 2, fullName: "Lê Tên", dob: "01/02/2010")])
+        // Tiêu đề nằm sau 10 dòng đầu: không nhận, dòng 1 là tiêu đề, cột theo file mẫu.
+        let late = String(repeating: "x\n", count: 10) + "Họ tên\nAn\n"
+        #expect(rows(readImportFile(Data(late.utf8), fileName: "ds.csv")).first == ImportRow(row: 2, fullName: "x"))
+    }
+
     @Test func tooManyRowsUnknownFileAndEmpty() {
         let many = "Họ tên\n" + (1...1001).map { "HS \($0)" }.joined(separator: "\n")
         #expect(readImportFile(Data(many.utf8), fileName: "a.csv") == .failed(.tooMany))
@@ -119,6 +138,9 @@ struct StudentImportModelTests {
         let m = StudentImportModel(source: api, classId: "c1")
         await m.load(Data([1, 2]), fileName: "a.pdf")
         #expect(m.fileError == .unreadable)
+        await m.load(fileName: "big.xlsx") { nil }
+        #expect(m.fileError == .tooLarge)
+        #expect(!m.loading)
         #expect(api.calls.isEmpty)
     }
 }

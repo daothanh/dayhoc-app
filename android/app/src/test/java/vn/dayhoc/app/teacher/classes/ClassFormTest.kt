@@ -206,4 +206,82 @@ class ClassFormViewModelTest {
         advanceUntilIdle()
         assertEquals(ClassFormDone.Archived, vm.state.value.done)
     }
+
+    /** Lần tạo đầu mất mạng (server vẫn tạo), giáo viên sửa form rồi lưu lại → CONFLICT_STALE. */
+    private suspend fun kotlinx.coroutines.test.TestScope.staleRetry(api: FakeClassesApi, vm: ClassFormViewModel) {
+        var creates = 0
+        val getFails = api.fail
+        api.fail = { name ->
+            when (name) {
+                "create" -> if (creates++ == 0) ApiError.Network else ApiError.Http(ApiError.CONFLICT_STALE, 409)
+                else -> getFails(name)
+            }
+        }
+        advanceUntilIdle()
+        fill(vm) { it.copy(online = true, location = "", capacity = "30", endDate = START.plusMonths(2)) }
+        vm.save()
+        advanceUntilIdle()
+        // Đổi về tại chỗ, bỏ sức chứa và ngày kết thúc: các giá trị trống/mặc định này phải được gửi.
+        vm.update { it.copy(online = false, location = "12 Trần Phú", capacity = "", endDate = null) }
+        vm.save()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `tao lai gap CONFLICT_STALE thi lay ban server lam moc, gui ca truong da xoa`() = runTest {
+        val api = FakeClassesApi()
+        api.detail = ClassDetailDto(
+            "x", "Toán 9A", "Toán", 9, "online", capacity = 30, startDate = "2026-12-01", endDate = "2027-02-01",
+        )
+        val vm = ClassFormViewModel(api, null) { START }
+        staleRetry(api, vm)
+
+        assertEquals(ClassFormDone.Created, vm.state.value.done)
+        val info = api.bodies.filterIsInstance<JsonObject>().last { "mode" in it }
+        assertEquals(JsonPrimitive("offline"), info["mode"])
+        assertEquals(JsonPrimitive("12 Trần Phú"), info["location"])
+        assertEquals(JsonNull, info["capacity"])
+        assertEquals(JsonNull, info["endDate"])
+        assertFalse("name" in info) // trùng server: không gửi
+    }
+
+    @Test
+    fun `CONFLICT_STALE ma khong tai duoc lop thi gui lai du thong tin`() = runTest {
+        val api = FakeClassesApi()
+        api.fail = { if (it == "get") ApiError.Network else null }
+        val vm = ClassFormViewModel(api, null) { START }
+        staleRetry(api, vm)
+
+        assertEquals(ClassFormDone.Created, vm.state.value.done)
+        val info = api.bodies.filterIsInstance<JsonObject>().last { "mode" in it }
+        assertEquals(setOf("name", "subject", "grade", "mode", "location", "capacity", "startDate", "endDate"), info.keys)
+        assertEquals(JsonNull, info["capacity"])
+        assertEquals(JsonNull, info["endDate"])
+    }
+
+    @Test
+    fun `ngay server tra sai dinh dang thi bao tai loi, khong crash`() = runTest {
+        val api = FakeClassesApi()
+        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "online", startDate = "01/12/2026")
+        val vm = ClassFormViewModel(api, "c1") { START }
+        advanceUntilIdle()
+        assertTrue(vm.state.value.loadFailed)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun `form co thay doi chua luu thi hoi truoc khi dong`() = runTest {
+        val api = FakeClassesApi()
+        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "online", startDate = "2026-12-01")
+        val create = ClassFormViewModel(api, null) { START }
+        val edit = ClassFormViewModel(api, "c1") { START }
+        advanceUntilIdle()
+        assertFalse(create.hasUnsavedChanges())
+        assertFalse(edit.hasUnsavedChanges())
+
+        create.update { it.copy(name = "Lý 8") }
+        edit.update { it.copy(name = "Toán 9B") }
+        assertTrue(create.hasUnsavedChanges())
+        assertTrue(edit.hasUnsavedChanges())
+    }
 }

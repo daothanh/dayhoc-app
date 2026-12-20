@@ -68,7 +68,7 @@ struct StudentImportView: View {
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: Self.types) { result in
             guard case .success(let url) = result else { return }
-            Task { await model.load(Self.read(url), fileName: url.lastPathComponent) }
+            Task { await model.load(fileName: url.lastPathComponent) { Self.read(url) } }
         }
         .sheet(item: $editing) { target in
             if let row = model.row(target.id) {
@@ -204,18 +204,23 @@ struct StudentImportView: View {
     private static func fileErrorText(_ r: ImportFileResult.Reason) -> String {
         switch r {
         case .unreadable: String(localized: "import.fileUnreadable")
+        case .notUtf8: String(localized: "import.fileNotUtf8")
+        case .tooLarge: String(localized: "import.fileTooLarge")
         case .empty: String(localized: "import.fileEmpty")
         case .tooMany: String(localized: "import.fileTooMany")
         }
     }
 
-    /// Đọc tối đa `maxFileBytes`; lớn hơn hoặc không đọc được thì trả rỗng (báo "không dùng được file này").
-    private static func read(_ url: URL) -> Data {
+    /// Đọc tối đa `maxFileBytes`: lớn hơn thì `nil` (báo file quá lớn); không đọc được thì trả rỗng
+    /// (báo "không dùng được file này").
+    /// Chạy ngoài main actor; quyền truy cập file (security-scoped) mở và đóng ngay trong lần đọc.
+    nonisolated private static func read(_ url: URL) -> Data? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= maxFileBytes, let data = try? Data(contentsOf: url), data.count <= maxFileBytes else { return Data() }
-        return data
+        guard size <= maxFileBytes else { return nil }
+        guard let data = try? Data(contentsOf: url) else { return Data() }
+        return data.count <= maxFileBytes ? data : nil
     }
 }
 

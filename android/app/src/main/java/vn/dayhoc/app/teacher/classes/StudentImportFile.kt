@@ -1,6 +1,9 @@
 package vn.dayhoc.app.teacher.classes
 
 import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipInputStream
@@ -23,9 +26,9 @@ data class ImportRow(
 
 sealed interface ImportFileResult {
     data class Ok(val rows: List<ImportRow>) : ImportFileResult
-    /** File không đọc được, không có dòng nào, hoặc quá [MAX_IMPORT_ROWS] dòng. */
+    /** File không đọc được, CSV không phải UTF-8, quá lớn, không có dòng nào, hoặc quá [MAX_IMPORT_ROWS] dòng. */
     data class Failed(val reason: Reason) : ImportFileResult
-    enum class Reason { Unreadable, Empty, TooMany }
+    enum class Reason { Unreadable, NotUtf8, TooLarge, Empty, TooMany }
 }
 
 const val MAX_IMPORT_ROWS = 1000
@@ -52,13 +55,13 @@ private fun colOf(header: String): Col? {
     }
 }
 
-/** Đọc file .xlsx (sheet đầu) hoặc .csv (UTF-8, phân cách `,` hoặc `;`). Dòng 1 là tiêu đề; dòng trống bỏ qua. */
+/** Đọc file .xlsx (sheet đầu) hoặc .csv (UTF-8, phân cách `,` hoặc `;`). Tiêu đề trong 10 dòng đầu; dòng trống bỏ qua. */
 fun readImportFile(bytes: ByteArray, fileName: String): ImportFileResult {
     val table = try {
         if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
             readXlsx(bytes)
         } else if (fileName.endsWith(".csv", ignoreCase = true) || fileName.endsWith(".txt", ignoreCase = true)) {
-            readCsv(bytes.toString(Charsets.UTF_8))
+            readCsv(decodeUtf8(bytes) ?: return ImportFileResult.Failed(ImportFileResult.Reason.NotUtf8))
         } else {
             return ImportFileResult.Failed(ImportFileResult.Reason.Unreadable)
         }
@@ -68,12 +71,35 @@ fun readImportFile(bytes: ByteArray, fileName: String): ImportFileResult {
     return toRows(table)
 }
 
+/** UTF-8 chặt (byte sai thì `null`, vd CSV Excel lưu kiểu ANSI/Windows-1258); bỏ BOM đầu file. */
+private fun decodeUtf8(bytes: ByteArray): String? = try {
+    Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+} catch (e: CharacterCodingException) {
+    null
+}
+
+/** Dòng tiêu đề nằm trong ngần này dòng đầu (file có thể có dòng tên lớp, ghi chú phía trên). */
+private const val HEADER_SCAN_ROWS = 10
+
+/**
+ * Vị trí dòng tiêu đề: dòng đầu tiên trong [HEADER_SCAN_ROWS] dòng có cột họ tên; -1 nếu không có.
+ * Từ dòng 2 trở đi còn cần thêm một cột khác nhận ra được, để tên học sinh có chữ "Tên" không bị coi là tiêu đề.
+ */
+private fun headerIndex(table: List<Pair<Int, List<String>>>): Int =
+    table.indices.take(HEADER_SCAN_ROWS).firstOrNull { i ->
+        val cols = table[i].second.mapNotNull(::colOf).toSet()
+        Col.Name in cols && (i == 0 || cols.size >= 2)
+    } ?: -1
+
 internal fun toRows(table: List<Pair<Int, List<String>>>): ImportFileResult {
-    val header = table.firstOrNull() ?: return ImportFileResult.Failed(ImportFileResult.Reason.Empty)
-    val byHeader = header.second.map(::colOf)
-    // Nhận theo tiêu đề khi thấy cột họ tên; không thì coi như đúng thứ tự file mẫu.
-    val cols = if (Col.Name in byHeader) byHeader else TEMPLATE_ORDER
-    val rows = table.drop(1).mapNotNull { (n, cells) ->
+    if (table.isEmpty()) return ImportFileResult.Failed(ImportFileResult.Reason.Empty)
+    // Dòng phía trên tiêu đề (tên lớp, ghi chú) bỏ. Không thấy tiêu đề thì dòng 1 là tiêu đề, cột theo thứ tự file mẫu.
+    val headerAt = headerIndex(table)
+    val cols = if (headerAt >= 0) table[headerAt].second.map(::colOf) else TEMPLATE_ORDER
+    val rows = table.drop(maxOf(headerAt, 0) + 1).mapNotNull { (n, cells) ->
         val v = Col.entries.associateWith { c ->
             cols.indexOf(c).takeIf { it >= 0 }?.let { cells.getOrNull(it)?.trim() }?.ifEmpty { null }
         }
@@ -174,12 +200,13 @@ internal fun readXlsx(bytes: ByteArray): List<Pair<Int, List<String>>> {
         }
     }
     val rows = readSheet(sheet ?: error("no sheet"), shared)
-    val header = rows.firstOrNull()?.second.orEmpty()
+    val headerAt = maxOf(headerIndex(rows), 0)
+    val header = rows.getOrNull(headerAt)?.second.orEmpty()
     val dobCol = header.indexOfFirst { colOf(it) == Col.Dob }.takeIf { it >= 0 }
         ?: if (header.none { colOf(it) == Col.Name }) TEMPLATE_ORDER.indexOf(Col.Dob) else -1
     if (dobCol < 0) return rows
     return rows.mapIndexed { i, (n, cells) ->
-        if (i == 0) {
+        if (i <= headerAt) {
             n to cells
         } else {
             n to cells.mapIndexed { c, v -> if (c == dobCol) v.toDoubleOrNull()?.takeIf { it > 1 }?.let(::excelSerialToDate) ?: v else v }

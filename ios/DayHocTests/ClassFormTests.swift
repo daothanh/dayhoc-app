@@ -182,6 +182,49 @@ struct ClassFormModelTests {
         #expect(api.jsonBodies.last?["feeType"] == .string("monthly"))
     }
 
+    @Test func dirtyOnlyWhenFormDiffersFromOpened() async {
+        let api = FakeClassesAPI()
+        let m = ClassFormModel(source: api, classId: nil) { start }
+        await m.start()
+        #expect(!m.dirty)
+        m.fields.name = "Toán"
+        #expect(m.dirty)
+        m.fields.name = ""
+        #expect(!m.dirty)
+
+        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
+        let e = ClassFormModel(source: api, classId: "c1") { start }
+        await e.start()
+        #expect(!e.dirty)
+        e.fields.capacity = "20"
+        #expect(e.dirty)
+    }
+
+    @Test func staleCreateRetryDiffsAgainstServerCopy() async {
+        let api = FakeClassesAPI()
+        var creates = 0
+        api.fail = { name in
+            guard name == "create" else { return nil }
+            creates += 1
+            return creates == 1 ? offline : APIError(kind: .http, status: 409, code: "CONFLICT_STALE")
+        }
+        let m = ClassFormModel(source: api, classId: nil) { start }
+        await m.start()
+        fill(m)
+        await m.save()
+        #expect(m.done == nil)
+
+        // Lần đầu server đã tạo lớp với body cũ; giáo viên sửa tên rồi lưu lại.
+        api.detail = ClassEditDTO(
+            id: "x", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", location: "12 Trần Phú", startDate: "2026-12-01"
+        )
+        m.fields.name = "Toán 9B"
+        await m.save()
+        #expect(api.calls == ["list:active", "create", "create", "get", "info", "rules"])
+        #expect(api.jsonBodies.last == JSONBody(["name": .string("Toán 9B")]))
+        #expect(m.done == .created)
+    }
+
     @Test func archiveClass() async {
         let api = FakeClassesAPI()
         api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")

@@ -115,14 +115,23 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
 
     // Đang tạo / ghi danh dở: chưa cho rời màn, kẻo học viên đã tạo mà không vào lớp.
     val locked = form.busy || form.enrollFailed || s.savingAll
-    BackHandler(enabled = locked) {}
+    // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
+    BackHandler(enabled = locked || s.unsaved) { leave() }
+    if (confirmDiscard) {
+        DiscardDialog(onKeep = { confirmDiscard = false }) {
+            confirmDiscard = false
+            onDone()
+        }
+    }
     val guardianOf = guardianNamer()
 
     Scaffold(
         topBar = {
             DhAppBar(
                 title = stringResource(R.string.class_detail_add_student),
-                onBack = { if (!locked) onDone() },
+                onBack = leave,
                 backDescription = stringResource(R.string.back),
                 trailing = { DhTextButton(stringResource(R.string.add_student_contacts), { openContacts() }, enabled = !locked) },
             )
@@ -143,7 +152,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
                         } else {
                             stringResource(R.string.add_student_done_count, form.added.size)
                         },
-                        onClick = onDone,
+                        onClick = leave,
                         enabled = !locked,
                     )
                 }

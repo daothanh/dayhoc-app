@@ -28,6 +28,11 @@ final class AddStudentModel {
     }
 
     /// Số em sẽ lưu khi bấm "Lưu": các nháp + em đang nằm trong form.
+    /// Còn nháp hoặc ô đang có chữ: rời màn phải hỏi (Figma J07).
+    var dirty: Bool {
+        !drafts.isEmpty || [adder.name, adder.phone].contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
     var pendingCount: Int { drafts.count + (adder.name.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1) }
 
     /// Liên hệ đã chọn thành nháp; số chuẩn hóa về 0xxx, số không đọc được thì bỏ, trùng thì bỏ.
@@ -112,7 +117,12 @@ struct AddStudentView: View {
     let onDone: () -> Void
 
     @State private var opened = false
+    @State private var confirmDiscard = false
     @Environment(\.dhColors) private var colors
+
+    private func close() {
+        if model.dirty { confirmDiscard = true } else { onDone() }
+    }
 
     var body: some View {
         let adder = model.adder
@@ -121,7 +131,7 @@ struct AddStudentView: View {
         VStack(spacing: 0) {
             DhAppBar(
                 title: "classDetail.addStudentTitle",
-                onBack: { if !locked { onDone() } },
+                onBack: { if !locked { close() } },
                 leading: { EmptyView() },
                 trailing: {
                     Button(action: pickContacts) {
@@ -163,7 +173,7 @@ struct AddStudentView: View {
                             DhPrimaryButton(
                                 title: adder.added.isEmpty ? "addStudent.done" : "addStudent.doneCount \(adder.added.count)",
                                 identifier: "addStudent.done",
-                                action: onDone
+                                action: close
                             )
                             .disabled(locked)
                         } else {
@@ -182,6 +192,7 @@ struct AddStudentView: View {
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
+        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onDone)
         .studentDuplicateAlert(adder)
         .onAppear {
             // Chỉ lần vào đầu: quay lại từ nền không mở lại.

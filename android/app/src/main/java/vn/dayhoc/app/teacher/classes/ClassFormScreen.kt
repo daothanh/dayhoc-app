@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.classes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,12 +112,26 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
         }
     }
 
+    // Figma J07: đang lưu thì chưa cho đóng; form đã đổi thì hỏi trước khi bỏ.
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val dirty = viewModel.hasUnsavedChanges()
+    val close: () -> Unit = {
+        if (dirty && !s.saving) confirmDiscard = true else if (!s.saving) onClose()
+    }
+    BackHandler(enabled = s.saving || dirty) { close() }
+    if (confirmDiscard) {
+        DiscardDialog(onKeep = { confirmDiscard = false }) {
+            confirmDiscard = false
+            onClose()
+        }
+    }
+
     val title = if (editing) stringResource(R.string.class_form_edit_title, f.name) else stringResource(R.string.class_form_create_title)
     Scaffold(
         topBar = {
             DhAppBar(
                 title = title,
-                onBack = onClose,
+                onBack = close,
                 backDescription = stringResource(R.string.class_form_close),
                 backIcon = R.drawable.ic_close,
             )
@@ -554,16 +569,30 @@ internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () ->
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                 Text(stringResource(R.string.class_archive_title, name), style = TeachHubText.h3)
                 Text(stringResource(R.string.class_archive_body), style = TeachHubText.body)
-                DialogButtons(onDismiss, onConfirm)
+                DialogButtons(stringResource(R.string.class_archive_later), onDismiss, stringResource(R.string.class_archive_confirm), onConfirm)
+            }
+        }
+    }
+}
+
+/** Figma J07 "Bỏ thay đổi chưa lưu?": dùng chung cho form lớp và Thêm học sinh. */
+@Composable
+internal fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
+    Dialog(onDismissRequest = onKeep) {
+        Surface(shape = RoundedCornerShape(Dimens.sheetRadius), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                Text(stringResource(R.string.discard_changes_title), style = TeachHubText.h3)
+                Text(stringResource(R.string.discard_changes_body), style = TeachHubText.body)
+                DialogButtons(stringResource(R.string.discard_changes_keep), onKeep, stringResource(R.string.discard_changes_confirm), onDiscard)
             }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.DialogButtons(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun ColumnScope.DialogButtons(dismissText: String, onDismiss: () -> Unit, confirmText: String, onConfirm: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-        DhSecondaryButton(stringResource(R.string.class_archive_later), onDismiss, Modifier.weight(1f))
-        DhPrimaryButton(stringResource(R.string.class_archive_confirm), onConfirm, Modifier.weight(1f))
+        DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f))
+        DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f))
     }
 }

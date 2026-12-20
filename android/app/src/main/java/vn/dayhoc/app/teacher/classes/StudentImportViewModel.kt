@@ -3,11 +3,15 @@ package vn.dayhoc.app.teacher.classes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -18,7 +22,7 @@ data class StudentImportUiState(
     val fileName: String? = null,
     val rows: List<ImportRow> = emptyList(),
     val preview: StudentImportResultDto? = null,
-    /** Đang chờ bản xem trước. */
+    /** Đang đọc file hoặc chờ bản xem trước. */
     val loading: Boolean = false,
     val saving: Boolean = false,
     /** Lỗi đọc file (chưa có bản xem trước). */
@@ -40,7 +44,11 @@ data class StudentImportUiState(
  * [T07c] Nhập học sinh từ Excel/CSV (US-1.5): đọc file trên máy → server kiểm tra, trả bản xem trước (không ghi gì)
  * → giáo viên sửa dòng lỗi hoặc "Nhập n học sinh" (chỉ gửi dòng hợp lệ; dòng đã trong lớp bỏ qua).
  */
-class StudentImportViewModel(private val api: ClassesApi, private val classId: String) : ViewModel() {
+class StudentImportViewModel(
+    private val api: ClassesApi,
+    private val classId: String,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
     private val _state = MutableStateFlow(StudentImportUiState())
     val state: StateFlow<StudentImportUiState> = _state.asStateFlow()
 
@@ -50,12 +58,28 @@ class StudentImportViewModel(private val api: ClassesApi, private val classId: S
 
     fun notify(snack: Snack) = _state.update { it.copy(snack = snack) }
 
-    fun load(bytes: ByteArray, fileName: String) {
-        when (val r = readImportFile(bytes, fileName)) {
-            is ImportFileResult.Failed -> _state.update { StudentImportUiState(fileName = fileName, fileError = r.reason) }
-            is ImportFileResult.Ok -> {
-                _state.update { StudentImportUiState(fileName = fileName, rows = r.rows) }
-                preview()
+    private var loadJob: Job? = null
+    private var previewJob: Job? = null
+
+    /** Đọc và phân tích file ngoài luồng chính; [read] trả `null` khi không mở được hoặc quá lớn. */
+    fun load(fileName: String, read: () -> ByteArray?) {
+        loadJob?.cancel()
+        previewJob?.cancel()
+        _state.update { StudentImportUiState(fileName = fileName, loading = true) }
+        loadJob = viewModelScope.launch {
+            val r = withContext(io) {
+                try {
+                    readImportFile(read() ?: ByteArray(0), fileName)
+                } catch (e: OutOfMemoryError) {
+                    ImportFileResult.Failed(ImportFileResult.Reason.TooLarge)
+                }
+            }
+            when (r) {
+                is ImportFileResult.Failed -> _state.update { StudentImportUiState(fileName = fileName, fileError = r.reason) }
+                is ImportFileResult.Ok -> {
+                    _state.update { StudentImportUiState(fileName = fileName, rows = r.rows) }
+                    preview()
+                }
             }
         }
     }
@@ -66,12 +90,13 @@ class StudentImportViewModel(private val api: ClassesApi, private val classId: S
         preview()
     }
 
-    /** Xem trước không ghi gì: mỗi lần một khóa mới. */
+    /** Xem trước không ghi gì: mỗi lần một khóa mới. Lần mới hủy lần cũ, kẻo trả lời cũ về sau đè bản mới. */
     fun preview() {
         val rows = _state.value.rows
         if (rows.isEmpty()) return
+        previewJob?.cancel()
         _state.update { it.copy(loading = true, previewFailed = false) }
-        viewModelScope.launch {
+        previewJob = viewModelScope.launch {
             try {
                 val result = apiCall { api.importStudents(classId, UUID.randomUUID().toString(), StudentImportRequest(false, rows)) }
                 _state.update { it.copy(loading = false, preview = result) }

@@ -46,6 +46,30 @@ struct ClassesModelTests {
         #expect(!m.loading)
     }
 
+    @Test func refreshWhileLoadingIsIgnoredAndCancelEndsLoading() async {
+        let src = fakeClasses()
+        let gate = Gate()
+        src.hold = { _ in await gate.wait() }
+        let m = ClassesModel(source: src)
+        let first = Task { await m.refresh() }
+        await gate.arrived(2)
+        await m.refresh() // đang tải: bỏ qua ngay
+        await gate.open()
+        await first.value
+        #expect(src.calls.count == 2)
+        #expect(!m.loading)
+
+        let blocked = Gate()
+        src.hold = { _ in await blocked.wait() }
+        let fresh = ClassesModel(source: src)
+        let t = Task { await fresh.refresh() }
+        await blocked.arrived(2)
+        t.cancel()
+        await blocked.open()
+        await t.value
+        #expect(!fresh.loading)
+    }
+
     @Test func firstFailureFailsLaterFailureKeepsDataAndCounts() async {
         var failing = true
         let src = fakeClasses()

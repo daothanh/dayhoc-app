@@ -414,7 +414,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên. Bạn khôi phục được bất cứ lúc nào."
+            "value": "Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên."
           }
         }
       }
@@ -5640,6 +5640,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "19:00 Chủ nhật: số buổi có mặt và học phí còn nợ. Bỏ qua học sinh không có buổi trong tuần."
+          }
+        }
+      }
+    },
+    "discardChanges.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ thay đổi?"
+          }
+        }
+      }
+    },
+    "discardChanges.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Những gì bạn vừa nhập sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "discardChanges.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục sửa"
+          }
+        }
+      }
+    },
+    "discardChanges.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ thay đổi"
+          }
+        }
+      }
+    },
+    "import.fileNotUtf8": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File CSV không phải UTF-8. Trong Excel chọn Lưu thành → \"CSV UTF-8\" rồi chọn lại file."
+          }
+        }
+      }
+    },
+    "import.fileTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File quá lớn để đọc. Chọn file dưới 5 MB."
           }
         }
       }

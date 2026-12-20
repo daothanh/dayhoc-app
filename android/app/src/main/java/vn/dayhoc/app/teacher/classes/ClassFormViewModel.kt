@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,12 +59,15 @@ class ClassFormViewModel(
     private var saved: ClassFields? = null
     private var id: String? = classId
     private var draftId: String? = null
+    /** Form lúc mở (tạo) hoặc vừa tải (sửa): mốc hỏi "Bỏ thay đổi?". */
+    private var initial = ClassFields()
 
     val editing get() = classId != null
 
     init {
         if (classId == null) {
-            _state.update { it.copy(fields = ClassFields(startDate = today(), rows = listOf(ScheduleRow(nextRowKey++, null)))) }
+            initial = ClassFields(startDate = today(), rows = listOf(ScheduleRow(nextRowKey++, null)))
+            _state.update { it.copy(fields = initial) }
         } else {
             load()
         }
@@ -85,12 +89,19 @@ class ClassFormViewModel(
             try {
                 val f = fieldsOf(apiCall { api.get(cid) }) { nextRowKey++ }
                 saved = f
+                initial = f
                 _state.update { it.copy(loading = false, fields = f) }
-            } catch (e: ApiError) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // ApiError, hoặc ngày server trả sai định dạng (fieldsOf → LocalDate.parse).
                 _state.update { it.copy(loading = false, loadFailed = true) }
             }
         }
     }
+
+    /** Form khác bản đã lưu (hoặc bản lúc mở nếu chưa lưu gì). */
+    fun hasUnsavedChanges(): Boolean = _state.value.fields != (saved ?: initial)
 
     fun update(change: (ClassFields) -> ClassFields) = _state.update { it.copy(fields = change(it.fields)) }
 
@@ -158,13 +169,26 @@ class ClassFormViewModel(
                 if (!e.retryable) draftId = null
                 throw e
             }
-            // Server giữ body cũ: so với form trống để bước sửa gửi lại đủ thông tin.
+            // Server giữ body cũ: lấy bản server làm mốc để bước sửa gửi đúng phần khác (kể cả trường đã xóa).
             id = newId
-            return ClassFields().also { saved = it }
+            val base = try {
+                fieldsOf(apiCall { api.get(newId) }) { nextRowKey++ }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                forceAll(f)
+            }
+            return base.also { saved = it }
         }
         id = newId
         return f.copy(rows = emptyList(), amount = "").also { saved = it }
     }
+
+    /** Mốc khác form ở mọi trường thông tin: bước sửa gửi lại đủ. Lịch, học phí chưa gửi nên server đang trống. */
+    private fun forceAll(f: ClassFields) = ClassFields(
+        name = "\uFFFF", subject = "\uFFFF", grade = -1, online = !f.online, location = "\uFFFF", capacity = "-1",
+        startDate = LocalDate.MIN, endDate = LocalDate.MIN,
+    )
 
     fun archive() {
         val cid = classId ?: return

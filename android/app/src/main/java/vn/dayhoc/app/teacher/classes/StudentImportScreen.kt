@@ -80,8 +80,9 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val name = displayName(context, uri) ?: "file"
-        val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use(::readLimited) }.getOrNull()
-        viewModel.load(bytes ?: ByteArray(0), name)
+        val resolver = context.contentResolver
+        // ViewModel gọi trên luồng IO.
+        viewModel.load(name) { runCatching { resolver.openInputStream(uri)?.use(::readLimited) }.getOrNull() }
     }
     val saveTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX)) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -253,6 +254,8 @@ private fun PickFile(error: ImportFileResult.Reason?, onPick: () -> Unit, onTemp
                 description = stringResource(
                     when (error) {
                         ImportFileResult.Reason.Unreadable -> R.string.import_file_unreadable
+                        ImportFileResult.Reason.NotUtf8 -> R.string.import_file_not_utf8
+                        ImportFileResult.Reason.TooLarge -> R.string.import_file_too_large
                         ImportFileResult.Reason.Empty -> R.string.import_file_empty
                         ImportFileResult.Reason.TooMany -> R.string.import_file_too_many
                     },

@@ -10,7 +10,8 @@ struct ShareInvite: Identifiable, Equatable, Sendable {
 }
 
 /// [T06] Chi tiết lớp. Tab Học sinh: thông tin lớp + roster tải song song; mời / gửi lại link phụ huynh (US-1.6).
-/// Tab Cài đặt ([T06f]): công tắc đổi ngay trên màn rồi PATCH; lỗi thì trả công tắc về như cũ.
+/// Tab Cài đặt ([T06f]): công tắc đổi ngay trên màn rồi PATCH, từng lệnh một theo thứ tự bấm; lỗi thì trả về giá trị
+/// server đang giữ, trừ khi giáo viên đã đổi tiếp trường đó (kể cả đổi đi rồi đổi lại).
 /// Cùng ca kiểm thử với `ClassDetailViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassDetailModel {
@@ -36,6 +37,13 @@ final class ClassDetailModel {
     private let now: () -> Date
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var busy = false
+    /// Bản server đang giữ (lần tải cuối + các PATCH đã thành công): lỗi thì trả công tắc về đây.
+    @ObservationIgnored private var confirmed: ClassEditDTO?
+    /// PATCH cuối trong hàng đợi: lệnh sau chờ lệnh trước xong mới gửi.
+    @ObservationIgnored private var patchChain: Task<Void, Never>?
+    @ObservationIgnored private var pendingPatches = 0
+    /// Số lần đổi theo từng trường; bốn quy tắc buổi vắng chung một trường `feeRules`.
+    @ObservationIgnored private var edits: [AnyKeyPath: Int] = [:]
 
     init(source: any ClassesDataSource, classId: String, now: @escaping () -> Date = { .now }) {
         self.source = source
@@ -60,7 +68,16 @@ final class ClassDetailModel {
             async let r = source.roster(classId)
             let (detail, roster) = try await (d, r)
             let t = now()
-            self.detail = detail
+            confirmed = detail
+            var shown = detail
+            // Còn PATCH chưa xong: giữ giá trị giáo viên vừa bật/tắt, không để bản tải về đè.
+            if pendingPatches > 0, let cur = self.detail {
+                shown.notificationSettings = cur.notificationSettings
+                shown.feeRules = cur.feeRules
+                shown.reminderMinutes = cur.reminderMinutes
+                shown.weeklyDigest = cur.weeklyDigest
+            }
+            self.detail = shown
             rows = roster.items.map { toStudentRow($0, now: t) }
             loading = false
             refreshing = false
@@ -115,39 +132,23 @@ final class ClassDetailModel {
 
     /// Bật/tắt một loại thông báo cho phụ huynh (US-6.2).
     func setNotice(_ n: ParentNotice, _ on: Bool) async {
-        guard var d = detail, d.notificationSettings[n] != on else { return }
-        d.notificationSettings[n] = on
-        detail = d
-        await patch(noticeBody(n, on)) { $0.notificationSettings[n] = !on }
+        await patch(\.notificationSettings[n], on, noticeBody(n, on))
     }
 
     /// Quy tắc buổi vắng của lớp thu theo buổi: `excused` = vắng có phép, ngược lại vắng không phép.
     func setAbsenceRule(excused: Bool, _ on: Bool) async {
-        guard var d = detail, let rules = d.feeRules else { return }
-        var next = rules
+        guard var next = detail?.feeRules else { return }
         if excused { next.chargeExcused = on } else { next.chargeUnexcused = on }
-        if next == rules { return }
-        d.feeRules = next
-        detail = d
-        await patch(feeRulesBody(next)) {
-            if excused { $0.feeRules?.chargeExcused = !on } else { $0.feeRules?.chargeUnexcused = !on }
-        }
+        await patch(\.feeRules, next, feeRulesBody(next))
     }
 
     /// [T06h] Nhắc trước buổi; `nil` = tắt. Áp dụng từ lượt nhắc kế tiếp (server quét 5 phút một lần).
     func setReminder(_ minutes: Int?) async {
-        guard var d = detail, d.reminderMinutes != minutes else { return }
-        let old = d.reminderMinutes
-        d.reminderMinutes = minutes
-        detail = d
-        await patch(reminderBody(minutes)) { $0.reminderMinutes = old }
+        await patch(\.reminderMinutes, minutes, reminderBody(minutes))
     }
 
     func setWeeklyDigest(_ on: Bool) async {
-        guard var d = detail, d.weeklyDigest != on else { return }
-        d.weeklyDigest = on
-        detail = d
-        await patch(weeklyDigestBody(on)) { $0.weeklyDigest = !on }
+        await patch(\.weeklyDigest, on, weeklyDigestBody(on))
     }
 
     func archive() async {
@@ -165,17 +166,29 @@ final class ClassDetailModel {
         }
     }
 
-    /// Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi khác nhau, không phải gửi lại.
-    private func patch(_ body: JSONBody, revert: (inout ClassEditDTO) -> Void) async {
-        do {
-            try await source.update(classId, body, key: UUID().uuidString)
-        } catch {
-            if var d = detail {
-                revert(&d)
-                detail = d
+    /// Đổi ngay trên màn rồi xếp hàng PATCH. Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi
+    /// khác nhau, không phải gửi lại. Lỗi: chỉ trả về khi chưa có lần đổi nào mới hơn của cùng trường.
+    private func patch<V: Equatable & Sendable>(_ path: WritableKeyPath<ClassEditDTO, V> & Sendable, _ value: V, _ body: JSONBody) async {
+        guard var d = detail, d[keyPath: path] != value else { return }
+        d[keyPath: path] = value
+        detail = d
+        edits[path, default: 0] += 1
+        let mine = edits[path]
+        pendingPatches += 1
+        let previous = patchChain
+        let task = Task {
+            await previous?.value
+            defer { pendingPatches -= 1 }
+            do {
+                try await source.update(classId, body, key: UUID().uuidString)
+                confirmed?[keyPath: path] = value
+            } catch {
+                if edits[path] == mine, let old = confirmed?[keyPath: path] { detail?[keyPath: path] = old }
+                message = Self.settingsError(error)
             }
-            message = Self.settingsError(error)
         }
+        patchChain = task
+        await task.value
     }
 
     private static func settingsError(_ error: any Error) -> String {
