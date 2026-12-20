@@ -46,6 +46,32 @@ struct ClassDetailRulesTests {
         #expect(paused.paused && paused.customFee)
     }
 
+    @Test func infoAndFeeSubtitlesOnSettingsTab() {
+        var base = ClassEditDTO(id: "c", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
+        base.capacity = 20
+        #expect(infoLine(base, withCapacity: true) == "Toán · Khối 9 · Tại chỗ · tối đa 20 HS")
+        #expect(infoLine(base, withCapacity: false) == "Toán · Khối 9 · Tại chỗ")
+        let online = ClassEditDTO(id: "c", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
+        #expect(infoLine(online, withCapacity: true) == "Toán · Khối 9 · Online")
+
+        #expect(feeLine(base, withType: true) == "Chưa đặt học phí")
+        var per = base
+        per.feeType = FeeTypes.perSession
+        per.feeAmount = 200_000
+        per.feeRules = FeeRulesDTO(chargeUnexcused: false)
+        #expect(feeLine(per, withType: true) == "Theo buổi · 200.000 đ/buổi · tính tiền cả buổi vắng có phép")
+        #expect(feeLine(per, withType: false) == "200.000 đ/buổi · tính tiền cả buổi vắng có phép")
+        var monthly = base
+        monthly.feeType = FeeTypes.monthly
+        monthly.feeAmount = 1_500_000
+        #expect(feeLine(monthly, withType: true) == "Theo tháng · 1.500.000 đ/tháng")
+        var course = base
+        course.feeType = FeeTypes.course
+        course.feeAmount = 4_800_000
+        course.feeRules = FeeRulesDTO(installments: 3)
+        #expect(feeLine(course, withType: true) == "Trọn khóa · 4.800.000 đ/khóa · 3 đợt")
+    }
+
     @Test func feeOnSummaryCard() {
         let base = ClassEditDTO(id: "c", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
         #expect(feeSummary(base) == nil)
@@ -135,22 +161,13 @@ struct ClassDetailModelTests {
         #expect(m.message == String(localized: "error.offline"))
     }
 
-    @Test func absenceRuleSendsAllFourFieldsAndReadOnlyWarns() async {
+    @Test func readOnlyPlanWarnsAndRevertsSwitch() async {
         let api = api()
-        api.detail?.feeType = FeeTypes.perSession
-        api.detail?.feeAmount = 150_000
-        api.detail?.feeRules = FeeRulesDTO(deductCancelled: true)
         let m = ClassDetailModel(source: api, classId: "c1") { now }
         await m.refresh()
-        await m.setAbsenceRule(excused: true, false)
-        #expect(api.jsonBodies.last?["feeRules"] == .object([
-            "chargeExcused": .bool(false), "chargeUnexcused": .bool(true), "deductCancelled": .bool(true), "installments": .int(1),
-        ]))
-
-        api.fail = { $0 == "absence" ? APIError(kind: .http, status: 402, code: "READONLY_PLAN_LIMIT") : nil }
-        await m.setAbsenceRule(excused: false, false)
-        #expect(m.detail?.feeRules?.chargeExcused == false)
-        #expect(m.detail?.feeRules?.chargeUnexcused == true)
+        api.fail = { $0 == "notify" ? APIError(kind: .http, status: 402, code: "READONLY_PLAN_LIMIT") : nil }
+        await m.setNotice(.grade, false)
+        #expect(m.detail?.notificationSettings.grade == true)
         #expect(m.message == String(localized: "classSettings.readOnly"))
     }
 

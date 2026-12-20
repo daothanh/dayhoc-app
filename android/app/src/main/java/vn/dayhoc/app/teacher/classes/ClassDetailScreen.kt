@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,21 +58,19 @@ import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
-import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
-import vn.dayhoc.app.teacher.onboarding.FeeTypes
-import vn.dayhoc.app.teacher.today.formatVnd
 
 /**
- * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail + "Sửa", thẻ tóm tắt, tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
+ * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
  * Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
  * Tab Cài đặt: [ClassSettingsTab].
  * Chạm dòng học sinh mở hồ sơ học sinh ([T07], [onOpenStudent]). tab Bài tập báo "đang hoàn thiện".
@@ -82,7 +81,8 @@ fun ClassDetailScreen(
     viewModel: ClassDetailViewModel,
     notice: MutableStateFlow<ClassFormDone?>,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
+    /** Mở màn sửa một khối của lớp (J02, J03, J05). */
+    onEdit: (ClassSection) -> Unit,
     /** `true` = mở bộ chọn liên hệ ngay khi vào. */
     onAddStudent: (fromContacts: Boolean) -> Unit,
     onImport: () -> Unit,
@@ -122,14 +122,15 @@ fun ClassDetailScreen(
     }
 
     val d = s.detail
+    val res = LocalResources.current
+    val str: Str = { id, args -> res.getString(id, *args.toTypedArray()) }
     Scaffold(
         topBar = {
             DhAppBar(
                 title = d?.name,
-                subtitle = d?.let { classInfo(it) },
+                subtitle = d?.let { infoLine(it, withCapacity = false, str) },
                 onBack = onBack,
                 backDescription = stringResource(R.string.back),
-                trailing = { if (d != null) DhTextButton(stringResource(R.string.class_detail_edit), onEdit) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -151,7 +152,7 @@ fun ClassDetailScreen(
                 d == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 else -> PullToRefreshBox(s.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
-                        item { SummaryCard(d, s.rows.size) }
+                        item { SummaryCard(d, s.rows.size, feeLine(d, withType = false, str)) { tab = 2 } }
                         stickyHeader { Tabs(tab) { tab = it } }
                         if (tab == 0) {
                             studentsTab(s, viewModel, onOpenStudent) { addSheet = true }
@@ -162,7 +163,6 @@ fun ClassDetailScreen(
                                     onEdit = onEdit,
                                     onNotice = viewModel::setNotice,
                                     onPreview = { preview = it },
-                                    onAbsenceRule = viewModel::setAbsenceRule,
                                     onReminder = { reminderSheet = true },
                                     onWeeklyDigest = viewModel::setWeeklyDigest,
                                     onArchive = { confirmArchive = true },
@@ -239,19 +239,12 @@ fun ClassDetailScreen(
     }
 }
 
+/** Thẻ tóm tắt D07: lịch, sĩ số, học phí; chạm mở tab Cài đặt (nơi sửa lịch, học phí). */
 @Composable
-private fun classInfo(d: ClassDetailDto): String = stringResource(
-    R.string.classes_info,
-    d.subject,
-    d.grade,
-    stringResource(if (d.mode == "online") R.string.classes_mode_online else R.string.classes_mode_offline),
-)
-
-@Composable
-private fun SummaryCard(d: ClassDetailDto, enrolled: Int) {
+private fun SummaryCard(d: ClassDetailDto, enrolled: Int, fee: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.padding(Dimens.spacingPage)) {
-        DhCard {
+        DhCard(onClick = onClick, onClickLabel = stringResource(R.string.class_detail_open_settings)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
                 Text(
                     scheduleLine(d.scheduleRules) ?: stringResource(R.string.class_detail_no_schedule),
@@ -261,27 +254,10 @@ private fun SummaryCard(d: ClassDetailDto, enrolled: Int) {
                 val cap = d.capacity
                 val size = if (cap != null) stringResource(R.string.classes_size_of, enrolled, cap) else stringResource(R.string.classes_size, enrolled)
                 DhChip(size, style = if (cap != null && enrolled >= cap) DhChipStyle.Warning else DhChipStyle.Outline)
+                DhChevron()
             }
-            Text(feeLine(d), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            Text(fee, style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
-    }
-}
-
-@Composable
-private fun feeLine(d: ClassDetailDto): String {
-    val f = feeSummary(d) ?: return stringResource(R.string.class_detail_fee_none)
-    val amount = formatVnd(f.amount)
-    return when (f.type) {
-        FeeTypes.MONTHLY -> stringResource(R.string.class_detail_fee_monthly, amount)
-        FeeTypes.COURSE -> stringResource(R.string.class_detail_fee_course, amount, f.installments)
-        else -> stringResource(R.string.class_detail_fee_per_session, amount) + " · " + stringResource(
-            when {
-                f.excused && f.unexcused -> R.string.class_detail_rule_all
-                f.excused -> R.string.class_detail_rule_excused
-                f.unexcused -> R.string.class_detail_rule_unexcused
-                else -> R.string.class_detail_rule_none
-            },
-        )
     }
 }
 

@@ -19,11 +19,13 @@ import vn.dayhoc.app.teacher.onboarding.RulesRequest
 import vn.dayhoc.app.teacher.onboarding.ScheduleRow
 import vn.dayhoc.app.teacher.onboarding.Snack
 
-/** Kết quả đóng màn: danh sách lớp báo một lần. */
+/** Kết quả đóng màn: danh sách lớp báo một lần. [Archived] đến từ tab Cài đặt của chi tiết lớp. */
 enum class ClassFormDone { Created, Saved, Archived }
 
 data class ClassFormUiState(
     val fields: ClassFields = ClassFields(),
+    /** Màn sửa đang mở; `null` = tạo lớp (đủ ba khối). */
+    val section: ClassSection? = null,
     /** Sửa lớp: đang tải lớp từ server. */
     val loading: Boolean = false,
     val loadFailed: Boolean = false,
@@ -35,21 +37,24 @@ data class ClassFormUiState(
     /** Lớp đang mở khác, để cảnh báo trùng giờ. */
     val others: List<ClassDto> = emptyList(),
 ) {
-    val errors: List<FormError> get() = if (showErrors) formErrors(fields) else emptyList()
+    val errors: List<FormError> get() = if (showErrors) formErrors(fields, section) else emptyList()
 }
 
 /**
  * [T06c] Tạo và sửa lớp. Tạo: `POST /classes` (id do app sinh) → `PUT schedule-rules` → `PATCH` học phí.
- * Sửa: chỉ gửi phần đã đổi, theo thứ tự thông tin → lịch → học phí (Trọn khóa cần ngày kết thúc và lịch đã lưu).
+ * Sửa: mỗi màn [ClassSection] chỉ sửa được khối của nó nên chỉ khối đó có thể khác bản đã lưu và được gửi
+ * (thông tin: `PATCH` [infoPatch], lịch: `PUT schedule-rules`, học phí: `PATCH` [feePatch]); lỗi ở khối khác không chặn lưu.
  * Bước nào thành công thì ghi nhận; lỗi giữa chừng, bấm lưu lần nữa chạy tiếp từ bước lỗi, không tạo trùng.
  */
 class ClassFormViewModel(
     private val api: ClassesApi,
     /** `null` = tạo lớp mới. */
     val classId: String?,
+    /** Màn sửa; `null` = form đủ ba khối (tạo lớp). */
+    val section: ClassSection? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ClassFormUiState())
+    private val _state = MutableStateFlow(ClassFormUiState(section = section))
     val state: StateFlow<ClassFormUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
@@ -124,7 +129,7 @@ class ClassFormViewModel(
         val s = _state.value
         if (s.saving || s.loading) return true
         _state.update { it.copy(showErrors = true) }
-        if (formErrors(s.fields).isNotEmpty()) return false
+        if (formErrors(s.fields, section).isNotEmpty()) return false
         val f = s.fields
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
@@ -189,20 +194,6 @@ class ClassFormViewModel(
         name = "\uFFFF", subject = "\uFFFF", grade = -1, online = !f.online, location = "\uFFFF", capacity = "-1",
         startDate = LocalDate.MIN, endDate = LocalDate.MIN,
     )
-
-    fun archive() {
-        val cid = classId ?: return
-        if (_state.value.saving) return
-        _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
-            try {
-                keys.run("archive", cid) { apiCall { api.archive(cid, it) } }
-                _state.update { it.copy(saving = false, done = ClassFormDone.Archived) }
-            } catch (e: ApiError) {
-                _state.update { it.copy(saving = false, snack = errorSnack(e)) }
-            }
-        }
-    }
 
     private fun errorSnack(e: ApiError): Snack = when {
         e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.class_form_error_limit)

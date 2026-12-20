@@ -56,6 +56,23 @@ class ClassFormRulesTest {
     }
 
     @Test
+    fun `man sua chi chan luu boi loi cua khoi minh`() {
+        val bad = ClassFields(rows = listOf(ScheduleRow(0, null)), feeType = FeeTypes.MONTHLY, amount = "0")
+        assertEquals(
+            listOf(FormError.Name, FormError.Subject, FormError.Grade, FormError.Location, FormError.StartDate),
+            formErrors(bad, ClassSection.Info),
+        )
+        assertEquals(listOf(FormError.Rows), formErrors(bad, ClassSection.Schedule))
+        assertEquals(listOf(FormError.Amount), formErrors(bad, ClassSection.Fee))
+        assertEquals(formErrors(bad), formErrors(bad, null))
+        // Trọn khóa thiếu ngày kết thúc thuộc khối Học phí (server cũng kiểm khi sửa ngày ở J02).
+        assertEquals(
+            listOf(FormError.CourseNeedsSchedule),
+            formErrors(valid().copy(feeType = FeeTypes.COURSE, amount = "3000000"), ClassSection.Fee),
+        )
+    }
+
+    @Test
     fun `tao lop bo truong trong, sua chi gui truong doi va gui null khi xoa`() {
         val body = createBody("id1", valid().copy(name = " Toán 9A "))
         assertEquals(JsonPrimitive("Toán 9A"), body["name"])
@@ -196,15 +213,74 @@ class ClassFormViewModelTest {
         assertEquals(JsonPrimitive("monthly"), body["feeType"])
     }
 
+    private fun perSessionClass(api: FakeClassesApi) {
+        api.detail = ClassDetailDto(
+            "c1", "Toán 9A", "Toán", 9, "offline", location = "12 Trần Phú", startDate = "2026-12-01",
+            feeType = FeeTypes.PER_SESSION, feeAmount = 200000,
+            scheduleRules = listOf(ClassRuleDto(1, "17:30", 90)),
+        )
+    }
+
+    private val writes = setOf("info", "rules", "fee")
+
     @Test
-    fun `luu tru lop`() = runTest {
+    fun `man Thong tin lop chi gui PATCH thong tin`() = runTest {
+        val api = FakeClassesApi().also(::perSessionClass)
+        val vm = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        advanceUntilIdle()
+        vm.update { it.copy(name = "Toán 9B", capacity = "20") }
+        assertTrue(vm.save())
+        advanceUntilIdle()
+        assertEquals(listOf("info"), api.calls.filter { it in writes })
+        assertEquals("""{"name":"Toán 9B","capacity":20}""", api.bodies.last().toString())
+        assertEquals(ClassFormDone.Saved, vm.state.value.done)
+    }
+
+    @Test
+    fun `man Lich hoc chi gui PUT lich`() = runTest {
+        val api = FakeClassesApi().also(::perSessionClass)
+        val vm = ClassFormViewModel(api, "c1", ClassSection.Schedule) { START }
+        advanceUntilIdle()
+        vm.addRow()
+        vm.updateRow(1) { it.copy(weekday = 3, start = "18:00") }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf("rules"), api.calls.filter { it in writes })
+        assertEquals(RulesRequest(listOf(RuleDto(1, "17:30", 90), RuleDto(3, "18:00", 90))), api.bodies.last())
+    }
+
+    @Test
+    fun `man Hoc phi gui quy tac buoi vang qua PATCH hoc phi`() = runTest {
+        val api = FakeClassesApi().also(::perSessionClass)
+        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        advanceUntilIdle()
+        vm.update { it.copy(chargeExcused = false) }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf("fee"), api.calls.filter { it in writes })
+        assertEquals(
+            """{"feeType":"per_session","feeAmount":200000,"feeRules":{"chargeExcused":false,"chargeUnexcused":true}}""",
+            api.bodies.last().toString(),
+        )
+    }
+
+    @Test
+    fun `loi o khoi khac khong chan luu man dang sua`() = runTest {
         val api = FakeClassesApi()
-        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "online", startDate = "2026-12-01")
-        val vm = ClassFormViewModel(api, "c1") { START }
+        // Dữ liệu cũ thiếu địa điểm cho lớp tại chỗ: màn Học phí vẫn lưu được.
+        api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "offline", startDate = "2026-12-01")
+        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
-        vm.archive()
+        vm.update { it.copy(feeType = FeeTypes.MONTHLY, amount = "800000") }
+        assertTrue(vm.save())
         advanceUntilIdle()
-        assertEquals(ClassFormDone.Archived, vm.state.value.done)
+        assertEquals(listOf("fee"), api.calls.filter { it in writes })
+        assertTrue(vm.state.value.errors.isEmpty())
+
+        val info = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        advanceUntilIdle()
+        assertFalse(info.save())
+        assertEquals(listOf(FormError.Location), info.state.value.errors)
     }
 
     /** Lần tạo đầu mất mạng (server vẫn tạo), giáo viên sửa form rồi lưu lại → CONFLICT_STALE. */

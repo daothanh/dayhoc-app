@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,6 @@ import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
-import vn.dayhoc.app.teacher.onboarding.FeeTypes
 
 /** Chữ hiển thị của từng loại thông báo; nội dung xem trước chép từ push-copy của backend. */
 private data class NoticeText(
@@ -56,37 +56,44 @@ private fun ParentNotice.text() = when (this) {
 }
 
 /**
- * [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Quy tắc buổi vắng (chỉ lớp thu theo buổi), Nhắc lịch, Thông báo
- * cho phụ huynh, Bản tin tuần, Vùng cẩn thận. Ba dòng thông tin mở form sửa lớp (đã có đủ thông tin, lịch, học phí).
+ * [T06f] Tab Cài đặt của lớp (Figma I17–I19): Thông tin lớp, Nhắc lịch, Thông báo cho phụ huynh, Bản tin tuần, Vùng cẩn thận.
+ * Ba dòng Thông tin lớp / Lịch học / Học phí mở màn sửa riêng (J02, J03, J05); quy tắc buổi vắng nằm ở màn Học phí.
  * shortcut: bản chỉ đọc khi hết Pro (I22) chưa có banner vì API lớp chưa trả cờ chỉ đọc; server từ chối thì báo snackbar.
  */
 @Composable
 internal fun ClassSettingsTab(
     d: ClassDetailDto,
-    onEdit: () -> Unit,
+    onEdit: (ClassSection) -> Unit,
     onNotice: (ParentNotice, Boolean) -> Unit,
     onPreview: (ParentNotice) -> Unit,
-    onAbsenceRule: (excused: Boolean, on: Boolean) -> Unit,
     onReminder: () -> Unit,
     onWeeklyDigest: (Boolean) -> Unit,
     onArchive: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val res = LocalResources.current
+    val str: Str = { id, args -> res.getString(id, *args.toTypedArray()) }
     Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
         Section(stringResource(R.string.class_form_section_info))
         Column {
-            DhListRow(stringResource(R.string.class_form_section_info), subtitle = d.name, onClick = onEdit, trailing = { DhChevron() })
-            DhListRow(stringResource(R.string.class_settings_schedule), subtitle = scheduleLine(d.scheduleRules), onClick = onEdit, trailing = { DhChevron() })
-            DhListRow(stringResource(R.string.class_form_section_fee), onClick = onEdit, trailing = { DhChevron() })
-        }
-
-        val rules = d.feeRules
-        if (d.feeType == FeeTypes.PER_SESSION && rules != null) {
-            Section(stringResource(R.string.class_form_absence_rules))
-            Column {
-                SwitchListRow(R.string.class_form_charge_excused, R.string.class_form_charge_excused_sub, rules.chargeExcused) { onAbsenceRule(true, it) }
-                SwitchListRow(R.string.class_form_charge_unexcused, R.string.class_form_charge_unexcused_sub, rules.chargeUnexcused) { onAbsenceRule(false, it) }
-            }
+            DhListRow(
+                stringResource(R.string.class_form_section_info),
+                subtitle = infoLine(d, withCapacity = true, str),
+                onClick = { onEdit(ClassSection.Info) },
+                trailing = { DhChevron() },
+            )
+            DhListRow(
+                stringResource(R.string.class_settings_schedule),
+                subtitle = scheduleLine(d.scheduleRules) ?: stringResource(R.string.class_detail_no_schedule),
+                onClick = { onEdit(ClassSection.Schedule) },
+                trailing = { DhChevron() },
+            )
+            DhListRow(
+                stringResource(R.string.class_form_section_fee),
+                subtitle = feeLine(d, withType = true, str),
+                onClick = { onEdit(ClassSection.Fee) },
+                trailing = { DhChevron() },
+            )
         }
 
         Section(stringResource(R.string.class_settings_reminder_section))

@@ -7,7 +7,9 @@ import java.time.OffsetDateTime
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import vn.dayhoc.app.R
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
+import vn.dayhoc.app.teacher.today.formatVnd
 
 /** Trạng thái mời phụ huynh của một học sinh (gộp theo các phụ huynh, US-1.6 AC4). */
 enum class InviteState { NotInvited, Invited, Activated, Expired }
@@ -89,6 +91,46 @@ fun feeSummary(d: ClassDetailDto): FeeSummary? {
     return FeeSummary(type, amount, r.chargeExcused, r.chargeUnexcused, if (type == FeeTypes.COURSE) r.installments else 1)
 }
 
+/** Lấy chuỗi theo id tài nguyên: màn truyền `Resources.getString`, test truyền bản giả. */
+typealias Str = (id: Int, args: List<Any>) -> String
+
+/** "Toán · Khối 9 · Tại chỗ" (App Bar D07); [withCapacity] thêm "· tối đa 20 HS" cho dòng Thông tin lớp ở tab Cài đặt (I17). */
+fun infoLine(d: ClassDetailDto, withCapacity: Boolean, str: Str): String {
+    val mode = str(if (d.mode == "online") R.string.classes_mode_online else R.string.classes_mode_offline, emptyList())
+    val info = str(R.string.classes_info, listOf(d.subject, d.grade, mode))
+    val cap = d.capacity?.takeIf { withCapacity } ?: return info
+    return "$info · " + str(R.string.class_settings_capacity_max, listOf(cap))
+}
+
+/**
+ * "200.000 đ/buổi · tính tiền cả buổi vắng" (thẻ tóm tắt D07); [withType] thêm kiểu thu ở đầu ("Theo buổi · …")
+ * cho dòng Học phí ở tab Cài đặt (I17). Lớp chưa có học phí: "Chưa đặt học phí".
+ */
+fun feeLine(d: ClassDetailDto, withType: Boolean, str: Str): String {
+    val f = feeSummary(d) ?: return str(R.string.class_detail_fee_none, emptyList())
+    val amount = formatVnd(f.amount)
+    val fee = when (f.type) {
+        FeeTypes.MONTHLY -> str(R.string.class_detail_fee_monthly, listOf(amount))
+        FeeTypes.COURSE -> str(R.string.class_detail_fee_course, listOf(amount, f.installments))
+        else -> str(R.string.class_detail_fee_per_session, listOf(amount)) + " · " + str(
+            when {
+                f.excused && f.unexcused -> R.string.class_detail_rule_all
+                f.excused -> R.string.class_detail_rule_excused
+                f.unexcused -> R.string.class_detail_rule_unexcused
+                else -> R.string.class_detail_rule_none
+            },
+            emptyList(),
+        )
+    }
+    if (!withType) return fee
+    val type = when (f.type) {
+        FeeTypes.MONTHLY -> R.string.fee_type_monthly
+        FeeTypes.COURSE -> R.string.fee_type_course
+        else -> R.string.fee_type_per_session
+    }
+    return str(type, emptyList()) + " · " + fee
+}
+
 /** Sáu loại thông báo cho phụ huynh của tab Cài đặt (US-6.2), theo thứ tự hiển thị; [key] là khóa của API. */
 enum class ParentNotice(val key: String) {
     Absence("absence"),
@@ -123,13 +165,3 @@ fun noticeBody(n: ParentNotice, on: Boolean) = buildJsonObject { putJsonObject("
 fun reminderBody(minutes: Int?) = buildJsonObject { put("reminderMinutes", minutes) }
 
 fun weeklyDigestBody(on: Boolean) = buildJsonObject { put("weeklyDigest", on) }
-
-/** `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định. */
-fun feeRulesBody(r: FeeRulesDto) = buildJsonObject {
-    putJsonObject("feeRules") {
-        put("chargeExcused", r.chargeExcused)
-        put("chargeUnexcused", r.chargeUnexcused)
-        put("deductCancelled", r.deductCancelled)
-        put("installments", r.installments)
-    }
-}

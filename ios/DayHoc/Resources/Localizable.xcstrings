@@ -56,13 +56,13 @@
         }
       }
     },
-    "classDetail.edit": {
+    "classDetail.openSettings": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sửa"
+            "value": "mở cài đặt lớp"
           }
         }
       }
@@ -683,13 +683,35 @@
         }
       }
     },
-    "classForm.editTitle %@": {
+    "classForm.editInfoTitle %@": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sửa lớp · %@"
+            "value": "Sửa thông tin · %@"
+          }
+        }
+      }
+    },
+    "classForm.editScheduleTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa lịch học · %@"
+          }
+        }
+      }
+    },
+    "classForm.editFeeTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa học phí · %@"
           }
         }
       }
@@ -1064,6 +1086,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lưu thay đổi"
+          }
+        }
+      }
+    },
+    "classForm.scheduleApplyFrom %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áp dụng từ buổi kế tiếp · %@"
           }
         }
       }
@@ -5266,6 +5299,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để sửa cài đặt."
+          }
+        }
+      }
+    },
+    "classSettings.capacityMax %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tối đa %lld HS"
           }
         }
       }

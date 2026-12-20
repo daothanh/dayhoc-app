@@ -97,6 +97,44 @@ func feeSummary(_ d: ClassEditDTO) -> FeeSummary? {
     return FeeSummary(type: type, amount: amount, excused: r.chargeExcused, unexcused: r.chargeUnexcused, installments: type == FeeTypes.course ? r.installments : 1)
 }
 
+/// "Toán · Khối 9 · Tại chỗ" (App Bar D07); `withCapacity` thêm "· tối đa 20 HS" cho dòng Thông tin lớp ở tab Cài đặt (I17).
+func infoLine(_ d: ClassEditDTO, withCapacity: Bool) -> String {
+    let mode = d.mode == "online" ? String(localized: "classes.mode.online") : String(localized: "classes.mode.offline")
+    let info = String(localized: "classes.info \(d.subject) \(d.grade) \(mode)")
+    guard withCapacity, let cap = d.capacity else { return info }
+    return info + " · " + String(localized: "classSettings.capacityMax \(cap)")
+}
+
+/// "200.000 đ/buổi · tính tiền cả buổi vắng" (thẻ tóm tắt D07); `withType` thêm kiểu thu ở đầu ("Theo buổi · …")
+/// cho dòng Học phí ở tab Cài đặt (I17). Lớp chưa có học phí: "Chưa đặt học phí".
+func feeLine(_ d: ClassEditDTO, withType: Bool) -> String {
+    guard let f = feeSummary(d) else { return String(localized: "classDetail.feeNone") }
+    let amount = formatVnd(f.amount)
+    let fee: String
+    let type: String
+    switch f.type {
+    case FeeTypes.monthly:
+        fee = String(localized: "classDetail.feeMonthly \(amount)")
+        type = String(localized: "feeType.monthly")
+    case FeeTypes.course:
+        fee = String(localized: "classDetail.feeCourse \(amount) \(f.installments)")
+        type = String(localized: "feeType.course")
+    default:
+        let rule: String = if f.excused && f.unexcused {
+            String(localized: "classDetail.ruleAll")
+        } else if f.excused {
+            String(localized: "classDetail.ruleExcused")
+        } else if f.unexcused {
+            String(localized: "classDetail.ruleUnexcused")
+        } else {
+            String(localized: "classDetail.ruleNone")
+        }
+        fee = String(localized: "classDetail.feePerSession \(amount)") + " · " + rule
+        type = String(localized: "feeType.perSession")
+    }
+    return withType ? type + " · " + fee : fee
+}
+
 /// Sáu loại thông báo cho phụ huynh của tab Cài đặt (US-6.2), theo thứ tự hiển thị; `rawValue` là khóa của API.
 enum ParentNotice: String, CaseIterable, CodingKey, Identifiable, Sendable {
     case absence, schedule, homework, grade, invoice, dunning
@@ -111,13 +149,3 @@ func noticeBody(_ n: ParentNotice, _ on: Bool) -> JSONBody {
 func reminderBody(_ minutes: Int?) -> JSONBody { JSONBody(["reminderMinutes": minutes.map(JSONValue.int) ?? .null]) }
 
 func weeklyDigestBody(_ on: Bool) -> JSONBody { JSONBody(["weeklyDigest": .bool(on)]) }
-
-/// `feeRules` của PATCH thay toàn bộ quy tắc: gửi đủ bốn trường để không trường nào rơi về mặc định.
-func feeRulesBody(_ r: FeeRulesDTO) -> JSONBody {
-    JSONBody(["feeRules": .object([
-        "chargeExcused": .bool(r.chargeExcused),
-        "chargeUnexcused": .bool(r.chargeUnexcused),
-        "deductCancelled": .bool(r.deductCancelled),
-        "installments": .int(r.installments),
-    ])])
-}

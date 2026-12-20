@@ -38,6 +38,20 @@ struct ClassFormRulesTests {
         #expect(formErrors(with { $0.feeType = FeeTypes.course; $0.amount = "3000000" }) == [.courseNeedsSchedule])
     }
 
+    @Test func editScreenBlocksSaveOnlyOnItsOwnErrors() {
+        let bad = with(ClassFields()) {
+            $0.rows = [ScheduleRow(id: 0, weekday: nil)]
+            $0.feeType = FeeTypes.monthly
+            $0.amount = "0"
+        }
+        #expect(formErrors(bad, section: .info) == [.name, .subject, .grade, .location, .startDate])
+        #expect(formErrors(bad, section: .schedule) == [.rows])
+        #expect(formErrors(bad, section: .fee) == [.amount])
+        #expect(formErrors(bad, section: nil) == formErrors(bad))
+        // Trọn khóa thiếu ngày kết thúc thuộc khối Học phí (server cũng kiểm khi sửa ngày ở J02).
+        #expect(formErrors(with { $0.feeType = FeeTypes.course; $0.amount = "3000000" }, section: .fee) == [.courseNeedsSchedule])
+    }
+
     @Test func createDropsEmptyFieldsEditSendsOnlyChangesAndNullWhenCleared() {
         let body = createBody(id: "id1", with { $0.name = " Toán 9A " })
         #expect(body["name"] == .string("Toán 9A"))
@@ -225,12 +239,73 @@ struct ClassFormModelTests {
         #expect(m.done == .created)
     }
 
-    @Test func archiveClass() async {
+    private func perSessionClass(_ api: FakeClassesAPI) {
+        api.detail = ClassEditDTO(
+            id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", location: "12 Trần Phú", startDate: "2026-12-01",
+            feeType: FeeTypes.perSession, feeAmount: 200_000,
+            scheduleRules: [ClassRuleDTO(weekday: 1, startTime: "17:30", durationMin: 90)]
+        )
+    }
+
+    private let writes: Set<String> = ["info", "rules", "fee"]
+
+    @Test func infoScreenSendsOnlyInfoPatch() async {
         let api = FakeClassesAPI()
-        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
-        let m = ClassFormModel(source: api, classId: "c1") { start }
+        perSessionClass(api)
+        let m = ClassFormModel(source: api, classId: "c1", section: .info) { start }
         await m.start()
-        await m.archive()
-        #expect(m.done == .archived)
+        m.fields.name = "Toán 9B"
+        m.fields.capacity = "20"
+        #expect(await m.save())
+        #expect(api.calls.filter(writes.contains) == ["info"])
+        #expect(api.jsonBodies.last == JSONBody(["name": .string("Toán 9B"), "capacity": .int(20)]))
+        #expect(m.done == .saved)
+    }
+
+    @Test func scheduleScreenSendsOnlyRulesPut() async {
+        let api = FakeClassesAPI()
+        perSessionClass(api)
+        let m = ClassFormModel(source: api, classId: "c1", section: .schedule) { start }
+        await m.start()
+        m.addRow()
+        var row = m.fields.rows[1]
+        row.weekday = 3
+        row.start = "18:00"
+        m.updateRow(1, row)
+        await m.save()
+        #expect(api.calls.filter(writes.contains) == ["rules"])
+        #expect(api.rulesBodies.last == [RuleDTO(weekday: 1, startTime: "17:30", durationMin: 90), RuleDTO(weekday: 3, startTime: "18:00", durationMin: 90)])
+    }
+
+    @Test func feeScreenSendsAbsenceRulesThroughFeePatch() async {
+        let api = FakeClassesAPI()
+        perSessionClass(api)
+        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        await m.start()
+        m.fields.chargeExcused = false
+        await m.save()
+        #expect(api.calls.filter(writes.contains) == ["fee"])
+        #expect(api.jsonBodies.last == JSONBody([
+            "feeType": .string("per_session"), "feeAmount": .int(200_000),
+            "feeRules": .object(["chargeExcused": .bool(false), "chargeUnexcused": .bool(true)]),
+        ]))
+    }
+
+    @Test func errorInOtherBlockDoesNotBlockThisScreen() async {
+        let api = FakeClassesAPI()
+        // Dữ liệu cũ thiếu địa điểm cho lớp tại chỗ: màn Học phí vẫn lưu được.
+        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-12-01")
+        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        await m.start()
+        m.fields.feeType = FeeTypes.monthly
+        m.fields.amount = "800000"
+        #expect(await m.save())
+        #expect(api.calls.filter(writes.contains) == ["fee"])
+        #expect(m.errors.isEmpty)
+
+        let info = ClassFormModel(source: api, classId: "c1", section: .info) { start }
+        await info.start()
+        #expect(await !info.save())
+        #expect(info.errors == [.location])
     }
 }
