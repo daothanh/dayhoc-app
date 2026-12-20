@@ -259,6 +259,57 @@ struct InviteCreatedDTO: Decodable, Equatable, Sendable {
 
 private struct CreateInviteRequest: Encodable, Sendable { let guardianId: String }
 
+/// [T07] Hồ sơ học sinh tổng hợp (US-1.4, US-1.7). Chỉ khai trường màn hồ sơ dùng.
+struct StudentProfileDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let fullName: String
+    var school: String?
+    var schoolClass: String?
+    /// `active` | `paused` | `left`.
+    let status: String
+    var guardians: [GuardianDTO] = []
+    /// Ghi danh hiện tại và đã qua; mới nhất trước.
+    var enrollments: [StudentProfileEnrollmentDTO] = []
+    /// Lịch sử đổi trạng thái; mới nhất trước.
+    var statusHistory: [StudentStatusChangeDTO] = []
+    let receivables: StudentReceivablesDTO
+}
+
+/// `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`.
+struct GuardianDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let fullName: String
+    let relation: String
+    var phone: String?
+    let inviteStatus: String
+    var latestInvite: LatestInviteDTO?
+}
+
+/// Ghi danh kèm học phí của lớp và mức riêng.
+struct StudentProfileEnrollmentDTO: Decodable, Equatable, Sendable {
+    let enrollmentId: String
+    let className: String
+    let subject: String
+    /// Ngày rời lớp; `nil` = đang học.
+    var leftOn: String?
+    /// `per_session` | `monthly` | `course`; `nil` = lớp chưa đặt học phí.
+    var feeType: String?
+    var classFeeAmount: Int?
+    var feeOverrideAmount: Int?
+}
+
+struct StudentStatusChangeDTO: Decodable, Equatable, Sendable {
+    let fromStatus: String
+    let toStatus: String
+    let changedAt: String
+}
+
+/// Công nợ của học viên (US-8.3 AC3); chỉ lấy tổng nợ và cờ nhắc nợ.
+struct StudentReceivablesDTO: Decodable, Equatable, Sendable {
+    let outstandingAmount: Int
+    let dunningEnabled: Bool
+}
+
 /// Giá trị JSON để dựng body PATCH: phải gửi được `null` để xóa trường (Encodable tự sinh bỏ trường `nil`).
 enum JSONValue: Encodable, Equatable, Sendable {
     case null
@@ -304,6 +355,8 @@ protocol ClassesDataSource: Sendable {
     func archive(_ id: String, key: String) async throws
     /// Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang.
     func roster(_ classId: String) async throws -> RosterDTO
+    /// [T07] Hồ sơ học sinh: thông tin + phụ huynh, ghi danh và học phí riêng, lịch sử trạng thái, công nợ.
+    func studentProfile(_ studentId: String) async throws -> StudentProfileDTO
     /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
@@ -342,6 +395,8 @@ struct ClassesAPI: ClassesDataSource {
     }
 
     func roster(_ classId: String) async throws -> RosterDTO { try await api.request("GET", "classes/\(classId)/roster") }
+
+    func studentProfile(_ studentId: String) async throws -> StudentProfileDTO { try await api.request("GET", "students/\(studentId)") }
 
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         try await api.request("POST", "students/\(studentId)/invites", body: CreateInviteRequest(guardianId: guardianId), headers: ["Idempotency-Key": key])

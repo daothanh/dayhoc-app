@@ -1,0 +1,231 @@
+import SwiftUI
+
+/// Màn đẩy [T07] đang mở. Mỗi lần mở là một `id` mới (model mới).
+struct StudentProfileRoute: Identifiable, Hashable {
+    let id = UUID()
+    let studentId: String
+}
+
+/// Giữ `StudentProfileModel` suốt đời của màn.
+struct StudentProfileHost: View {
+    let onBack: () -> Void
+    let onMessage: (String) -> Void
+    @State private var model: StudentProfileModel
+
+    init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onMessage: @escaping (String) -> Void) {
+        self.onBack = onBack
+        self.onMessage = onMessage
+        _model = State(initialValue: StudentProfileModel(source: ClassesAPI(api: app.api), studentId: studentId))
+    }
+
+    var body: some View {
+        StudentProfileView(model: model, onBack: onBack, onMessage: onMessage)
+    }
+}
+
+/// [T07] Hồ sơ học sinh (Figma D14, US-1.4, US-1.7): header, phụ huynh (trạng thái mời + Mời/Gửi lại),
+/// học phí và công nợ, lớp đang học, lịch sử trạng thái. Chỉ đọc, trừ mời / gửi lại link phụ huynh.
+/// shortcut: [T07a] đổi trạng thái học, thêm phụ huynh thứ 2 và card Chuyên cần chờ backend bổ sung API.
+struct StudentProfileView: View {
+    @Bindable var model: StudentProfileModel
+    let onBack: () -> Void
+    let onMessage: (String) -> Void
+
+    /// Chiều cao thật của sheet chia sẻ: chữ lớn (Dynamic Type) thì sheet cao theo, không cắt nội dung.
+    @State private var shareHeight: CGFloat = 250
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DhAppBar(title: "studentProfile.title", onBack: onBack, leading: { EmptyView() }, trailing: { EmptyView() })
+                .accessibilityAddTraits(.isHeader)
+            if model.failed {
+                DhEmptyState(title: "today.loadFailed", actionTitle: "today.retry") { Task { await model.refresh() } }
+                    .frame(maxHeight: .infinity)
+            } else if let p = model.profile {
+                content(p)
+            } else {
+                ProgressView().frame(maxHeight: .infinity)
+            }
+        }
+        .dhScreen()
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await model.refresh() }
+        .onChange(of: model.message) { _, m in
+            if let m {
+                onMessage(m)
+                model.message = nil
+            }
+        }
+        .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
+            InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shareHeight = $0 }
+                .presentationDetents([.height(shareHeight)])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(colors.surface)
+        }
+    }
+
+    private func content(_ p: StudentProfileDTO) -> some View {
+        let now = Date.now
+        return ScrollView {
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                header(p)
+                card("studentProfile.sectionGuardians") { guardians(p.guardians, now: now) }
+                card("studentProfile.sectionFee") { fee(p) }
+                card("studentProfile.sectionClasses") { classes(p.enrollments) }
+                card("studentProfile.sectionHistory") { history(p.statusHistory) }
+            }
+            .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+            .padding(.bottom, TeachHubTokens.Dimens.spacingPage)
+        }
+        .refreshable { await model.refresh() }
+    }
+
+    private func header(_ p: StudentProfileDTO) -> some View {
+        HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            DhAvatar(name: p.fullName, size: 56)
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
+                Text(verbatim: p.fullName).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface).lineLimit(1)
+                let school = [p.schoolClass, p.school].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if !school.isEmpty {
+                    Text(verbatim: school.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            DhChip(text: studentStatusText(p.status), style: p.status == "paused" ? .dashed : p.status == "left" ? .outline : .success)
+        }
+        .padding(.vertical, TeachHubTokens.Dimens.spacingPage)
+    }
+
+    private func card(_ title: LocalizedStringKey, @ViewBuilder _ body: () -> some View) -> some View {
+        let content = body()
+        return DhCard {
+            Text(title).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
+            content
+        }
+    }
+
+    private func caption(_ key: LocalizedStringKey) -> some View {
+        Text(key).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+    }
+
+    private var divider: some View { Rectangle().fill(colors.outlineVariant).frame(height: 1) }
+
+    @ViewBuilder
+    private func guardians(_ list: [GuardianDTO], now: Date) -> some View {
+        if list.isEmpty {
+            caption("studentProfile.noGuardian")
+        } else {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, g in
+                if i > 0 { divider }
+                guardianRow(g, now: now)
+            }
+        }
+    }
+
+    private func guardianRow(_ g: GuardianDTO, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
+            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
+                    Text(verbatim: g.fullName).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(1)
+                    let sub = [guardianRelationText(g.relation), g.phone].compactMap { $0 }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    Text(verbatim: sub.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                inviteChip(g, now: now)
+            }
+            if model.invitingGuardianId == g.id {
+                ProgressView()
+            } else if inviteActionFor(g) != nil {
+                switch g.inviteStatus {
+                case "not_invited":
+                    DhPrimaryButton(title: "studentProfile.invite", small: true, identifier: "studentProfile.invite") { invite(g) }
+                        .fixedSize(horizontal: true, vertical: false)
+                case "expired":
+                    DhSecondaryButton(title: "studentProfile.resend", fullWidth: false, small: true, identifier: "studentProfile.resend") { invite(g) }
+                default:
+                    Button { invite(g) } label: {
+                        Text("studentProfile.resend")
+                            .dhText(TeachHubTokens.Typo.buttonSmall)
+                            .foregroundStyle(colors.secondary)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("studentProfile.resend")
+                }
+            }
+        }
+    }
+
+    private func invite(_ g: GuardianDTO) {
+        Task { await model.invite(g) }
+    }
+
+    private func inviteChip(_ g: GuardianDTO, now: Date) -> DhChip {
+        switch g.inviteStatus {
+        case "activated": DhChip(text: String(localized: "studentProfile.inviteActivated"), style: .success)
+        case "expired": DhChip(text: String(localized: "studentProfile.inviteExpired"), style: .warning)
+        case "invited":
+            if let days = invitedDaysAgo(g, now: now), days > 0 {
+                DhChip(text: String(localized: "studentProfile.invitedDays \(days)"), style: .dashed)
+            } else {
+                DhChip(text: String(localized: "studentProfile.invitedToday"), style: .dashed)
+            }
+        default: DhChip(text: String(localized: "studentProfile.inviteNotInvited"), style: .outline)
+        }
+    }
+
+    @ViewBuilder
+    private func fee(_ p: StudentProfileDTO) -> some View {
+        let lines = p.enrollments.compactMap { e in feeLine(e).map { (e.enrollmentId, e.className, $0) } }
+        if lines.isEmpty {
+            caption("studentProfile.feeNone")
+        } else {
+            ForEach(lines, id: \.0) { _, className, line in
+                infoRow(
+                    line.overridden ? String(localized: "studentProfile.feeOverride \(className)") : className,
+                    formatVnd(line.amount) + "/" + feeUnitText(line.feeType)
+                )
+            }
+        }
+        divider
+        infoRow(String(localized: "studentProfile.dunning"), p.receivables.dunningEnabled ? String(localized: "studentProfile.on") : String(localized: "studentProfile.off"))
+        infoRow(String(localized: "studentProfile.outstanding"), formatVnd(p.receivables.outstandingAmount))
+    }
+
+    @ViewBuilder
+    private func classes(_ enrollments: [StudentProfileEnrollmentDTO]) -> some View {
+        let current = enrollments.filter { $0.leftOn == nil }
+        if current.isEmpty {
+            caption("studentProfile.noClasses")
+        } else {
+            ForEach(current, id: \.enrollmentId) { e in
+                Text("studentProfile.classLine \(e.className) \(e.subject)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func history(_ list: [StudentStatusChangeDTO]) -> some View {
+        if list.isEmpty {
+            caption("studentProfile.noHistory")
+        } else {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, h in
+                Text("studentProfile.historyLine \(studentStatusText(h.fromStatus)) \(studentStatusText(h.toStatus)) \(formatDay(h.changedAt))")
+                    .dhText(TeachHubTokens.Typo.body)
+                    .foregroundStyle(colors.onSurface)
+            }
+        }
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(verbatim: label).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            Spacer(minLength: TeachHubTokens.Dimens.spacingControl)
+            Text(verbatim: value).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+        }
+    }
+}
