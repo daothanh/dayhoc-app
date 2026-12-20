@@ -123,6 +123,8 @@ struct ClassDetailView: View {
     @State private var reminderSheet = false
     /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
     @State private var addSheet = false
+    /// Chiều cao thật của sheet chia sẻ: chữ lớn (Dynamic Type) thì sheet cao theo, không cắt nội dung.
+    @State private var shareHeight: CGFloat = 250
     @State private var afterSheet: (() -> Void)?
     @Environment(\.dhColors) private var colors
 
@@ -193,7 +195,9 @@ struct ClassDetailView: View {
         }
         .sheet(item: Binding(get: { model.share }, set: { model.share = $0 })) { s in
             InviteShareSheet(invite: s, onMessage: onMessage) { model.share = nil }
-                .presentationDetents([.height(250)])
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shareHeight = $0 }
+                .presentationDetents([.height(shareHeight)])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(colors.surface)
         }

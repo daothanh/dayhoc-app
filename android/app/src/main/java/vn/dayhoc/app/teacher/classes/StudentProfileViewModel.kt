@@ -3,7 +3,6 @@ package vn.dayhoc.app.teacher.classes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Instant
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +13,7 @@ import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 import vn.dayhoc.app.teacher.onboarding.Snack
 
 data class StudentProfileUiState(
@@ -41,6 +41,7 @@ class StudentProfileViewModel(
     val state: StateFlow<StudentProfileUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private val keys = IdempotencyKeys()
 
     init {
         refresh()
@@ -76,12 +77,14 @@ class StudentProfileViewModel(
         _state.update { it.copy(invitingGuardianId = g.id) }
         viewModelScope.launch {
             try {
-                val key = UUID.randomUUID().toString()
-                val created = apiCall {
-                    when (action) {
-                        is InviteAction.Create -> api.createInvite(studentId, key, CreateInviteRequest(action.guardianId))
-                        is InviteAction.Resend -> api.resendInvite(action.inviteId, key)
-                        InviteAction.NoGuardian -> error("unreachable")
+                // Thử lại sau lỗi mạng dùng lại khóa: server trả link đã tạo, không tạo link thứ hai.
+                val created = keys.run("invite-${g.id}", action) { key ->
+                    apiCall {
+                        when (action) {
+                            is InviteAction.Create -> api.createInvite(studentId, key, CreateInviteRequest(action.guardianId))
+                            is InviteAction.Resend -> api.resendInvite(action.inviteId, key)
+                            InviteAction.NoGuardian -> error("unreachable")
+                        }
                     }
                 }
                 _state.update {

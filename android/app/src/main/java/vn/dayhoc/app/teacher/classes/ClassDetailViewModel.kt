@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
@@ -58,6 +60,14 @@ class ClassDetailViewModel(
 
     private var job: Job? = null
 
+    /** PATCH lần lượt (thứ tự trên server = thứ tự bấm). Chỉ đọc/ghi trên luồng chính. */
+    private val patchLock = Mutex()
+    private var patching = 0
+    private var settingsGen = 0
+
+    /** Lần đổi mới nhất của từng trường: lỗi của lần cũ không kéo công tắc về khi đã có lần đổi sau. */
+    private val latest = mutableMapOf<String, Int>()
+
     init {
         refresh()
     }
@@ -66,6 +76,7 @@ class ClassDetailViewModel(
     fun refresh() {
         if (job?.isActive == true) return
         val first = _state.value.detail == null
+        val gen = settingsGen
         _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
         job = viewModelScope.launch {
             try {
@@ -75,8 +86,21 @@ class ClassDetailViewModel(
                     d.await() to r.await()
                 }
                 val t = now()
+                // Cài đặt vừa đổi trong lúc tải (PATCH đang chạy hoặc mới xong): bản tải về có thể cũ, giữ cài đặt trên màn.
+                val stale = patching > 0 || gen != settingsGen
                 _state.update {
-                    it.copy(detail = detail, rows = roster.items.map { d -> toStudentRow(d, t) }, loading = false, refreshing = false)
+                    val d = it.detail
+                    val fresh = if (stale && d != null) {
+                        detail.copy(
+                            notificationSettings = d.notificationSettings,
+                            feeRules = d.feeRules,
+                            reminderMinutes = d.reminderMinutes,
+                            weeklyDigest = d.weeklyDigest,
+                        )
+                    } else {
+                        detail
+                    }
+                    it.copy(detail = fresh, rows = roster.items.map { r -> toStudentRow(r, t) }, loading = false, refreshing = false)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -111,12 +135,14 @@ class ClassDetailViewModel(
         _state.update { it.copy(inviting = it.inviting + row.id) }
         viewModelScope.launch {
             try {
-                val key = UUID.randomUUID().toString()
-                val created = apiCall {
-                    when (action) {
-                        is InviteAction.Create -> api.createInvite(row.id, key, CreateInviteRequest(action.guardianId))
-                        is InviteAction.Resend -> api.resendInvite(action.inviteId, key)
-                        InviteAction.NoGuardian -> error("unreachable")
+                // Thử lại sau lỗi mạng dùng lại khóa: server trả link đã tạo, không tạo link thứ hai.
+                val created = keys.run("invite-${row.id}", action) { key ->
+                    apiCall {
+                        when (action) {
+                            is InviteAction.Create -> api.createInvite(row.id, key, CreateInviteRequest(action.guardianId))
+                            is InviteAction.Resend -> api.resendInvite(action.inviteId, key)
+                            InviteAction.NoGuardian -> error("unreachable")
+                        }
                     }
                 }
                 _state.update {
@@ -146,7 +172,7 @@ class ClassDetailViewModel(
         val d = _state.value.detail ?: return
         if (d.notificationSettings.isOn(n) == on) return
         editDetail { it.copy(notificationSettings = it.notificationSettings.with(n, on)) }
-        patch(noticeBody(n, on)) { it.copy(notificationSettings = it.notificationSettings.with(n, !on)) }
+        patch("notice-${n.key}", noticeBody(n, on)) { it.copy(notificationSettings = it.notificationSettings.with(n, !on)) }
     }
 
     /** Quy tắc buổi vắng của lớp thu theo buổi: [excused] = vắng có phép, ngược lại vắng không phép. */
@@ -155,7 +181,8 @@ class ClassDetailViewModel(
         val next = if (excused) rules.copy(chargeExcused = on) else rules.copy(chargeUnexcused = on)
         if (next == rules) return
         editDetail { it.copy(feeRules = next) }
-        patch(feeRulesBody(next)) { d ->
+        // Một khóa chung: body gửi đủ bốn trường nên lần sau đã mang luôn giá trị của lần trước.
+        patch("feeRules", feeRulesBody(next)) { d ->
             d.copy(feeRules = d.feeRules?.let { if (excused) it.copy(chargeExcused = !on) else it.copy(chargeUnexcused = !on) })
         }
     }
@@ -166,14 +193,14 @@ class ClassDetailViewModel(
         val old = d.reminderMinutes
         if (old == minutes) return
         editDetail { it.copy(reminderMinutes = minutes) }
-        patch(reminderBody(minutes)) { it.copy(reminderMinutes = old) }
+        patch("reminder", reminderBody(minutes)) { it.copy(reminderMinutes = old) }
     }
 
     fun setWeeklyDigest(on: Boolean) {
         val d = _state.value.detail ?: return
         if (d.weeklyDigest == on) return
         editDetail { it.copy(weeklyDigest = on) }
-        patch(weeklyDigestBody(on)) { it.copy(weeklyDigest = !on) }
+        patch("digest", weeklyDigestBody(on)) { it.copy(weeklyDigest = !on) }
     }
 
     private val keys = IdempotencyKeys()
@@ -194,13 +221,19 @@ class ClassDetailViewModel(
     private fun editDetail(change: (ClassDetailDto) -> ClassDetailDto) = _state.update { it.copy(detail = it.detail?.let(change)) }
 
     /** Mỗi lần đổi một khóa mới: hai công tắc bấm liền nhau là hai thay đổi khác nhau, không phải gửi lại. */
-    private fun patch(body: JsonObject, revert: (ClassDetailDto) -> ClassDetailDto) {
+    private fun patch(field: String, body: JsonObject, revert: (ClassDetailDto) -> ClassDetailDto) {
+        val gen = ++settingsGen
+        latest[field] = gen
+        patching++
         viewModelScope.launch {
             try {
-                apiCall { api.update(classId, UUID.randomUUID().toString(), body) }
+                patchLock.withLock { apiCall { api.update(classId, UUID.randomUUID().toString(), body) } }
             } catch (e: ApiError) {
-                editDetail(revert)
+                if (latest[field] == gen) editDetail(revert)
                 _state.update { it.copy(snack = settingsError(e)) }
+            } finally {
+                patching--
+                settingsGen++
             }
         }
     }

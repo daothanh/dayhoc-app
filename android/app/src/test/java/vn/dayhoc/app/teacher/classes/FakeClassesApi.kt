@@ -67,12 +67,16 @@ open class FakeClassesApi : ClassesApi {
         return profile!!
     }
 
+    val inviteKeys = mutableListOf<String>()
+
     override suspend fun createInvite(studentId: String, key: String, body: CreateInviteRequest): InviteCreatedDto {
+        inviteKeys += key
         hit("invite:$studentId", body)
         return InviteCreatedDto("https://dayhoc.app/i#t=abc", "7K3QZ9XM")
     }
 
     override suspend fun resendInvite(inviteId: String, key: String): InviteCreatedDto {
+        inviteKeys += key
         hit("resend:$inviteId")
         return InviteCreatedDto("https://dayhoc.app/i#t=def", "8M4RZ2XN")
     }

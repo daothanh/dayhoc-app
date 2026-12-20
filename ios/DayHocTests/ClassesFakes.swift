@@ -10,6 +10,8 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     private(set) var rulesBodies: [[RuleDTO]] = []
     private(set) var jsonBodies: [JSONBody] = []
     var fail: (String) -> (any Error)? = { _ in nil }
+    /// Chờ trước khi trả lời `list`/`update` (vd `Gate.wait`): giữ lệnh đang chạy để thử ca chồng lệnh.
+    var hold: @Sendable (String) async -> Void = { _ in }
     var detail: ClassEditDTO?
     var rosterResult = RosterDTO(items: [])
     /// Học sinh và phụ huynh của các lệnh mời đã gọi.
@@ -22,6 +24,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     }
 
     func list(status: String) async throws -> ClassPageDTO {
+        await hold("list:\(status)")
         try hit("list:\(status)")
         return page(status)
     }
@@ -52,6 +55,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         } else {
             "info"
         }
+        await hold(name)
         try hit(name)
     }
 
@@ -100,5 +104,27 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         importBodies.append(body)
         try hit(body.commit ? "import:commit" : "import:preview")
         return importResult(body)
+    }
+}
+
+/// Chặn các lệnh đang chờ tới khi `open()`.
+actor Gate {
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    /// Chờ tới khi có `n` lệnh đang bị chặn.
+    func arrived(_ n: Int) async {
+        while waiters.count < n { await Task.yield() }
+    }
+
+    func open() {
+        opened = true
+        waiters.forEach { $0.resume() }
+        waiters = []
     }
 }

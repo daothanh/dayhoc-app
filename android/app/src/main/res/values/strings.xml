@@ -366,9 +366,13 @@
     <string name="class_form_installments_value">%1$d đợt</string>
     <string name="class_form_archive">Lưu trữ lớp</string>
     <string name="class_archive_title">Lưu trữ lớp %1$s?</string>
-    <string name="class_archive_body">Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên. Bạn khôi phục được bất cứ lúc nào.</string>
+    <string name="class_archive_body">Lớp ẩn khỏi lịch và không tính vào giới hạn gói. Điểm danh, điểm số và hóa đơn vẫn giữ nguyên.</string>
     <string name="class_archive_later">Để sau</string>
     <string name="class_archive_confirm">Lưu trữ</string>
+    <string name="discard_changes_title">Bỏ thay đổi?</string>
+    <string name="discard_changes_body">Những gì bạn vừa nhập sẽ không được lưu.</string>
+    <string name="discard_changes_keep">Tiếp tục sửa</string>
+    <string name="discard_changes_confirm">Bỏ thay đổi</string>
     <string name="class_form_error_name">Vui lòng nhập tên lớp</string>
     <string name="class_form_error_subject">Vui lòng chọn môn</string>
     <string name="class_form_error_grade">Vui lòng chọn khối</string>
@@ -492,6 +496,8 @@
     <string name="import_file_error_title">Không dùng được file này</string>
     <string name="import_file_unreadable">Chỉ nhận file .xlsx hoặc .csv (UTF-8), dưới 5 MB.</string>
     <string name="import_file_empty">File chưa có học sinh nào (dòng đầu là tiêu đề).</string>
+    <string name="import_file_not_utf8">File CSV không phải UTF-8. Trong Excel chọn Lưu thành → \"CSV UTF-8\" rồi chọn lại file.</string>
+    <string name="import_file_too_large">File quá lớn để đọc. Chọn file dưới 5 MB.</string>
     <string name="import_file_too_many">File có hơn 1.000 dòng. Chia nhỏ rồi nhập từng phần.</string>
     <string name="import_section_review">CẦN XEM LẠI (%1$d)</string>
     <string name="import_section_enrolled">ĐÃ TRONG LỚP (%1$d)</string>

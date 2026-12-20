@@ -5,6 +5,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import vn.dayhoc.app.R
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
@@ -57,8 +58,11 @@ fun feeUnitRes(feeType: String): Int = when (feeType) {
 
 private val DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
-/** Ngày dd/MM/yyyy; nhận cả chuỗi ngày học (`2026-12-01`) lẫn thời điểm ISO; sai định dạng thì giữ nguyên. */
-fun formatDay(iso: String): String =
-    runCatching { OffsetDateTime.parse(iso).format(DAY) }
+/**
+ * Ngày dd/MM/yyyy; nhận cả chuỗi ngày học (`2026-12-01`) lẫn thời điểm ISO (server trả UTC `…Z`: đổi sang [zone]
+ * trước, kẻo 01:30 sáng giờ VN hiện thành hôm trước); sai định dạng thì giữ nguyên.
+ */
+fun formatDay(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
+    runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DAY) }
         .recoverCatching { LocalDate.parse(iso).format(DAY) }
         .getOrElse { iso }

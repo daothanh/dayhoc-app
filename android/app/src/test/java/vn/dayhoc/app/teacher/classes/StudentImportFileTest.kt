@@ -57,4 +57,28 @@ class StudentImportFileTest {
         assertEquals(ImportFileResult.Failed(ImportFileResult.Reason.Unreadable), readImportFile(byteArrayOf(1, 2, 3), "a.pdf"))
         assertEquals(ImportFileResult.Failed(ImportFileResult.Reason.Empty), readImportFile("Họ tên\n".toByteArray(), "a.csv"))
     }
+
+    @Test
+    fun `csv khong phai UTF-8 thi bao luu lai CSV UTF-8`() {
+        // "Họ tên\nAn Bình" kiểu ANSI: byte 0xE0 đứng một mình không hợp lệ trong UTF-8.
+        val ansi = "Ho ten\nAn ".toByteArray() + byteArrayOf(0xE0.toByte()) + "\n".toByteArray()
+
+        assertEquals(ImportFileResult.Failed(ImportFileResult.Reason.NotUtf8), readImportFile(ansi, "ds.csv"))
+    }
+
+    @Test
+    fun `tieu de nam duoi dong ten lop thi bo cac dong phia tren`() {
+        val csv = "Danh sách lớp 7A,,\n,,\nSTT,Họ và tên,SĐT phụ huynh\n1,An,0912345678\n2,Bình,\n"
+
+        val rows = ok(readImportFile(csv.toByteArray(), "ds.csv"))
+
+        assertEquals(listOf(ImportRow(4, "An", guardianPhone = "0912345678"), ImportRow(5, "Bình")), rows)
+    }
+
+    @Test
+    fun `ten hoc sinh co chu Ten khong bi coi la tieu de`() {
+        val rows = ok(readImportFile("A,B\nLê Văn Tên,01/02/2010\n".toByteArray(), "ds.csv"))
+
+        assertEquals(listOf(ImportRow(2, "Lê Văn Tên", "01/02/2010")), rows)
+    }
 }

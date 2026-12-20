@@ -15,10 +15,10 @@ struct ImportRow: Codable, Equatable, Sendable {
 
 enum ImportFileResult: Equatable, Sendable {
     case ok([ImportRow])
-    /// File không đọc được, không có dòng nào, hoặc quá `maxImportRows` dòng.
+    /// File không đọc được, CSV không phải UTF-8, quá lớn, không có dòng nào, hoặc quá `maxImportRows` dòng.
     case failed(Reason)
 
-    enum Reason: Equatable, Sendable { case unreadable, empty, tooMany }
+    enum Reason: Equatable, Sendable { case unreadable, notUtf8, tooLarge, empty, tooMany }
 }
 
 let maxImportRows = 1000
@@ -46,7 +46,9 @@ private func colOf(_ header: String) -> Col? {
 /// Bảng thô: số dòng trong file + các ô.
 typealias ImportTable = [(row: Int, cells: [String])]
 
-/// Đọc file .xlsx (sheet đầu) hoặc .csv (UTF-8, phân cách `,` hoặc `;`). Dòng 1 là tiêu đề; dòng trống bỏ qua.
+/// Đọc file .xlsx (sheet đầu) hoặc .csv (UTF-8, phân cách `,` hoặc `;`). Tiêu đề là dòng đầu có cột họ tên (và một
+/// cột khác) trong
+/// `headerScanRows` dòng đầu (bỏ các dòng tựa đề phía trên); không thấy thì dòng 1 là tiêu đề. Dòng trống bỏ qua.
 func readImportFile(_ data: Data, fileName: String) -> ImportFileResult {
     let table: ImportTable
     do {
@@ -54,7 +56,12 @@ func readImportFile(_ data: Data, fileName: String) -> ImportFileResult {
         if data.count >= 2, data[data.startIndex] == 0x50, data[data.startIndex + 1] == 0x4B {
             table = try readXlsx(data)
         } else if name.hasSuffix(".csv") || name.hasSuffix(".txt") {
-            table = readCsv(String(decoding: data, as: UTF8.self))
+            // Excel "CSV" thường lưu theo bảng mã Windows: báo lưu lại thành "CSV UTF-8", không đoán bảng mã.
+            let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+            guard let text = String(data: data.starts(with: bom) ? data.dropFirst(3) : data, encoding: .utf8) else {
+                return .failed(.notUtf8)
+            }
+            table = readCsv(text)
         } else {
             return .failed(.unreadable)
         }
@@ -64,13 +71,25 @@ func readImportFile(_ data: Data, fileName: String) -> ImportFileResult {
     return toRows(table)
 }
 
+/// Số dòng đầu được dò tìm dòng tiêu đề.
+let headerScanRows = 10
+
+/// Vị trí dòng tiêu đề: dòng đầu tiên trong `headerScanRows` dòng đầu có cột họ tên và thêm ít nhất một cột nhận ra
+/// được (dòng dữ liệu có em tên "…Tên" không bị lấy làm tiêu đề).
+private func headerIndex(_ table: ImportTable) -> Int? {
+    table.prefix(headerScanRows).firstIndex { r in
+        let cols = r.cells.compactMap(colOf)
+        return cols.contains(.name) && cols.contains { $0 != .name }
+    }
+}
+
 func toRows(_ table: ImportTable) -> ImportFileResult {
-    guard let header = table.first else { return .failed(.empty) }
-    let byHeader = header.cells.map(colOf)
-    // Nhận theo tiêu đề khi thấy cột họ tên; không thì coi như đúng thứ tự file mẫu.
-    let cols = byHeader.contains(.name) ? byHeader : templateOrder
+    if table.isEmpty { return .failed(.empty) }
+    // Nhận theo tiêu đề khi thấy cột họ tên; không thì dòng 1 là tiêu đề và cột đúng thứ tự file mẫu.
+    let h = headerIndex(table)
+    let cols = h.map { table[$0].cells.map(colOf) } ?? templateOrder
     var rows: [ImportRow] = []
-    for (n, cells) in table.dropFirst() {
+    for (n, cells) in table.dropFirst((h ?? 0) + 1) {
         var v: [Col: String] = [:]
         for c in Col.allCases {
             if let i = cols.firstIndex(of: c), i < cells.count {
@@ -165,12 +184,11 @@ func readXlsx(_ data: Data) throws -> ImportTable {
     guard let sheet = files["xl/worksheets/sheet1.xml"] else { throw XlsxError() }
     let shared = try files["xl/sharedStrings.xml"].map(readSharedStrings) ?? []
     let rows = try readSheet(sheet, shared: shared)
-    let header = rows.first?.cells ?? []
-    let dobCol = header.firstIndex { colOf($0) == .dob }
-        ?? (header.contains { colOf($0) == .name } ? nil : templateOrder.firstIndex(of: .dob))
+    let h = headerIndex(rows)
+    let dobCol = h.map { rows[$0].cells.firstIndex { colOf($0) == .dob } } ?? templateOrder.firstIndex(of: .dob)
     guard let dobCol else { return rows }
     return rows.enumerated().map { i, r in
-        guard i > 0 else { return r }
+        guard i > h ?? 0 else { return r }
         return (r.row, r.cells.enumerated().map { c, v in
             guard c == dobCol, let d = Double(v), d.isFinite, d > 1, d < 2_900_000 else { return v }
             return excelSerialToDate(d)

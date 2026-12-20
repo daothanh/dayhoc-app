@@ -25,6 +25,9 @@ data class AddStudentUiState(
 ) {
     /** Số em sẽ lưu khi bấm "Lưu": các nháp + em đang nằm trong form (nháp bị dừng giữa chừng hoặc gõ tay). */
     val pendingCount get() = drafts.size + if (form.name.isNotBlank()) 1 else 0
+
+    /** Rời màn sẽ mất: còn nháp hoặc ô họ tên / SĐT đang có chữ. */
+    val unsaved get() = drafts.isNotEmpty() || form.name.isNotBlank() || form.phone.isNotBlank()
 }
 
 /** [T06a] Nhập thủ công / chọn từ danh bạ: thêm học sinh vào lớp [classId], cùng luồng với onboarding bước 2. */

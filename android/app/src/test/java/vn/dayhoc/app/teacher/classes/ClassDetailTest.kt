@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.classes
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -180,6 +181,59 @@ class ClassDetailViewModelTest {
         assertFalse(r.chargeExcused)
         assertTrue(r.chargeUnexcused)
         assertEquals(R.string.class_settings_read_only, vm.state.value.snack!!.res)
+    }
+
+    @Test
+    fun `moi loi mang thi bam lai dung lai khoa`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        api.fail = { if (it == "invite:s1") ApiError.Network else null }
+        vm.invite(vm.state.value.rows[0])
+        advanceUntilIdle()
+        api.fail = { null }
+        vm.invite(vm.state.value.rows[0])
+        advanceUntilIdle()
+
+        assertEquals(2, api.inviteKeys.size)
+        assertEquals(1, api.inviteKeys.distinct().size)
+    }
+
+    @Test
+    fun `doi nhanh hai lan, lan dau loi thi van hien gia tri sau`() = runTest {
+        val api = api()
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        var n = 0
+        api.fail = { if (it == "reminder" && n++ == 0) ApiError.Network else null }
+        vm.setReminder(30)
+        vm.setReminder(15)
+        advanceUntilIdle()
+
+        assertEquals(15, vm.state.value.detail!!.reminderMinutes)
+        assertEquals(listOf("""{"reminderMinutes":30}""", """{"reminderMinutes":15}"""), api.bodies.map { it.toString() })
+        assertEquals(R.string.error_network, vm.state.value.snack!!.res)
+    }
+
+    @Test
+    fun `tai lai trong luc PATCH dang chay khong de cai dat vua doi`() = runTest {
+        val api = object : FakeClassesApi() {
+            override suspend fun update(id: String, key: String, body: JsonObject): ClassDetailDto {
+                delay(1_000)
+                return super.update(id, key, body)
+            }
+        }.apply {
+            detail = api().detail
+            roster = api().roster
+        }
+        val vm = ClassDetailViewModel(api, "c1") { NOW }
+        advanceUntilIdle()
+        vm.setWeeklyDigest(false)
+        vm.refresh() // server (fake) vẫn trả weeklyDigest = true
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.detail!!.weeklyDigest)
+        assertEquals(2, api.calls.count { it == "get" })
     }
 
     @Test

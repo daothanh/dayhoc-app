@@ -56,14 +56,23 @@ final class ClassesModel {
 
     private let source: any ClassesDataSource
     private var loaded = false
+    @ObservationIgnored private var busy = false
 
     init(source: any ClassesDataSource) {
         self.source = source
     }
 
+    /// Đang tải thì bỏ qua (kéo làm mới liên tiếp, quay lại màn lúc đang tải).
     func refresh() async {
+        if busy { return }
+        busy = true
         let first = !loaded
         if first { loading = true }
+        // Bị hủy giữa chừng cũng tắt skeleton.
+        defer {
+            busy = false
+            loading = false
+        }
         failed = false
         do {
             async let a = source.list(status: "active")
@@ -79,6 +88,5 @@ final class ClassesModel {
             if Task.isCancelled || error is CancellationError { return }
             if first { failed = true } else { errorCount += 1 }
         }
-        loading = false
     }
 }

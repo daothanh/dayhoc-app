@@ -37,6 +37,10 @@ final class ClassFormModel {
     @ObservationIgnored private var saved: ClassFields?
     @ObservationIgnored private var id: String?
     @ObservationIgnored private var draftId: String?
+    /// Form lúc mới mở (tạo: điền sẵn; sửa: bản tải về). Khác bản này thì đóng màn phải hỏi (Figma J07).
+    private var initial: ClassFields?
+
+    var dirty: Bool { initial.map { $0 != fields } ?? false }
 
     init(source: any ClassesDataSource, classId: String?, today: @escaping () -> Date = { .now }) {
         self.source = source
@@ -52,6 +56,7 @@ final class ClassFormModel {
         started = true
         if classId == nil {
             fields = ClassFields(startDate: Calendar(identifier: .gregorian).startOfDay(for: today()), rows: [newRow(weekday: nil)])
+            initial = fields
         }
         async let list: Void = loadOthers()
         if classId != nil { await load() }
@@ -66,6 +71,7 @@ final class ClassFormModel {
             let f = fieldsOf(try await source.get(classId)) { [self] in nextKey() }
             saved = f
             fields = f
+            initial = f
             loading = false
         } catch {
             loading = false
@@ -159,10 +165,12 @@ final class ClassFormModel {
                 if (error as? APIError)?.retryable != true { draftId = nil }
                 throw error
             }
-            // Server giữ body cũ: so với form trống để bước sửa gửi lại đủ thông tin.
+            // Server giữ body cũ: lấy bản đó làm gốc để bước sửa gửi đúng phần khác. Tải lỗi thì ném ra;
+            // bấm lưu lần nữa lại vào nhánh này.
+            let server = fieldsOf(try await source.get(newId)) { [self] in nextKey() }
             id = newId
-            saved = ClassFields()
-            return ClassFields()
+            saved = server
+            return server
         }
         id = newId
         var s = f

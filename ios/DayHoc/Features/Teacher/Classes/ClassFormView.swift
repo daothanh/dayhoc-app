@@ -89,7 +89,14 @@ struct ClassFormView: View {
     let onMessage: (String) -> Void
 
     @State private var confirmArchive = false
+    @State private var confirmDiscard = false
     @Environment(\.dhColors) private var colors
+
+    /// Đang lưu thì chưa cho rời màn; form đã đổi thì hỏi trước (Figma J07).
+    private func close() {
+        if model.saving { return }
+        if model.dirty { confirmDiscard = true } else { onClose() }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,7 +104,7 @@ struct ClassFormView: View {
                 verbatimTitle: model.editing
                     ? String(localized: "classForm.editTitle \(model.fields.name)")
                     : String(localized: "classForm.createTitle"),
-                onBack: onClose,
+                onBack: close,
                 backIcon: "ic_close",
                 backLabel: "classForm.close",
                 leading: { EmptyView() },
@@ -115,6 +122,8 @@ struct ClassFormView: View {
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden()
+        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onClose)
         .task { await model.start() }
         .onChange(of: model.done) { _, d in if let d { onDone(d) } }
         .onChange(of: model.message) { _, m in
@@ -188,6 +197,18 @@ struct ClassFormView: View {
                     DhChevron()
                 }
             }
+        }
+    }
+}
+
+extension View {
+    /// Hỏi trước khi bỏ những gì vừa nhập (Figma J07); dùng ở form lớp và thêm học sinh.
+    func discardChangesAlert(isPresented: Binding<Bool>, onDiscard: @escaping () -> Void) -> some View {
+        alert("discardChanges.title", isPresented: isPresented) {
+            Button("discardChanges.keep", role: .cancel) {}
+            Button("discardChanges.confirm", role: .destructive, action: onDiscard)
+        } message: {
+            Text("discardChanges.body")
         }
     }
 }

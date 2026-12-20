@@ -187,6 +187,76 @@ struct ClassDetailModelTests {
         #expect(m.message == String(localized: "error.offline"))
     }
 
+    @Test func patchesRunOneAtATimeFailedEarlierDoesNotUndoLaterSuccess() async {
+        let api = api()
+        let gate = Gate()
+        api.hold = { _ in await gate.wait() }
+        var notifies = 0
+        api.fail = { name in
+            guard name == "notify" else { return nil }
+            notifies += 1
+            return notifies == 1 ? APIError(kind: .offline) : nil
+        }
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        let off = Task { await m.setNotice(.dunning, false) }
+        await gate.arrived(1)
+        let on = Task { await m.setNotice(.dunning, true) }
+        while m.detail?.notificationSettings.dunning != true { await Task.yield() }
+        #expect(api.jsonBodies.count == 1) // lệnh sau chờ lệnh trước
+        await gate.open()
+        await off.value
+        await on.value
+        #expect(api.calls.filter { $0 == "notify" }.count == 2)
+        #expect(m.detail?.notificationSettings.dunning == true)
+        #expect(m.message == String(localized: "error.offline"))
+    }
+
+    @Test func failedPatchDoesNotRevertWhenFieldChangedBackAndForth() async {
+        let api = api()
+        let gate = Gate()
+        api.hold = { _ in await gate.wait() }
+        var digests = 0
+        api.fail = { name in
+            guard name == "digest" else { return nil }
+            digests += 1
+            return digests == 1 ? APIError(kind: .offline) : nil
+        }
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        let a = Task { await m.setWeeklyDigest(false) }
+        await gate.arrived(1)
+        let b = Task { await m.setWeeklyDigest(true) }
+        while m.detail?.weeklyDigest != true { await Task.yield() }
+        let c = Task { await m.setWeeklyDigest(false) }
+        while m.detail?.weeklyDigest != false { await Task.yield() }
+        await gate.open()
+        await a.value
+        await b.value
+        await c.value
+        #expect(api.calls.filter { $0 == "digest" }.count == 3)
+        #expect(m.detail?.weeklyDigest == false)
+    }
+
+    @Test func bothFailRevertsToServerValueAndRefreshKeepsPendingValue() async {
+        let api = api()
+        let gate = Gate()
+        api.hold = { _ in await gate.wait() }
+        api.fail = { $0 == "reminder" ? APIError(kind: .offline) : nil }
+        let m = ClassDetailModel(source: api, classId: "c1") { now }
+        await m.refresh()
+        let a = Task { await m.setReminder(30) }
+        await gate.arrived(1)
+        let b = Task { await m.setReminder(15) }
+        while m.detail?.reminderMinutes != 15 { await Task.yield() }
+        await m.refresh() // server vẫn 60: không đè giá trị đang gửi
+        #expect(m.detail?.reminderMinutes == 15)
+        await gate.open()
+        await a.value
+        await b.value
+        #expect(m.detail?.reminderMinutes == 60)
+    }
+
     @Test func reminderMissingKeyDefaults60NullMeansOff() throws {
         let base = #""id":"c1","name":"A","subject":"T","grade":9,"mode":"offline","startDate":"2026-12-01""#
         let missing = try JSONDecoder().decode(ClassEditDTO.self, from: Data("{\(base)}".utf8))
