@@ -46,6 +46,17 @@ struct ClassesModelTests {
         #expect(!m.loading)
     }
 
+    @Test func noReadOnlyActiveClassTriggersReadOnlyAttendanceResend() async {
+        let src = fakeClasses()
+        var resumed = 0
+        let m = ClassesModel(source: src) { resumed += 1 }
+        await m.refresh()
+        #expect(resumed == 1)
+        src.page = { $0 == "active" ? ClassPageDTO(items: [ClassListItemDTO(id: "a1", name: "A", subject: "Toán", grade: 9, mode: "offline", readOnly: true)], total: 1) : ClassPageDTO(items: [], total: 0) }
+        await m.refresh()
+        #expect(resumed == 1)
+    }
+
     @Test func refreshWhileLoadingIsIgnoredAndCancelEndsLoading() async {
         let src = fakeClasses()
         let gate = Gate()

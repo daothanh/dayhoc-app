@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 @testable import DayHoc
 
 /// Cùng ca kiểm thử với `AttendanceSyncEngineTest` bên Android, theo thiết kế outbox đã sửa
@@ -31,6 +32,65 @@ struct AttendanceSyncEngineTests {
         #expect(await outbox.snapshot().isEmpty)
         #expect(await roster.get(sessionId: "sess-1", owner: testOwner) == nil)
         #expect(await next(events) == .synced(sessionId: "sess-1"))
+    }
+
+    private func readOnlyEngine(_ outbox: InMemoryOutbox) -> AttendanceSyncEngine {
+        let seq = OSAllocatedUnfairLock(initialState: 0)
+        return AttendanceSyncEngine(
+            api: service, outbox: outbox, roster: InMemoryRoster(),
+            now: { Date(timeIntervalSince1970: 1_794_279_600) }, // 2026-11-10T03:00:00Z
+            newId: { "new-\(seq.withLock { $0 += 1; return $0 })" }
+        ) { testOwner }
+    }
+
+    @Test func readOnlyKeepsBatchFailedWithCodeNoAutoRetryOtherSessionsSent() async throws {
+        let ro = readOnlyUntilUpgrade { false }
+        service.setSync { key, req in req.sessionId == "sess-2" ? FakeService.ok(req) : try await ro(key, req) }
+        let outbox = InMemoryOutbox([makeBatch("k1"), makeBatch("k2", session: "sess-2")])
+        let engine = readOnlyEngine(outbox)
+        let report = try await engine.flush()
+        #expect(report.result == .done)
+        #expect(report.outcomes["k1"] == .failed(readOnlyPlanLimit))
+        let left = await outbox.snapshot()
+        #expect(left.map(\.idempotencyKey) == ["k1"])
+        #expect(left.first?.errorCode == readOnlyPlanLimit)
+        _ = try await engine.flush() // lần flush sau không gửi lại lô failed
+        #expect(service.syncCalls.map(\.key) == ["k1", "k2"])
+    }
+
+    @Test func upgradeThenResumeResendsWithNewKeySameMutations() async throws {
+        let upgraded = Flag()
+        service.setSync(readOnlyUntilUpgrade { upgraded.on })
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        let engine = readOnlyEngine(outbox)
+        _ = try await engine.flush()
+        _ = try await engine.resumeReadOnly() // vẫn chỉ đọc: lại failed, không lặp
+        #expect(await outbox.snapshot().single?.errorCode == readOnlyPlanLimit)
+        upgraded.on = true
+        #expect(try await engine.resumeReadOnly().result == .done)
+        #expect(await outbox.snapshot().isEmpty)
+        #expect(service.syncCalls.map(\.key) == ["k1", "new-1", "new-2"])
+        let last = service.syncCalls.last?.body
+        #expect(last?.mutations.first?.clientMutationId == "m-k1")
+        #expect(last?.mutations.first?.clientUpdatedAt == "2026-11-09T17:40:00.000+07:00")
+        #expect(last?.deviceTime != "2026-11-09T17:45:00.000+07:00")
+    }
+
+    @Test func resumeWithoutReadOnlyBatchesSendsNothing() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1", state: .failed, errorCode: "FORBIDDEN")])
+        _ = try await readOnlyEngine(outbox).resumeReadOnly()
+        #expect(service.syncCalls.isEmpty)
+        #expect(await outbox.snapshot().single?.state == .failed)
+    }
+
+    @Test func engineRetryRekeysOnlyReadOnlyBatches() async throws {
+        let outbox = InMemoryOutbox([
+            makeBatch("k1", state: .failed, errorCode: readOnlyPlanLimit),
+            makeBatch("k2", session: "sess-2", state: .failed, errorCode: "FORBIDDEN"),
+        ])
+        let engine = readOnlyEngine(outbox)
+        #expect(try await engine.retryFailed(sessionId: "sess-1").map(\.idempotencyKey) == ["new-1"])
+        #expect(try await engine.retryFailed(sessionId: "sess-2").map(\.idempotencyKey) == ["k2"])
     }
 
     @Test func duplicateCountsAsSuccess() async throws {

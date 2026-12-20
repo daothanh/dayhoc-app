@@ -1,5 +1,5 @@
 {
-  "_doc": "Gửi outbox (SyncEngine). owner hiện tại: u1/t1; chỉ gửi lô của owner đó theo thứ tự tạo (thứ tự mảng batches). script[key]: ok | network | http:<status>:<code> | rejected:<errorCode> (HTTP 200 có phần tử rejected); không khai thì ok. expected.sent: khóa đã gọi API theo thứ tự (kể cả lần lỗi); remaining: lô còn trong outbox sau flush; result: done | retry; rosterRemoved: buổi bị xóa bản chụp danh sách. Xóa lô: thành công, NOT_FOUND/HTTP_404, SESSION_CANCELLED, ATTENDANCE_EDIT_WINDOW_CLOSED. Giữ lô trạng thái failed (kèm errorCode): 4xx khác, MAX_ATTEMPTS. Lô failed chặn các lô sau của CÙNG buổi, không chặn buổi khác. Mất mạng dừng cả lần flush. 5xx giữ lô (pending, attempts+1) và chặn buổi đó. owner trong từng ca (tùy chọn) ghi đè owner chung; null = chưa gắn chủ. events (tùy chọn): synced:<sessionId>:rejected=<n> | dropped:<sessionId>:<code>. 404 không kèm mã lỗi viết là http:404: (mã rỗng).",
+  "_doc": "Gửi outbox (SyncEngine). owner hiện tại: u1/t1; chỉ gửi lô của owner đó theo thứ tự tạo (thứ tự mảng batches). script[key]: ok | network | http:<status>:<code> | rejected:<errorCode> (HTTP 200 có phần tử rejected); không khai thì ok. expected.sent: khóa đã gọi API theo thứ tự (kể cả lần lỗi); remaining: lô còn trong outbox sau flush; result: done | retry; rosterRemoved: buổi bị xóa bản chụp danh sách. Xóa lô: thành công, NOT_FOUND/HTTP_404, SESSION_CANCELLED, ATTENDANCE_EDIT_WINDOW_CLOSED. Giữ lô trạng thái failed (kèm errorCode): 4xx khác, MAX_ATTEMPTS, 200 có phần tử rejected READONLY_PLAN_LIMIT (gửi lại khi nâng cấp). Lô failed chặn các lô sau của CÙNG buổi, không chặn buổi khác. Mất mạng dừng cả lần flush. 5xx giữ lô (pending, attempts+1) và chặn buổi đó. owner trong từng ca (tùy chọn) ghi đè owner chung; null = chưa gắn chủ. events (tùy chọn): synced:<sessionId>:rejected=<n> | dropped:<sessionId>:<code>. 404 không kèm mã lỗi viết là http:404: (mã rỗng).",
   "owner": {
     "userId": "u1",
     "tenantId": "t1"
@@ -181,6 +181,66 @@
         "result": "done",
         "rosterRemoved": [
           "s1"
+        ]
+      }
+    },
+    {
+      "name": "gói chỉ đọc (200 kèm rejected READONLY_PLAN_LIMIT) giữ lô failed, chặn lô sau cùng buổi, buổi khác vẫn gửi",
+      "batches": [
+        {
+          "key": "k1",
+          "sessionId": "s1",
+          "userId": "u1",
+          "tenantId": "t1",
+          "state": "pending",
+          "attempts": 0,
+          "errorCode": null
+        },
+        {
+          "key": "k2",
+          "sessionId": "s1",
+          "userId": "u1",
+          "tenantId": "t1",
+          "state": "pending",
+          "attempts": 0,
+          "errorCode": null
+        },
+        {
+          "key": "k3",
+          "sessionId": "s2",
+          "userId": "u1",
+          "tenantId": "t1",
+          "state": "pending",
+          "attempts": 0,
+          "errorCode": null
+        }
+      ],
+      "script": {
+        "k1": "rejected:READONLY_PLAN_LIMIT"
+      },
+      "expected": {
+        "sent": [
+          "k1",
+          "k3"
+        ],
+        "remaining": [
+          {
+            "key": "k1",
+            "state": "failed",
+            "errorCode": "READONLY_PLAN_LIMIT"
+          },
+          {
+            "key": "k2",
+            "state": "pending",
+            "errorCode": null
+          }
+        ],
+        "result": "done",
+        "rosterRemoved": [
+          "s2"
+        ],
+        "events": [
+          "synced:s2:rejected=0"
         ]
       }
     },

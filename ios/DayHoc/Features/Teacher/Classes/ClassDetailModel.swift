@@ -124,6 +124,8 @@ final class ClassDetailModel {
                 String(localized: "error.offline")
             } else if stale {
                 String(localized: "classDetail.inviteStale")
+            } else if e?.code == "READONLY_PLAN_LIMIT" {
+                String(localized: "classSettings.readOnly")
             } else {
                 String(localized: "onboarding.errorGeneric")
             }

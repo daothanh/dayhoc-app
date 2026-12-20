@@ -72,7 +72,6 @@ private func errorKey(_ e: FormError) -> LocalizedStringKey {
     case .name: "classForm.errorName"
     case .subject: "classForm.errorSubject"
     case .grade: "classForm.errorGrade"
-    case .location: "classForm.errorLocation"
     case .capacity: "classForm.errorCapacity"
     case .startDate: "classForm.errorStart"
     case .endDate: "classForm.errorEnd"
@@ -453,16 +452,14 @@ private struct InfoBlock: View {
             )
         }
         if !f.online {
-            FormField(label: "classForm.location", required: true, error: error(.location), helper: "classForm.locationHelper") {
+            FormField(label: "classForm.location", helper: "classForm.locationHelper") {
                 DhTextField(
                     label: nil,
                     text: text(\.location, max: 200),
                     prompt: "classForm.locationHint",
-                    identifier: "classForm.location",
-                    invalid: invalid(.location)
+                    identifier: "classForm.location"
                 )
             }
-            .id(FormError.location)
         }
         FormField(label: "classForm.capacity", error: error(.capacity)) {
             DhTextField(
@@ -488,6 +485,7 @@ private struct InfoBlock: View {
                     fallback: Calendar(identifier: .gregorian).startOfDay(for: .now)
                 ) { model.fields.startDate = $0 }
                 .disabled(model.startLocked)
+                .accessibilityIdentifier("classForm.startDate")
             }
             FormField(label: "classForm.end", error: error(.endDate)) {
                 DateSelect(

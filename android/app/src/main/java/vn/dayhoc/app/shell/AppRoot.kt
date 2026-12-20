@@ -235,7 +235,7 @@ fun AppRoot(container: AppContainer) {
                 store = container.membershipStore,
                 onboardingApi = container.onboardingApi,
                 today = viewModel { TodayViewModel(container.todayApi, outboxSessions = container.outboxSessions) },
-                classes = viewModel { ClassesViewModel(container.classesApi) },
+                classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
                 schedule = viewModel { ScheduleViewModel(container.scheduleApi, outboxSessions = container.outboxSessions) },
                 attendanceNotice = container.attendanceNotice,
                 syncEvents = container.syncEngine.events,

@@ -91,4 +91,18 @@ class AddStudentViewModelTest {
         assertFalse(vm.state.value.form.busy)
         assertFalse(vm.state.value.form.enrollFailed)
     }
+
+    @Test
+    fun `lop chi xem thi server tu choi ghi danh, bao che do chi xem`() = runTest {
+        api.enrollError = ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402)
+        val vm = AddStudentViewModel(api, "c7")
+
+        vm.adder.update(name = "Lê Chi")
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+
+        assertEquals(R.string.class_settings_read_only, vm.state.value.snack?.res)
+        assertFalse(vm.state.value.form.busy)
+        assertFalse(vm.state.value.form.enrollFailed)
+    }
 }

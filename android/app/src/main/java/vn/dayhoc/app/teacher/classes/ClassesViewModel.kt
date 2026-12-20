@@ -29,8 +29,11 @@ data class ClassesUiState(
     val loaded: Boolean = false,
 )
 
-/** [T06L] Danh sách lớp: tải song song lớp đang mở và đã lưu trữ để chip có đủ số đếm. */
-class ClassesViewModel(private val api: ClassesApi) : ViewModel() {
+/**
+ * [T06L] Danh sách lớp: tải song song lớp đang mở và đã lưu trữ để chip có đủ số đếm.
+ * [onAllWritable]: tải xong mà không lớp đang mở nào chỉ đọc (đã nâng cấp): gửi lại điểm danh chờ vì lớp chỉ đọc.
+ */
+class ClassesViewModel(private val api: ClassesApi, private val onAllWritable: () -> Unit = {}) : ViewModel() {
     private val _state = MutableStateFlow(ClassesUiState())
     val state: StateFlow<ClassesUiState> = _state.asStateFlow()
 
@@ -56,6 +59,7 @@ class ClassesViewModel(private val api: ClassesApi) : ViewModel() {
                     loading = false,
                     loaded = true,
                 )
+                if (a.items.none { it.readOnly }) onAllWritable()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

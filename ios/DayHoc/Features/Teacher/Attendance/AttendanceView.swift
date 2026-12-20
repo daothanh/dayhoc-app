@@ -73,10 +73,28 @@ struct AttendanceView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Group {
-                    if let ro = model.readOnly {
+                    if planLocked {
+                        // Lớp chỉ đọc vì vượt gói: lô (nếu có) vẫn nằm trong outbox, gửi khi nâng cấp hoặc khi bấm "Gửi lại".
+                        let kept = model.failedCode == readOnlyPlanLimit
+                        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
+                            DhInfoBanner(
+                                title: "attendance.readonlyPlan.title",
+                                description: String(localized: kept ? "attendance.readonlyPlan.kept" : "attendance.readonlyPlan.body"),
+                                actionTitle: "classReadOnly.upgrade",
+                                onAction: model.upgrade,
+                                warning: true
+                            )
+                            if kept {
+                                DhSecondaryButton(title: "attendance.resend", fullWidth: false, small: true) { Task { await model.resend() } }
+                                    .disabled(model.saving)
+                            }
+                        }
+                        .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
+                    }
+                    if let ro = model.readOnly, ro != .planLimit {
                         note(ro == .cancelled ? "attendance.readonly.cancelled" : "attendance.readonly.expired")
                     }
-                    if let code = model.failedCode {
+                    if let code = model.failedCode, !planLocked {
                         DhInfoBanner(
                             title: "attendance.syncFailed.title", description: errorText(code),
                             actionTitle: "attendance.resend", onAction: { Task { await model.resend() } }
@@ -144,8 +162,12 @@ struct AttendanceView: View {
         return "\(formatTime(date, timeZone)) \(d[2])/\(d[1])"
     }
 
+    private var planLocked: Bool { model.readOnly == .planLimit || model.failedCode == readOnlyPlanLimit }
+
     private func errorText(_ code: String?) -> String {
         switch code {
+        case readOnlyPlanLimit: String(localized: "attendance.error.readonly")
+        case AttendanceLocalError.comingSoon: String(localized: "coming.soon")
         case "ATTENDANCE_EDIT_WINDOW_CLOSED": String(localized: "attendance.error.windowClosed")
         case "SESSION_CANCELLED": String(localized: "attendance.error.cancelled")
         case "NOT_FOUND": String(localized: "attendance.error.notFound")

@@ -128,6 +128,7 @@ class StudentImportViewModel(
     private fun errorRes(e: ApiError) = when {
         e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
         e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> R.string.students_error_limit
+        e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
         e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> R.string.import_error_archived
         e is ApiError.Http && e.httpStatus == 422 -> R.string.import_error_changed
         else -> R.string.onboarding_error_generic

@@ -41,6 +41,7 @@ func scheduleLine(_ rules: [ClassRuleDTO]) -> String? {
 }
 
 /// [T06L] Danh sách lớp: tải song song lớp đang mở và đã lưu trữ để chip có đủ số đếm.
+/// `onAllWritable`: tải xong mà không lớp đang mở nào chỉ đọc (đã nâng cấp): gửi lại điểm danh chờ vì lớp chỉ đọc.
 /// Cùng ca kiểm thử với `ClassesViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassesModel {
@@ -55,11 +56,13 @@ final class ClassesModel {
     private(set) var errorCount = 0
 
     private let source: any ClassesDataSource
+    private let onAllWritable: () -> Void
     private var loaded = false
     @ObservationIgnored private var busy = false
 
-    init(source: any ClassesDataSource) {
+    init(source: any ClassesDataSource, onAllWritable: @escaping () -> Void = {}) {
         self.source = source
+        self.onAllWritable = onAllWritable
     }
 
     /// Đang tải thì bỏ qua (kéo làm mới liên tiếp, quay lại màn lúc đang tải).
@@ -84,6 +87,7 @@ final class ClassesModel {
             activeTotal = act.total
             archivedTotal = arc.total
             loaded = true
+            if !act.items.contains(where: \.readOnly) { onAllWritable() }
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             if first { failed = true } else { errorCount += 1 }

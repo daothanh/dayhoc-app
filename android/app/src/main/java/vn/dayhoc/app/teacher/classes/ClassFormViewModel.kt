@@ -256,6 +256,7 @@ class ClassFormViewModel(
 
     private fun errorSnack(e: ApiError): Snack = when {
         e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.class_form_error_limit)
+        e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> Snack(R.string.class_settings_read_only)
         e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE -> Snack(R.string.class_form_start_locked)
         e is ApiError.Http && e.httpStatus == 422 -> e.firstFieldError()?.let { Snack(text = it) } ?: Snack(R.string.onboarding_error_validation)
         e is ApiError.Http && e.httpStatus == 409 -> Snack(R.string.class_form_error_archived)

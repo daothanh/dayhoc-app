@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
 
 val OWNER = OutboxOwner("u1", "t1")
@@ -88,4 +89,15 @@ fun attendanceDto(
     items: List<AttendanceItemDto>,
     status: String = "planned",
     canEdit: Boolean = true,
-) = SessionAttendanceDto("sess-1", "class-1", "Toán 9A", "2026-11-09", "2026-11-09T17:30:00+07:00", status, canEdit, null, items)
+    editableUntil: String? = null,
+) = SessionAttendanceDto("sess-1", "class-1", "Toán 9A", "2026-11-09", "2026-11-09T17:30:00+07:00", status, canEdit, editableUntil, items)
+
+/** Server lưu phản hồi theo `Idempotency-Key`: khóa đã bị từ chối `READONLY_PLAN_LIMIT` gửi lại vẫn ra đúng phản hồi đó. */
+fun readOnlyUntilUpgrade(upgraded: () -> Boolean): suspend (String, SyncRequestDto) -> SyncResultDto {
+    val replay = HashMap<String, SyncResultDto>()
+    return { key, req ->
+        replay[key] ?: (if (upgraded()) FakeAttendanceApi.okResult(req) else FakeAttendanceApi.okResult(
+            req, results = req.mutations.map { MutationResultDto(it.clientMutationId, it.studentId, "rejected", ApiError.READONLY_PLAN_LIMIT) },
+        )).also { replay[key] = it }
+    }
+}
