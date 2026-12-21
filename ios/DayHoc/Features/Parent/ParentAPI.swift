@@ -17,6 +17,8 @@ struct FamilyClassDTO: Decodable, Equatable, Sendable {
     let id: String
     let name: String
     let teacherName: String
+    /// Buổi vắng có phép của con ở lớp này có tính học phí không (US-3.4 AC4); `nil` = backend cũ chưa trả.
+    var chargeExcused: Bool?
 }
 
 struct FamilyStudentDTO: Decodable, Equatable, Sendable, Identifiable {

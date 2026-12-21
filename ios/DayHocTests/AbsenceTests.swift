@@ -108,13 +108,51 @@ struct AbsenceModelTests {
         #expect(m.phase == .loading)
         await m.load()
         #expect(m.phase == .form)
-        #expect(s.calls == ["attendance:a", "attendance:a:2026-12-21"])
+        #expect(s.calls == ["attendance:a", "attendance:a:2026-12-21", "students"])
         #expect(m.options.map(\.sessionId) == ["s1718", "s1818", "s2218"])
         #expect(m.selectedId == "s1818")
         #expect(!m.canSubmit)
         #expect(!m.hasInput)
         m.select("s1718")
         #expect(m.selectedId == "s1818")
+    }
+
+    @Test func feeNoticeFollowsSelectedSessionClass() async {
+        func inClass(_ s: FamilySessionDTO, _ c: String) -> FamilySessionDTO {
+            FamilySessionDTO(sessionId: s.sessionId, classId: c, className: s.className, startsAt: s.startsAt, endsAt: s.endsAt, sessionStatus: s.sessionStatus)
+        }
+        let thisWeek = [planned(17), inClass(planned(18), "k2"), inClass(planned(19), "k3")]
+        let s = FakeParentSource()
+        s.attendanceWeek = { id, week in week == nil ? familyWeek(id, thisWeek) : nextWeek([]) }
+        s.students = {
+            [FamilyStudentDTO(id: "a", fullName: "An", classes: [
+                FamilyClassDTO(id: "k1", name: "Toán 9A", teacherName: "Cô Lan", chargeExcused: true),
+                FamilyClassDTO(id: "k2", name: "Lý 8", teacherName: "Cô Lan", chargeExcused: false),
+                FamilyClassDTO(id: "k3", name: "Văn 7", teacherName: "Cô Lan"), // backend cũ: thiếu trường
+            ])]
+        }
+        let m = model(s)
+        await m.load()
+        #expect(m.selectedId == "s1718")
+        #expect(m.feeNotice.key == "absence.feeNotice.charged")
+        m.select("s1818")
+        #expect(m.feeNotice.key == "absence.feeNotice.free")
+        m.select("s1918")
+        #expect(m.feeNotice.key == "absence.feeNotice")
+    }
+
+    @Test func feeNoticeGenericWhenStudentsFailOrClassMissing() async {
+        let s = source()
+        s.students = { throw APIError(kind: .offline) }
+        let failed = model(s)
+        await failed.load()
+        #expect(failed.phase == .form)
+        #expect(failed.feeNotice.key == "absence.feeNotice")
+
+        s.students = { [FamilyStudentDTO(id: "a", fullName: "An", classes: [FamilyClassDTO(id: "other", name: "Lý 8", teacherName: "Cô Lan", chargeExcused: true)])] }
+        let missing = model(s)
+        await missing.load()
+        #expect(missing.feeNotice.key == "absence.feeNotice")
     }
 
     @Test func preselectedSessionFromRouteKept() async {

@@ -39,7 +39,12 @@ class ParentApiTest {
         enqueue(200, """{"items":[{"id":"s1","fullName":"Nguyễn Minh Anh","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Lan"}]}]}""")
         val list = api.students()
         assertEquals("Cô Lan", list.items.single().classes.single().teacherName)
+        assertNull(list.items.single().classes.single().chargeExcused) // backend cũ chưa trả
         assertEquals("/v1/family/students", server.takeRequest().url.encodedPath)
+
+        enqueue(200, """{"items":[{"id":"s1","fullName":"An","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Lan","chargeExcused":true},{"id":"c2","name":"Lý 8","teacherName":"Cô Lan","chargeExcused":false}]}]}""")
+        assertEquals(listOf(true, false), api.students().items.single().classes.map { it.chargeExcused })
+        server.takeRequest()
 
         // Ví dụ contract thiếu `upcoming`: mặc định 0.
         enqueue(

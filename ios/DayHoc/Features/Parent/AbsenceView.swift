@@ -166,8 +166,7 @@ private struct AbsenceForm: View {
                     identifier: "absence.note",
                     maxLines: 4
                 )
-                // AC4: banner chung tới khi backend trả buổi vắng có tính tiền không (teachhub-backend#233).
-                Text("absence.feeNotice").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                Text(model.feeNotice).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }

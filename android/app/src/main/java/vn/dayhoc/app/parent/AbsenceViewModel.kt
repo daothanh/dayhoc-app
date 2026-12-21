@@ -33,8 +33,11 @@ data class AbsenceUiState(
     val done: AbsenceDto? = null,
     /** 403 `CONSENT_REQUIRED`: đóng màn, tab Con tải lại và mở P01a. */
     val consentRequired: Boolean = false,
+    /** classId → buổi vắng có phép có tính học phí không; lớp thiếu trường (backend cũ) không có ở đây. */
+    val chargeExcused: Map<String, Boolean> = emptyMap(),
 ) {
     val selected: AbsenceOption? get() = options.firstOrNull { it.sessionId == selectedId }
+    val feeNotice: Int get() = absenceFeeNotice(selected?.let { chargeExcused[it.classId] })
     val canSubmit: Boolean get() = !offline && !sending && canSubmit(selected, reason, note)
 
     /** Đã chọn lý do hoặc gõ ghi chú: đóng màn phải hỏi (Figma C13). Buổi chọn sẵn không tính. */
@@ -77,9 +80,16 @@ class AbsenceViewModel(
                 val current = apiCall { api.attendance(studentId) }
                 val next = apiCall { api.attendance(studentId, LocalDate.parse(current.weekStart).plusDays(7).toString()) }
                 val options = absenceOptions(listOf(current, next), reported, now(), zone)
+                // Chỉ để hiện dòng học phí theo lớp: lỗi thì giữ câu chung.
+                val charge = try {
+                    apiCall { api.students() }.items.firstOrNull { it.id == studentId }?.classes.orEmpty()
+                        .mapNotNull { c -> c.chargeExcused?.let { c.id to it } }.toMap()
+                } catch (e: ApiError) {
+                    emptyMap()
+                }
                 _state.update {
                     val keep = it.selectedId.takeIf { keepSelection } ?: preferredSessionId
-                    it.copy(phase = AbsencePhase.Form, options = options, selectedId = nextBookable(options, keep)?.sessionId)
+                    it.copy(phase = AbsencePhase.Form, options = options, chargeExcused = charge, selectedId = nextBookable(options, keep)?.sessionId)
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -458,6 +458,10 @@ struct ParentAPITests {
         let api = ParentAPI(api: server.makeClient(tokenStore: store))
         let list = try await api.students()
         #expect(list.first?.classes.first?.teacherName == "Cô Lan")
+        #expect(list.first?.classes.first?.chargeExcused == nil) // backend cũ chưa trả
+        let withField = #"{"items":[{"id":"s1","fullName":"An","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Lan","chargeExcused":true},{"id":"c2","name":"Lý 8","teacherName":"Cô Lan","chargeExcused":false}]}]}"#
+        let decoded = try JSONDecoder().decode(FamilyStudentListDTO.self, from: Data(withField.utf8))
+        #expect(decoded.items.first?.classes.map(\.chargeExcused) == [true, false])
         let w = try await api.attendance(studentId: "s1", week: nil)
         #expect(w.summary.upcoming == 0)
         #expect(w.sessions[1].attendanceStatus == nil)

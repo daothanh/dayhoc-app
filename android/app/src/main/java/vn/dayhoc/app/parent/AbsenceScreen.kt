@@ -205,8 +205,7 @@ private fun Form(s: AbsenceUiState, vm: AbsenceViewModel) {
             supportingText = stringResource(R.string.absence_note_count, s.note.length, ABSENCE_NOTE_MAX),
             maxLines = 4,
         )
-        // AC4: banner chung tới khi backend trả buổi vắng có tính tiền không (teachhub-backend#233).
-        Text(stringResource(R.string.absence_fee_notice), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+        Text(stringResource(s.feeNotice), style = TeachHubText.caption, color = colors.onSurfaceVariant)
     }
 }
 

@@ -22,6 +22,8 @@ final class AbsenceModel {
     private(set) var done: AbsenceDTO?
     /// 403 `CONSENT_REQUIRED`: đóng màn, tab Con tải lại và mở P01a.
     private(set) var consentRequired = false
+    /// classId → buổi vắng có phép có tính học phí không; lớp thiếu trường (backend cũ) không có ở đây.
+    private(set) var chargeExcused: [String: Bool] = [:]
 
     let studentId: String
     let timeZone: TimeZone
@@ -52,6 +54,7 @@ final class AbsenceModel {
     }
 
     var selected: AbsenceOption? { options.first { $0.sessionId == selectedId } }
+    var feeNotice: LocalizedStringResource { absenceFeeNotice(selected.flatMap { chargeExcused[$0.classId] }) }
     var canSubmit: Bool { !offline && !sending && DayHoc.canSubmit(selected, reason: reason, note: note) }
     /// Đã chọn lý do hoặc gõ ghi chú: đóng màn phải hỏi (Figma C13). Buổi chọn sẵn không tính.
     var hasInput: Bool { phase == .form && (reason != nil || !note.isEmpty) }
@@ -71,6 +74,9 @@ final class AbsenceModel {
             let current = try await source.attendance(studentId: studentId, week: nil)
             let next = try await source.attendance(studentId: studentId, week: Self.plusWeek(current.weekStart))
             let list = absenceOptions([current, next], reported: reported, now: now())
+            // Chỉ để hiện dòng học phí theo lớp: lỗi thì giữ câu chung.
+            let classes = (try? await source.students())?.first { $0.id == studentId }?.classes ?? []
+            chargeExcused = Dictionary(classes.compactMap { c in c.chargeExcused.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
             let keep = keepSelection ? selectedId : preferred
             options = list
             selectedId = nextBookable(list, preferred: keep ?? preferred)?.sessionId

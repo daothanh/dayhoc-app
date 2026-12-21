@@ -62,7 +62,13 @@ data class FamilyStudentListDto(val items: List<FamilyStudentDto>)
 data class FamilyStudentDto(val id: String, val fullName: String, val classes: List<FamilyClassDto> = emptyList())
 
 @Serializable
-data class FamilyClassDto(val id: String, val name: String, val teacherName: String)
+data class FamilyClassDto(
+    val id: String,
+    val name: String,
+    val teacherName: String,
+    /** Buổi vắng có phép của con ở lớp này có tính học phí không (US-3.4 AC4); `null` = backend cũ chưa trả. */
+    val chargeExcused: Boolean? = null,
+)
 
 @Serializable
 data class FamilyWeekDto(
