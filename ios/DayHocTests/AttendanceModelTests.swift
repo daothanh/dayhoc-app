@@ -24,10 +24,10 @@ struct AttendanceModelTests {
 
     /// Khóa lô của các thông báo "lưu trên máy" (có "Hoàn tác").
     private var savedLocalKeys: [String] {
-        box.notices.compactMap { if case .savedLocal("sess-1", let key) = $0 { key } else { nil } }
+        box.notices.compactMap { if case .savedLocal("sess-1", let key?) = $0 { key } else { nil } }
     }
 
-    private func model(_ dto: SessionAttendanceDTO? = nil, load: Bool = true, manualCollapse: Bool = false, owner: OutboxOwner? = testOwner, restore: [OutboxMutation] = []) async -> AttendanceModel {
+    private func model(_ dto: SessionAttendanceDTO? = nil, load: Bool = true, manualCollapse: Bool = false, owner: OutboxOwner? = testOwner, undoKey: String? = nil) async -> AttendanceModel {
         let dto = dto ?? attendanceDto(students)
         service.setGet { dto }
         let box = box
@@ -41,7 +41,7 @@ struct AttendanceModelTests {
             sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
             engine: makeEngine(service, outbox, roster, owner: owner), connectivity: net, ownerProvider: { owner },
             notify: { box.notices.append($0) }, onEnqueued: { box.enqueued += 1 },
-            now: { box.clock }, timeZone: vn, newId: { box.seq += 1; return "id-\(box.seq)" }, sleeper: sleeper, restore: restore
+            now: { box.clock }, timeZone: vn, newId: { box.seq += 1; return "id-\(box.seq)" }, sleeper: sleeper, undoKey: undoKey
         )
         if load { await m.load() }
         return m
@@ -684,37 +684,77 @@ extension AttendanceModelTests {
         #expect(await outbox.snapshot().isEmpty)
     }
 
-    @Test func undoOfflineBatchReopensDirtyWithStatusesAndNotesAndResaveMakesNewBatch() async throws {
+    @Test func timeoutStaysLocalWithoutUndo() async {
+        let m = await model()
+        service.setSync { _, _ in throw APIError(kind: .timeout) }
+        await m.save()
+        #expect(box.notices == [.savedLocal(sessionId: "sess-1", undoKey: nil)])
+        #expect(await outbox.snapshot().count == 1)
+    }
+
+    /// Lưu ngoại tuyến: Chi "Vắng KP", ghi chú cho Dũng; trả khóa "Hoàn tác" của toast.
+    private func saveOfflineForUndo() async throws -> String {
         net.set(false)
         let first = await model()
         first.select("s2", .unexcused)
         first.toggle("s3")
         first.editNote("s3", "Đi muộn 10 phút")
         await first.save()
-        let key = try #require(savedLocalKeys.single)
-        let removed = try #require(try await makeEngine(service, outbox).cancelPending(idempotencyKey: key))
-        #expect(await outbox.snapshot().isEmpty)
+        return try #require(savedLocalKeys.single)
+    }
 
-        let m = await model(restore: removed.mutations)
+    @Test func undoReopensThenRemovesBatchAfterLoadAndRestoresDirtyValues() async throws {
+        let key = try await saveOfflineForUndo()
+        #expect(await outbox.snapshot().count == 1)
+
+        let m = await model(undoKey: key)
+        #expect(await outbox.snapshot().isEmpty)
         #expect(m.rows.map(\.status) == [.present, .unexcused, .present])
         #expect(m.rows.first { $0.studentId == "s3" }?.note == "Đi muộn 10 phút")
         #expect(m.dirty)
         #expect(!m.editMode)
         #expect(m.canSave)
+        #expect(m.error == nil)
 
         await m.save()
         let again = try #require(await outbox.snapshot().single)
-        #expect(again.idempotencyKey != removed.idempotencyKey)
+        #expect(again.idempotencyKey != key)
         // Lần đầu (buổi chưa dạy): lại gửi mọi học sinh.
         #expect(again.mutations.map(\.status) == ["present", "unexcused", "present"])
         #expect(again.mutations.first { $0.studentId == "s3" }?.note == "Đi muộn 10 phút")
     }
 
+    @Test func undoWithFailedLoadKeepsBatchQueued() async throws {
+        let key = try await saveOfflineForUndo()
+        service.setGet { throw httpError(500, "INTERNAL_ERROR") }
+        let m = AttendanceModel(
+            sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
+            engine: makeEngine(service, outbox, roster), connectivity: net, ownerProvider: { testOwner },
+            notify: { _ in }, onEnqueued: {}, timeZone: vn, undoKey: key
+        )
+        await m.load()
+        #expect(m.loadFailed)
+        #expect(await outbox.snapshot().single?.idempotencyKey == key)
+    }
+
+    @Test func undoAfterBatchWasSentShowsServerStateAndMessage() async throws {
+        let key = try await saveOfflineForUndo()
+        service.setSync { _, req in FakeService.ok(req) }
+        _ = try await makeEngine(service, outbox, roster).flush()
+        let m = await model(undoKey: key)
+        #expect(m.error?.code == AttendanceLocalError.undoSent)
+        #expect(!m.dirty)
+    }
+
     @Test func undoEditOfTaughtSessionResavesOnlyChangedStudents() async throws {
         let dto = attendanceDto([item("s1", "An", "present"), item("s2", "Chi", "present")], status: "taught")
-        let restore = [OutboxMutation(clientMutationId: "m1", studentId: "s2", status: "late", note: "Kẹt xe", clientUpdatedAt: "2026-11-09T17:40:00.000+07:00")]
+        await outbox.enqueue(OutboxBatch(
+            idempotencyKey: "k-edit", sessionId: "sess-1", owner: testOwner, deviceId: "device-1", deviceTime: "2026-11-09T17:40:00.000+07:00",
+            mutations: [OutboxMutation(clientMutationId: "m1", studentId: "s2", status: "late", note: "Kẹt xe", clientUpdatedAt: "2026-11-09T17:40:00.000+07:00")],
+            markSessionTaught: true, createdAt: 1
+        ))
         net.set(false)
-        let m = await model(dto, restore: restore)
+        let m = await model(dto, undoKey: "k-edit")
         #expect(m.editMode)
         #expect(m.dirty)
         await m.save()

@@ -68,7 +68,7 @@ class AttendanceUndoFlowsTest {
     }
 
     @Test
-    fun lo_da_gui_truoc_khi_bam_hoan_tac_thi_bao_khong_hoan_tac_duoc() {
+    fun lo_da_gui_truoc_khi_bam_hoan_tac_thi_mo_ban_server_va_bao_khong_hoan_tac_duoc() {
         val env = AttendanceEnv(online = false)
         saveOffline(env)
         // Đồng bộ nền vừa gửi xong lô (outbox không còn lô).
@@ -77,7 +77,21 @@ class AttendanceUndoFlowsTest {
         compose.onNodeWithText(undo).performClick()
 
         compose.waitForText("Đã gửi lên máy chủ, không hoàn tác được")
-        compose.onNodeWithText(CLASS_NAME).assertIsDisplayed()
+        compose.onNodeWithText("· Đến muộn", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun hoan_tac_ma_tai_diem_danh_loi_thi_lo_van_nam_trong_outbox() {
+        val env = AttendanceEnv(online = false)
+        saveOffline(env)
+        val key = runBlocking { env.outbox.all() }.single().idempotencyKey
+        env.api.getFails = true
+
+        compose.onNodeWithText(undo).performClick()
+
+        compose.waitUntil(TIMEOUT_MS) { env.api.getCalls >= 2 }
+        compose.waitForIdle()
+        assertEquals(key, runBlocking { env.outbox.all() }.single().idempotencyKey)
     }
 
     @Test

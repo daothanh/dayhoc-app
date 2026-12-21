@@ -30,7 +30,7 @@ struct OnboardingView: View {
             }
             .dhScreen()
             .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .bottom) { Toast(text: $model.message) }
+            .overlay(alignment: .bottom) { DhToast(text: $model.message) }
         }
         .task { await model.load() }
         .onChange(of: model.finished) { _, done in if done { onFinished() } }

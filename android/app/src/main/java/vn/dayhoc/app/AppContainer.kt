@@ -33,7 +33,6 @@ import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
-import vn.dayhoc.app.teacher.attendance.OutboxMutation
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -181,15 +180,6 @@ class AppContainer(context: Context) {
     }
 
     /** Vừa lưu một lô vào outbox: gửi ngay, và hẹn chạy nền khi có mạng. */
-    /** Mutation của lô vừa "Hoàn tác", theo buổi: T04 mở lại lấy một lần để hiện lại giá trị đã nhập. */
-    private val undone = java.util.concurrent.ConcurrentHashMap<String, List<OutboxMutation>>()
-
-    /** "Hoàn tác" (A08): `false` = lô đã gửi (hoặc không còn chờ), không hoàn tác được. */
-    suspend fun undoAttendance(idempotencyKey: String): Boolean =
-        syncEngine.cancelPending(idempotencyKey)?.also { undone[it.sessionId] = it.mutations } != null
-
-    fun takeUndone(sessionId: String): List<OutboxMutation> = undone.remove(sessionId).orEmpty()
-
     fun onOutboxEnqueued() {
         AttendanceSyncWorker.schedule(appContext)
         requestSync()

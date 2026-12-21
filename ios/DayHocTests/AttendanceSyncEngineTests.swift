@@ -298,21 +298,23 @@ extension AttendanceSyncEngineTests {
 }
 
 extension AttendanceSyncEngineTests {
-    @Test func cancelPendingRemovesCurrentOwnersPendingBatchAndReturnsIt() async throws {
+    @Test func cancelPendingRemovesNeverSentBatchOfCurrentOwner() async throws {
         let outbox = InMemoryOutbox([makeBatch("k1"), makeBatch("k2")])
-        let removed = try await makeEngine(service, outbox).cancelPending(idempotencyKey: "k2")
-        #expect(removed?.idempotencyKey == "k2")
+        let engine = makeEngine(service, outbox)
+        #expect(await engine.neverAttempted("k2"))
+        guard case .cancelled(let b) = try await engine.cancelPending(idempotencyKey: "k2") else { Issue.record("phải bỏ được"); return }
+        #expect(b.idempotencyKey == "k2")
         #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k1"])
     }
 
-    @Test func cancelPendingLeavesFailedOtherOwnersAndMissingBatches() async throws {
+    @Test func cancelPendingLeavesFailedMissingOtherOwnersAndNoOwner() async throws {
         let other = OutboxOwner(userId: "u2", tenantId: "t1")
         let outbox = InMemoryOutbox([makeBatch("f", state: .failed, errorCode: "X"), makeBatch("o", owner: other), makeBatch("k1")])
         let engine = makeEngine(service, outbox)
-        #expect(try await engine.cancelPending(idempotencyKey: "f") == nil)
-        #expect(try await engine.cancelPending(idempotencyKey: "o") == nil)
-        #expect(try await engine.cancelPending(idempotencyKey: "gone") == nil)
-        #expect(try await makeEngine(service, outbox, owner: nil).cancelPending(idempotencyKey: "k1") == nil)
+        #expect(try await engine.cancelPending(idempotencyKey: "f") == .alreadySent)
+        #expect(try await engine.cancelPending(idempotencyKey: "gone") == .alreadySent)
+        #expect(try await engine.cancelPending(idempotencyKey: "o") == .ownerMismatch)
+        #expect(try await makeEngine(service, outbox, owner: nil).cancelPending(idempotencyKey: "k1") == .ownerMismatch)
         #expect(await outbox.snapshot().count == 3)
     }
 
@@ -327,17 +329,47 @@ extension AttendanceSyncEngineTests {
         try? await Task.sleep(for: .milliseconds(50))
         await gate.open()
         _ = try await flush
-        #expect(try await cancel == nil)
+        #expect(try await cancel == .alreadySent)
         #expect(service.syncCalls.count == 1)
     }
 
-    @Test func cancelPendingAfterNetworkFailureStillUndoes() async throws {
+    @Test func offlineSendCountsAsNeverSentAndCanUndo() async throws {
         let outbox = InMemoryOutbox([makeBatch("k1")])
         service.setSync { _, _ in throw APIError(kind: .offline) }
         let engine = makeEngine(service, outbox)
         _ = try await engine.flush()
-        #expect(try await engine.cancelPending(idempotencyKey: "k1")?.idempotencyKey == "k1")
+        #expect(await engine.neverAttempted("k1"))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
         #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func timeoutKeepsBatchPendingButRefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(kind: .timeout) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().single?.state == .pending)
+        #expect(!(await engine.neverAttempted("k1")))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+        #expect(await outbox.snapshot().count == 1)
+    }
+
+    @Test func databaseErrorAfter200RefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        await outbox.setFailRemove(true)
+        service.setSync { _, req in FakeService.ok(req) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().count == 1)
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+    }
+
+    @Test func offlineEnqueueOnlyCanUndo() async throws {
+        let outbox = InMemoryOutbox()
+        let engine = makeEngine(service, outbox)
+        try await engine.enqueue(makeBatch("k1"))
+        #expect(await engine.neverAttempted("k1"))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
     }
 }
 

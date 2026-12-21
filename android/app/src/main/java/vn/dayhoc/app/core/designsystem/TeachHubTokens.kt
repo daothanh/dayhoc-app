@@ -91,6 +91,8 @@ object TeachHubTokens {
         val spacingPage = 16.dp
         val spacingPageLarge = 24.dp
         val focusRingWidth = 2.dp
+        val touchTarget = 44.dp
+        val toastBottomInset = 96.dp
         val buttonElevation = 0.dp
         val appBarElevation = 0.dp
     }

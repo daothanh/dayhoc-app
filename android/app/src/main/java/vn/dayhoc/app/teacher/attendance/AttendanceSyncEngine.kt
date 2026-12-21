@@ -44,6 +44,18 @@ sealed interface BatchOutcome {
     data class Deleted(val code: String, val result: SyncResultDto? = null) : BatchOutcome
 }
 
+/** Kết quả "Hoàn tác" (A08). */
+sealed interface CancelResult {
+    /** Lô chưa từng gửi đã được bỏ khỏi outbox. */
+    data class Cancelled(val batch: OutboxBatch) : CancelResult
+
+    /** Lô đã (có thể) tới server, đã lỗi hoặc không còn trong outbox: không hoàn tác. */
+    data object AlreadySent : CancelResult
+
+    /** Chưa có chủ hoặc lô của chủ khác: không đụng. */
+    data object OwnerMismatch : CancelResult
+}
+
 /** [outcomes] theo `Idempotency-Key`. */
 data class FlushReport(val result: FlushResult, val outcomes: Map<String, BatchOutcome> = emptyMap())
 
@@ -62,6 +74,15 @@ class AttendanceSyncEngine(
     private val owner: () -> OutboxOwner?,
 ) {
     private val mutex = Mutex()
+
+    /**
+     * Khóa lô đã đưa cho `api.sync` mà có thể đã tới server (hết giờ, lỗi server, 200 rồi lỗi CSDL…): không cho
+     * "Hoàn tác". Chỉ trong bộ nhớ: tiến trình chết thì toast 5 giây cũng mất.
+     */
+    private val attempted: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Lô chưa từng được gửi (hay chỉ lỗi không kết nối được): T03 mới hiện "Hoàn tác". */
+    fun neverAttempted(idempotencyKey: String): Boolean = idempotencyKey !in attempted
     private val _events = MutableSharedFlow<SyncEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<SyncEvent> = _events.asSharedFlow()
 
@@ -121,13 +142,20 @@ class AttendanceSyncEngine(
     }
 
     /**
-     * "Hoàn tác" (A08): bỏ lô [idempotencyKey] nếu còn chờ gửi và là của chủ hiện tại; trả lô đã bỏ. Lô đang gửi thì chờ
-     * lần flush đó xong rồi mới xét, nên lô đã lên server (hay đã lỗi, của chủ khác) không bị đụng: trả `null`.
+     * "Hoàn tác" (A08): bỏ lô [idempotencyKey] chỉ khi còn chờ, của chủ hiện tại và chưa từng gửi. Lô đang gửi thì chờ
+     * lần flush đó xong rồi mới xét, nên lô đã (có thể) lên server không bao giờ bị bỏ.
      */
-    suspend fun cancelPending(idempotencyKey: String): OutboxBatch? = mutex.withLock {
-        val me = owner() ?: return@withLock null
-        outbox.all().firstOrNull { it.idempotencyKey == idempotencyKey && it.owner == me && it.state == OutboxState.Pending }
-            ?.also { outbox.remove(it.idempotencyKey) }
+    suspend fun cancelPending(idempotencyKey: String): CancelResult = mutex.withLock {
+        val me = owner() ?: return@withLock CancelResult.OwnerMismatch
+        val b = outbox.all().firstOrNull { it.idempotencyKey == idempotencyKey }
+        when {
+            b == null || b.state != OutboxState.Pending || idempotencyKey in attempted -> CancelResult.AlreadySent
+            b.owner != me -> CancelResult.OwnerMismatch
+            else -> {
+                outbox.remove(b.idempotencyKey)
+                CancelResult.Cancelled(b)
+            }
+        }
     }
 
     /** Chạy [block] khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL). */
@@ -146,6 +174,7 @@ class AttendanceSyncEngine(
                 // Trước mỗi lần gửi: chủ không đổi và lô còn trong outbox (T04 có thể đã bỏ nó).
                 if (owner() != me) return FlushReport(FlushResult.Done, outcomes)
                 if (outbox.all().none { it.idempotencyKey == b.idempotencyKey }) continue
+                attempted += b.idempotencyKey
                 try {
                     val result = apiCall { api.sync(b.idempotencyKey, b.request()) }
                     when (val v = verdictOf(result.results)) {
@@ -162,6 +191,9 @@ class AttendanceSyncEngine(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ApiError) {
+                    // shortcut: coi `Network` (IOException, gồm không có mạng, không phân giải được tên) là chưa tới server;
+                    // đứt kết nối sau khi đã ghi xong request cũng ra `Network`. Tách lỗi kết nối khỏi lỗi giữa chừng nếu cần chặt hơn.
+                    if (e == ApiError.Network) attempted -= b.idempotencyKey
                     when (val d = decideOnError(e, b.attempts)) {
                         is ErrorDecision.Drop -> terminal(b, d.code, null, own, outcomes, blocked)
                         is ErrorDecision.Keep -> {

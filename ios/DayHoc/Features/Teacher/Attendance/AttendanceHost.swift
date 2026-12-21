@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// Điểm đến của T04 trong NavigationStack: `sessionId` và giờ kết thúc buổi (API T04 không trả giờ kết thúc).
-/// `restore`: mutation của lô vừa "Hoàn tác", T04 hiện lại thành thay đổi chưa lưu.
+/// `undoKey`: "Hoàn tác" lô vừa lưu trên máy; T04 bỏ lô (chỉ khi chưa gửi) sau khi tải xong rồi hiện lại giá trị.
 struct AttendanceRoute: Hashable, Identifiable {
     let sessionId: String
     let endsAt: Date
-    var restore: [OutboxMutation] = []
+    var undoKey: String?
     var id: String { sessionId }
 }
 
@@ -17,8 +17,8 @@ struct AttendanceHost: View {
 
     @State private var model: AttendanceModel
 
-    /// `onUndone`: lô vừa lưu trên máy đã được "Hoàn tác": mở lại T04 với route kèm giá trị cũ.
-    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndone: @escaping (AttendanceRoute) -> Void) {
+    /// `onUndo`: bấm "Hoàn tác" trên toast: mở lại T04 với khóa lô (T04 tự bỏ lô nếu vẫn chưa gửi).
+    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndo: @escaping (AttendanceRoute) -> Void) {
         self.route = route
         self.timeZone = timeZone
         self.onClose = onClose
@@ -41,28 +41,17 @@ struct AttendanceHost: View {
                 case .savedLocal: String(localized: "attendance.saved.local")
                 case .stale: String(localized: "attendance.stale")
                 }
-                if case .savedLocal(_, let key) = notice {
-                    // Chỉ lô còn chờ gửi mới hoàn tác được (quyết định của Owner); lô đã lên server thì báo và thôi.
-                    app.toastAction = ToastAction(text: text, label: String(localized: "attendance.undo")) {
-                        Task { @MainActor in
-                            do {
-                                if let b = try await services.engine.cancelPending(idempotencyKey: key) {
-                                    onUndone(AttendanceRoute(sessionId: route.sessionId, endsAt: route.endsAt, restore: b.mutations))
-                                } else {
-                                    app.toast = String(localized: "attendance.undo.tooLate")
-                                }
-                            } catch {
-                                // Xóa outbox lỗi: lô vẫn còn, sẽ được gửi; báo chứ không nuốt.
-                                app.toast = String(localized: "attendance.error.discard")
-                            }
-                        }
+                // Chỉ lô chưa từng gửi mới có "Hoàn tác" (quyết định của Owner).
+                if case .savedLocal(_, let key?) = notice {
+                    app.toastAction = DhToastAction(text: text, label: String(localized: "attendance.undo")) {
+                        onUndo(AttendanceRoute(sessionId: route.sessionId, endsAt: route.endsAt, undoKey: key))
                     }
                 }
                 app.toast = text
             },
             onEnqueued: { services.onEnqueued() },
             timeZone: timeZone,
-            restore: route.restore
+            undoKey: route.undoKey
         ))
     }
 

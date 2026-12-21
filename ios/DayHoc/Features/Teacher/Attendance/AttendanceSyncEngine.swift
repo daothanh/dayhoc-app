@@ -41,6 +41,16 @@ enum EngineError: Error, Equatable {
     case ownerMismatch
 }
 
+/// Kết quả "Hoàn tác" (A08).
+enum CancelResult: Equatable, Sendable {
+    /// Lô chưa từng gửi đã được bỏ khỏi outbox.
+    case cancelled(OutboxBatch)
+    /// Lô đã (có thể) tới server, đã lỗi hoặc không còn trong outbox: không hoàn tác.
+    case alreadySent
+    /// Chưa có chủ hoặc lô của chủ khác: không đụng.
+    case ownerMismatch
+}
+
 /// Gửi outbox theo thứ tự tạo, dùng đúng `Idempotency-Key` và body đã lưu nên gửi trùng không tạo bản ghi trùng
 /// (US-3.5 AC2). Một lần flush chạy tại một thời điểm; lần gọi đến lúc đang bận xếp hàng chờ rồi chạy lại (đọc lại
 /// outbox), nên lô vừa vào outbox không bao giờ bị bỏ sót. Lô lỗi chặn các lô sau của cùng buổi, không chặn buổi khác.
@@ -55,6 +65,12 @@ actor AttendanceSyncEngine {
     private let hub = Broadcaster<SyncEvent>()
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Khóa lô đã đưa cho `api.sync` mà có thể đã tới server (hết giờ, lỗi server, 200 rồi lỗi CSDL…): không cho
+    /// "Hoàn tác". Chỉ trong bộ nhớ: tiến trình chết thì toast 5 giây cũng mất.
+    private var attempted: Set<String> = []
+
+    /// Lô chưa từng được gửi (hay chỉ lỗi không kết nối được): T03 mới hiện "Hoàn tác".
+    func neverAttempted(_ idempotencyKey: String) -> Bool { !attempted.contains(idempotencyKey) }
 
     init(
         api: any AttendanceService, outbox: any OutboxStore, roster: any RosterCache,
@@ -114,16 +130,18 @@ actor AttendanceSyncEngine {
         for key in keys { try await outbox.remove(key) }
     }
 
-    /// "Hoàn tác" (A08): bỏ lô `idempotencyKey` nếu còn chờ gửi và là của chủ hiện tại; trả lô đã bỏ. Lô đang gửi thì chờ
-    /// lần flush đó xong rồi mới xét, nên lô đã lên server (hay đã lỗi, của chủ khác) không bị đụng: trả `nil`.
-    func cancelPending(idempotencyKey: String) async throws -> OutboxBatch? {
+    /// "Hoàn tác" (A08): bỏ lô `idempotencyKey` chỉ khi còn chờ, của chủ hiện tại và chưa từng gửi. Lô đang gửi thì chờ
+    /// lần flush đó xong rồi mới xét, nên lô đã (có thể) lên server không bao giờ bị bỏ.
+    func cancelPending(idempotencyKey: String) async throws -> CancelResult {
         await acquire()
         defer { release() }
-        guard let me = owner(),
-              let b = try await outbox.all().first(where: { $0.idempotencyKey == idempotencyKey && $0.owner == me && $0.state == .pending })
-        else { return nil }
+        guard let me = owner() else { return .ownerMismatch }
+        guard let b = try await outbox.all().first(where: { $0.idempotencyKey == idempotencyKey }),
+              b.state == .pending, !attempted.contains(idempotencyKey)
+        else { return .alreadySent }
+        guard b.owner == me else { return .ownerMismatch }
         try await outbox.remove(b.idempotencyKey)
-        return b
+        return .cancelled(b)
     }
 
     /// "Gửi lại": lô lỗi của buổi về chờ gửi, trong khóa của engine; trả các lô đang chờ của buổi (T04 theo dõi lô cuối).
@@ -192,12 +210,16 @@ actor AttendanceSyncEngine {
                 if !stillQueued { continue }
 
                 let result: SyncResultDTO
+                attempted.insert(key)
                 do {
                     result = try await api.sync(key: key, body: b.request)
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
+                    // shortcut: coi `.offline` (không có mạng, không kết nối được) là chưa tới server; đứt kết nối sau khi đã
+                    // ghi xong request cũng ra `.offline`. Tách lỗi kết nối khỏi lỗi giữa chừng nếu cần chặt hơn.
+                    if apiError.kind == .offline { attempted.remove(key) }
                     switch decideOnError(apiError, attempts: b.attempts) {
                     case .drop(let code):
                         do { try await terminal(b, code, nil, own, &outcomes, &blocked) } catch { return failed(error, outcomes) }

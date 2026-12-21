@@ -31,11 +31,23 @@ final class AttendanceUndoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Chờ đồng bộ")).firstMatch.exists)
     }
 
+    /// Bấm "Hoàn tác" mà mở lại T04 không tải được: không bỏ lô, về Hôm nay buổi vẫn "Chờ đồng bộ".
+    func testUndoWithFailedLoadKeepsBatchQueued() {
+        let app = saveOffline(mode: "attendance-undo-loadfail")
+        app.buttons["Hoàn tác"].tap()
+
+        let failed = app.staticTexts["Không tải được danh sách học sinh. Kiểm tra mạng rồi thử lại."]
+        XCTAssertTrue(failed.waitForExistence(timeout: 15), "Mở lại T04 phải báo tải lỗi")
+        app.buttons["Quay lại"].tap()
+        let pending = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Chờ đồng bộ")).firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 10), "Lô phải còn trong outbox (thẻ buổi Chờ đồng bộ)")
+    }
+
     // MARK: - Tiện ích
 
-    private func saveOffline() -> XCUIApplication {
+    private func saveOffline(mode: String = "attendance-offline") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiTestMode", "attendance-offline"]
+        app.launchArguments += ["-uiTestMode", mode]
         app.launch()
         let attend = app.buttons["Điểm danh"]
         XCTAssertTrue(attend.waitForExistence(timeout: 20), "Không thấy buổi đang dạy trên Hôm nay")

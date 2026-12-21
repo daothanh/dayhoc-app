@@ -88,6 +88,8 @@ enum TeachHubTokens {
         static let spacingPage: CGFloat = 16
         static let spacingPageLarge: CGFloat = 24
         static let focusRingWidth: CGFloat = 2
+        static let touchTarget: CGFloat = 44
+        static let toastBottomInset: CGFloat = 96
         static let buttonElevation: CGFloat = 0
         static let appBarElevation: CGFloat = 0
     }

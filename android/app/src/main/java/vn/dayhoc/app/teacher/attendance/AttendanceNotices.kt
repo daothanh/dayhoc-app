@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
@@ -16,23 +15,20 @@ import vn.dayhoc.app.core.designsystem.showWithAction
 
 /**
  * Toast T03 khi T04 đóng hoặc đồng bộ nền bỏ lô: báo một lần rồi xóa (như mã Apple ở màn đăng nhập).
- * Lô vừa lưu trên máy ([AttendanceNotice.SavedLocal]) có "Hoàn tác" 5 giây (Figma A08): [undo] bỏ lô nếu còn chờ gửi
- * (`false` = đã gửi), xong thì [onReopen] mở lại T04 của buổi.
+ * Lô vừa lưu trên máy mà chưa từng gửi ([AttendanceNotice.SavedLocal.undoKey]) có "Hoàn tác" 5 giây (Figma A08):
+ * [onUndo] mở lại T04 với khóa lô; T04 tự bỏ lô (nếu vẫn chưa gửi) sau khi tải xong.
  */
 @Composable
 fun AttendanceNoticeEffect(
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     snackbar: SnackbarHostState,
-    undo: suspend (idempotencyKey: String) -> Boolean,
-    onReopen: (sessionId: String, endsAt: String) -> Unit,
+    onUndo: (sessionId: String, endsAt: String, undoKey: String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val notice by attendanceNotice.collectAsStateWithLifecycle()
     val saved = stringResource(R.string.attendance_saved)
     val savedLocal = stringResource(R.string.attendance_saved_local)
     val undoLabel = stringResource(R.string.attendance_undo)
-    val undoTooLate = stringResource(R.string.attendance_undo_too_late)
-    val undoFailed = stringResource(R.string.attendance_error_discard)
     val dropped = stringResource(R.string.attendance_dropped)
     val windowClosed = stringResource(R.string.attendance_error_window_closed)
     val cancelled = stringResource(R.string.attendance_error_cancelled)
@@ -61,23 +57,12 @@ fun AttendanceNoticeEffect(
         attendanceNotice.value = null
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (n !is AttendanceNotice.SavedLocal) {
+            val undoKey = (n as? AttendanceNotice.SavedLocal)?.undoKey
+            if (n !is AttendanceNotice.SavedLocal || undoKey == null) {
                 snackbar.showSnackbar(text)
             } else if (snackbar.showWithAction(text, undoLabel) == SnackbarResult.ActionPerformed) {
-                // Chỉ lô còn chờ gửi mới hoàn tác được (quyết định của Owner); lô đã lên server thì báo và thôi.
-                val undone = try {
-                    undo(n.idempotencyKey)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                }
-                when (undone) {
-                    true -> onReopen(n.sessionId, n.endsAt)
-                    false -> snackbar.showSnackbar(undoTooLate)
-                    // Xóa outbox lỗi: lô vẫn còn, sẽ được gửi; báo chứ không nuốt.
-                    null -> snackbar.showSnackbar(undoFailed)
-                }
+                // T04 mở lại tự bỏ lô (chỉ khi chưa gửi) sau khi tải xong, rồi hiện lại giá trị đã nhập.
+                onUndo(n.sessionId, n.endsAt, undoKey)
             }
         }
     }

@@ -74,9 +74,8 @@ fun TeacherSpace(
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
-    onOpenAttendance: (sessionId: String, endsAt: String) -> Unit,
-    /** "Hoàn tác" lô vừa lưu trên máy; `false` = lô đã gửi, không hoàn tác được. */
-    undoAttendance: suspend (idempotencyKey: String) -> Boolean,
+    /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
+    onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
     onOpenNotifications: () -> Unit,
     classNotice: MutableStateFlow<ClassFormDone?>,
     /** `null` = tạo lớp mới. */
@@ -160,7 +159,7 @@ fun TeacherSpace(
         schedule.noticeShown()
     }
 
-    AttendanceNoticeEffect(attendanceNotice, snackbar, undoAttendance, onOpenAttendance)
+    AttendanceNoticeEffect(attendanceNotice, snackbar, onOpenAttendance)
     // Đồng bộ nền xong một lô: tải lại Hôm nay để thẻ buổi đúng trạng thái server.
     // Có push khi app đang mở: tải lại để chấm đỏ của chuông đúng.
     LaunchedEffect(Unit) { push.bellRefresh.collect { today.refresh() } }
@@ -221,7 +220,7 @@ fun TeacherSpace(
                 onRefresh = today::refresh,
                 onComingSoon = showComingSoon,
                 onSession = { sheet = it },
-                onAttendance = { onOpenAttendance(it.id, it.end.toString()) },
+                onAttendance = { onOpenAttendance(it.id, it.end.toString(), null) },
                 onOpenSchedule = { tab = 1 },
                 onContinueSetup = onOpenOnboarding,
             )
@@ -273,7 +272,7 @@ fun TeacherSpace(
                 loadRepeat = loadRepeat,
                 onAttend = {
                     sheet = null
-                    onOpenAttendance(session.id, session.end.toString())
+                    onOpenAttendance(session.id, session.end.toString(), null)
                 },
                 onDismiss = { sheet = null },
                 onReschedule = {

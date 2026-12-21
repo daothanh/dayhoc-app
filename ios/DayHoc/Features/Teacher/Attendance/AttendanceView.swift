@@ -185,6 +185,7 @@ struct AttendanceView: View {
         case "CORRUPT": String(localized: "attendance.error.corrupt")
         case AttendanceLocalError.ownerMissing: String(localized: "attendance.error.owner")
         case AttendanceLocalError.discardFailed: String(localized: "attendance.error.discard")
+        case AttendanceLocalError.undoSent: String(localized: "attendance.undo.tooLate")
         default: String(localized: "attendance.error.generic")
         }
     }

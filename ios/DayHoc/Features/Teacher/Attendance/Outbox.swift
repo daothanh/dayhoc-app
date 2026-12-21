@@ -7,7 +7,7 @@ struct OutboxOwner: Codable, Equatable, Sendable {
 }
 
 /// Một mutation đã dựng xong, giữ nguyên `clientMutationId` và `clientUpdatedAt` khi gửi lại.
-struct OutboxMutation: Codable, Hashable, Sendable {
+struct OutboxMutation: Codable, Equatable, Sendable {
     let clientMutationId: String
     let studentId: String
     let status: String

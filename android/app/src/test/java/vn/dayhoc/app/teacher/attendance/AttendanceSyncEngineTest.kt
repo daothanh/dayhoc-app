@@ -6,7 +6,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
@@ -202,24 +201,25 @@ class AttendanceSyncEngineTest {
         assertTrue(wiped)
     }
     @Test
-    fun `cancelPending bo lo con cho cua chu hien tai va tra lo do`() = runTest {
+    fun `cancelPending bo lo chua tung gui cua chu hien tai va tra lo do`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1"), batch("k2")))
-        val removed = engine(outbox).cancelPending("k2")
-        assertEquals("k2", removed?.idempotencyKey)
+        val e = engine(outbox)
+        assertTrue(e.neverAttempted("k2"))
+        assertEquals("k2", (e.cancelPending("k2") as CancelResult.Cancelled).batch.idempotencyKey)
         assertEquals(listOf("k1"), outbox.all().map { it.idempotencyKey })
     }
 
     @Test
-    fun `cancelPending khong dung lo loi, lo cua chu khac, lo khong con`() = runTest {
+    fun `cancelPending khong dung lo loi, lo khong con, lo cua chu khac va khi khong co chu`() = runTest {
         val other = OutboxOwner("u2", "t1")
         val outbox = InMemoryOutbox(listOf(batch("f", state = OutboxState.Failed, errorCode = "X"), batch("o", owner = other)))
         val e = engine(outbox)
-        assertNull(e.cancelPending("f"))
-        assertNull(e.cancelPending("o"))
-        assertNull(e.cancelPending("gone"))
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("f"))
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("gone"))
+        assertEquals(CancelResult.OwnerMismatch, e.cancelPending("o"))
         owner = null
         outbox.enqueue(batch("k1"))
-        assertNull(e.cancelPending("k1"))
+        assertEquals(CancelResult.OwnerMismatch, e.cancelPending("k1"))
         assertEquals(3, outbox.all().size)
     }
 
@@ -236,17 +236,51 @@ class AttendanceSyncEngineTest {
         assertTrue(!cancel.isCompleted)
         gate.complete(Unit)
         flush.await()
-        assertNull(cancel.await())
+        assertEquals(CancelResult.AlreadySent, cancel.await())
         assertEquals(1, api.syncCalls.size)
     }
 
     @Test
-    fun `cancelPending luc gui loi mang thi lo van cho va hoan tac duoc`() = runTest {
+    fun `khong ket noi duoc thi lo coi nhu chua gui, hoan tac duoc`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1")))
         api.syncHandler = { _, _ -> throw ApiError.Network }
         val e = engine(outbox)
         e.flush()
-        assertEquals("k1", e.cancelPending("k1")?.idempotencyKey)
+        assertTrue(e.neverAttempted("k1"))
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
         assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `het gio khi gui thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw ApiError.Timeout }
+        val e = engine(outbox)
+        e.flush()
+        assertEquals(OutboxState.Pending, outbox.all().single().state)
+        assertTrue(!e.neverAttempted("k1"))
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+        assertEquals(1, outbox.all().size)
+    }
+
+    @Test
+    fun `server nhan roi loi CSDL thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val failing = object : OutboxStore by InMemoryOutbox(listOf(batch("k1"))) {
+            override suspend fun remove(idempotencyKey: String) = error("CSDL hỏng")
+        }
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        val e = engine(failing)
+        e.flush()
+        assertEquals(1, failing.all().size)
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+    }
+
+    @Test
+    fun `chi ghi outbox ngoai tuyen thi hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox()
+        val e = engine(outbox)
+        e.enqueue(batch("k1"))
+        assertTrue(e.neverAttempted("k1"))
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
     }
 }

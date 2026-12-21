@@ -118,9 +118,15 @@ internal class FakeAttendanceApi : AttendanceApi {
         SyncResultDto(req.sessionId, "planned", req.mutations.map { MutationResultDto(it.clientMutationId, it.studentId, "rejected", ApiError.READONLY_PLAN_LIMIT) }, 0)
     }
     @Volatile var getCalls = 0
+    /** `true`: GET điểm danh lỗi 500 (mở T04 không tải được). */
+    @Volatile var getFails = false
     @Volatile var syncCalls = 0
 
-    override suspend fun get(sessionId: String): SessionAttendanceDto { getCalls++; return attendance }
+    override suspend fun get(sessionId: String): SessionAttendanceDto {
+        getCalls++
+        if (getFails) throw ApiError.Http("INTERNAL_ERROR", 500)
+        return attendance
+    }
     override suspend fun sync(key: String, body: SyncRequestDto): SyncResultDto { syncCalls++; return syncHandler(body) }
     override suspend fun classDetail(classId: String) = ClassDetailDto()
 }
@@ -157,7 +163,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     val engine = AttendanceSyncEngine(api, outbox, roster) { OWNER }
     private val outboxSessions = outbox.batches.map { outboxSessionsOf(it, OWNER) }
     private val notice = MutableStateFlow<AttendanceNotice?>(null)
-    private var undone: List<OutboxMutation> = emptyList()
+    private var undoKey: String? = null
 
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
@@ -169,11 +175,10 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                 LaunchedEffect(Unit) { vm.refresh() }
                 val s by vm.state.collectAsStateWithLifecycle()
                 val snackbar = remember { SnackbarHostState() }
-                AttendanceNoticeEffect(
-                    notice, snackbar,
-                    undo = { key -> engine.cancelPending(key)?.also { undone = it.mutations } != null },
-                    onReopen = { _, _ -> nav.navigate("attendance") },
-                )
+                AttendanceNoticeEffect(notice, snackbar) { _, _, key ->
+                    undoKey = key
+                    nav.navigate("attendance")
+                }
                 Box {
                     TodayContent(s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {})
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -189,7 +194,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                 val vm = viewModel {
                     AttendanceViewModel(
                         SESSION_ID, api, outbox, roster, Device, engine, connectivity, { OWNER }, { notice.value = it }, {},
-                        restore = undone.also { undone = emptyList() },
+                        undoKey = undoKey.also { undoKey = null },
                     )
                 }
                 AttendanceScreen(vm, null, ZONE, onClose = { nav.popBackStack() })
