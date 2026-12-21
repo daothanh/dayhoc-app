@@ -34,13 +34,13 @@ import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
-import vn.dayhoc.app.teacher.attendance.OutboxState
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
+import vn.dayhoc.app.teacher.today.outboxSessionsOf
 import vn.dayhoc.app.teacher.today.TodayApi
 import vn.dayhoc.app.teacher.onboarding.PendingFeeStore
 
@@ -114,10 +114,7 @@ class AppContainer(context: Context) {
     val connectivity: ConnectivityMonitor = AndroidConnectivityMonitor(context) { requestSync() }
 
     /** Buổi có lô trong outbox của chủ hiện tại (chờ hoặc lỗi), đọc từ outbox nên không cần mạng. */
-    val outboxSessions: Flow<OutboxSessions> = combine(localStore.batches, localStore.owner) { list, owner ->
-        val mine = list.filter { it.owner == owner }
-        OutboxSessions(mine.map { it.sessionId }.toSet(), mine.filter { it.state == OutboxState.Failed }.map { it.sessionId }.toSet())
-    }.distinctUntilChanged()
+    val outboxSessions: Flow<OutboxSessions> = combine(localStore.batches, localStore.owner, ::outboxSessionsOf).distinctUntilChanged()
 
     init {
         appScope.launch {

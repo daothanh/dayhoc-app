@@ -210,6 +210,7 @@ struct TeacherSpaceView: View {
                             model: schedule,
                             pending: today.pendingSessions,
                             failed: today.failedSessions,
+                            awaitingUpgrade: today.awaitingUpgradeSessions,
                             onSession: { sheet = $0 }
                         )
                     } else if tab == 2 {

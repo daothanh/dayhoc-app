@@ -22,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -37,6 +39,7 @@ import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhExpandableRow
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
@@ -139,7 +142,26 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
                     onAction = vm::upgrade,
                     warning = true,
                 )
-                if (kept) DhSecondaryButton(stringResource(R.string.attendance_sync_failed_resend), vm::resend, enabled = !s.saving, small = true)
+                if (kept) {
+                    var confirm by remember { mutableStateOf(false) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+                        DhSecondaryButton(stringResource(R.string.attendance_sync_failed_resend), vm::resend, enabled = !s.saving, small = true)
+                        DhSecondaryButton(stringResource(R.string.attendance_discard_kept), { confirm = true }, enabled = !s.saving, small = true)
+                    }
+                    if (confirm) {
+                        DhConfirmDialog(
+                            title = stringResource(R.string.attendance_discard_kept_title),
+                            body = stringResource(R.string.attendance_discard_kept_body),
+                            dismissText = stringResource(R.string.attendance_discard_stay),
+                            onDismiss = { confirm = false },
+                            confirmText = stringResource(R.string.attendance_discard_kept),
+                            onConfirm = {
+                                confirm = false
+                                vm.discardFailed()
+                            },
+                        )
+                    }
+                }
             }
         }
         s.readOnly?.takeIf { it != ReadOnly.PlanLimit }?.let { ro ->

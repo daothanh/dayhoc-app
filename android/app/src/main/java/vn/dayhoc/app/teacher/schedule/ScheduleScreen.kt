@@ -90,7 +90,7 @@ fun ScheduleContent(
     onSession: (TodaySession) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sessions = state.sessions?.let { mergePending(it, state.pending, state.syncFailed) }
+    val sessions = state.sessions?.let { mergePending(it, state.pending, state.syncFailed, state.awaitingUpgrade) }
     Column(Modifier.fillMaxSize()) {
         if (state.offline) {
             DhOfflineBanner(stringResource(R.string.today_offline_title), stringResource(R.string.today_offline_body))
@@ -208,6 +208,8 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
             }
             if (s.syncFailed) {
                 DhChip(stringResource(R.string.today_chip_sync_failed), style = DhChipStyle.Danger)
+            } else if (s.awaitingUpgrade) {
+                DhChip(stringResource(R.string.today_chip_awaiting_upgrade), style = DhChipStyle.Warning)
             } else if (s.pending) {
                 DhChip(stringResource(R.string.today_chip_pending), style = DhChipStyle.Dashed)
             }

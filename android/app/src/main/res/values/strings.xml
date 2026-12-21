@@ -308,8 +308,12 @@
     <string name="attendance_saved_local">Đã lưu trên máy · sẽ đồng bộ khi có mạng</string>
     <string name="attendance_dropped">Không đồng bộ được điểm danh của một buổi, lô này đã bị bỏ.</string>
     <string name="today_chip_sync_failed">Đồng bộ lỗi</string>
+    <string name="today_chip_awaiting_upgrade">Chờ nâng cấp</string>
     <string name="attendance_sync_failed_title">Điểm danh trước chưa đồng bộ được</string>
     <string name="attendance_sync_failed_resend">Gửi lại</string>
+    <string name="attendance_discard_kept">Bỏ điểm danh này</string>
+    <string name="attendance_discard_kept_title">Bỏ điểm danh chưa gửi?</string>
+    <string name="attendance_discard_kept_body">Điểm danh buổi này lưu trên máy sẽ bị xóa và không gửi lên khi nâng cấp.</string>
     <string name="attendance_readonly_plan_title">Lớp đang ở chế độ chỉ xem</string>
     <string name="attendance_readonly_plan_kept">Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro.</string>
     <string name="attendance_readonly_plan_body">Nâng cấp Pro để điểm danh buổi này.</string>

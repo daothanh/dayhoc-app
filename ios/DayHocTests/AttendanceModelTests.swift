@@ -237,6 +237,34 @@ struct AttendanceModelTests {
         #expect(m.error == SaveError(code: AttendanceLocalError.comingSoon, retry: false))
     }
 
+    @Test func discardKeptRemovesOnlyThisSessionsFailedBatchesOfOwnerAndReloads() async {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        await outbox.enqueue(makeBatch("kr2", state: .failed, errorCode: readOnlyPlanLimit))
+        await outbox.enqueue(makeBatch("other", session: "sess-2", state: .failed, errorCode: readOnlyPlanLimit))
+        await outbox.enqueue(makeBatch("foreign", owner: OutboxOwner(userId: "u2", tenantId: "t1"), state: .failed, errorCode: readOnlyPlanLimit))
+        let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        #expect(m.failedCode == readOnlyPlanLimit)
+        await m.discardFailed()
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["other", "foreign"])
+        #expect(m.failedCode == nil)
+        #expect(m.error == nil)
+        #expect(m.readOnly == .planLimit)
+        #expect(!m.saving)
+        #expect(service.syncCalls.isEmpty)
+        #expect(!m.done)
+    }
+
+    @Test func discardKeptFailureKeepsBatchAndReports() async {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        await outbox.setFailRemove(true)
+        await m.discardFailed()
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["kr"])
+        #expect(m.error == SaveError(code: AttendanceLocalError.discardFailed, retry: false))
+        #expect(m.failedCode == readOnlyPlanLimit)
+        #expect(!m.saving)
+    }
+
     @Test func staleResultAppliesServerValueStaysAndNotifies() async {
         let m = await model()
         m.select("s2", .unexcused)

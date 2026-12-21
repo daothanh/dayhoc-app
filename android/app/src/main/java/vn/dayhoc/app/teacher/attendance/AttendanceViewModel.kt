@@ -361,6 +361,32 @@ class AttendanceViewModel(
         }
     }
 
+    /**
+     * "Bỏ điểm danh này" (đã xác nhận): xóa lô lỗi của buổi (chủ hiện tại) khỏi outbox rồi tải lại bản của server.
+     * Xóa lỗi thì giữ lô và báo, không nuốt.
+     */
+    fun discardFailed() {
+        if (_state.value.failedCode == null || _state.value.saving) return
+        _state.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val owner = ownerProvider() ?: return@launch fail(SaveError(OWNER_MISSING, retry = false))
+                // Đọc và xóa trong cùng một lần giữ khóa: không flush nào chen vào giữa.
+                engine.exclusive {
+                    outbox.all().filter { it.owner == owner && it.sessionId == sessionId && it.state == OutboxState.Failed }
+                        .forEach { outbox.remove(it.idempotencyKey) }
+                }
+                enqueued = null
+                _state.update { it.copy(saving = false, failedCode = null) }
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(SaveError(DISCARD_FAILED, retry = false))
+            }
+        }
+    }
+
     companion object {
         const val OWNER_MISSING = "OWNER_MISSING"
         const val DISCARD_FAILED = "DISCARD_FAILED"

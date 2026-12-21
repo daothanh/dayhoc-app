@@ -277,6 +277,43 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `bo diem danh chi doc - xoa lo loi cua buoi va chu hien tai, tai lai ban server`() = runTest {
+        val ro = ApiError.READONLY_PLAN_LIMIT
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ro))
+        outbox.enqueue(batch("kr2", "sess-1", state = OutboxState.Failed, errorCode = ro))
+        outbox.enqueue(batch("other", "sess-2", state = OutboxState.Failed, errorCode = ro))
+        outbox.enqueue(batch("foreign", "sess-1", owner = OutboxOwner("u2", "t1"), state = OutboxState.Failed, errorCode = ro))
+        val vm = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
+        assertEquals(ro, vm.state.value.failedCode)
+        val gets = api.getCalls.size
+        vm.discardFailed()
+        advanceUntilIdle()
+        assertEquals(listOf("other", "foreign"), outbox.all().map { it.idempotencyKey })
+        val s = vm.state.value
+        assertNull(s.failedCode)
+        assertNull(s.error)
+        assertEquals(ReadOnly.PlanLimit, s.readOnly)
+        assertEquals(gets + 1, api.getCalls.size)
+        assertTrue(api.syncCalls.isEmpty())
+        assertFalse(s.done)
+    }
+
+    @Test
+    fun `bo diem danh chi doc loi thi giu lo va bao`() = runTest {
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT))
+        val vm = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
+        outbox.failOnAll = true
+        vm.discardFailed()
+        advanceUntilIdle()
+        outbox.failOnAll = false
+        assertEquals(listOf("kr"), outbox.all().map { it.idempotencyKey })
+        val s = vm.state.value
+        assertEquals(SaveError(AttendanceViewModel.DISCARD_FAILED, retry = false), s.error)
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, s.failedCode)
+        assertFalse(s.saving)
+    }
+
+    @Test
     fun `mo lai buoi co lo failed - hien gia tri lo, original giu cua server, nut Gui lai`() = runTest {
         outbox.enqueue(batch("kf", "sess-1", state = OutboxState.Failed, errorCode = "FORBIDDEN"))
         val vm = vm()
