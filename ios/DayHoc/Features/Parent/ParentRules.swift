@@ -15,7 +15,7 @@ struct WeekDay: Equatable, Sendable {
     let mark: DayMark
 }
 
-/// `attended`/`recorded` = "Có mặt 2/3" (đi muộn tính là có mặt); `next` = "T6 13/11 · 17:30" của buổi tới trong tuần, giờ tenant.
+/// `attended`/`recorded` = "Có mặt 2/3" (đi muộn tính là có mặt); `next` = "T6 13/11 · 17:30" của buổi tới trong tuần.
 struct WeekView: Equatable, Sendable {
     let days: [WeekDay]
     let attended: Int
@@ -23,52 +23,29 @@ struct WeekView: Equatable, Sendable {
     let next: String?
 }
 
-/// Ngày giờ ISO có offset, giữ offset của server (giờ tenant).
-private struct LocalTime {
-    let instant: Date
-    let parts: DateComponents
-
-    init?(_ iso: String) {
-        guard let date = try? Date(iso, strategy: .iso8601), let tz = TimeZone(iso8601Offset: iso) else { return nil }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = tz
-        instant = date
-        parts = cal.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: date)
-    }
-
-    var dayKey: String { "\(parts.year!)-\(parts.month!)-\(parts.day!)" }
-}
-
-private extension TimeZone {
-    /// Offset ở cuối chuỗi ISO: `Z`, `+07:00`.
-    init?(iso8601Offset iso: String) {
-        if iso.hasSuffix("Z") { self.init(secondsFromGMT: 0); return }
-        let tail = iso.suffix(6)
-        guard let sign = tail.first, sign == "+" || sign == "-",
-              let h = Int(tail.dropFirst().prefix(2)), let m = Int(tail.suffix(2)) else { return nil }
-        self.init(secondsFromGMT: (sign == "-" ? -1 : 1) * (h * 3600 + m * 60))
-    }
-}
-
-/// Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Ngày lấy theo offset server gửi (giờ tenant), không theo máy.
-func weekView(_ dto: FamilyWeekDTO, now: Date) -> WeekView {
+/// Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Server gửi giờ UTC (`…Z`): đổi sang `timeZone` rồi mới lấy ngày.
+/// shortcut: múi giờ máy thay cho múi giờ tenant, đổi khi API trả timezone (#24, teachhub-backend#223).
+func weekView(_ dto: FamilyWeekDTO, now: Date, timeZone: TimeZone) -> WeekView {
     var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = TimeZone(secondsFromGMT: 0)!
-    let start = (try? Date(dto.weekStart + "T00:00:00Z", strategy: .iso8601)) ?? now
-    let sessions: [(FamilySessionDTO, LocalTime, DayMark)] = dto.sessions.compactMap { s in
-        guard let begin = LocalTime(s.startsAt), let end = LocalTime(s.endsAt) else { return nil }
-        return (s, begin, markOf(s, end: end.instant, now: now))
+    cal.timeZone = timeZone
+    func key(_ p: DateComponents) -> String { "\(p.year!)-\(p.month!)-\(p.day!)" }
+    let ymd = dto.weekStart.split(separator: "-").compactMap { Int($0) }
+    let start = ymd.count == 3 ? cal.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2])) ?? now : now
+    let sessions: [(FamilySessionDTO, Date, DayMark)] = dto.sessions.compactMap { s in
+        guard let begin = try? Date(s.startsAt, strategy: .iso8601), let end = try? Date(s.endsAt, strategy: .iso8601) else { return nil }
+        return (s, begin, markOf(s, end: end, now: now))
     }
     let days = (0..<7).map { i -> WeekDay in
-        let date = cal.date(byAdding: .day, value: i, to: start)!
-        let p = cal.dateComponents([.year, .month, .day], from: date)
-        let key = "\(p.year!)-\(p.month!)-\(p.day!)"
-        let mark = sessions.filter { $0.1.dayKey == key }.map(\.2).min() ?? .none
+        let p = cal.dateComponents([.year, .month, .day], from: cal.date(byAdding: .day, value: i, to: start)!)
+        let mark = sessions.filter { key(cal.dateComponents([.year, .month, .day], from: $0.1)) == key(p) }.map(\.2).min() ?? .none
         return WeekDay(weekday: i + 1, day: p.day!, month: p.month!, mark: mark)
     }
     let s = dto.summary
-    let next = sessions.filter { $0.0.sessionStatus != "cancelled" && $0.1.instant > now }.min { $0.1.instant < $1.1.instant }
-    return WeekView(days: days, attended: s.present + s.late, recorded: s.present + s.late + s.excused + s.unexcused, next: next.map { formatNext($0.1.parts) })
+    let next = sessions.filter { $0.0.sessionStatus != "cancelled" && $0.1 > now }.min { $0.1 < $1.1 }
+    return WeekView(
+        days: days, attended: s.present + s.late, recorded: s.present + s.late + s.excused + s.unexcused,
+        next: next.map { formatNext(cal.dateComponents([.month, .day, .hour, .minute, .weekday], from: $0.1)) }
+    )
 }
 
 private func markOf(_ s: FamilySessionDTO, end: Date, now: Date) -> DayMark {

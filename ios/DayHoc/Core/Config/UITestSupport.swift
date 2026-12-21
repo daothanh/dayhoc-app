@@ -258,8 +258,9 @@ final class UITestBackend: @unchecked Sendable {
             cal.firstWeekday = 2
             let monday = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: start)) ?? start
             let session: [String: Any] = [
-                "sessionId": "ses1", "classId": "c1", "className": "Toán 9A", "startsAt": formatIso(start, tz),
-                "endsAt": formatIso(start.addingTimeInterval(90 * 60), tz), "sessionStatus": "taught", "isMakeup": false,
+                // Giờ UTC `…Z` như backend thật (`toISOString()`).
+                "sessionId": "ses1", "classId": "c1", "className": "Toán 9A", "startsAt": start.formatted(.iso8601),
+                "endsAt": start.addingTimeInterval(90 * 60).formatted(.iso8601), "sessionStatus": "taught", "isMakeup": false,
                 "attendanceStatus": "present",
             ]
             let summary = ["present": 1, "late": 0, "excused": 0, "unexcused": 0, "notRecorded": 0, "upcoming": 0]

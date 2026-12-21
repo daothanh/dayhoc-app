@@ -14,6 +14,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,7 @@ class ParentSpaceFlowTest {
         compose.setContent {
             TeachHubTheme {
                 ParentSpace(
-                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null), zone = ZoneId.of("Asia/Ho_Chi_Minh")) },
                     store = store,
                     onSwitched = {},
                     onAddRole = {},
@@ -107,7 +108,7 @@ private class FlowParentApi : ParentApi {
         return FamilyWeekDto(
             studentId, "2026-12-14", "2026-12-20", FamilySummaryDto(present = 1),
             listOf(
-                FamilySessionDto("x", "c1", "Toán 9A", "2026-12-14T18:00:00+07:00", "2026-12-14T19:30:00+07:00", "taught", false, "present"),
+                FamilySessionDto("x", "c1", "Toán 9A", "2026-12-14T11:00:00Z", "2026-12-14T12:30:00Z", "taught", false, "present"),
             ),
         )
     }

@@ -25,6 +25,8 @@ final class ParentModel {
 
     private let source: any ParentDataSource
     private let now: () -> Date
+    /// shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24).
+    let timeZone: TimeZone
     /// Con đang xem sống theo phiên app (AppModel) để đổi vai trò rồi quay lại vẫn đúng con.
     private let remembered: () -> String?
     private let remember: (String?) -> Void
@@ -37,8 +39,10 @@ final class ParentModel {
         source: any ParentDataSource,
         remembered: @escaping () -> String? = { nil },
         remember: @escaping (String?) -> Void = { _ in },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        timeZone: TimeZone = .current
     ) {
+        self.timeZone = timeZone
         self.source = source
         self.remembered = remembered
         self.remember = remember
@@ -55,6 +59,8 @@ final class ParentModel {
             let list = try await source.students()
             let keep = remembered().flatMap { id in list.contains { $0.id == id } ? id : nil }
             let chosen = keep ?? list.first?.id
+            // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
+            if Task.isCancelled { return }
             remember(chosen)
             children = list
             selectedId = chosen
@@ -117,7 +123,7 @@ final class ParentModel {
         weekFailed = false
         let task = Task { [self] in
             do {
-                let w = weekView(try await source.attendance(studentId: id), now: now())
+                let w = weekView(try await source.attendance(studentId: id), now: now(), timeZone: timeZone)
                 guard !Task.isCancelled, selectedId == id else { return }
                 week = w
                 weekLoading = false

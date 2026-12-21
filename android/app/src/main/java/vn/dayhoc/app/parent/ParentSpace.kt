@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -118,7 +119,7 @@ fun ParentSpace(
                     )
                     LogoutButton(logout)
                 }
-                else -> ChildContent(state, vm::select, vm::retryWeek, logout)
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, logout)
             }
         }
         DhBottomNav(items, 0, {}, Modifier.align(Alignment.BottomCenter))
@@ -211,7 +212,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
 
 /** Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần. */
 @Composable
-private fun ChildContent(state: ParentUiState, onSelect: (String) -> Unit, onRetryWeek: () -> Unit, onLogout: () -> Unit) {
+private fun ChildContent(state: ParentUiState, zone: ZoneId, onSelect: (String) -> Unit, onRetryWeek: () -> Unit, onLogout: () -> Unit) {
     val child = state.selected
     var picker by remember { mutableStateOf(false) }
     Column(
@@ -229,7 +230,7 @@ private fun ChildContent(state: ParentUiState, onSelect: (String) -> Unit, onRet
             )
         } else {
             ChildHeader(child, canPick = state.children.size > 1) { picker = true }
-            WeekCard(state, onRetryWeek)
+            WeekCard(state, zone, onRetryWeek)
             // #22: nút "Báo vắng" và danh sách buổi đã báo đặt ngay dưới thẻ chuyên cần (thứ tự P02: Chuyên cần → Báo vắng).
         }
         LogoutButton(onLogout)
@@ -261,7 +262,7 @@ private fun ChildHeader(child: FamilyStudentDto, canPick: Boolean, onPick: () ->
 }
 
 @Composable
-private fun WeekCard(state: ParentUiState, onRetry: () -> Unit) {
+private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val week = state.week
     DhCard {
@@ -276,7 +277,7 @@ private fun WeekCard(state: ParentUiState, onRetry: () -> Unit) {
         }
         when {
             week != null -> {
-                val today = LocalDate.now()
+                val today = LocalDate.now(zone)
                 Row(Modifier.fillMaxWidth()) { week.days.forEach { DayCell(it, it.date == today, Modifier.weight(1f)) } }
                 val legend = stringResource(R.string.parent_week_legend)
                 val next = week.next?.let { stringResource(R.string.parent_week_next, formatNext(it)) }

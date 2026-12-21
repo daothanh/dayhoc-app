@@ -1,5 +1,7 @@
 package vn.dayhoc.app.parent
 
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import vn.dayhoc.app.core.network.ApiError
@@ -40,12 +42,15 @@ fun child(id: String, name: String = "Con $id") = FamilyStudentDto(id, name, lis
 fun week(studentId: String, sessions: List<FamilySessionDto> = emptyList(), summary: FamilySummaryDto = FamilySummaryDto()) =
     FamilyWeekDto(studentId, "2026-12-14", "2026-12-20", summary, sessions)
 
+val VN: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+
+/** Buổi [hour]:00–[hour+1]:30 ngày [day]/12 giờ VN, gửi dạng UTC `…Z` như backend thật (`toISOString()`). */
 fun session(day: Int, status: String = "taught", attendance: String? = null, hour: Int = 18) = FamilySessionDto(
     sessionId = "s$day$hour",
     classId = "k1",
     className = "Toán 9A",
-    startsAt = "2026-12-%02dT%02d:00:00+07:00".format(day, hour),
-    endsAt = "2026-12-%02dT%02d:30:00+07:00".format(day, hour + 1),
+    startsAt = LocalDateTime.of(2026, 12, day, hour, 0).atZone(VN).toInstant().toString(),
+    endsAt = LocalDateTime.of(2026, 12, day, hour + 1, 30).atZone(VN).toInstant().toString(),
     sessionStatus = status,
     attendanceStatus = attendance,
 )

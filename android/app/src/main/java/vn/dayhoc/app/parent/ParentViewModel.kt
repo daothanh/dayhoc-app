@@ -3,9 +3,11 @@ package vn.dayhoc.app.parent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,8 @@ class ParentViewModel(
     private val api: ParentApi,
     private val selectedChild: MutableStateFlow<String?>,
     private val now: () -> Instant = Instant::now,
+    /** shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24). */
+    val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ParentUiState())
     val state: StateFlow<ParentUiState> = _state.asStateFlow()
@@ -67,6 +71,8 @@ class ParentViewModel(
                 val children = apiCall { api.students() }.items
                 val keep = selectedChild.value?.takeIf { id -> children.any { it.id == id } }
                 val selected = keep ?: children.firstOrNull()?.id
+                // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
+                ensureActive()
                 selectedChild.value = selected
                 _state.update {
                     it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, week = null)
@@ -130,7 +136,7 @@ class ParentViewModel(
         _state.update { it.copy(weekLoading = true, weekFailed = false) }
         weekJob = viewModelScope.launch {
             try {
-                val week = weekView(apiCall { api.attendance(id) }, now())
+                val week = weekView(apiCall { api.attendance(id) }, now(), zone)
                 _state.update { if (it.selectedId == id) it.copy(week = week, weekLoading = false, offline = false) else it }
             } catch (e: CancellationException) {
                 throw e

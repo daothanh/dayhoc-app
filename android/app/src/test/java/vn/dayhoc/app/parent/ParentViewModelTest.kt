@@ -31,7 +31,7 @@ class ParentViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = ParentViewModel(api, selected) { now }
+    private fun vm() = ParentViewModel(api, selected, { now }, VN)
 
     @Test
     fun `khong co con thi Ready rong, khong goi diem danh`() = runTest {

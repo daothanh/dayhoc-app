@@ -4,6 +4,8 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /** Ô ngày của thẻ chuyên cần (P02 D). Thứ tự = ưu tiên khi một ngày có nhiều buổi: vắng nổi nhất. */
@@ -11,14 +13,17 @@ enum class DayMark { Absent, Excused, Late, Present, NotRecorded, Upcoming, Canc
 
 data class WeekDay(val date: LocalDate, val mark: DayMark)
 
-/** [attended]/[recorded] = "Có mặt 2/3" (đi muộn tính là có mặt); [next] = giờ bắt đầu buổi tới trong tuần, giờ tenant. */
-data class WeekView(val days: List<WeekDay>, val attended: Int, val recorded: Int, val next: OffsetDateTime?)
+/** [attended]/[recorded] = "Có mặt 2/3" (đi muộn tính là có mặt); [next] = giờ bắt đầu buổi tới trong tuần, theo [zone]. */
+data class WeekView(val days: List<WeekDay>, val attended: Int, val recorded: Int, val next: ZonedDateTime?)
 
-/** Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Ngày lấy theo offset server gửi (giờ tenant), không theo máy. */
-fun weekView(dto: FamilyWeekDto, now: Instant): WeekView {
+/**
+ * Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Server gửi giờ UTC (`…Z`): đổi sang [zone] rồi mới lấy ngày.
+ * shortcut: múi giờ máy thay cho múi giờ tenant, đổi khi API trả timezone (#24, teachhub-backend#223).
+ */
+fun weekView(dto: FamilyWeekDto, now: Instant, zone: ZoneId): WeekView {
     val start = LocalDate.parse(dto.weekStart)
     val sessions = dto.sessions.mapNotNull { s ->
-        val begin = runCatching { OffsetDateTime.parse(s.startsAt) }.getOrNull() ?: return@mapNotNull null
+        val begin = runCatching { OffsetDateTime.parse(s.startsAt).atZoneSameInstant(zone) }.getOrNull() ?: return@mapNotNull null
         val end = runCatching { OffsetDateTime.parse(s.endsAt) }.getOrNull() ?: return@mapNotNull null
         Triple(s, begin, markOf(s, end.toInstant(), now))
     }
@@ -50,5 +55,5 @@ fun weekdayShort(d: DayOfWeek): String = if (d == DayOfWeek.SUNDAY) "CN" else "T
 
 private val DAY_TIME = DateTimeFormatter.ofPattern("dd/MM · HH:mm")
 
-/** "T6 13/11 · 17:30" theo giờ tenant (offset của server). */
-fun formatNext(t: OffsetDateTime): String = "${weekdayShort(t.dayOfWeek)} ${DAY_TIME.format(t)}"
+/** "T6 13/11 · 17:30" theo múi giờ của [t]. */
+fun formatNext(t: ZonedDateTime): String = "${weekdayShort(t.dayOfWeek)} ${DAY_TIME.format(t)}"

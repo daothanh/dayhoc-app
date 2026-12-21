@@ -35,11 +35,21 @@ func familyWeek(_ id: String, _ sessions: [FamilySessionDTO] = [], _ summary: Fa
     FamilyWeekDTO(studentId: id, weekStart: "2026-12-14", weekEnd: "2026-12-20", summary: summary, sessions: sessions)
 }
 
+private let vn = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+
+/// Chuỗi UTC `…Z` (như backend thật, `toISOString()`) của `day`/12 `hour`:`minute` giờ VN.
+private func utc(_ day: Int, _ hour: Int, _ minute: Int) -> String {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = vn
+    let date = cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    return date.formatted(.iso8601)
+}
+
+/// Buổi `hour`:00–`hour+1`:30 ngày `day`/12 giờ VN, gửi dạng UTC.
 func familySession(_ day: Int, status: String = "taught", attendance: String? = nil, hour: Int = 18) -> FamilySessionDTO {
     FamilySessionDTO(
         sessionId: "s\(day)\(hour)", classId: "k1", className: "Toán 9A",
-        startsAt: String(format: "2026-12-%02dT%02d:00:00+07:00", day, hour),
-        endsAt: String(format: "2026-12-%02dT%02d:30:00+07:00", day, hour + 1),
+        startsAt: utc(day, hour, 0), endsAt: utc(day, hour + 1, 30),
         sessionStatus: status, attendanceStatus: attendance
     )
 }
@@ -55,7 +65,7 @@ struct ParentModelTests {
     private let now = try! Date("2026-12-16T12:00:00Z", strategy: .iso8601)
 
     private func model(_ source: FakeParentSource, remembered: OSAllocatedUnfairLock<String?> = .init(initialState: nil)) -> ParentModel {
-        ParentModel(source: source, remembered: { remembered.withLock { $0 } }, remember: { v in remembered.withLock { $0 = v } }, now: { now })
+        ParentModel(source: source, remembered: { remembered.withLock { $0 } }, remember: { v in remembered.withLock { $0 = v } }, now: { now }, timeZone: vn)
     }
 
     @Test func noChildrenIsReadyEmptyWithoutAttendance() async {
@@ -231,15 +241,27 @@ struct ParentRulesTests {
             familySession(17, status: "planned", hour: 8), // đã qua, chưa điểm danh
             familySession(18, status: "cancelled"),
             familySession(19, attendance: "late"),
-        ], FamilySummaryDTO(present: 1, late: 1, excused: 1, unexcused: 1, notRecorded: 1, upcoming: 1)), now: now)
+        ], FamilySummaryDTO(present: 1, late: 1, excused: 1, unexcused: 1, notRecorded: 1, upcoming: 1)), now: now, timeZone: vn)
         #expect(w.days.map(\.mark) == [.present, .absent, .excused, .notRecorded, .cancelled, .late, .none])
         #expect(w.days.first?.weekday == 1 && w.days.first?.day == 14)
         #expect(w.attended == 2 && w.recorded == 4)
         #expect(w.next == "T5 17/12 · 20:00")
     }
 
+    /// 06:00 T2 14/12 giờ VN = 23:00Z ngày 13/12: phải nằm ở ô Thứ Hai, không rơi khỏi lưới.
+    @Test func utcTimesUseZoneAndEarlyMondayStaysOnMonday() {
+        let early = familySession(14, attendance: "present", hour: 6)
+        #expect(early.startsAt == "2026-12-13T23:00:00Z")
+        let w = weekView(familyWeek("a", [early]), now: now, timeZone: vn)
+        #expect(w.days[0].mark == .present)
+        #expect(w.days.dropFirst().allSatisfy { $0.mark == .none })
+
+        let next = weekView(familyWeek("a", [familySession(18, status: "planned", hour: 6)]), now: now, timeZone: vn).next
+        #expect(next == "T6 18/12 · 06:00")
+    }
+
     @Test func absentWinsWhenSeveralSessionsOneDay() {
-        let w = weekView(familyWeek("a", [familySession(15, attendance: "present", hour: 8), familySession(15, attendance: "unexcused")]), now: now)
+        let w = weekView(familyWeek("a", [familySession(15, attendance: "present", hour: 8), familySession(15, attendance: "unexcused")]), now: now, timeZone: vn)
         #expect(w.days[1].mark == .absent)
     }
 
@@ -247,7 +269,7 @@ struct ParentRulesTests {
         var bad = familySession(15)
         bad = FamilySessionDTO(sessionId: bad.sessionId, classId: bad.classId, className: bad.className, startsAt: "khong-phai-gio",
                                endsAt: bad.endsAt, sessionStatus: bad.sessionStatus)
-        let w = weekView(familyWeek("a", [bad]), now: now)
+        let w = weekView(familyWeek("a", [bad]), now: now, timeZone: vn)
         #expect(w.days.map(\.mark) == Array(repeating: .none, count: 7))
         #expect(w.next == nil)
         #expect(w.recorded == 0)

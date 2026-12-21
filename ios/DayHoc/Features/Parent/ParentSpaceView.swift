@@ -58,7 +58,10 @@ struct ParentSpaceView: View {
     private func logout() {
         guard !loggingOut else { return }
         loggingOut = true
-        Task { await app.logout() }
+        Task {
+            await app.logout()
+            loggingOut = false
+        }
     }
 }
 
@@ -255,7 +258,9 @@ private struct WeekCard: View {
     }
 
     private func isToday(_ d: WeekDay) -> Bool {
-        let c = Calendar.current.dateComponents([.day, .month], from: Date())
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = model.timeZone
+        let c = cal.dateComponents([.day, .month], from: Date())
         return c.day == d.day && c.month == d.month
     }
 }
@@ -305,7 +310,7 @@ private struct DayCell: View {
     }
 }
 
-/// [C18] Sheet chọn con: con đang xem kèm chip "Đang xem". "Kết nối thêm con" làm ở #45.
+/// [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem". "Kết nối thêm con" làm ở #45.
 private struct ChildPicker: View {
     let model: ParentModel
     let onSelect: (String) -> Void
@@ -323,6 +328,7 @@ private struct ChildPicker: View {
                     title: "\(c.fullName)",
                     subtitle: line.isEmpty ? nil : line,
                     onTap: { current ? onClose() : onSelect(c.id) },
+                    highlighted: current,
                     leading: { DhAvatar(name: c.fullName) },
                     trailing: {
                         if current { DhChip(text: String(localized: "parent.viewing"), style: .filled) } else { DhChevron() }
