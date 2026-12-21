@@ -217,9 +217,8 @@ actor AttendanceSyncEngine {
                     throw CancellationError()
                 } catch {
                     let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
-                    // shortcut: coi `.offline` (không có mạng, không kết nối được) là chưa tới server; đứt kết nối sau khi đã
-                    // ghi xong request cũng ra `.offline`. Tách lỗi kết nối khỏi lỗi giữa chừng nếu cần chặt hơn.
-                    if apiError.kind == .offline { attempted.remove(key) }
+                    // Chỉ lỗi chắc chắn chưa rời máy mới cho "Hoàn tác" lại; đứt giữa chừng, hết giờ… vẫn coi như đã gửi.
+                    if apiError.neverLeftDevice { attempted.remove(key) }
                     switch decideOnError(apiError, attempts: b.attempts) {
                     case .drop(let code):
                         do { try await terminal(b, code, nil, own, &outcomes, &blocked) } catch { return failed(error, outcomes) }

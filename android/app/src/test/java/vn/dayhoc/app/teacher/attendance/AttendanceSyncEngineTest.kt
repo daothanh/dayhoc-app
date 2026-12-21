@@ -243,7 +243,7 @@ class AttendanceSyncEngineTest {
     @Test
     fun `khong ket noi duoc thi lo coi nhu chua gui, hoan tac duoc`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1")))
-        api.syncHandler = { _, _ -> throw ApiError.Network }
+        api.syncHandler = { _, _ -> throw java.net.ConnectException("refused") }
         val e = engine(outbox)
         e.flush()
         assertTrue(e.neverAttempted("k1"))
@@ -282,5 +282,31 @@ class AttendanceSyncEngineTest {
         e.enqueue(batch("k1"))
         assertTrue(e.neverAttempted("k1"))
         assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
+    }
+    @Test
+    fun `khong phan giai duoc ten may chu thi hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw java.net.UnknownHostException("api") }
+        val e = engine(outbox)
+        e.flush()
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
+    }
+
+    @Test
+    fun `dut ket noi giua chung thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw java.net.SocketException("Connection reset") }
+        val e = engine(outbox)
+        e.flush()
+        assertEquals(OutboxState.Pending, outbox.all().single().state)
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+    }
+
+    @Test
+    fun `nhan dien loi chua roi may qua chuoi nguyen nhan`() {
+        assertTrue(neverLeftDevice(java.io.IOException("wrap", java.net.NoRouteToHostException())))
+        assertTrue(!neverLeftDevice(java.io.EOFException()))
+        assertTrue(!neverLeftDevice(java.net.SocketTimeoutException()))
+        assertTrue(!neverLeftDevice(javax.net.ssl.SSLException("after handshake")))
     }
 }

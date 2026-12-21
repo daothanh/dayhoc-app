@@ -354,7 +354,7 @@ class AttendanceViewModelTest {
     fun `mat mang luc luu vao outbox, ve T03, bao da luu tren may`() = runTest {
         val vm = vm()
         vm.select("s2", AttStatus.Unexcused)
-        api.syncHandler = { _, _ -> throw ApiError.Network }
+        api.syncHandler = { _, _ -> throw java.net.UnknownHostException("api") }
         vm.save()
         advanceUntilIdle()
 

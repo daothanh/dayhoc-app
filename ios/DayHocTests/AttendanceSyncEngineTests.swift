@@ -333,14 +333,39 @@ extension AttendanceSyncEngineTests {
         #expect(service.syncCalls.count == 1)
     }
 
-    @Test func offlineSendCountsAsNeverSentAndCanUndo() async throws {
+    @Test func connectRefusedCountsAsNeverSentAndCanUndo() async throws {
         let outbox = InMemoryOutbox([makeBatch("k1")])
-        service.setSync { _, _ in throw APIError(kind: .offline) }
+        service.setSync { _, _ in throw APIError(URLError(.cannotConnectToHost)) }
         let engine = makeEngine(service, outbox)
         _ = try await engine.flush()
         #expect(await engine.neverAttempted("k1"))
         #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
         #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func unknownHostCanUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(URLError(.cannotFindHost)) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
+    }
+
+    @Test func connectionLostMidRequestKeepsBatchButRefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(URLError(.networkConnectionLost)) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().single?.state == .pending)
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+    }
+
+    @Test func onlyNeverSentURLErrorsAreMarked() {
+        #expect(APIError(URLError(.notConnectedToInternet)).neverLeftDevice)
+        #expect(APIError(URLError(.dnsLookupFailed)).neverLeftDevice)
+        #expect(!APIError(URLError(.timedOut)).neverLeftDevice)
+        #expect(!APIError(URLError(.networkConnectionLost)).neverLeftDevice)
+        #expect(!APIError(kind: .offline).neverLeftDevice)
     }
 
     @Test func timeoutKeepsBatchPendingButRefusesUndo() async throws {

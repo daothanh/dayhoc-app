@@ -291,7 +291,7 @@ struct AttendanceModelTests {
     @Test func networkLossWhileSavingStaysInOutboxAndClosesWithLocalNotice() async {
         let m = await model()
         m.select("s2", .unexcused)
-        service.setSync { _, _ in throw APIError(kind: .offline) }
+        service.setSync { _, _ in throw APIError(URLError(.notConnectedToInternet)) }
         await m.save()
         let batch = await outbox.snapshot().single
         #expect(batch?.sessionId == "sess-1")

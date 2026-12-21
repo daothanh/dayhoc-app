@@ -1,5 +1,9 @@
 package vn.dayhoc.app.teacher.attendance
 
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.time.Clock
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -175,8 +179,16 @@ class AttendanceSyncEngine(
                 if (owner() != me) return FlushReport(FlushResult.Done, outcomes)
                 if (outbox.all().none { it.idempotencyKey == b.idempotencyKey }) continue
                 attempted += b.idempotencyKey
+                var unsent = false
                 try {
-                    val result = apiCall { api.sync(b.idempotencyKey, b.request()) }
+                    val result = apiCall {
+                        try {
+                            api.sync(b.idempotencyKey, b.request())
+                        } catch (e: IOException) {
+                            unsent = neverLeftDevice(e)
+                            throw e
+                        }
+                    }
                     when (val v = verdictOf(result.results)) {
                         BatchVerdict.Done -> {
                             // Lỗi DB sau 200 không tính lần thử và giữ lô pending: gửi lại cùng khóa sẽ ra `duplicate`.
@@ -191,9 +203,8 @@ class AttendanceSyncEngine(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ApiError) {
-                    // shortcut: coi `Network` (IOException, gồm không có mạng, không phân giải được tên) là chưa tới server;
-                    // đứt kết nối sau khi đã ghi xong request cũng ra `Network`. Tách lỗi kết nối khỏi lỗi giữa chừng nếu cần chặt hơn.
-                    if (e == ApiError.Network) attempted -= b.idempotencyKey
+                    // Chỉ lỗi chắc chắn chưa rời máy mới cho "Hoàn tác" lại; đứt giữa chừng, hết giờ… vẫn coi như đã gửi.
+                    if (unsent) attempted -= b.idempotencyKey
                     when (val d = decideOnError(e, b.attempts)) {
                         is ErrorDecision.Drop -> terminal(b, d.code, null, own, outcomes, blocked)
                         is ErrorDecision.Keep -> {
@@ -236,3 +247,7 @@ class AttendanceSyncEngine(
         }
     }
 }
+
+/** Request chắc chắn chưa rời máy: không phân giải được tên, không kết nối được, không có đường tới máy chủ. */
+internal fun neverLeftDevice(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.take(8).any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }
