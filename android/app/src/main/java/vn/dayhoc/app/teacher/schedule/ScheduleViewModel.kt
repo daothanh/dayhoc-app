@@ -54,7 +54,6 @@ class ScheduleViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     outboxSessions: Flow<OutboxSessions> = flowOf(OutboxSessions()),
 ) : ViewModel() {
-    // shortcut: dùng múi giờ máy thay cho múi giờ tenant, đổi khi membership có timezone
     private val _state = MutableStateFlow(ScheduleUiState(selected = LocalDate.now(clock)))
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
     private val keys = IdempotencyKeys()

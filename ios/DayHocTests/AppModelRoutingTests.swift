@@ -46,6 +46,18 @@ struct AppModelRoutingTests {
         #expect(name(model.route) == "onboarding", "route thực tế: \(name(model.route))")
     }
 
+    /// #24: vào không gian giáo viên thì Hôm nay dùng múi giờ tenant của vai trò.
+    @Test func teacherSpaceUsesTenantTimeZone() async {
+        let memberships = #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Tokyo"}],"lastMembershipId":"m1"}"#
+        let model = makeModel { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: memberships) : Stub(status: 200, json: "{}")
+        }
+
+        await model.start()
+
+        #expect(model.today.timeZone.identifier == "Asia/Tokyo")
+    }
+
     @Test func mockOnboardingResponseDecodes() throws {
         UITestBackend.shared.configure(for: .onboardingStudents)
         var request = URLRequest(url: URL(string: "https://uitest.dayhoc.local/v1/onboarding")!)

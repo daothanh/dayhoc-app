@@ -52,7 +52,7 @@ class ParentViewModel(
     private val api: ParentApi,
     private val selectedChild: MutableStateFlow<String?>,
     private val now: () -> Instant = Instant::now,
-    /** shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24). */
+    /** shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác. */
     val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ParentUiState())

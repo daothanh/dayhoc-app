@@ -95,7 +95,6 @@ fun TodayContent(
         while (true) {
             delay(60_000)
             now = Instant.now()
-            // shortcut: dùng múi giờ máy thay cho múi giờ tenant, đổi khi membership có timezone
             if (LocalDate.now(zone) != state.data?.date) latestRefresh()
         }
     }

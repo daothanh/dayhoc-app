@@ -486,6 +486,25 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `han sua 7 ngay het luc 23_59_59 gio tenant, du may o mui gio khac`() = runTest {
+        vm()
+        // Hạn sửa server tính theo múi giờ tenant (+07:00) = 16:59:59Z; máy ở UTC lúc 17:30Z vẫn thấy là ngày 9.
+        val dto = attendanceDto(students).copy(editableUntil = "2026-11-09T23:59:59+07:00")
+        roster.map["sess-1"] = kotlinx.serialization.json.Json.encodeToString(SessionAttendanceDto.serializer(), dto)
+        api.attendance = { throw ApiError.Network }
+        val utc = object : Clock() {
+            override fun getZone(): ZoneId = ZoneId.of("UTC")
+            override fun withZone(z: ZoneId?): Clock = this
+            override fun instant(): Instant = now
+        }
+        fun open() = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, utc).also { advanceUntilIdle() }
+        now = Instant.parse("2026-11-09T16:59:59Z")
+        assertEquals(null, open().state.value.readOnly)
+        now = Instant.parse("2026-11-09T17:30:00Z")
+        assertEquals(ReadOnly.Expired, open().state.value.readOnly)
+    }
+
+    @Test
     fun `mo tu ban chup da qua han sua thi chi xem`() = runTest {
         vm()
         val dto = attendanceDto(students).copy(editableUntil = "2026-11-09T23:59:59+07:00")

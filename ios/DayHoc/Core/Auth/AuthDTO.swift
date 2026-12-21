@@ -83,6 +83,8 @@ struct MembershipDTO: Decodable, Equatable, Sendable {
     let label: String
     let tenantId: String?
     let studentId: String?
+    /// Múi giờ IANA của tenant; `nil` với vai trò phụ huynh, học sinh (không gắn tenant) và backend cũ.
+    let timezone: String?
 }
 
 /// 200 của `GET /v1/me/memberships`.

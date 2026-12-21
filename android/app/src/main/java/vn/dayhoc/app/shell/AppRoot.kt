@@ -42,11 +42,12 @@ import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
+import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
-import java.time.ZoneId
+import java.time.Clock
 import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
@@ -223,6 +224,7 @@ fun AppRoot(container: AppContainer) {
             // Gắn chủ dữ liệu ngoại tuyến (người dùng + tenant) trước khi vào không gian giáo viên, và gắn lại khi đổi tenant.
             val membership by container.membershipStore.state.collectAsState()
             val tenantId = membership.active?.tenantId
+            val zone = membership.active.zone()
             val bound by produceState(false, tenantId) {
                 value = false
                 container.bindAttendanceOwner(tenantId)
@@ -240,12 +242,13 @@ fun AppRoot(container: AppContainer) {
                 nav.navigate(NotificationsRoute) { launchSingleTop = true }
             }
             TeacherSpace(
+                zone = zone,
                 push = container.push,
                 store = container.membershipStore,
                 onboardingApi = container.onboardingApi,
-                today = viewModel { TodayViewModel(container.todayApi, outboxSessions = container.outboxSessions) },
+                today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                 classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
-                schedule = viewModel { ScheduleViewModel(container.scheduleApi, outboxSessions = container.outboxSessions) },
+                schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                 attendanceNotice = container.attendanceNotice,
                 syncEvents = container.syncEngine.events,
                 loadRepeat = { classId ->
@@ -268,6 +271,7 @@ fun AppRoot(container: AppContainer) {
         }
         composable<AttendanceRoute> { entry ->
             val route = entry.toRoute<AttendanceRoute>()
+            val zone = container.membershipStore.state.collectAsState().value.active.zone()
             val vm = viewModel {
                 AttendanceViewModel(
                     sessionId = route.sessionId,
@@ -280,14 +284,16 @@ fun AppRoot(container: AppContainer) {
                     ownerProvider = container::currentOwner,
                     notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
                     onEnqueued = container::onOutboxEnqueued,
+                    clock = Clock.system(zone),
                     undoKey = route.undoKey,
                 )
             }
-            AttendanceScreen(vm, route.endsAt, ZoneId.systemDefault(), onClose = { nav.popBackStack() })
+            AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
         }
         composable<NotificationsRoute> {
-            val vm = viewModel { NotificationsViewModel(container.notificationsApi) }
-            NotificationsScreen(vm, ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+            val zone = container.membershipStore.state.collectAsState().value.active.zone()
+            val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
+            NotificationsScreen(vm, zone, onBack = { nav.popBackStack() })
         }
         composable<ClassFormRoute> { entry ->
             val route = entry.toRoute<ClassFormRoute>()

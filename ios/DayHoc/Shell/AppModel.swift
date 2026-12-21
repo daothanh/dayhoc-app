@@ -165,6 +165,9 @@ final class AppModel {
         case Roles.teacher:
             // Gắn chủ dữ liệu trước khi vào không gian giáo viên (và mỗi khi đổi tenant).
             await bindAttendanceOwner(tenantId: memberships.active?.tenantId)
+            // Hôm nay tính theo múi giờ tenant; đổi sang tenant khác múi giờ thì dữ liệu cũ không dùng lại được.
+            let tz = tenantTimeZone(memberships.active)
+            if today.timeZone != tz { today = Self.makeToday(env, timeZone: tz) }
             route = .teacher
             await openOnboardingIfPending()
             await startPush()
@@ -193,8 +196,8 @@ final class AppModel {
         return env.attendance.currentOwner
     }
 
-    private static func makeToday(_ env: AppEnvironment) -> TodayModel {
-        TodayModel(source: TodayAPI(api: env.api), outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
+    private static func makeToday(_ env: AppEnvironment, timeZone: TimeZone = .autoupdatingCurrent) -> TodayModel {
+        TodayModel(source: TodayAPI(api: env.api), timeZone: timeZone, outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
     }
 
     /// Giáo viên mới hoặc còn bước onboarding dở: vào onboarding, tiếp đúng bước dở (US-0.2 AC1, AC3).

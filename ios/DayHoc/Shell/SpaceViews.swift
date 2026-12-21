@@ -164,7 +164,7 @@ struct TeacherSpaceView: View {
     init(app: AppModel) {
         self.app = app
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
-        _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api)))
+        _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
     }
 
     private var today: TodayModel { app.today }
