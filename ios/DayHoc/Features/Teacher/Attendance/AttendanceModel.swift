@@ -187,18 +187,29 @@ final class AttendanceModel {
     }
 
     func select(_ studentId: String, _ status: AttStatus) {
-        // Nội dung đổi: lô đã lập (đang chờ hoặc lỗi) không còn đúng, lần lưu sau lập lô mới.
-        if let b = enqueued { superseded.append(b.idempotencyKey) }
-        enqueued = nil
-        failedCode = nil
-        error = nil
-        if let i = rows.firstIndex(where: { $0.studentId == studentId }) { rows[i].status = status }
+        edit(studentId) { $0.status = status }
         collapseTask?.cancel()
         collapseTask = Task { [collapseDelay, sleeper] in
             try? await sleeper(collapseDelay)
             guard !Task.isCancelled, self.expandedId == studentId else { return }
             self.expandedId = nil
         }
+    }
+
+    /// Ghi chú của hàng đang mở (tối đa `noteMax` ký tự). Đang gõ thì không tự thu hàng.
+    func editNote(_ studentId: String, _ text: String) {
+        guard readOnly == nil else { return }
+        collapseTask?.cancel()
+        edit(studentId) { $0.note = String(text.prefix(noteMax)) }
+    }
+
+    private func edit(_ studentId: String, _ change: (inout AttRow) -> Void) {
+        // Nội dung đổi: lô đã lập (đang chờ hoặc lỗi) không còn đúng, lần lưu sau lập lô mới.
+        if let b = enqueued { superseded.append(b.idempotencyKey) }
+        enqueued = nil
+        failedCode = nil
+        error = nil
+        if let i = rows.firstIndex(where: { $0.studentId == studentId }) { change(&rows[i]) }
     }
 
     func save() async {

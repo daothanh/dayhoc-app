@@ -167,16 +167,27 @@ class AttendanceViewModel(
     }
 
     fun select(studentId: String, status: AttStatus) {
-        // Nội dung đổi: lô đã lập (đang chờ hoặc lỗi) không còn đúng, lần lưu sau lập lô mới.
-        enqueued?.let { superseded += it.idempotencyKey }
-        enqueued = null
-        _state.update { s ->
-            s.copy(rows = s.rows.map { if (it.studentId == studentId) it.copy(status = status) else it }, error = null, failedCode = null)
-        }
+        edit(studentId) { it.copy(status = status) }
         collapseJob?.cancel()
         collapseJob = viewModelScope.launch {
             delay(collapseDelayMs)
             _state.update { s -> if (s.expandedId == studentId) s.copy(expandedId = null) else s }
+        }
+    }
+
+    /** Ghi chú của hàng đang mở (tối đa [NOTE_MAX] ký tự). Đang gõ thì không tự thu hàng. */
+    fun editNote(studentId: String, text: String) {
+        if (_state.value.readOnly != null) return
+        collapseJob?.cancel()
+        edit(studentId) { it.copy(note = text.take(NOTE_MAX)) }
+    }
+
+    private fun edit(studentId: String, change: (AttRow) -> AttRow) {
+        // Nội dung đổi: lô đã lập (đang chờ hoặc lỗi) không còn đúng, lần lưu sau lập lô mới.
+        enqueued?.let { superseded += it.idempotencyKey }
+        enqueued = null
+        _state.update { s ->
+            s.copy(rows = s.rows.map { if (it.studentId == studentId) change(it) else it }, error = null, failedCode = null)
         }
     }
 

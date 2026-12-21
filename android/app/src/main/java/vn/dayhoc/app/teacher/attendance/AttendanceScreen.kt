@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
@@ -48,6 +50,7 @@ import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSegmented
 import vn.dayhoc.app.core.designsystem.DhSkeletonRow
+import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -226,7 +229,10 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
             )
         }
         items(s.rows, key = { it.studentId }) { row ->
-            StudentRow(row, expanded = s.expandedId == row.studentId, enabled = s.readOnly == null, onToggle = { vm.toggle(row.studentId) }, onSelect = { vm.select(row.studentId, it) })
+            StudentRow(
+                row, expanded = s.expandedId == row.studentId, enabled = s.readOnly == null,
+                onToggle = { vm.toggle(row.studentId) }, onSelect = { vm.select(row.studentId, it) }, onNote = { vm.editNote(row.studentId, it) },
+            )
         }
     }
 }
@@ -244,13 +250,22 @@ private fun parentReportedText(reason: String?): String {
 }
 
 @Composable
-private fun StudentRow(row: AttRow, expanded: Boolean, enabled: Boolean, onToggle: () -> Unit, onSelect: (AttStatus) -> Unit) {
+private fun StudentRow(
+    row: AttRow,
+    expanded: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (AttStatus) -> Unit,
+    onNote: (String) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val subtitle = when {
+    val tag = when {
         row.parentReported -> parentReportedText(row.parentReason)
         row.changed -> stringResource(R.string.attendance_row_changed)
         else -> null
     }
+    // Ghi chú hiện một dòng dưới tên khi hàng thu (Figma A28); hàng mở đã có ô ghi chú.
+    val subtitle = listOfNotNull(tag, cleanNote(row.note)?.takeIf { !expanded }).joinToString(" · ").ifEmpty { null }
     DhExpandableRow(
         expanded = expanded,
         highlighted = row.changed,
@@ -276,6 +291,16 @@ private fun StudentRow(row: AttRow, expanded: Boolean, enabled: Boolean, onToggl
                 options = SEGMENTS.map { stringResource(statusLabel(it)) },
                 selectedIndex = SEGMENTS.indexOf(row.status),
                 onSelect = { onSelect(SEGMENTS[it]) },
+            )
+            val note = row.note.orEmpty()
+            DhTextField(
+                value = note,
+                onValueChange = onNote,
+                label = stringResource(R.string.attendance_note_label),
+                modifier = Modifier.fillMaxWidth(),
+                supportingText = stringResource(R.string.attendance_note_count, note.length, NOTE_MAX),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                maxLines = 4,
             )
         },
     )

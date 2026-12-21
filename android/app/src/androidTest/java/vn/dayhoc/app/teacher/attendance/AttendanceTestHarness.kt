@@ -58,10 +58,12 @@ internal fun failedBatch(code: String) = OutboxBatch(
 )
 
 /** GET điểm danh của server. [canEdit] = false mà còn hạn sửa: lớp chỉ đọc vì vượt gói. */
-internal fun attendanceDto(canEdit: Boolean) = SessionAttendanceDto(
+internal fun attendanceDto(
+    canEdit: Boolean,
+    items: List<AttendanceItemDto> = listOf(AttendanceItemDto("s1", "Nguyễn Văn An"), AttendanceItemDto("s2", "Trần Thị Bình")),
+) = SessionAttendanceDto(
     SESSION_ID, "c1", CLASS_NAME, START.toLocalDate().toString(), START.format(ISO), "planned", canEdit,
-    START.plusDays(7).format(ISO),
-    listOf(AttendanceItemDto("s1", "Nguyễn Văn An"), AttendanceItemDto("s2", "Trần Thị Bình")),
+    START.plusDays(7).format(ISO), items,
 )
 
 internal class InMemoryOutbox(initial: List<OutboxBatch>) : OutboxStore {

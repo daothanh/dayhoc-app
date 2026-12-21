@@ -21,7 +21,9 @@ struct AttendanceFixturesTests {
             AttRow(studentId: $0["studentId"] as! String, name: $0["name"] as! String,
                    status: AttStatus(rawValue: $0["status"] as! String)!,
                    original: ($0["original"] as? String).flatMap(AttStatus.init(rawValue:)),
-                   note: $0["note"] as? String, parentReported: $0["parentReported"] as? Bool ?? false)
+                   note: $0["note"] as? String, parentReported: $0["parentReported"] as? Bool ?? false,
+                   // Thiếu `originalNote` = ghi chú chưa đổi (bằng `note`).
+                   originalNote: $0.keys.contains("originalNote") ? $0["originalNote"] as? String : $0["note"] as? String)
         }
     }
 
@@ -220,7 +222,7 @@ struct AttendanceFixturesTests {
                        status: AttStatus(rawValue: $0["status"] as! String)!,
                        original: ($0["original"] as? String).flatMap(AttStatus.init(rawValue:)),
                        note: $0["note"] as? String, parentReported: $0["parentReported"] as! Bool,
-                       parentReason: $0["parentReason"] as? String)
+                       parentReason: $0["parentReason"] as? String, originalNote: $0["note"] as? String)
             }
             #expect(rowsOf(items) == wantRows, Comment(rawValue: name))
             let last = lastEdit(items)

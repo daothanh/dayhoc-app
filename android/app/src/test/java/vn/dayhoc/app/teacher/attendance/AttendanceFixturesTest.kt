@@ -39,6 +39,7 @@ class AttendanceFixturesTest {
         AttRow(
             o.str("studentId")!!, o.str("name")!!, AttStatus.fromWire(o.str("status"))!!, AttStatus.fromWire(o.str("original")),
             o.str("note"), o["parentReported"]?.jsonPrimitive?.boolean ?: false,
+            originalNote = if ("originalNote" in o) o.str("originalNote") else o.str("note"),
         )
     }
 
@@ -218,6 +219,7 @@ class AttendanceFixturesTest {
             AttRow(
                 o.str("studentId")!!, o.str("name")!!, AttStatus.fromWire(o.str("status"))!!, AttStatus.fromWire(o.str("original")),
                 o.str("note"), o.getValue("parentReported").jsonPrimitive.boolean, o.str("parentReason"),
+                originalNote = o.str("note"),
             )
         }
         assertEquals(c.str("name"), wantRows, rowsOf(items))

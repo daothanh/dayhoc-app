@@ -18,6 +18,8 @@ struct DhTextField: View {
     var invalid = false
     /// Ký hiệu SF dẫn trước ô nhập, vd "magnifyingglass" cho ô tìm.
     var leadingIcon: String?
+    /// > 1: ô nhiều dòng (ghi chú), cao tới `maxLines` dòng rồi cuộn trong ô.
+    var maxLines = 1
 
     @Environment(\.dhColors) private var colors
 
@@ -33,7 +35,9 @@ struct DhTextField: View {
                 if let leadingIcon {
                     Image(systemName: leadingIcon).font(.system(size: 18)).foregroundStyle(colors.onSurfaceVariant)
                 }
-                TextField(label ?? "", text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) })
+                TextField(label ?? "", text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) },
+                          axis: maxLines > 1 ? .vertical : .horizontal)
+                    .lineLimit(1...maxLines)
                     .foregroundStyle(colors.onSurface)
                     .accessibilityIdentifier(identifier ?? "")
                 if let suffix {

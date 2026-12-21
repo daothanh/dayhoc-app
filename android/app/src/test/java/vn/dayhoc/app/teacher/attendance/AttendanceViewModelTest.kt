@@ -604,4 +604,117 @@ class AttendanceViewModelTest {
         assertTrue(vm.state.value.editMode)
         assertFalse(vm.state.value.dirty)
     }
+
+    // --- Ghi chú từng học sinh (#18, Figma A28) ---
+
+    private fun noteBatch(key: String, note: String?, state: OutboxState) = batch(key, state = state, errorCode = if (state == OutboxState.Failed) "FORBIDDEN" else null)
+        .let { b -> b.copy(mutations = b.mutations.map { it.copy(note = note) }) }
+
+    @Test
+    fun `che do sua chi doi ghi chu thi dirty va gui mot mutation kem ghi chu da cat khoang trang`() = runTest {
+        val vm = vm(attendanceDto(listOf(item("s1", "An", "present"), item("s2", "Chi", "late", note = "Muộn 5 phút")), status = "taught"))
+        assertFalse(vm.state.value.dirty)
+        vm.editNote("s2", "  Muộn 15 phút  ")
+        assertTrue(vm.state.value.dirty)
+        assertTrue(vm.state.value.canSave)
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.save()
+        advanceUntilIdle()
+        val m = api.syncCalls.single().second.mutations.single()
+        assertEquals("s2", m.studentId)
+        assertEquals("late", m.status)
+        assertEquals("Muộn 15 phút", m.note)
+    }
+
+    @Test
+    fun `ghi chu rong hoac chi khoang trang gui null, chi them khoang trang thi khong dirty`() = runTest {
+        val vm = vm(attendanceDto(listOf(item("s1", "An", "present", note = "Ốm")), status = "taught"))
+        vm.editNote("s1", " Ốm ")
+        assertFalse(vm.state.value.dirty)
+        vm.editNote("s1", "   ")
+        assertTrue(vm.state.value.dirty)
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.save()
+        advanceUntilIdle()
+        assertNull(api.syncCalls.single().second.mutations.single().note)
+    }
+
+    @Test
+    fun `ghi chu toi da 500 ky tu`() = runTest {
+        val vm = vm()
+        vm.editNote("s1", "a".repeat(NOTE_MAX + 20))
+        assertEquals(NOTE_MAX, vm.state.value.rows.first().note!!.length)
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(NOTE_MAX, api.syncCalls.single().second.mutations.first { it.studentId == "s1" }.note!!.length)
+    }
+
+    @Test
+    fun `go ghi chu khong bi thu hang sau khi chon trang thai`() = runTest {
+        val vm = vm()
+        vm.toggle("s1")
+        vm.select("s1", AttStatus.Late)
+        advanceTimeBy(100)
+        vm.editNote("s1", "Đến muộn")
+        advanceTimeBy(1_000)
+        assertEquals("s1", vm.state.value.expandedId)
+    }
+
+    @Test
+    fun `lop chi doc thi khong sua ghi chu`() = runTest {
+        val vm = vm(attendanceDto(students, status = "cancelled"))
+        vm.editNote("s1", "x")
+        assertNull(vm.state.value.rows.first().note)
+        assertFalse(vm.state.value.dirty)
+    }
+
+    @Test
+    fun `doi ghi chu sau loi thi bo lo cu, lo moi khoa moi`() = runTest {
+        val vm = vm()
+        api.syncHandler = { _, _ -> throw ApiError.Http("INTERNAL_ERROR", 500) }
+        vm.save()
+        advanceUntilIdle()
+        vm.editNote("s1", "Ốm")
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(api.syncCalls[0].first != api.syncCalls[1].first)
+        assertEquals("Ốm", api.syncCalls[1].second.mutations.first { it.studentId == "s1" }.note)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `luu ngoai tuyen giu ghi chu trong outbox`() = runTest {
+        net.set(false)
+        val vm = vm()
+        vm.editNote("s2", "Quên vở")
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("Quên vở", outbox.all().single().mutations.first { it.studentId == "s2" }.note)
+    }
+
+    @Test
+    fun `lo dang cho co ghi chu - hien ghi chu, coi nhu da luu, khong dirty`() = runTest {
+        outbox.enqueue(noteBatch("k", "Đến muộn", OutboxState.Pending))
+        val vm = vm()
+        val row = vm.state.value.rows.first { it.studentId == "s1" }
+        assertEquals("Đến muộn", row.note)
+        assertEquals("Đến muộn", row.originalNote)
+        assertFalse(vm.state.value.dirty)
+    }
+
+    @Test
+    fun `lo loi co ghi chu - hien ghi chu, originalNote giu cua server, Gui lai gui ghi chu`() = runTest {
+        outbox.enqueue(noteBatch("kf", "Đến muộn", OutboxState.Failed))
+        val vm = vm(attendanceDto(listOf(item("s1", "An", note = "cũ"), item("s2", "Chi"))))
+        val row = vm.state.value.rows.first { it.studentId == "s1" }
+        assertEquals("Đến muộn", row.note)
+        assertEquals("cũ", row.originalNote)
+        assertTrue(row.changed)
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.resend()
+        advanceUntilIdle()
+        assertEquals("Đến muộn", api.syncCalls.single().second.mutations.single().note)
+    }
 }

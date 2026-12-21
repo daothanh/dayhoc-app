@@ -20,7 +20,8 @@ enum class AttStatus(val wire: String) {
 
 /**
  * Một hàng học sinh ở T04. [original] là giá trị đang lưu trên server (`null` = chưa có dòng điểm danh);
- * [status] là giá trị đang hiển thị. [parentReported]: phụ huynh đã báo vắng trước (điền sẵn, không tính vào số báo).
+ * [status] là giá trị đang hiển thị; [originalNote] / [note] tương tự cho ghi chú ([note] là chữ đang gõ, chưa cắt khoảng trắng).
+ * [parentReported]: phụ huynh đã báo vắng trước (điền sẵn, không tính vào số báo).
  */
 data class AttRow(
     val studentId: String,
@@ -31,10 +32,17 @@ data class AttRow(
     val parentReported: Boolean = false,
     /** Lý do phụ huynh báo: `sick` | `family` | `other`; chỉ có khi [parentReported]. */
     val parentReason: String? = null,
+    val originalNote: String? = null,
 ) {
-    /** Khác giá trị đang lưu (chưa có dòng thì mặc định "Có mặt"). */
-    val changed get() = status != (original ?: AttStatus.Present)
+    /** Khác giá trị đang lưu (chưa có dòng thì mặc định "Có mặt"), kể cả chỉ đổi ghi chú. */
+    val changed get() = status != (original ?: AttStatus.Present) || cleanNote(note) != cleanNote(originalNote)
 }
+
+/** Ghi chú tối đa của API (`AttendanceItem.note`). */
+const val NOTE_MAX = 500
+
+/** Ghi chú gửi đi: cắt khoảng trắng hai đầu, rỗng thì `null`. */
+fun cleanNote(s: String?): String? = s?.trim()?.ifEmpty { null }
 
 fun rowsOf(items: List<AttendanceItemDto>): List<AttRow> = items.map {
     val server = AttStatus.fromWire(it.status)
@@ -42,7 +50,7 @@ fun rowsOf(items: List<AttendanceItemDto>): List<AttRow> = items.map {
     // Phụ huynh đã báo mà chưa có dòng điểm danh: điền sẵn "Vắng có phép" (US-3.1 AC5), coi như giá trị gốc (không tính là đã đổi);
     // lô đầu vẫn gửi mọi học sinh nên giá trị này lên server.
     val prefilled = if (report != null) AttStatus.Excused else null
-    AttRow(it.studentId, it.fullName, server ?: prefilled ?: AttStatus.Present, server ?: prefilled, it.note, report != null, report?.reason)
+    AttRow(it.studentId, it.fullName, server ?: prefilled ?: AttStatus.Present, server ?: prefilled, it.note, report != null, report?.reason, it.note)
 }
 
 /** Bộ đếm ở đầu T04. "Có mặt" không gồm "Muộn"; "Vắng" gồm cả có phép và không phép. */
@@ -75,10 +83,10 @@ fun saveLabel(rows: List<AttRow>, editMode: Boolean, offline: Boolean): SaveLabe
     }
 }
 
-/** Lần đầu: mutation cho mọi học sinh. Chế độ sửa: chỉ học sinh đổi. [newId] sinh `clientMutationId`, [now] là `clientUpdatedAt`. */
+/** Lần đầu: mutation cho mọi học sinh. Chế độ sửa: chỉ học sinh đổi (trạng thái hoặc ghi chú). [newId] sinh `clientMutationId`, [now] là `clientUpdatedAt`. */
 fun buildMutations(rows: List<AttRow>, editMode: Boolean, newId: () -> String, now: String): List<OutboxMutation> =
     rows.filter { !editMode || it.changed }
-        .map { OutboxMutation(newId(), it.studentId, it.status.wire, it.note, now) }
+        .map { OutboxMutation(newId(), it.studentId, it.status.wire, cleanNote(it.note), now) }
 
 /**
  * Chồng các lô của buổi lên danh sách server để giáo viên thấy điều mình đã lưu. Lô đang chờ: giá trị trong lô coi như
@@ -92,7 +100,7 @@ fun overlayPending(rows: List<AttRow>, batches: List<OutboxBatch>): List<AttRow>
     return rows.map { r ->
         var row = r
         failed[r.studentId]?.let { m -> AttStatus.fromWire(m.status)?.let { row = row.copy(status = it, note = m.note) } }
-        pending[r.studentId]?.let { m -> AttStatus.fromWire(m.status)?.let { row = row.copy(status = it, original = it, note = m.note) } }
+        pending[r.studentId]?.let { m -> AttStatus.fromWire(m.status)?.let { row = row.copy(status = it, original = it, note = m.note, originalNote = m.note) } }
         row
     }
 }
@@ -112,12 +120,12 @@ fun applyResults(rows: List<AttRow>, mutations: List<OutboxMutation>, results: L
         val r = byId[m.clientMutationId] ?: return@forEach
         val row = byStudent[m.studentId] ?: return@forEach
         when (r.result) {
-            "applied", "duplicate" -> AttStatus.fromWire(m.status)?.let { byStudent[m.studentId] = row.copy(original = it) }
+            "applied", "duplicate" -> AttStatus.fromWire(m.status)?.let { byStudent[m.studentId] = row.copy(original = it, originalNote = m.note) }
             "stale" -> {
                 stale++
                 val cur = r.current
                 val s = AttStatus.fromWire(cur?.status)
-                if (cur != null && s != null) byStudent[m.studentId] = row.copy(status = s, original = s, note = cur.note)
+                if (cur != null && s != null) byStudent[m.studentId] = row.copy(status = s, original = s, note = cur.note, originalNote = cur.note)
             }
         }
     }

@@ -277,6 +277,8 @@
     <string name="attendance_count_late">Muộn %1$d</string>
     <string name="attendance_row_parent_reported">PH đã báo vắng trước</string>
     <string name="attendance_row_changed">Vừa đổi</string>
+    <string name="attendance_note_label">Ghi chú</string>
+    <string name="attendance_note_count">%1$d/%2$d</string>
     <string name="attendance_save">Lưu điểm danh</string>
     <string name="attendance_save_notify">Lưu · báo %1$d phụ huynh</string>
     <string name="attendance_save_changes">Lưu thay đổi</string>

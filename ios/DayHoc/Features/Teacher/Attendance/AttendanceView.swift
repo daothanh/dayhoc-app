@@ -129,7 +129,8 @@ struct AttendanceView: View {
                         StudentRow(
                             row: row, expanded: model.expandedId == row.studentId, enabled: model.readOnly == nil,
                             onToggle: { model.toggle(row.studentId) },
-                            onSelect: { model.select(row.studentId, $0) }
+                            onSelect: { model.select(row.studentId, $0) },
+                            onNote: { model.editNote(row.studentId, $0) }
                         )
                     }
                 } header: {
@@ -225,6 +226,7 @@ private struct StudentRow: View {
     let enabled: Bool
     let onToggle: () -> Void
     let onSelect: (AttStatus) -> Void
+    let onNote: (String) -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -248,11 +250,26 @@ private struct StudentRow: View {
                 selectedIndex: AttStatus.allCases.firstIndex(of: row.status) ?? 0,
                 onSelect: { onSelect(AttStatus.allCases[$0]) }
             )
+            let note = row.note ?? ""
+            DhTextField(
+                label: "attendance.note.label",
+                text: Binding(get: { note }, set: { onNote($0) }),
+                helper: "attendance.note.count \(note.count) \(noteMax)",
+                identifier: "attendance.note",
+                maxLines: 4
+            )
+            .textInputAutocapitalization(.sentences)
         }
         .accessibilityElement(children: .contain)
     }
 
+    /// Ghi chú hiện một dòng dưới tên khi hàng thu (Figma A28); hàng mở đã có ô ghi chú.
     private var subtitle: String? {
+        let parts = [tag, expanded ? nil : cleanNote(row.note)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var tag: String? {
         if row.parentReported {
             let base = String(localized: "attendance.row.parentReported")
             let reason: String? = switch row.parentReason.flatMap(ParentReason.init(rawValue:)) {
