@@ -20,6 +20,12 @@ final class ParentModel {
     private(set) var weekFailed = false
     /// Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng).
     private(set) var offline = false
+    /// Báo vắng đang hiệu lực của con đang xem (C15), buổi gần nhất trước.
+    private(set) var absences: [AbsenceDTO] = []
+    /// Báo vắng đang hủy.
+    private(set) var cancelling: String?
+    /// Lỗi hủy báo vắng; màn báo một lần rồi gọi `noticeShown()`.
+    private(set) var notice: AbsenceError?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -83,12 +89,45 @@ final class ParentModel {
         remember(id)
         selectedId = id
         week = nil
+        absences = []
         await loadWeek(id)
     }
 
     func retryWeek() async {
         if let selectedId { await loadWeek(selectedId) }
     }
+
+    /// Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ.
+    func refreshAbsences() async {
+        guard phase == .ready, let id = selectedId else { return }
+        do {
+            let items = try await source.absences(studentId: id)
+            if selectedId == id { absences = items }
+        } catch {
+            _ = await toConsent(error as? APIError)
+        }
+    }
+
+    /// "Hủy báo vắng" sau khi xác nhận. 204 (cả khi đã hủy trước đó) → bỏ khỏi danh sách; 409 đã bắt đầu, 404 → báo và tải lại.
+    func cancelAbsence(_ absenceId: String) async {
+        guard cancelling == nil else { return }
+        cancelling = absenceId
+        notice = nil
+        do {
+            try await source.cancelAbsence(id: absenceId)
+            cancelling = nil
+            absences.removeAll { $0.id == absenceId }
+        } catch {
+            cancelling = nil
+            let api = error as? APIError ?? APIError(kind: .invalidResponse)
+            if await toConsent(api) { return }
+            let e = AbsenceError(api)
+            notice = e
+            if e.needsRefresh { await refreshAbsences() }
+        }
+    }
+
+    func noticeShown() { notice = nil }
 
     /// P01a "Đồng ý & tiếp tục".
     func accept() async {
@@ -118,12 +157,14 @@ final class ParentModel {
     }
 
     private func loadWeek(_ id: String) async {
+        // shortcut: tải báo vắng trước rồi mới tới tuần (nối tiếp, thêm một lượt mạng); gộp song song nếu tab Con chậm.
+        await refreshAbsences()
         weekTask?.cancel()
         weekLoading = true
         weekFailed = false
         let task = Task { [self] in
             do {
-                let w = weekView(try await source.attendance(studentId: id), now: now(), timeZone: timeZone)
+                let w = weekView(try await source.attendance(studentId: id, week: nil), now: now(), timeZone: timeZone)
                 guard !Task.isCancelled, selectedId == id else { return }
                 week = w
                 weekLoading = false

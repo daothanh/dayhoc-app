@@ -12,6 +12,18 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var accept: @Sendable () throws -> Void = {}
     var students: @Sendable () throws -> [FamilyStudentDTO] = { [] }
     var attendance: @Sendable (String) throws -> FamilyWeekDTO = { familyWeek($0) }
+    /// (studentId, week) → tuần, thay `attendance` khi gán.
+    var attendanceWeek: (@Sendable (String, String?) throws -> FamilyWeekDTO)?
+    var absenceList: @Sendable (String) throws -> [AbsenceDTO] = { _ in [] }
+    var report: @Sendable (AbsenceBody) throws -> AbsenceDTO = { absenceDTO($0.sessionId, reason: $0.reason) }
+    var cancel: @Sendable (String) throws -> Void = { _ in }
+    private var _absenceCalls: [String] = []
+    private var _reportKeys: [String] = []
+    private var _bodies: [AbsenceBody] = []
+    /// Lời gọi báo vắng (`absences:`, `report`, `cancel:`), tách khỏi `calls` để test tab Con cũ không phụ thuộc.
+    var absenceCalls: [String] { lock.withLock { _absenceCalls } }
+    var reportKeys: [String] { lock.withLock { _reportKeys } }
+    var bodies: [AbsenceBody] { lock.withLock { _bodies } }
 
     var calls: [String] { lock.withLock { _calls } }
     var keys: [String] { lock.withLock { _keys } }
@@ -24,7 +36,28 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         try accept()
     }
     func students() async throws -> [FamilyStudentDTO] { log("students"); return try students() }
-    func attendance(studentId: String) async throws -> FamilyWeekDTO { log("attendance:\(studentId)"); return try attendance(studentId) }
+    func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO {
+        log(week.map { "attendance:\(studentId):\($0)" } ?? "attendance:\(studentId)")
+        if let attendanceWeek { return try attendanceWeek(studentId, week) }
+        return try attendance(studentId)
+    }
+    func absences(studentId: String) async throws -> [AbsenceDTO] {
+        lock.withLock { _absenceCalls.append("absences:\(studentId)") }
+        return try absenceList(studentId)
+    }
+    func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO {
+        lock.withLock { _absenceCalls.append("report"); _reportKeys.append(key); _bodies.append(body) }
+        return try report(body)
+    }
+    func cancelAbsence(id: String) async throws {
+        lock.withLock { _absenceCalls.append("cancel:\(id)") }
+        try cancel(id)
+    }
+}
+
+func absenceDTO(_ sessionId: String, id: String? = nil, reason: String = "sick", startsAt: String = "2026-12-18T11:00:00Z") -> AbsenceDTO {
+    AbsenceDTO(id: id ?? "ab-\(sessionId)", sessionId: sessionId, studentId: "a", classId: "k1", className: "Toán 9A",
+               sessionStartsAt: startsAt, reason: reason, note: nil, reportedAt: "2026-12-16T01:02:00Z")
 }
 
 func child(_ id: String) -> FamilyStudentDTO {
@@ -35,7 +68,8 @@ func familyWeek(_ id: String, _ sessions: [FamilySessionDTO] = [], _ summary: Fa
     FamilyWeekDTO(studentId: id, weekStart: "2026-12-14", weekEnd: "2026-12-20", summary: summary, sessions: sessions)
 }
 
-private let vn = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+let vnZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+private let vn = vnZone
 
 /// Chuỗi UTC `…Z` (như backend thật, `toISOString()`) của `day`/12 `hour`:`minute` giờ VN.
 private func utc(_ day: Int, _ hour: Int, _ minute: Int) -> String {
@@ -54,7 +88,7 @@ func familySession(_ day: Int, status: String = "taught", attendance: String? = 
     )
 }
 
-private func consentRequired(_ version: String? = "2026-12-01") -> APIError {
+func consentRequired(_ version: String? = "2026-12-01") -> APIError {
     let details = version.map { #","details":{"termsVersion":"\#($0)"}"# } ?? ""
     return APIError(status: 403, body: Data(#"{"code":"CONSENT_REQUIRED","message":"","requestId":"t"\#(details)}"#.utf8), retryAfterHeader: nil)
 }
@@ -229,6 +263,58 @@ struct ParentModelTests {
     }
 }
 
+@MainActor
+struct ParentAbsenceListTests {
+    private func model(_ source: FakeParentSource) -> ParentModel {
+        ParentModel(source: source, now: { try! Date("2026-12-16T12:00:00Z", strategy: .iso8601) }, timeZone: vnZone)
+    }
+
+    @Test func loadsAbsencesAndCancel204RemovesIt() async {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        let list = OSAllocatedUnfairLock(initialState: [absenceDTO("s1"), absenceDTO("s2")])
+        source.absenceList = { _ in list.withLock { $0 } }
+        source.cancel = { id in list.withLock { $0.removeAll { $0.id == id } } }
+        let m = model(source)
+        await m.load()
+        #expect(m.absences.map(\.id) == ["ab-s1", "ab-s2"])
+        await m.cancelAbsence("ab-s1")
+        #expect(m.absences.map(\.id) == ["ab-s2"])
+        #expect(m.cancelling == nil)
+        #expect(m.notice == nil)
+    }
+
+    @Test func cancel409StartedNotifiesAndRefreshes() async {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        source.absenceList = { _ in [absenceDTO("s1")] }
+        source.cancel = { _ in throw APIError(kind: .http, status: 409, code: "ABSENCE_SESSION_STARTED") }
+        let m = model(source)
+        await m.load()
+        await m.cancelAbsence("ab-s1")
+        #expect(m.notice == .started)
+        #expect(source.absenceCalls == ["absences:a", "cancel:ab-s1", "absences:a"])
+        m.noticeShown()
+        #expect(m.notice == nil)
+    }
+
+    @Test func refreshAbsencesAndConsentRequired() async {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        let list = OSAllocatedUnfairLock(initialState: [AbsenceDTO]())
+        source.absenceList = { _ in list.withLock { $0 } }
+        let m = model(source)
+        await m.load()
+        list.withLock { $0 = [absenceDTO("s9")] }
+        await m.refreshAbsences()
+        #expect(m.absences.map(\.id) == ["ab-s9"])
+
+        source.absenceList = { _ in throw consentRequired("v9") }
+        await m.refreshAbsences()
+        #expect(m.phase == .consent)
+    }
+}
+
 struct ParentRulesTests {
     private let now = try! Date("2026-12-17T12:00:00Z", strategy: .iso8601) // T5 17/12 19:00 giờ VN
 
@@ -299,7 +385,7 @@ struct ParentAPITests {
         let api = ParentAPI(api: server.makeClient(tokenStore: store))
         let list = try await api.students()
         #expect(list.first?.classes.first?.teacherName == "Cô Lan")
-        let w = try await api.attendance(studentId: "s1")
+        let w = try await api.attendance(studentId: "s1", week: nil)
         #expect(w.summary.upcoming == 0)
         #expect(w.sessions[1].attendanceStatus == nil)
         #expect(w.sessions[1].isMakeup)
@@ -342,6 +428,36 @@ struct ParentAPITests {
             Issue.record("lỗi lạ \(error)")
         }
         #expect(APIError(kind: .offline).consentTermsVersion == nil)
+    }
+
+    @Test func absenceEndpointsSendFieldsKeyAndOmitEmptyNote() async throws {
+        let created = #"{"id":"r1","sessionId":"s1","studentId":"st1","classId":"c1","className":"Toán 9A","sessionStartsAt":"2026-12-15T18:00:00+07:00","reason":"sick","note":null,"reportedAt":"2026-12-15T08:10:00+07:00"}"#
+        let server = MockServer { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("DELETE", _): .noContent
+            case ("GET", "/v1/family/absence-requests"): Stub(status: 200, json: #"{"items":[\#(created)]}"#)
+            case ("GET", _): Stub(status: 200, json: #"{"studentId":"st1","weekStart":"2026-12-21","weekEnd":"2026-12-27","summary":{},"sessions":[]}"#)
+            default: Stub(status: 201, json: created)
+            }
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        let r = try await api.reportAbsence(AbsenceBody(sessionId: "s1", studentId: "st1", reason: "sick"), key: "k-2")
+        #expect(r.id == "r1")
+        let post = try #require(server.requests(to: "family/absence-requests").first { $0.httpMethod == "POST" })
+        #expect(post.value(forHTTPHeaderField: "Idempotency-Key") == "k-2")
+        #expect(post.jsonBody == ["sessionId": "s1", "studentId": "st1", "reason": "sick"])
+
+        _ = try await api.reportAbsence(AbsenceBody(sessionId: "s1", studentId: "st1", reason: "other", note: "Đi khám"), key: "k-3")
+        #expect(server.requests(to: "family/absence-requests").filter { $0.httpMethod == "POST" }.last?.jsonBody["note"] == "Đi khám")
+
+        #expect(try await api.absences(studentId: "st1").first?.sessionId == "s1")
+        #expect(server.requests(to: "family/absence-requests").first { $0.httpMethod == "GET" }?.url?.query == "studentId=st1")
+
+        try await api.cancelAbsence(id: "r1")
+        #expect(server.requests(to: "family/absence-requests/r1").first?.httpMethod == "DELETE")
+
+        _ = try await api.attendance(studentId: "st1", week: "2026-12-21")
+        #expect(server.requests(to: "family/students/st1/attendance").first?.url?.query == "week=2026-12-21")
     }
 }
 

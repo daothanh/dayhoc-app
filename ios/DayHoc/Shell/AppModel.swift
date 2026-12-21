@@ -36,6 +36,8 @@ final class AppModel {
     private let env: AppEnvironment
     var api: APIClient { env.api }
     var attendance: AttendanceServices { env.attendance }
+    /// Trạng thái mạng của máy (dùng chung, không cần biết tới dịch vụ điểm danh).
+    var connectivity: any ConnectivityMonitor { env.attendance.connectivity }
     /// [T03] của phiên hiện tại: tạo một lần cho mỗi phiên (đăng nhập lại thì tạo mới, không giữ dữ liệu của người cũ).
     private(set) var today: TodayModel
 

@@ -41,7 +41,7 @@ class ParentViewModelTest {
         assertEquals(ParentPhase.Ready, vm.state.value.phase)
         assertTrue(vm.state.value.children.isEmpty())
         assertNull(vm.state.value.selected)
-        assertEquals(listOf("students"), api.calls)
+        assertEquals(listOf("students"), api.familyCalls)
     }
 
     @Test
@@ -72,7 +72,7 @@ class ParentViewModelTest {
         advanceUntilIdle()
         assertEquals("a", vm.state.value.selectedId)
         assertEquals("a", selected.value)
-        assertEquals(listOf("students", "attendance:b", "attendance:a"), api.calls)
+        assertEquals(listOf("students", "attendance:b", "attendance:a"), api.familyCalls)
 
         vm.select("khong-co")
         assertEquals("a", vm.state.value.selectedId)
@@ -103,7 +103,7 @@ class ParentViewModelTest {
         assertEquals(ParentPhase.Ready, vm.state.value.phase)
         assertEquals("a", vm.state.value.selectedId)
         assertFalse(vm.state.value.accepting)
-        assertEquals(listOf("students", "accept", "students", "attendance:a"), api.calls)
+        assertEquals(listOf("students", "accept", "students", "attendance:a"), api.familyCalls)
     }
 
     @Test
@@ -203,5 +203,57 @@ class ParentViewModelTest {
         advanceUntilIdle()
         assertEquals(ParentPhase.Consent, vm.state.value.phase)
         assertEquals("v3", vm.state.value.termsVersion)
+    }
+
+    @Test
+    fun `tai bao vang cua con dang xem va huy 204 thi bo khoi danh sach`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        var list = listOf(absence("s1"), absence("s2"))
+        api.absenceList = { list }
+        api.cancel = { id -> list = list.filterNot { it.id == id } }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s1", "ab-s2"), vm.state.value.absences.map { it.id })
+
+        vm.cancelAbsence("ab-s1")
+        assertEquals("ab-s1", vm.state.value.cancelling)
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s2"), vm.state.value.absences.map { it.id })
+        assertNull(vm.state.value.cancelling)
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun `huy 409 buoi da bat dau thi bao va tai lai`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        api.absenceList = { listOf(absence("s1")) }
+        api.cancel = { throw ApiError.Http("ABSENCE_SESSION_STARTED", 409) }
+        val vm = vm()
+        advanceUntilIdle()
+        api.calls.clear()
+        vm.cancelAbsence("ab-s1")
+        advanceUntilIdle()
+        assertEquals(AbsenceError.Started, vm.state.value.notice)
+        assertEquals(listOf("cancel:ab-s1", "absences:a"), api.calls)
+        vm.noticeShown()
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun `refreshAbsences lay danh sach moi, CONSENT_REQUIRED ve P01a`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        var list = emptyList<AbsenceDto>()
+        api.absenceList = { list }
+        val vm = vm()
+        advanceUntilIdle()
+        list = listOf(absence("s9"))
+        vm.refreshAbsences()
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s9"), vm.state.value.absences.map { it.id })
+
+        api.absenceList = { throw consentRequired("v9") }
+        vm.refreshAbsences()
+        advanceUntilIdle()
+        assertEquals(ParentPhase.Consent, vm.state.value.phase)
     }
 }

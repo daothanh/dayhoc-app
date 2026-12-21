@@ -15,6 +15,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
+import androidx.compose.ui.test.performScrollTo
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import vn.dayhoc.app.core.network.ConnectivityMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +67,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onReportAbsence = {},
                 )
             }
         }
@@ -78,14 +86,88 @@ class ParentSpaceFlowTest {
         compose.onNode(hasText("Lịch") and hasClickAction()).assertIsNotEnabled()
         compose.runOnIdle { assertEquals(listOf("students", "accept", "students", "attendance"), api.calls) }
     }
+
+    /** #22: "Báo vắng" → P04 chọn sẵn buổi tới → Ốm → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết. */
+    @Test
+    fun bao_vang_roi_huy_tren_tab_Con() {
+        val api = FlowParentApi(consented = true)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        compose.setContent {
+            TeachHubTheme {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = "space") {
+                    composable("space") {
+                        ParentSpace(
+                            vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                            store = store,
+                            onSwitched = {},
+                            onAddRole = {},
+                            onLogout = {},
+                            onReportAbsence = { nav.navigate("absence") },
+                        )
+                    }
+                    composable("absence") {
+                        val vm = viewModel { AbsenceViewModel(api, "s1", null, AlwaysOnline) }
+                        AbsenceScreen(vm, "Nguyễn Nam", onClose = { nav.popBackStack() })
+                    }
+                }
+            }
+        }
+
+        compose.waitForText("Tuần này")
+        compose.onNode(hasText("Báo vắng") and hasClickAction()).performScrollTo().performClick()
+        compose.waitForText("Báo vắng cho Nguyễn Nam")
+        compose.waitForText("Ốm")
+        val send = compose.onNode(hasText("Gửi báo vắng") and hasClickAction())
+        send.assertIsNotEnabled()
+        compose.onNodeWithText("Ốm").performClick()
+        send.assertIsEnabled().performClick()
+
+        compose.waitForText("Đã báo vắng buổi", substring = true)
+        compose.onNodeWithText("Về trang của con").performClick()
+
+        compose.waitForText("Đã báo vắng T", substring = true)
+        compose.onNode(hasText("Hủy") and hasClickAction()).performClick()
+        compose.waitForText("Hủy báo vắng?")
+        compose.onNode(hasText("Hủy báo vắng") and hasClickAction()).performClick()
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Đã báo vắng T", substring = true)).fetchSemanticsNodes().isEmpty() }
+        // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
+        compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
+    }
 }
 
-private fun ComposeContentTestRule.waitForText(text: String) =
-    waitUntil(TIMEOUT_MS) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
+    waitUntil(TIMEOUT_MS) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
 
-private class FlowParentApi : ParentApi {
+private object AlwaysOnline : ConnectivityMonitor {
+    override val online = MutableStateFlow(true)
+}
+
+private class FlowParentApi(private var consented: Boolean = false) : ParentApi {
     val calls = mutableListOf<String>()
-    private var consented = false
+    private val reported = mutableListOf<AbsenceDto>()
+
+    /** Buổi sắp tới (ngày mai) để báo vắng; ngoài lưới tuần cố định cũng không sao. */
+    private val tomorrow = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS)
+    private val upcoming = FamilySessionDto("up1", "c1", "Toán 9A", tomorrow.toString(), tomorrow.plus(90, ChronoUnit.MINUTES).toString(), "planned", false, null)
+
+    override suspend fun absences(studentId: String) = AbsenceListDto(reported.toList())
+
+    override suspend fun reportAbsence(key: String, body: AbsenceRequestBody): AbsenceDto {
+        calls += "report"
+        return AbsenceDto("ab1", body.sessionId, body.studentId, "c1", "Toán 9A", upcoming.startsAt, body.reason, body.note, Instant.now().toString())
+            .also { reported += it }
+    }
+
+    override suspend fun cancelAbsence(id: String) {
+        calls += "cancel"
+        reported.removeAll { it.id == id }
+    }
 
     override suspend fun consentStatus(role: String) = ConsentStatusDto("2026-12-01").also { calls += "status" }
 
@@ -104,11 +186,13 @@ private class FlowParentApi : ParentApi {
     }
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {
+        if (week != null) return FamilyWeekDto(studentId, week, week, FamilySummaryDto(), emptyList())
         calls += "attendance"
         return FamilyWeekDto(
             studentId, "2026-12-14", "2026-12-20", FamilySummaryDto(present = 1),
             listOf(
                 FamilySessionDto("x", "c1", "Toán 9A", "2026-12-14T11:00:00Z", "2026-12-14T12:30:00Z", "taught", false, "present"),
+                upcoming,
             ),
         )
     }

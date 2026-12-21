@@ -1,0 +1,212 @@
+package vn.dayhoc.app.parent
+
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import vn.dayhoc.app.core.network.ApiError
+
+/** P04 (cùng ca với `AbsenceModelTests` bên iOS): tải hai tuần, gửi 201/200, giữ khóa khi thử lại, lỗi 409/404/429/403, ngoại tuyến. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AbsenceViewModelTest {
+    private val api = FakeParentApi()
+    private val online = FakeOnline()
+    private val now = Instant.parse("2026-12-16T12:00:00Z")
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+        api.attendanceWeek = { id, w ->
+            if (w == null) {
+                week(id, listOf(session(17, status = "planned"), session(18, status = "planned")))
+            } else {
+                FamilyWeekDto(id, "2026-12-21", "2026-12-27", FamilySummaryDto(), listOf(session(22, status = "planned")))
+            }
+        }
+    }
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun vm(preferred: String? = null) = AbsenceViewModel(api, "a", preferred, online, { now }, VN)
+
+    private fun AbsenceViewModel.fill(reason: AbsenceReason = AbsenceReason.Sick, note: String = "") {
+        setReason(reason)
+        setNote(note)
+    }
+
+    @Test
+    fun `tai bao vang, tuan nay va tuan sau, chon san buoi gan nhat chua bao`() = runTest {
+        api.absenceList = { listOf(absence("s1718")) }
+        val vm = vm()
+        assertEquals(AbsencePhase.Loading, vm.state.value.phase)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(AbsencePhase.Form, s.phase)
+        assertEquals(listOf("absences:a", "attendance:a", "attendance:a:2026-12-21"), api.calls)
+        assertEquals(listOf("s1718", "s1818", "s2218"), s.options.map { it.sessionId })
+        assertEquals("s1818", s.selectedId)
+        assertFalse(s.canSubmit)
+        assertFalse(s.hasInput)
+
+        vm.select("s1718") // đã báo: không chọn được
+        assertEquals("s1818", vm.state.value.selectedId)
+    }
+
+    @Test
+    fun `buoi chon san tu route duoc giu`() = runTest {
+        val vm = vm(preferred = "s2218")
+        advanceUntilIdle()
+        assertEquals("s2218", vm.state.value.selectedId)
+    }
+
+    @Test
+    fun `khong con buoi thi Form rong, loi tai thi Failed va Thu lai`() = runTest {
+        api.attendanceWeek = { id, _ -> week(id) }
+        val empty = vm()
+        advanceUntilIdle()
+        assertTrue(empty.state.value.options.isEmpty())
+
+        var fail = true
+        api.absenceList = { if (fail) throw ApiError.Network else emptyList() }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(AbsencePhase.Failed, vm.state.value.phase)
+        fail = false
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(AbsencePhase.Form, vm.state.value.phase)
+    }
+
+    @Test
+    fun `gui 201 thi Done, body du truong, ghi chu rong khong gui`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill()
+        assertTrue(vm.state.value.canSubmit)
+        assertTrue(vm.state.value.hasInput)
+        vm.submit()
+        assertTrue(vm.state.value.sending)
+        advanceUntilIdle()
+        assertEquals(AbsencePhase.Done, vm.state.value.phase)
+        assertEquals(AbsenceRequestBody("s1718", "a", "sick", null), api.reportBodies.single())
+        assertFalse(vm.state.value.hasInput)
+    }
+
+    @Test
+    fun `gui 200 ban da co cung la thanh cong, ghi chu Khac duoc trim`() = runTest {
+        api.report = { absence(it.sessionId, id = "existing") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill(AbsenceReason.Other, "  Đi khám  ")
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(AbsencePhase.Done, vm.state.value.phase)
+        assertEquals("existing", vm.state.value.done?.id)
+        assertEquals("Đi khám", api.reportBodies.single().note)
+    }
+
+    @Test
+    fun `loi mang giu khoa khi thu lai, loi khac doi khoa`() = runTest {
+        api.report = { throw ApiError.Network }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill()
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(AbsenceError.Network, vm.state.value.error)
+        assertEquals(AbsencePhase.Form, vm.state.value.phase)
+        vm.errorShown()
+        api.report = { throw ApiError.Http(ApiError.IDEMPOTENCY_IN_PROGRESS, 409) }
+        vm.submit()
+        advanceUntilIdle()
+        api.report = { throw ApiError.Http("INTERNAL", 503) }
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, api.reportKeys.distinct().size)
+
+        api.report = { throw ApiError.Http(ApiError.RATE_LIMITED, 429) }
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(AbsenceError.RateLimited, vm.state.value.error)
+        api.report = { absence(it.sessionId) }
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(2, api.reportKeys.distinct().size)
+        assertEquals(AbsencePhase.Done, vm.state.value.phase)
+    }
+
+    @Test
+    fun `409 da bat dau, buoi huy, 404 thi bao va tai lai danh sach`() = runTest {
+        for ((err, expected) in listOf(
+            ApiError.Http("ABSENCE_SESSION_STARTED", 409) to AbsenceError.Started,
+            ApiError.Http("SESSION_CANCELLED", 409) to AbsenceError.Cancelled,
+            ApiError.Http("NOT_FOUND", 404) to AbsenceError.NotFound,
+        )) {
+            api.calls.clear()
+            api.report = { throw err }
+            val vm = vm()
+            advanceUntilIdle()
+            vm.fill()
+            vm.submit()
+            advanceUntilIdle()
+            assertEquals(expected, vm.state.value.error)
+            assertEquals(AbsencePhase.Form, vm.state.value.phase)
+            assertEquals(2, api.calls.count { it == "absences:a" })
+            // Tải lại giữ lý do đã chọn.
+            assertEquals(AbsenceReason.Sick, vm.state.value.reason)
+        }
+    }
+
+    @Test
+    fun `403 CONSENT_REQUIRED thi dong man`() = runTest {
+        api.report = { throw consentRequired() }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill()
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.consentRequired)
+
+        api.absenceList = { throw consentRequired() }
+        val vm2 = vm()
+        advanceUntilIdle()
+        assertTrue(vm2.state.value.consentRequired)
+    }
+
+    @Test
+    fun `ngoai tuyen thi khong gui duoc`() = runTest {
+        online.online.value = false
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill()
+        assertTrue(vm.state.value.offline)
+        assertFalse(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(api.reportBodies.isEmpty())
+        online.online.value = true
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `ghi chu cat o 300 ky tu`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setNote("a".repeat(400))
+        assertEquals(ABSENCE_NOTE_MAX, vm.state.value.note.length)
+        assertNull(vm.state.value.error)
+    }
+}

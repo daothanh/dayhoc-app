@@ -89,4 +89,35 @@ class ParentApiTest {
         assertEquals(403, e.httpStatus)
         assertEquals("2026-12-01", e.detailString("termsVersion"))
     }
+
+    @Test
+    fun `bao vang gui du truong va Idempotency-Key, bo note rong, huy la DELETE`() = runBlocking {
+        val created = """{"id":"r1","sessionId":"s1","studentId":"st1","classId":"c1","className":"Toán 9A","sessionStartsAt":"2026-12-15T18:00:00+07:00","reason":"sick","note":null,"reportedAt":"2026-12-15T08:10:00+07:00"}"""
+        enqueue(201, created)
+        val r = api.reportAbsence("k-2", AbsenceRequestBody("s1", "st1", "sick"))
+        assertEquals("r1", r.id)
+        var req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v1/family/absence-requests", req.url.encodedPath)
+        assertEquals("k-2", req.headers["Idempotency-Key"])
+        assertEquals("""{"sessionId":"s1","studentId":"st1","reason":"sick"}""", req.body!!.utf8())
+
+        enqueue(200, created)
+        api.reportAbsence("k-3", AbsenceRequestBody("s1", "st1", "other", "Đi khám"))
+        assertTrue(server.takeRequest().body!!.utf8().contains("\"note\":\"Đi khám\""))
+
+        enqueue(200, """{"items":[$created]}""")
+        assertEquals("s1", api.absences("st1").items.single().sessionId)
+        assertEquals("st1", server.takeRequest().url.queryParameter("studentId"))
+
+        server.enqueue(MockResponse.Builder().code(204).build())
+        api.cancelAbsence("r1")
+        req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals("/v1/family/absence-requests/r1", req.url.encodedPath)
+
+        enqueue(200, """{"studentId":"st1","weekStart":"2026-12-21","weekEnd":"2026-12-27","summary":{},"sessions":[]}""")
+        api.attendance("st1", "2026-12-21")
+        assertEquals("2026-12-21", server.takeRequest().url.queryParameter("week"))
+    }
 }

@@ -2,6 +2,7 @@ package vn.dayhoc.app.parent
 
 import kotlinx.serialization.Serializable
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -25,6 +26,18 @@ interface ParentApi {
     /** [week] = một ngày bất kỳ trong tuần (`YYYY-MM-DD`); `null` = tuần hiện tại theo múi giờ tenant. */
     @GET("family/students/{id}/attendance")
     suspend fun attendance(@Path("id") studentId: String, @Query("week") week: String? = null): FamilyWeekDto
+
+    /** Báo vắng đang hiệu lực của con cho các buổi chưa bắt đầu, buổi gần nhất trước. */
+    @GET("family/absence-requests")
+    suspend fun absences(@Query("studentId") studentId: String): AbsenceListDto
+
+    /** 201 tạo mới, 200 đã có báo vắng cho buổi đó: cả hai trả bản đang hiệu lực. [key] giữ nguyên khi thử lại. */
+    @POST("family/absence-requests")
+    suspend fun reportAbsence(@Header("Idempotency-Key") key: String, @Body body: AbsenceRequestBody): AbsenceDto
+
+    /** 204, gọi lại trên báo vắng đã hủy vẫn 204. */
+    @DELETE("family/absence-requests/{id}")
+    suspend fun cancelAbsence(@Path("id") id: String)
 
     companion object {
         const val ROLE = "parent"
@@ -83,4 +96,29 @@ data class FamilySessionDto(
     val isMakeup: Boolean = false,
     /** present | late | excused | unexcused; `null` = chưa điểm danh hoặc buổi đã hủy. */
     val attendanceStatus: String? = null,
+)
+
+/**
+ * Trường bắt buộc không để mặc định vì JSON của app không ghi giá trị mặc định. [note] thì ngược lại: mặc định `null`
+ * để bỏ hẳn khỏi body (contract nhận chuỗi, không nhận `null`).
+ */
+@Serializable
+data class AbsenceRequestBody(val sessionId: String, val studentId: String, val reason: String, val note: String? = null)
+
+@Serializable
+data class AbsenceListDto(val items: List<AbsenceDto>)
+
+/** Giờ có offset (backend gửi theo múi giờ tenant); app đổi sang múi giờ máy khi hiển thị. */
+@Serializable
+data class AbsenceDto(
+    val id: String,
+    val sessionId: String,
+    val studentId: String,
+    val classId: String,
+    val className: String,
+    val sessionStartsAt: String,
+    /** sick | family | other */
+    val reason: String,
+    val note: String? = null,
+    val reportedAt: String,
 )
