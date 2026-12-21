@@ -8,6 +8,8 @@ struct ParentSpaceView: View {
     @State private var model: ParentModel
     @State private var loggingOut = false
     @State private var tab = 0
+    /// P04 đang mở (màn đẩy).
+    @State private var absence: AbsenceRoute?
 
     init(app: AppModel) {
         self.app = app
@@ -44,7 +46,9 @@ struct ParentSpaceView: View {
                                 LogoutButton(action: logout)
                             }
                         default:
-                            ChildTab(model: model, logout: logout)
+                            ChildTab(model: model, logout: logout) { child in
+                                absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
+                            }
                         }
                     }
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -52,6 +56,16 @@ struct ParentSpaceView: View {
                 }
             }
             .task { await model.load() }
+            .navigationDestination(item: $absence) { route in
+                AbsenceHost(app: app, route: route) { absence = nil }
+            }
+            // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED): tải lại danh sách báo vắng.
+            .onChange(of: absence) { _, now in if now == nil { Task { await model.refreshAbsences() } } }
+            .onChange(of: model.notice) { _, notice in
+                guard let notice else { return }
+                app.toast = String(localized: notice == .generic || notice == .network ? "absence.cancel.failed" : notice.message)
+                model.noticeShown()
+            }
         }
     }
 
@@ -62,6 +76,25 @@ struct ParentSpaceView: View {
             await app.logout()
             loggingOut = false
         }
+    }
+}
+
+/// Giữ `AbsenceModel` suốt đời màn P04.
+private struct AbsenceHost: View {
+    let route: AbsenceRoute
+    let onClose: () -> Void
+    @State private var model: AbsenceModel
+
+    init(app: AppModel, route: AbsenceRoute, onClose: @escaping () -> Void) {
+        self.route = route
+        self.onClose = onClose
+        _model = State(initialValue: AbsenceModel(
+            source: ParentAPI(api: app.api), studentId: route.studentId, preferredSessionId: route.sessionId, connectivity: app.connectivity
+        ))
+    }
+
+    var body: some View {
+        AbsenceView(model: model, studentName: route.studentName, onClose: onClose)
     }
 }
 
@@ -165,16 +198,21 @@ private struct ParentConsentView: View {
 private struct ChildTab: View {
     let model: ParentModel
     let logout: () -> Void
+    let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
+    @State private var confirmCancel: AbsenceDTO?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 if let child = model.selected {
                     ChildHeader(child: child, canPick: model.children.count > 1) { picker = true }
-                    WeekCard(model: model)
-                    // #22: nút "Báo vắng" và danh sách buổi đã báo đặt ngay dưới thẻ chuyên cần (thứ tự P02: Chuyên cần → Báo vắng).
+                    // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
+                    ForEach(model.absences) { a in
+                        ReportedAbsence(absence: a, timeZone: model.timeZone, cancelling: model.cancelling == a.id) { confirmCancel = a }
+                    }
+                    WeekCard(model: model) { onReportAbsence(child) }
                 } else {
                     // P05 (Figma B16) chỉ phần chữ: nhập mã mời làm ở #45.
                     DhEmptyState(title: "parent.empty.title", description: String(localized: "parent.empty.body"), illustration: .student)
@@ -189,6 +227,57 @@ private struct ChildTab: View {
                 Task { await model.select(id) }
             } onClose: { picker = false }
             .presentationDetents([.medium])
+        }
+        .overlay {
+            if let a = confirmCancel {
+                CancelAbsenceDialog(day: isoDate(a.sessionStartsAt).map { formatDay($0, timeZone: model.timeZone) } ?? "") {
+                    confirmCancel = nil
+                } onConfirm: {
+                    confirmCancel = nil
+                    Task { await model.cancelAbsence(a.id) }
+                }
+            }
+        }
+    }
+}
+
+/// Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Ốm", giờ gửi, nút "Hủy".
+private struct ReportedAbsence: View {
+    let absence: AbsenceDTO
+    let timeZone: TimeZone
+    let cancelling: Bool
+    let onCancel: () -> Void
+
+    var body: some View {
+        let day = isoDate(absence.sessionStartsAt).map { formatDay($0, timeZone: timeZone) } ?? ""
+        let reason = AbsenceReason(rawValue: absence.reason).map { String(localized: $0.label) } ?? absence.reason
+        let sent = isoDate(absence.reportedAt).map { formatTimeDay($0, timeZone: timeZone) } ?? ""
+        DhInfoBanner(
+            title: "absence.reported.title \(day) \(reason)",
+            description: String(localized: "absence.reported.body \(sent)"),
+            actionTitle: cancelling ? nil : "absence.cancel",
+            onAction: onCancel
+        )
+    }
+}
+
+/// Hỏi trước khi hủy báo vắng (chưa có thiết kế: hộp thoại theo DS).
+private struct CancelAbsenceDialog: View {
+    let day: String
+    let onDismiss: () -> Void
+    let onConfirm: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhDialog(onDismiss: onDismiss) {
+            Text("absence.cancel.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+            Text("absence.cancel.body \(day)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhSecondaryButton(title: "absence.cancel.keep", action: onDismiss)
+                DhPrimaryButton(title: "absence.cancel.confirm", identifier: "absence.cancel.confirm", action: onConfirm)
+            }
+            .padding(.top, TeachHubTokens.Dimens.spacingInline)
         }
     }
 }
@@ -224,6 +313,7 @@ private struct ChildHeader: View {
 
 private struct WeekCard: View {
     let model: ParentModel
+    let onReportAbsence: () -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -254,6 +344,7 @@ private struct WeekCard: View {
                 DhSkeletonBar(height: 48, radius: 10)
                 DhSkeletonBar(width: 200, height: 9)
             }
+            DhSecondaryButton(title: "absence.report", fullWidth: false, small: true, identifier: "parent.absence.report", action: onReportAbsence)
         }
     }
 

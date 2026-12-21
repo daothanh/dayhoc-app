@@ -28,6 +28,8 @@ enum UITestLaunch {
         case attendanceUndoLoadFail = "attendance-undo-loadfail"
         /// Đã đăng nhập, vai trò Phụ huynh, chưa đồng ý điều khoản (mọi API `family` trả 403 `CONSENT_REQUIRED`); một con.
         case parent
+        /// Như `parent` nhưng đã đồng ý điều khoản; có một buổi ngày mai để báo vắng (#22).
+        case parentConsented = "parent-consented"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -78,7 +80,7 @@ extension AppEnvironment {
         let tokenStore = UITestTokenStore()
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
-             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent:
+             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -157,6 +159,8 @@ final class UITestBackend: @unchecked Sendable {
     private var attendanceGets = 0
     /// Mode `parent`: đã gọi `POST /consents` chưa.
     private var parentConsented = false
+    /// Mode `parent*`: báo vắng đang hiệu lực (JSON object).
+    private var parentAbsences: [[String: Any]] = []
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -167,7 +171,8 @@ final class UITestBackend: @unchecked Sendable {
             classLocked = false
             recorded = [:]
             attendanceGets = 0
-            parentConsented = false
+            parentConsented = mode == .parentConsented
+            parentAbsences = []
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -190,7 +195,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
-        if mode == .parent, let stub = lock.withLock({ parentRoute(method, path) }) { return stub }
+        if mode == .parent || mode == .parentConsented, let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -237,7 +242,7 @@ final class UITestBackend: @unchecked Sendable {
     // MARK: - Không gian phụ huynh (mode `parent`)
 
     /// Chưa đồng ý thì API `family` trả 403 `CONSENT_REQUIRED`; đồng ý xong thì có một con với một buổi có mặt hôm nay. Gọi trong `lock`.
-    private func parentRoute(_ method: String, _ path: String) -> UITestStub? {
+    private func parentRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
         let terms = "2026-12-01"
         if path.hasPrefix("/v1/family/"), !parentConsented {
             return UITestStub(status: 403, json: #"{"code":"CONSENT_REQUIRED","message":"","requestId":"ui-test","details":{"termsVersion":"\#(terms)"}}"#)
@@ -250,8 +255,27 @@ final class UITestBackend: @unchecked Sendable {
             return .created(#"{"id":"c1","role":"parent","termsVersion":"\#(terms)","acceptedAt":"2026-12-15T10:30:00+07:00"}"#)
         case ("GET", "/v1/family/students"):
             return .ok(#"{"items":[{"id":"st1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}"#)
+        case ("GET", "/v1/family/absence-requests"):
+            return .ok(Self.json(["items": parentAbsences]))
+        case ("POST", "/v1/family/absence-requests"):
+            let body = Self.body(of: request)
+            let item: [String: Any] = [
+                "id": "ab1", "sessionId": body["sessionId"] ?? "", "studentId": "st1", "classId": "c1", "className": "Toán 9A",
+                "sessionStartsAt": Self.tomorrow.formatted(.iso8601), "reason": body["reason"] ?? "sick",
+                "note": body["note"] ?? NSNull(), "reportedAt": Date().formatted(.iso8601),
+            ]
+            parentAbsences = [item]
+            return .created(Self.json(item))
+        case ("DELETE", let p) where p.hasPrefix("/v1/family/absence-requests/"):
+            parentAbsences = []
+            return .noContent
         case ("GET", "/v1/family/students/st1/attendance"):
             let tz = TimeZone.current
+            // Tuần sau (`?week=`): không có buổi.
+            if URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "week" }) == true {
+                return .ok(Self.json(["studentId": "st1", "weekStart": "2026-12-21", "weekEnd": "2026-12-27",
+                                      "summary": [String: Int](), "sessions": [[String: Any]]()]))
+            }
             let start = Date().addingTimeInterval(-3 * 3600)
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = tz
@@ -263,15 +287,23 @@ final class UITestBackend: @unchecked Sendable {
                 "endsAt": start.addingTimeInterval(90 * 60).formatted(.iso8601), "sessionStatus": "taught", "isMakeup": false,
                 "attendanceStatus": "present",
             ]
+            let upcoming: [String: Any] = [
+                "sessionId": "ses2", "classId": "c1", "className": "Toán 9A", "startsAt": Self.tomorrow.formatted(.iso8601),
+                "endsAt": Self.tomorrow.addingTimeInterval(90 * 60).formatted(.iso8601), "sessionStatus": "planned", "isMakeup": false,
+                "attendanceStatus": NSNull(),
+            ]
             let summary = ["present": 1, "late": 0, "excused": 0, "unexcused": 0, "notRecorded": 0, "upcoming": 0]
             return .ok(Self.json([
                 "studentId": "st1", "weekStart": dayString(monday, tz), "weekEnd": dayString(monday.addingTimeInterval(6 * 86400), tz),
-                "summary": summary, "sessions": [session],
+                "summary": summary, "sessions": [session, upcoming],
             ]))
         default:
             return nil
         }
     }
+
+    /// Buổi sắp tới của mode `parent*`: ngày mai, tròn giờ.
+    private static let tomorrow = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 3600).rounded(.down) * 3600 + 86400)
 
     // MARK: - Điểm danh lớp chỉ đọc (mode `attendanceReadOnly`, `attendanceFailed`)
 
@@ -492,7 +524,7 @@ final class UITestBackend: @unchecked Sendable {
 
     private func memberships(for mode: UITestLaunch.Mode) -> String {
         switch mode {
-        case .parent:
+        case .parent, .parentConsented:
             return #"{"items":[{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m2"}"#
         case .rolePicker:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh · Cô Lan"}],"lastMembershipId":null}"#

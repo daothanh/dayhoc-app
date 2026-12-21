@@ -42,6 +42,8 @@ import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
+import vn.dayhoc.app.parent.AbsenceScreen
+import vn.dayhoc.app.parent.AbsenceViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.ZoneId
@@ -127,6 +129,10 @@ data object ParentRoute
 
 @Serializable
 data object StudentRoute
+
+/** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
+@Serializable
+data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
 
 internal fun spaceRoute(role: String): Any = when (role) {
     Roles.TEACHER -> TeacherRoute
@@ -344,7 +350,13 @@ fun AppRoot(container: AppContainer) {
                 onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                 onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                 onLogout = logout,
+                onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
             )
+        }
+        composable<AbsenceRoute> { entry ->
+            val route = entry.toRoute<AbsenceRoute>()
+            val vm = viewModel { AbsenceViewModel(container.parentApi, route.studentId, route.sessionId, container.connectivity) }
+            AbsenceScreen(vm, route.studentName, onClose = { nav.popBackStack() })
         }
         composable<StudentRoute> {
             PlaceholderSpace(container.membershipStore, nav, logout)

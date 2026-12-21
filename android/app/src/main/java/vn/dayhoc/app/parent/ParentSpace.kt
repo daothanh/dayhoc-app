@@ -20,7 +20,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +39,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
@@ -50,6 +55,9 @@ import vn.dayhoc.app.core.designsystem.DhCheckbox
 import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
+import vn.dayhoc.app.core.designsystem.DhInfoBanner
+import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
 import vn.dayhoc.app.core.designsystem.DhListRow
@@ -80,8 +88,21 @@ fun ParentSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onLogout: suspend () -> Unit,
+    /** Mở P04 cho con đang xem. */
+    onReportAbsence: (FamilyStudentDto) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED): tải lại danh sách báo vắng.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshAbsences() }
+    val snackbar = remember { SnackbarHostState() }
+    val noticeText = state.notice?.let { stringResource(if (it == AbsenceError.Generic || it == AbsenceError.Network) R.string.absence_cancel_failed else errorRes(it)) }
+    LaunchedEffect(state.notice) {
+        if (noticeText == null) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(noticeText)
+        vm.noticeShown()
+    }
     val scope = rememberCoroutineScope()
     var loggingOut by remember { mutableStateOf(false) }
     val logout: () -> Unit = {
@@ -119,9 +140,10 @@ fun ParentSpace(
                     )
                     LogoutButton(logout)
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, logout)
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, logout)
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
         DhBottomNav(items, 0, {}, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -212,9 +234,18 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
 
 /** Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần. */
 @Composable
-private fun ChildContent(state: ParentUiState, zone: ZoneId, onSelect: (String) -> Unit, onRetryWeek: () -> Unit, onLogout: () -> Unit) {
+private fun ChildContent(
+    state: ParentUiState,
+    zone: ZoneId,
+    onSelect: (String) -> Unit,
+    onRetryWeek: () -> Unit,
+    onReportAbsence: (FamilyStudentDto) -> Unit,
+    onCancelAbsence: (String) -> Unit,
+    onLogout: () -> Unit,
+) {
     val child = state.selected
     var picker by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf<AbsenceDto?>(null) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
@@ -230,8 +261,9 @@ private fun ChildContent(state: ParentUiState, zone: ZoneId, onSelect: (String) 
             )
         } else {
             ChildHeader(child, canPick = state.children.size > 1) { picker = true }
-            WeekCard(state, zone, onRetryWeek)
-            // #22: nút "Báo vắng" và danh sách buổi đã báo đặt ngay dưới thẻ chuyên cần (thứ tự P02: Chuyên cần → Báo vắng).
+            // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
+            state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
+            WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
         }
         LogoutButton(onLogout)
     }
@@ -239,6 +271,32 @@ private fun ChildContent(state: ParentUiState, zone: ZoneId, onSelect: (String) 
         picker = false
         onSelect(it)
     }
+    confirmCancel?.let { a ->
+        DhConfirmDialog(
+            title = stringResource(R.string.absence_cancel_title),
+            body = stringResource(R.string.absence_cancel_body, zoned(a.sessionStartsAt, zone)?.let(::formatDay).orEmpty()),
+            dismissText = stringResource(R.string.absence_cancel_keep),
+            onDismiss = { confirmCancel = null },
+            confirmText = stringResource(R.string.absence_cancel_confirm),
+            onConfirm = {
+                confirmCancel = null
+                onCancelAbsence(a.id)
+            },
+        )
+    }
+}
+
+/** Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Ốm", giờ gửi, nút "Hủy". */
+@Composable
+private fun ReportedAbsence(a: AbsenceDto, zone: ZoneId, cancelling: Boolean, onCancel: () -> Unit) {
+    val day = zoned(a.sessionStartsAt, zone)?.let(::formatDay).orEmpty()
+    val reason = AbsenceReason.fromWire(a.reason)?.let { stringResource(reasonRes(it)) } ?: a.reason
+    DhInfoBanner(
+        title = stringResource(R.string.absence_reported_title, day, reason),
+        description = stringResource(R.string.absence_reported_body, zoned(a.reportedAt, zone)?.let(::formatTimeDay).orEmpty()),
+        actionText = if (cancelling) null else stringResource(R.string.absence_cancel),
+        onAction = onCancel,
+    )
 }
 
 @Composable
@@ -262,7 +320,7 @@ private fun ChildHeader(child: FamilyStudentDto, canPick: Boolean, onPick: () ->
 }
 
 @Composable
-private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit) {
+private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, onReportAbsence: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val week = state.week
     DhCard {
@@ -292,6 +350,7 @@ private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit) {
                 DhSkeletonBar(200.dp, 9.dp)
             }
         }
+        DhSecondaryButton(stringResource(R.string.absence_report), onReportAbsence, small = true)
     }
 }
 

@@ -8,12 +8,15 @@ struct AppEnvironment: Sendable {
     let google: (any GoogleIdTokenProvider)?
     /// CSDL ngoại tuyến, SyncEngine và tác vụ nền của điểm danh; CSDL chỉ mở khi dùng lần đầu.
     let attendance: AttendanceServices
+    /// Trạng thái mạng của máy, dùng chung (một bộ theo dõi; có mạng lại thì điểm danh tự đồng bộ).
+    let connectivity: any ConnectivityMonitor
 
     init(api: APIClient, tokenStore: any TokenStore, google: (any GoogleIdTokenProvider)? = nil) {
         self.api = api
         auth = AuthRepository(api: api, tokenStore: tokenStore)
         self.google = google
         attendance = AttendanceServices(api: api, tokenStore: tokenStore)
+        connectivity = attendance.connectivity
     }
 
     /// Bản chạy thật: `API_URL` lấy từ Info.plist (giá trị đặt trong `Config/*.xcconfig`).

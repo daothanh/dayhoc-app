@@ -77,14 +77,46 @@ struct FamilyWeekDTO: Decodable, Equatable, Sendable {
     var sessions: [FamilySessionDTO] = []
 }
 
+/// Body `CreateAbsenceRequest`; `note` `nil` thì bỏ khỏi JSON (contract nhận chuỗi, không nhận `null`).
+struct AbsenceBody: Encodable, Equatable, Sendable {
+    let sessionId: String
+    let studentId: String
+    let reason: String
+    var note: String?
+}
+
+/// Báo vắng đang hiệu lực. Giờ có offset (backend gửi theo múi giờ tenant); app đổi sang múi giờ máy khi hiển thị.
+struct AbsenceDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let sessionId: String
+    let studentId: String
+    let classId: String
+    let className: String
+    let sessionStartsAt: String
+    /// sick | family | other
+    let reason: String
+    var note: String?
+    let reportedAt: String
+}
+
+struct AbsenceListDTO: Decodable, Sendable {
+    let items: [AbsenceDTO]
+}
+
 /// Nguồn dữ liệu của không gian phụ huynh; test thay bằng bản giả.
 protocol ParentDataSource: Sendable {
     func consentStatus() async throws -> ConsentStatusDTO
     /// `key` = `Idempotency-Key`: giữ nguyên khi thử lại sau lỗi mạng.
     func acceptConsent(termsVersion: String, key: String) async throws
     func students() async throws -> [FamilyStudentDTO]
-    /// Tuần hiện tại theo múi giờ tenant.
-    func attendance(studentId: String) async throws -> FamilyWeekDTO
+    /// `week` = một ngày bất kỳ trong tuần (`YYYY-MM-DD`); `nil` = tuần hiện tại theo múi giờ tenant.
+    func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO
+    /// Báo vắng đang hiệu lực của con cho các buổi chưa bắt đầu, buổi gần nhất trước.
+    func absences(studentId: String) async throws -> [AbsenceDTO]
+    /// 201 tạo mới, 200 đã có báo vắng cho buổi đó: cả hai trả bản đang hiệu lực. `key` giữ nguyên khi thử lại.
+    func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO
+    /// 204, gọi lại trên báo vắng đã hủy vẫn 204.
+    func cancelAbsence(id: String) async throws
 }
 
 struct ParentAPI: ParentDataSource {
@@ -106,8 +138,21 @@ struct ParentAPI: ParentDataSource {
         return list.items
     }
 
-    func attendance(studentId: String) async throws -> FamilyWeekDTO {
-        try await api.request("GET", "family/students/\(studentId)/attendance")
+    func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO {
+        try await api.request("GET", "family/students/\(studentId)/attendance", query: week.map { [URLQueryItem(name: "week", value: $0)] } ?? [])
+    }
+
+    func absences(studentId: String) async throws -> [AbsenceDTO] {
+        let list: AbsenceListDTO = try await api.request("GET", "family/absence-requests", query: [URLQueryItem(name: "studentId", value: studentId)])
+        return list.items
+    }
+
+    func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO {
+        try await api.request("POST", "family/absence-requests", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func cancelAbsence(id: String) async throws {
+        try await api.send("DELETE", "family/absence-requests/\(id)")
     }
 }
 

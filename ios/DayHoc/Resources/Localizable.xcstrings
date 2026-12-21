@@ -7040,6 +7040,479 @@
           }
         }
       }
+    },
+    "absence.report": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo vắng"
+          }
+        }
+      }
+    },
+    "absence.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo vắng cho %@"
+          }
+        }
+      }
+    },
+    "absence.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng"
+          }
+        }
+      }
+    },
+    "absence.section.session": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 · CHỌN BUỔI"
+          }
+        }
+      }
+    },
+    "absence.section.reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 · LÝ DO"
+          }
+        }
+      }
+    },
+    "absence.reason.sick": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ốm"
+          }
+        }
+      }
+    },
+    "absence.reason.family": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Việc gia đình"
+          }
+        }
+      }
+    },
+    "absence.reason.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khác"
+          }
+        }
+      }
+    },
+    "absence.reportedSuffix %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · đã báo vắng"
+          }
+        }
+      }
+    },
+    "absence.note.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú cho giáo viên (tùy chọn)"
+          }
+        }
+      }
+    },
+    "absence.note.labelRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú cho giáo viên (bắt buộc)"
+          }
+        }
+      }
+    },
+    "absence.note.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VD: Con sốt từ tối qua"
+          }
+        }
+      }
+    },
+    "absence.note.count %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "absence.feeNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi vắng có phép vẫn có thể tính học phí theo quy định của lớp."
+          }
+        }
+      }
+    },
+    "absence.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi báo vắng"
+          }
+        }
+      }
+    },
+    "absence.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi…"
+          }
+        }
+      }
+    },
+    "absence.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có buổi học sắp tới"
+          }
+        }
+      }
+    },
+    "absence.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần này và tuần sau chưa có buổi nào để báo vắng. Buổi mới sẽ hiện khi giáo viên tạo lịch."
+          }
+        }
+      }
+    },
+    "absence.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được lịch học của con."
+          }
+        }
+      }
+    },
+    "absence.offline.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ngoại tuyến"
+          }
+        }
+      }
+    },
+    "absence.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để gửi báo vắng."
+          }
+        }
+      }
+    },
+    "absence.discard.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ báo vắng?"
+          }
+        }
+      }
+    },
+    "absence.discard.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin bạn nhập sẽ không được gửi."
+          }
+        }
+      }
+    },
+    "absence.discard.stay": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ở lại"
+          }
+        }
+      }
+    },
+    "absence.discard.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ"
+          }
+        }
+      }
+    },
+    "absence.done.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã báo vắng buổi %@"
+          }
+        }
+      }
+    },
+    "absence.done.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên đã nhận thông tin."
+          }
+        }
+      }
+    },
+    "absence.done.back": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Về trang của con"
+          }
+        }
+      }
+    },
+    "absence.error.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được. Thông tin vẫn được giữ, thử lại nhé."
+          }
+        }
+      }
+    },
+    "absence.error.started": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi học đã bắt đầu, không báo vắng hay hủy báo vắng được nữa."
+          }
+        }
+      }
+    },
+    "absence.error.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi học đã hủy. Danh sách buổi đã được tải lại."
+          }
+        }
+      }
+    },
+    "absence.error.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy buổi học hoặc báo vắng này. Danh sách đã được tải lại."
+          }
+        }
+      }
+    },
+    "absence.error.rateLimited": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn thao tác quá nhanh, vui lòng thử lại sau."
+          }
+        }
+      }
+    },
+    "absence.error.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin báo vắng chưa hợp lệ."
+          }
+        }
+      }
+    },
+    "absence.error.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "absence.reported.title %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã báo vắng %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "absence.reported.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên đã nhận lúc %@."
+          }
+        }
+      }
+    },
+    "absence.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy"
+          }
+        }
+      }
+    },
+    "absence.cancel.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy báo vắng?"
+          }
+        }
+      }
+    },
+    "absence.cancel.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên sẽ được biết con đi học buổi %@ như bình thường."
+          }
+        }
+      }
+    },
+    "absence.cancel.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không"
+          }
+        }
+      }
+    },
+    "absence.cancel.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy báo vắng"
+          }
+        }
+      }
+    },
+    "absence.cancel.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa hủy được. Thử lại sau."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

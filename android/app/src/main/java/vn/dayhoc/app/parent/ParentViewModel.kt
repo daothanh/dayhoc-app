@@ -33,6 +33,12 @@ data class ParentUiState(
     val weekFailed: Boolean = false,
     /** Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng). */
     val offline: Boolean = false,
+    /** Báo vắng đang hiệu lực của con đang xem (C15), buổi gần nhất trước. */
+    val absences: List<AbsenceDto> = emptyList(),
+    /** Báo vắng đang hủy (nút "Hủy" quay). */
+    val cancelling: String? = null,
+    /** Lỗi hủy báo vắng; màn báo một lần rồi gọi [ParentViewModel.noticeShown]. */
+    val notice: AbsenceError? = null,
 ) {
     val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
 }
@@ -54,6 +60,7 @@ class ParentViewModel(
 
     private var job: Job? = null
     private var weekJob: Job? = null
+    private var absencesJob: Job? = null
 
     /** `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng. */
     private var consentKey: String? = null
@@ -90,13 +97,54 @@ class ParentViewModel(
     fun select(id: String) {
         if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
         selectedChild.value = id
-        _state.update { it.copy(selectedId = id, week = null) }
+        _state.update { it.copy(selectedId = id, week = null, absences = emptyList()) }
         loadWeek(id)
     }
 
     fun retryWeek() {
         _state.value.selectedId?.let(::loadWeek)
     }
+
+    /** Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ. */
+    fun refreshAbsences() {
+        if (_state.value.phase != ParentPhase.Ready) return
+        val id = _state.value.selectedId ?: return
+        absencesJob?.cancel()
+        absencesJob = viewModelScope.launch {
+            try {
+                val items = apiCall { api.absences(id) }.items
+                _state.update { if (it.selectedId == id) it.copy(absences = items) else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                toConsent(e)
+            }
+        }
+    }
+
+    /** "Hủy báo vắng" sau khi xác nhận. 204 (cả khi đã hủy trước đó) → bỏ khỏi danh sách; 409 đã bắt đầu, 404 → báo và tải lại. */
+    fun cancelAbsence(absenceId: String) {
+        if (_state.value.cancelling != null) return
+        // Danh sách đang tải có thể vẫn chứa dòng sắp hủy: bỏ kết quả đó.
+        absencesJob?.cancel()
+        _state.update { it.copy(cancelling = absenceId, notice = null) }
+        viewModelScope.launch {
+            try {
+                apiCall { api.cancelAbsence(absenceId) }
+                _state.update { s -> s.copy(cancelling = null, absences = s.absences.filterNot { it.id == absenceId }) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                _state.update { it.copy(cancelling = null) }
+                if (toConsent(e)) return@launch
+                val error = absenceError(e)
+                _state.update { it.copy(notice = error) }
+                if (error.needsRefresh()) refreshAbsences()
+            }
+        }
+    }
+
+    fun noticeShown() = _state.update { it.copy(notice = null) }
 
     /** P01a "Đồng ý & tiếp tục". */
     fun accept() {
@@ -132,6 +180,7 @@ class ParentViewModel(
     }
 
     private fun loadWeek(id: String) {
+        refreshAbsences()
         weekJob?.cancel()
         _state.update { it.copy(weekLoading = true, weekFailed = false) }
         weekJob = viewModelScope.launch {

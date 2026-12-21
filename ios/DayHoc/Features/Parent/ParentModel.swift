@@ -20,6 +20,12 @@ final class ParentModel {
     private(set) var weekFailed = false
     /// Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng).
     private(set) var offline = false
+    /// Báo vắng đang hiệu lực của con đang xem (C15), buổi gần nhất trước.
+    private(set) var absences: [AbsenceDTO] = []
+    /// Báo vắng đang hủy.
+    private(set) var cancelling: String?
+    /// Lỗi hủy báo vắng; màn báo một lần rồi gọi `noticeShown()`.
+    private(set) var notice: AbsenceError?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -34,6 +40,8 @@ final class ParentModel {
     private var consentKey: String?
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
+    /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
+    private var absencesTask: Task<Void, Never>?
 
     init(
         source: any ParentDataSource,
@@ -83,12 +91,60 @@ final class ParentModel {
         remember(id)
         selectedId = id
         week = nil
+        absences = []
         await loadWeek(id)
     }
 
     func retryWeek() async {
         if let selectedId { await loadWeek(selectedId) }
     }
+
+    /// Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ.
+    func refreshAbsences() async {
+        await startAbsences()?.value
+    }
+
+    /// Chạy riêng (song song với tuần) và hủy lần trước; kết quả chỉ ghi khi chưa bị hủy và vẫn đúng con.
+    @discardableResult
+    private func startAbsences() -> Task<Void, Never>? {
+        guard phase == .ready, let id = selectedId else { return nil }
+        absencesTask?.cancel()
+        let task = Task { [self] in
+            do {
+                let items = try await source.absences(studentId: id)
+                guard !Task.isCancelled, selectedId == id else { return }
+                absences = items
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                _ = await toConsent(error as? APIError)
+            }
+        }
+        absencesTask = task
+        return task
+    }
+
+    /// "Hủy báo vắng" sau khi xác nhận. 204 (cả khi đã hủy trước đó) → bỏ khỏi danh sách; 409 đã bắt đầu, 404 → báo và tải lại.
+    func cancelAbsence(_ absenceId: String) async {
+        guard cancelling == nil else { return }
+        // Danh sách đang tải có thể vẫn chứa dòng sắp hủy: bỏ kết quả đó.
+        absencesTask?.cancel()
+        cancelling = absenceId
+        notice = nil
+        do {
+            try await source.cancelAbsence(id: absenceId)
+            cancelling = nil
+            absences.removeAll { $0.id == absenceId }
+        } catch {
+            cancelling = nil
+            let api = error as? APIError ?? APIError(kind: .invalidResponse)
+            if await toConsent(api) { return }
+            let e = AbsenceError(api)
+            notice = e
+            if e.needsRefresh { await refreshAbsences() }
+        }
+    }
+
+    func noticeShown() { notice = nil }
 
     /// P01a "Đồng ý & tiếp tục".
     func accept() async {
@@ -118,12 +174,14 @@ final class ParentModel {
     }
 
     private func loadWeek(_ id: String) async {
+        // Báo vắng chạy song song; không chờ gì trước khi thay `weekTask`, để lần tải của con cũ không hủy được tuần của con mới.
+        let absencesLoad = startAbsences()
         weekTask?.cancel()
         weekLoading = true
         weekFailed = false
         let task = Task { [self] in
             do {
-                let w = weekView(try await source.attendance(studentId: id), now: now(), timeZone: timeZone)
+                let w = weekView(try await source.attendance(studentId: id, week: nil), now: now(), timeZone: timeZone)
                 guard !Task.isCancelled, selectedId == id else { return }
                 week = w
                 weekLoading = false
@@ -139,6 +197,7 @@ final class ParentModel {
         }
         weekTask = task
         await task.value
+        await absencesLoad?.value
     }
 
     /// 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này.

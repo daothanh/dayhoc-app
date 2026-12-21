@@ -12,8 +12,18 @@ class FakeParentApi : ParentApi {
     var accept: (ConsentRequest) -> ConsentDto = { ConsentDto("c1", it.termsVersion) }
     var students: () -> FamilyStudentListDto = { FamilyStudentListDto(emptyList()) }
     var attendance: (String) -> FamilyWeekDto = { week(it) }
+    /** (studentId, week) → tuần, thay [attendance] khi gán; `week` = `null` là tuần hiện tại. */
+    var attendanceWeek: ((String, String?) -> FamilyWeekDto)? = null
+    var absenceList: (String) -> List<AbsenceDto> = { emptyList() }
+
+    /** Gán thì `absences()` chờ tới khi hoàn tất (giả lập mạng chậm). */
+    var absenceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var report: (AbsenceRequestBody) -> AbsenceDto = { absence(it.sessionId, reason = it.reason) }
+    var cancel: (String) -> Unit = {}
     val calls = mutableListOf<String>()
     val consentKeys = mutableListOf<String>()
+    val reportKeys = mutableListOf<String>()
+    val reportBodies = mutableListOf<AbsenceRequestBody>()
 
     override suspend fun consentStatus(role: String): ConsentStatusDto {
         calls += "status"
@@ -32,9 +42,30 @@ class FakeParentApi : ParentApi {
     }
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {
-        calls += "attendance:$studentId"
-        return attendance.invoke(studentId)
+        calls += if (week == null) "attendance:$studentId" else "attendance:$studentId:$week"
+        return attendanceWeek?.invoke(studentId, week) ?: attendance.invoke(studentId)
     }
+
+    override suspend fun absences(studentId: String): AbsenceListDto {
+        calls += "absences:$studentId"
+        absenceGate?.await()
+        return AbsenceListDto(absenceList(studentId))
+    }
+
+    override suspend fun reportAbsence(key: String, body: AbsenceRequestBody): AbsenceDto {
+        calls += "report"
+        reportKeys += key
+        reportBodies += body
+        return report(body)
+    }
+
+    override suspend fun cancelAbsence(id: String) {
+        calls += "cancel:$id"
+        cancel(id)
+    }
+
+    /** Lời gọi bỏ phần báo vắng (để các test cũ của tab Con không phụ thuộc vào nó). */
+    val familyCalls get() = calls.filterNot { it.startsWith("absences:") }
 }
 
 fun child(id: String, name: String = "Con $id") = FamilyStudentDto(id, name, listOf(FamilyClassDto("k$id", "Toán 9A", "Cô Lan")))
@@ -60,3 +91,11 @@ fun consentRequired(version: String? = "2026-12-01") = ApiError.Http(
     403,
     JsonObject(version?.let { mapOf("termsVersion" to JsonPrimitive(it)) } ?: emptyMap()),
 )
+
+fun absence(sessionId: String, id: String = "ab-$sessionId", reason: String = "sick", startsAt: String = "2026-12-18T11:00:00Z") =
+    AbsenceDto(id, sessionId, "a", "k1", "Toán 9A", startsAt, reason, null, "2026-12-16T01:02:00Z")
+
+/** ConnectivityMonitor giả, đổi được trạng thái. */
+class FakeOnline(online: Boolean = true) : vn.dayhoc.app.core.network.ConnectivityMonitor {
+    override val online = kotlinx.coroutines.flow.MutableStateFlow(online)
+}

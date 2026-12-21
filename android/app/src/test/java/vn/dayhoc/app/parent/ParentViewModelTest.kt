@@ -1,12 +1,14 @@
 package vn.dayhoc.app.parent
 
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -41,7 +43,7 @@ class ParentViewModelTest {
         assertEquals(ParentPhase.Ready, vm.state.value.phase)
         assertTrue(vm.state.value.children.isEmpty())
         assertNull(vm.state.value.selected)
-        assertEquals(listOf("students"), api.calls)
+        assertEquals(listOf("students"), api.familyCalls)
     }
 
     @Test
@@ -72,7 +74,7 @@ class ParentViewModelTest {
         advanceUntilIdle()
         assertEquals("a", vm.state.value.selectedId)
         assertEquals("a", selected.value)
-        assertEquals(listOf("students", "attendance:b", "attendance:a"), api.calls)
+        assertEquals(listOf("students", "attendance:b", "attendance:a"), api.familyCalls)
 
         vm.select("khong-co")
         assertEquals("a", vm.state.value.selectedId)
@@ -103,7 +105,7 @@ class ParentViewModelTest {
         assertEquals(ParentPhase.Ready, vm.state.value.phase)
         assertEquals("a", vm.state.value.selectedId)
         assertFalse(vm.state.value.accepting)
-        assertEquals(listOf("students", "accept", "students", "attendance:a"), api.calls)
+        assertEquals(listOf("students", "accept", "students", "attendance:a"), api.familyCalls)
     }
 
     @Test
@@ -203,5 +205,94 @@ class ParentViewModelTest {
         advanceUntilIdle()
         assertEquals(ParentPhase.Consent, vm.state.value.phase)
         assertEquals("v3", vm.state.value.termsVersion)
+    }
+
+    @Test
+    fun `tai bao vang cua con dang xem va huy 204 thi bo khoi danh sach`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        var list = listOf(absence("s1"), absence("s2"))
+        api.absenceList = { list }
+        api.cancel = { id -> list = list.filterNot { it.id == id } }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s1", "ab-s2"), vm.state.value.absences.map { it.id })
+
+        vm.cancelAbsence("ab-s1")
+        assertEquals("ab-s1", vm.state.value.cancelling)
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s2"), vm.state.value.absences.map { it.id })
+        assertNull(vm.state.value.cancelling)
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun `huy 409 buoi da bat dau thi bao va tai lai`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        api.absenceList = { listOf(absence("s1")) }
+        api.cancel = { throw ApiError.Http("ABSENCE_SESSION_STARTED", 409) }
+        val vm = vm()
+        advanceUntilIdle()
+        api.calls.clear()
+        vm.cancelAbsence("ab-s1")
+        advanceUntilIdle()
+        assertEquals(AbsenceError.Started, vm.state.value.notice)
+        assertEquals(listOf("cancel:ab-s1", "absences:a"), api.calls)
+        vm.noticeShown()
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun `refreshAbsences lay danh sach moi, CONSENT_REQUIRED ve P01a`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        var list = emptyList<AbsenceDto>()
+        api.absenceList = { list }
+        val vm = vm()
+        advanceUntilIdle()
+        list = listOf(absence("s9"))
+        vm.refreshAbsences()
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s9"), vm.state.value.absences.map { it.id })
+
+        api.absenceList = { throw consentRequired("v9") }
+        vm.refreshAbsences()
+        advanceUntilIdle()
+        assertEquals(ParentPhase.Consent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `danh sach dang tai cu khong lam hien lai bao vang vua huy`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        api.absenceList = { listOf(absence("s1"), absence("s2")) }
+        val vm = vm()
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        api.absenceGate = gate
+        vm.refreshAbsences()
+        runCurrent() // lần tải đang chờ mạng, sẽ trả danh sách cũ còn ab-s1
+        vm.cancelAbsence("ab-s1")
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s2"), vm.state.value.absences.map { it.id })
+    }
+
+    @Test
+    fun `doi con nhanh khi bao vang cua con cu cham thi tuan con moi van tai xong`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        val gate = CompletableDeferred<Unit>()
+        api.absenceGate = gate
+        api.absenceList = { id -> listOf(absence("s-$id")) }
+        val vm = vm()
+        runCurrent()
+        vm.select("b")
+        api.absenceGate = null
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals("b", s.selectedId)
+        assertFalse(s.weekLoading)
+        assertEquals("b", s.week?.let { "b" })
+        assertEquals(listOf("ab-s-b"), s.absences.map { it.id })
     }
 }
