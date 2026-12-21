@@ -5,6 +5,10 @@ struct DhNavItem: Identifiable {
     let label: LocalizedStringKey
     /// Ảnh template trong Assets: `nav.<icon>` (chưa chọn) và `nav.<icon>-bold` (đang chọn).
     let icon: String
+    /// `true`: `icon` là SF Symbol (`<icon>` / `<icon>.fill`) cho tab chưa có ảnh trong Assets (Con, Thông báo).
+    var systemIcon = false
+    /// `false`: tab `Disabled` (Figma P05), mờ và không chạm được.
+    var enabled = true
 }
 
 /// Bottom Nav dạng viên nổi (Design System, 22/11/2026): thanh bo tròn nổi trên nội dung, nền blur,
@@ -25,15 +29,19 @@ struct DhBottomNav: View {
                     withAnimation(.easeInOut(duration: 0.22)) { selected = item.id }
                 } label: {
                     VStack(spacing: 2) {
-                        Image(active ? "nav.\(item.icon)-bold" : "nav.\(item.icon)")
-                            .renderingMode(.template)
-                            .resizable()
-                            .frame(width: 24, height: 24)
+                        Group {
+                            if item.systemIcon {
+                                Image(systemName: active ? "\(item.icon).fill" : item.icon).resizable().scaledToFit()
+                            } else {
+                                Image(active ? "nav.\(item.icon)-bold" : "nav.\(item.icon)").renderingMode(.template).resizable()
+                            }
+                        }
+                        .frame(width: 24, height: 24)
                         Text(item.label)
                             .font(.system(size: 11, weight: active ? .bold : .regular))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(active ? colors.onPrimary : colors.onSurfaceVariant)
+                    .foregroundStyle(active ? colors.onPrimary : colors.onSurfaceVariant.opacity(item.enabled ? 1 : 0.38))
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background {
                         if active {
@@ -43,6 +51,7 @@ struct DhBottomNav: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(!item.enabled)
                 .accessibilityAddTraits(active ? [.isSelected] : [])
                 .accessibilityIdentifier("nav.\(item.id)")
             }

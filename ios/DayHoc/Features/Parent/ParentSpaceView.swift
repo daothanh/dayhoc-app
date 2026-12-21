@@ -1,0 +1,337 @@
+import SwiftUI
+
+/// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Chỉ tab Con chạy; ba tab còn lại
+/// `Disabled` như P05 tới khi có màn (#46–#48). Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+/// Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
+struct ParentSpaceView: View {
+    let app: AppModel
+    @State private var model: ParentModel
+    @State private var loggingOut = false
+    @State private var tab = 0
+
+    init(app: AppModel) {
+        self.app = app
+        _model = State(initialValue: ParentModel(
+            source: ParentAPI(api: app.api),
+            remembered: { [weak app] in app?.parentSelectedChild },
+            remember: { [weak app] in app?.parentSelectedChild = $0 }
+        ))
+    }
+
+    private let items = [
+        DhNavItem(id: 0, label: "nav.child", icon: "person", systemIcon: true),
+        DhNavItem(id: 1, label: "nav.schedule", icon: "calendar", enabled: false),
+        DhNavItem(id: 2, label: "nav.fees", icon: "wallet", enabled: false),
+        DhNavItem(id: 3, label: "nav.notifications", icon: "bell", systemIcon: true, enabled: false),
+    ]
+
+    var body: some View {
+        let consent = model.phase == .consent
+        RoleSpace(app: app, title: consent ? nil : "nav.child", trailing: { EmptyView() }) {
+            // ZStack, không Group: `.task` trên Group gắn vào từng con, đổi P01a ↔ tab Con sẽ tải lại mãi khi tuần trả 403.
+            ZStack {
+                if consent {
+                    ParentConsentView(model: model, logout: logout)
+                } else {
+                    VStack(spacing: 0) {
+                        if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
+                        switch model.phase {
+                        case .loading:
+                            ParentSkeleton()
+                        case .failed:
+                            ScrollView {
+                                DhEmptyState(title: "parent.loadFailed", actionTitle: "retry") { Task { await model.load() } }
+                                LogoutButton(action: logout)
+                            }
+                        default:
+                            ChildTab(model: model, logout: logout)
+                        }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
+                }
+            }
+            .task { await model.load() }
+        }
+    }
+
+    private func logout() {
+        guard !loggingOut else { return }
+        loggingOut = true
+        Task { await app.logout() }
+    }
+}
+
+private struct LogoutButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        DhTextButton(title: "logout", action: action).frame(maxWidth: .infinity)
+    }
+}
+
+private struct ParentSkeleton: View {
+    var body: some View {
+        VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            DhSkeletonRow()
+            DhSkeletonCard()
+            DhSkeletonCard()
+        }
+        .padding(TeachHubTokens.Dimens.spacingPage)
+    }
+}
+
+/// [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục".
+private struct ParentConsentView: View {
+    let model: ParentModel
+    let logout: () -> Void
+
+    @State private var checked = false
+    @State private var details = false
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                    Text("parent.consent.title").dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
+                    Text("parent.consent.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
+                    DhCard(style: checked ? .emphasis : .default) {
+                        Button { checked.toggle() } label: {
+                            HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingControl) {
+                                RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.checkboxRadius)
+                                    .fill(checked ? colors.primary : colors.surface)
+                                    .overlay(RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.checkboxRadius)
+                                        .stroke(checked ? colors.primary : colors.outline, lineWidth: 1.5))
+                                    .overlay { if checked { Image("ic_check").renderingMode(.template).resizable().padding(3).foregroundStyle(colors.onPrimary) } }
+                                    .frame(width: 20, height: 20)
+                                Text("parent.consent.check").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isToggle)
+                        .accessibilityAddTraits(checked ? .isSelected : [])
+                        .accessibilityIdentifier("parent.consent.check")
+                        DhTextButton(title: "parent.consent.details") { details = true }
+                    }
+                    if let error = model.consentError {
+                        Text(errorKey(error)).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.error)
+                    }
+                }
+                .padding(TeachHubTokens.Dimens.spacingPage)
+            }
+            VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                DhPrimaryButton(title: "parent.consent.accept", isLoading: model.accepting, identifier: "parent.consent.accept") {
+                    Task { await model.accept() }
+                }
+                .disabled(!checked)
+                LogoutButton(action: logout)
+            }
+            .padding(TeachHubTokens.Dimens.spacingPage)
+        }
+        .onChange(of: model.termsVersion) { checked = false }
+        .sheet(isPresented: $details) {
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhSheetHeader(title: "parent.consent.sheetTitle") { details = false }
+                // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
+                Text("parent.consent.sheetBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                if let version = model.termsVersion {
+                    Text("parent.consent.version \(version)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(TeachHubTokens.Dimens.spacingPage)
+            .presentationDetents([.medium])
+            .presentationBackground(colors.surface)
+        }
+    }
+
+    private func errorKey(_ e: ParentModel.ConsentError) -> LocalizedStringKey {
+        switch e {
+        case .network: "error.offline"
+        case .stale: "parent.consent.errorStale"
+        case .generic: "parent.consent.errorGeneric"
+        }
+    }
+}
+
+/// Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần.
+private struct ChildTab: View {
+    let model: ParentModel
+    let logout: () -> Void
+
+    @State private var picker = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                if let child = model.selected {
+                    ChildHeader(child: child, canPick: model.children.count > 1) { picker = true }
+                    WeekCard(model: model)
+                    // #22: nút "Báo vắng" và danh sách buổi đã báo đặt ngay dưới thẻ chuyên cần (thứ tự P02: Chuyên cần → Báo vắng).
+                } else {
+                    // P05 (Figma B16) chỉ phần chữ: nhập mã mời làm ở #45.
+                    DhEmptyState(title: "parent.empty.title", description: String(localized: "parent.empty.body"), illustration: .student)
+                }
+                LogoutButton(action: logout)
+            }
+            .padding(TeachHubTokens.Dimens.spacingPage)
+        }
+        .sheet(isPresented: $picker) {
+            ChildPicker(model: model) { id in
+                picker = false
+                Task { await model.select(id) }
+            } onClose: { picker = false }
+            .presentationDetents([.medium])
+        }
+    }
+}
+
+private struct ChildHeader: View {
+    let child: FamilyStudentDTO
+    let canPick: Bool
+    let onPick: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let row = HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            DhAvatar(name: child.fullName, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(canPick ? "\(child.fullName) ▾" : child.fullName).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                let line = classLine(child)
+                if !line.isEmpty { Text(line).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        if canPick {
+            Button(action: onPick) { row }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("parent.pickChild"))
+                .accessibilityIdentifier("parent.child.header")
+        } else {
+            row
+        }
+    }
+}
+
+private struct WeekCard: View {
+    let model: ParentModel
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhCard {
+            HStack {
+                Text("parent.week.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let week = model.week, week.recorded > 0 {
+                    DhChip(
+                        text: String(localized: "parent.week.attended \(week.attended) \(week.recorded)"),
+                        style: week.attended == week.recorded ? .success : .warning
+                    )
+                }
+            }
+            if let week = model.week {
+                HStack(spacing: 0) {
+                    ForEach(week.days, id: \.weekday) { DayCell(day: $0, today: isToday($0)) }
+                }
+                let legend = String(localized: "parent.week.legend")
+                let next = week.next.map { String(localized: "parent.week.next \($0)") }
+                Text([legend, next].compactMap { $0 }.joined(separator: " · "))
+                    .dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            } else if model.weekFailed {
+                Text("parent.week.failed").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                DhTextButton(title: "retry") { Task { await model.retryWeek() } }
+            } else {
+                DhSkeletonBar(height: 48, radius: 10)
+                DhSkeletonBar(width: 200, height: 9)
+            }
+        }
+    }
+
+    private func isToday(_ d: WeekDay) -> Bool {
+        let c = Calendar.current.dateComponents([.day, .month], from: Date())
+        return c.day == d.day && c.month == d.month
+    }
+}
+
+private struct DayCell: View {
+    let day: WeekDay
+    let today: Bool
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let (glyph, tint): (String, Color) = switch day.mark {
+        case .present: ("●", colors.success)
+        case .late: ("●", colors.warning)
+        case .absent: ("○", colors.error)
+        case .excused: ("P", colors.warning)
+        case .notRecorded: ("–", colors.onSurfaceVariant)
+        case .upcoming: ("◌", colors.onSurface)
+        case .cancelled: ("×", colors.onSurfaceVariant)
+        case .none: ("·", colors.onSurfaceVariant)
+        }
+        let label = weekdayShort(day.weekday)
+        VStack(spacing: 4) {
+            Text(label).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            Text(glyph).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background(
+            day.mark == .absent ? colors.error.opacity(0.08) : (today ? colors.surfaceContainerLow : colors.surface),
+            in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(label) \(day.day)/\(day.month): \(String(localized: markKey))"))
+    }
+
+    private var markKey: String.LocalizationValue {
+        switch day.mark {
+        case .present: "parent.mark.present"
+        case .late: "parent.mark.late"
+        case .absent: "parent.mark.absent"
+        case .excused: "parent.mark.excused"
+        case .notRecorded: "parent.mark.notRecorded"
+        case .upcoming: "parent.mark.upcoming"
+        case .cancelled: "parent.mark.cancelled"
+        case .none: "parent.mark.none"
+        }
+    }
+}
+
+/// [C18] Sheet chọn con: con đang xem kèm chip "Đang xem". "Kết nối thêm con" làm ở #45.
+private struct ChildPicker: View {
+    let model: ParentModel
+    let onSelect: (String) -> Void
+    let onClose: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+            DhSheetHeader(title: "parent.pickChild", onClose: onClose)
+            ForEach(model.children) { c in
+                let current = c.id == model.selectedId
+                let line = classLine(c)
+                DhListRow(
+                    title: "\(c.fullName)",
+                    subtitle: line.isEmpty ? nil : line,
+                    onTap: { current ? onClose() : onSelect(c.id) },
+                    leading: { DhAvatar(name: c.fullName) },
+                    trailing: {
+                        if current { DhChip(text: String(localized: "parent.viewing"), style: .filled) } else { DhChevron() }
+                    }
+                )
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(TeachHubTokens.Dimens.spacingPage)
+        .presentationBackground(colors.surface)
+    }
+}

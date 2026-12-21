@@ -42,6 +42,8 @@ import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
+import vn.dayhoc.app.parent.ParentSpace
+import vn.dayhoc.app.parent.ParentViewModel
 import java.time.ZoneId
 import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -126,7 +128,7 @@ data object ParentRoute
 @Serializable
 data object StudentRoute
 
-private fun spaceRoute(role: String): Any = when (role) {
+internal fun spaceRoute(role: String): Any = when (role) {
     Roles.TEACHER -> TeacherRoute
     Roles.PARENT -> ParentRoute
     else -> StudentRoute
@@ -336,7 +338,13 @@ fun AppRoot(container: AppContainer) {
             OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
         }
         composable<ParentRoute> {
-            PlaceholderSpace(container.membershipStore, nav, logout)
+            ParentSpace(
+                vm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) },
+                store = container.membershipStore,
+                onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
+                onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                onLogout = logout,
+            )
         }
         composable<StudentRoute> {
             PlaceholderSpace(container.membershipStore, nav, logout)
@@ -360,8 +368,8 @@ fun AppRoot(container: AppContainer) {
 }
 
 /**
- * Không gian phụ huynh, học sinh ở trạng thái chưa có lời mời (US-0.10 AC3).
- * shortcut: chỉ có chip vai trò và đăng xuất; màn thật và bottom nav `Parent`/`Student` làm ở NA-11, NA-12.
+ * Không gian học sinh ở trạng thái chưa có lời mời (US-0.10 AC3).
+ * shortcut: chỉ có chip vai trò và đăng xuất; màn thật và bottom nav `Student` làm ở NA-12.
  */
 @Composable
 private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, logout: suspend () -> Unit) {

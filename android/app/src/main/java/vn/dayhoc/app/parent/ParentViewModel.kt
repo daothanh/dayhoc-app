@@ -1,0 +1,165 @@
+package vn.dayhoc.app.parent
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.network.apiCall
+
+enum class ParentPhase { Loading, Consent, Failed, Ready }
+
+enum class ConsentError { Network, Stale, Generic }
+
+data class ParentUiState(
+    val phase: ParentPhase = ParentPhase.Loading,
+    /** Phiên bản điều khoản phụ huynh đang đọc ở P01a. */
+    val termsVersion: String? = null,
+    val accepting: Boolean = false,
+    val consentError: ConsentError? = null,
+    val children: List<FamilyStudentDto> = emptyList(),
+    val selectedId: String? = null,
+    val week: WeekView? = null,
+    val weekLoading: Boolean = false,
+    val weekFailed: Boolean = false,
+    /** Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng). */
+    val offline: Boolean = false,
+) {
+    val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
+}
+
+/**
+ * Không gian phụ huynh (NA-11a): tab Con (P02 rút gọn) và P01a. Gọi thẳng các API `family`; 403 `CONSENT_REQUIRED`
+ * ở bất kỳ lời gọi nào thì chuyển sang P01a, đồng ý xong thì tải lại.
+ * [selectedChild] sống theo phiên app (AppContainer) để đổi vai trò rồi quay lại vẫn đúng con đang xem.
+ */
+class ParentViewModel(
+    private val api: ParentApi,
+    private val selectedChild: MutableStateFlow<String?>,
+    private val now: () -> Instant = Instant::now,
+) : ViewModel() {
+    private val _state = MutableStateFlow(ParentUiState())
+    val state: StateFlow<ParentUiState> = _state.asStateFlow()
+
+    private var job: Job? = null
+    private var weekJob: Job? = null
+
+    /** `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng. */
+    private var consentKey: String? = null
+
+    init {
+        load()
+    }
+
+    /** Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản. */
+    fun load() {
+        if (job?.isActive == true) return
+        _state.update { it.copy(phase = ParentPhase.Loading) }
+        job = viewModelScope.launch {
+            try {
+                val children = apiCall { api.students() }.items
+                val keep = selectedChild.value?.takeIf { id -> children.any { it.id == id } }
+                val selected = keep ?: children.firstOrNull()?.id
+                selectedChild.value = selected
+                _state.update {
+                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, week = null)
+                }
+                selected?.let(::loadWeek)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                if (!toConsent(e)) _state.update { it.copy(phase = ParentPhase.Failed, offline = e.isOffline()) }
+            }
+        }
+    }
+
+    /** Chọn con ở sheet C18. */
+    fun select(id: String) {
+        if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
+        selectedChild.value = id
+        _state.update { it.copy(selectedId = id, week = null) }
+        loadWeek(id)
+    }
+
+    fun retryWeek() {
+        _state.value.selectedId?.let(::loadWeek)
+    }
+
+    /** P01a "Đồng ý & tiếp tục". */
+    fun accept() {
+        val version = _state.value.termsVersion ?: return
+        if (_state.value.accepting) return
+        val key = consentKey ?: UUID.randomUUID().toString().also { consentKey = it }
+        _state.update { it.copy(accepting = true, consentError = null) }
+        viewModelScope.launch {
+            try {
+                apiCall { api.acceptConsent(key, ConsentRequest(ParentApi.ROLE, version)) }
+                consentKey = null
+                _state.update { it.copy(accepting = false, termsVersion = null) }
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                if (!e.retryable) consentKey = null
+                if (e is ApiError.Http && e.code == ApiError.CONFLICT_STALE) {
+                    // Điều khoản vừa đổi bản: lấy bản mới để phụ huynh đồng ý đúng văn bản hiện hành.
+                    val fresh = try {
+                        apiCall { api.consentStatus() }.currentTermsVersion
+                    } catch (s: ApiError) {
+                        null
+                    }
+                    _state.update { it.copy(accepting = false, consentError = ConsentError.Stale, termsVersion = fresh ?: it.termsVersion) }
+                } else {
+                    _state.update {
+                        it.copy(accepting = false, consentError = if (e.isOffline()) ConsentError.Network else ConsentError.Generic)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadWeek(id: String) {
+        weekJob?.cancel()
+        _state.update { it.copy(weekLoading = true, weekFailed = false) }
+        weekJob = viewModelScope.launch {
+            try {
+                val week = weekView(apiCall { api.attendance(id) }, now())
+                _state.update { if (it.selectedId == id) it.copy(week = week, weekLoading = false, offline = false) else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ApiError && toConsent(e)) return@launch
+                // Ngày giờ sai định dạng cũng rơi về lỗi, không làm sập app.
+                _state.update { it.copy(weekLoading = false, weekFailed = true, offline = e is ApiError && e.isOffline()) }
+            }
+        }
+    }
+
+    /** 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này. */
+    private suspend fun toConsent(e: ApiError): Boolean {
+        if (e !is ApiError.Http || e.httpStatus != 403 || e.code != ParentApi.CONSENT_REQUIRED) return false
+        val version = e.detailString("termsVersion") ?: try {
+            apiCall { api.consentStatus() }.currentTermsVersion
+        } catch (s: ApiError) {
+            null
+        }
+        weekJob?.cancel()
+        _state.update {
+            if (version == null) {
+                it.copy(phase = ParentPhase.Failed, offline = false)
+            } else {
+                it.copy(phase = ParentPhase.Consent, termsVersion = version, consentError = null, weekLoading = false)
+            }
+        }
+        return true
+    }
+}
+
+private fun ApiError.isOffline() = this == ApiError.Network || this == ApiError.Timeout

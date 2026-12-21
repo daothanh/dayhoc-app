@@ -40,7 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
-data class DhNavItem(val label: String, @param:DrawableRes val icon: Int, @param:DrawableRes val selectedIcon: Int)
+/** [enabled] = false: tab `Disabled` (Figma P05), mờ và không chạm được. */
+data class DhNavItem(
+    val label: String,
+    @param:DrawableRes val icon: Int,
+    @param:DrawableRes val selectedIcon: Int,
+    val enabled: Boolean = true,
+)
 
 /** Chiều cao thanh kể cả lề ngoài: danh sách đặt padding đáy bằng số này để mục cuối không bị che. */
 val DhBottomNavHeight = 82.dp
@@ -97,6 +103,7 @@ fun DhBottomNav(
                                 .clip(CircleShape)
                                 .selectable(
                                     selected = active,
+                                    enabled = item.enabled,
                                     role = Role.Tab,
                                     onClick = {
                                         if (!active) {
@@ -108,7 +115,11 @@ fun DhBottomNav(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            val tint = if (active) colors.onPrimary else colors.onSurfaceVariant
+                            val tint = when {
+                                active -> colors.onPrimary
+                                item.enabled -> colors.onSurfaceVariant
+                                else -> colors.onSurfaceVariant.copy(alpha = 0.38f)
+                            }
                             Icon(
                                 painterResource(if (active) item.selectedIcon else item.icon),
                                 contentDescription = null,

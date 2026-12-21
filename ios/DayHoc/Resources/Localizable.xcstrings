@@ -6688,6 +6688,358 @@
           }
         }
       }
+    },
+    "nav.child": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con"
+          }
+        }
+      }
+    },
+    "nav.notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo"
+          }
+        }
+      }
+    },
+    "parent.consent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Một bước nữa"
+          }
+        }
+      }
+    },
+    "parent.consent.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc cần sự đồng ý của anh/chị trước khi hiển thị thông tin học tập của con."
+          }
+        }
+      }
+    },
+    "parent.consent.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tôi đồng ý cho xử lý dữ liệu cá nhân của tôi và con theo Nghị định 13/2023."
+          }
+        }
+      }
+    },
+    "parent.consent.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem chi tiết"
+          }
+        }
+      }
+    },
+    "parent.consent.accept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đồng ý & tiếp tục"
+          }
+        }
+      }
+    },
+    "parent.consent.sheetTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xử lý dữ liệu cá nhân"
+          }
+        }
+      }
+    },
+    "parent.consent.sheetBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc xử lý họ tên, lớp học, lịch học và điểm danh của con cùng thông tin tài khoản của anh/chị, chỉ để hiển thị cho anh/chị và giáo viên của con, theo Nghị định 13/2023/NĐ-CP."
+          }
+        }
+      }
+    },
+    "parent.consent.version %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản điều khoản: %@"
+          }
+        }
+      }
+    },
+    "parent.consent.errorStale": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điều khoản vừa được cập nhật. Đọc lại rồi đồng ý."
+          }
+        }
+      }
+    },
+    "parent.consent.errorGeneric": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi nhận được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "parent.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa kết nối với lớp nào"
+          }
+        }
+      }
+    },
+    "parent.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên của con sẽ gửi link hoặc mã mời. Mỗi lời mời chỉ dành cho con của bạn."
+          }
+        }
+      }
+    },
+    "parent.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được thông tin của con."
+          }
+        }
+      }
+    },
+    "parent.offline.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ngoại tuyến"
+          }
+        }
+      }
+    },
+    "parent.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem thông tin của con."
+          }
+        }
+      }
+    },
+    "parent.pickChild": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn con"
+          }
+        }
+      }
+    },
+    "parent.viewing": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang xem"
+          }
+        }
+      }
+    },
+    "parent.week.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần này"
+          }
+        }
+      }
+    },
+    "parent.week.attended %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có mặt %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "parent.week.legend": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "● có mặt · ○ vắng · ◌ sắp tới"
+          }
+        }
+      }
+    },
+    "parent.week.next %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi tới: %@"
+          }
+        }
+      }
+    },
+    "parent.week.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được điểm danh tuần này."
+          }
+        }
+      }
+    },
+    "parent.mark.present": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "có mặt"
+          }
+        }
+      }
+    },
+    "parent.mark.late": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đi muộn"
+          }
+        }
+      }
+    },
+    "parent.mark.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vắng"
+          }
+        }
+      }
+    },
+    "parent.mark.excused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vắng có phép"
+          }
+        }
+      }
+    },
+    "parent.mark.notRecorded": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chưa điểm danh"
+          }
+        }
+      }
+    },
+    "parent.mark.upcoming": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sắp tới"
+          }
+        }
+      }
+    },
+    "parent.mark.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "buổi nghỉ"
+          }
+        }
+      }
+    },
+    "parent.mark.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "không có buổi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

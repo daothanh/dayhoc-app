@@ -1,0 +1,324 @@
+import Foundation
+import os
+import Testing
+@testable import DayHoc
+
+/// ParentDataSource giả: trả lời theo hàm gán, ghi lại lời gọi và khóa idempotency.
+final class FakeParentSource: ParentDataSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls: [String] = []
+    private var _keys: [String] = []
+    var status: @Sendable () throws -> ConsentStatusDTO = { ConsentStatusDTO(currentTermsVersion: "2026-12-01") }
+    var accept: @Sendable () throws -> Void = {}
+    var students: @Sendable () throws -> [FamilyStudentDTO] = { [] }
+    var attendance: @Sendable (String) throws -> FamilyWeekDTO = { familyWeek($0) }
+
+    var calls: [String] { lock.withLock { _calls } }
+    var keys: [String] { lock.withLock { _keys } }
+    private func log(_ s: String) { lock.withLock { _calls.append(s) } }
+
+    func consentStatus() async throws -> ConsentStatusDTO { log("status"); return try status() }
+    func acceptConsent(termsVersion: String, key: String) async throws {
+        log("accept")
+        lock.withLock { _keys.append(key) }
+        try accept()
+    }
+    func students() async throws -> [FamilyStudentDTO] { log("students"); return try students() }
+    func attendance(studentId: String) async throws -> FamilyWeekDTO { log("attendance:\(studentId)"); return try attendance(studentId) }
+}
+
+func child(_ id: String) -> FamilyStudentDTO {
+    FamilyStudentDTO(id: id, fullName: "Con \(id)", classes: [FamilyClassDTO(id: "k\(id)", name: "Toán 9A", teacherName: "Cô Lan")])
+}
+
+func familyWeek(_ id: String, _ sessions: [FamilySessionDTO] = [], _ summary: FamilySummaryDTO = FamilySummaryDTO()) -> FamilyWeekDTO {
+    FamilyWeekDTO(studentId: id, weekStart: "2026-12-14", weekEnd: "2026-12-20", summary: summary, sessions: sessions)
+}
+
+func familySession(_ day: Int, status: String = "taught", attendance: String? = nil, hour: Int = 18) -> FamilySessionDTO {
+    FamilySessionDTO(
+        sessionId: "s\(day)\(hour)", classId: "k1", className: "Toán 9A",
+        startsAt: String(format: "2026-12-%02dT%02d:00:00+07:00", day, hour),
+        endsAt: String(format: "2026-12-%02dT%02d:30:00+07:00", day, hour + 1),
+        sessionStatus: status, attendanceStatus: attendance
+    )
+}
+
+private func consentRequired(_ version: String? = "2026-12-01") -> APIError {
+    let details = version.map { #","details":{"termsVersion":"\#($0)"}"# } ?? ""
+    return APIError(status: 403, body: Data(#"{"code":"CONSENT_REQUIRED","message":"","requestId":"t"\#(details)}"#.utf8), retryAfterHeader: nil)
+}
+
+/// Cùng ca với `ParentViewModelTest` bên Android: P01a, 0/1/≥2 con, đổi con, lỗi và Thử lại, 403 CONSENT_REQUIRED.
+@MainActor
+struct ParentModelTests {
+    private let now = try! Date("2026-12-16T12:00:00Z", strategy: .iso8601)
+
+    private func model(_ source: FakeParentSource, remembered: OSAllocatedUnfairLock<String?> = .init(initialState: nil)) -> ParentModel {
+        ParentModel(source: source, remembered: { remembered.withLock { $0 } }, remember: { v in remembered.withLock { $0 = v } }, now: { now })
+    }
+
+    @Test func noChildrenIsReadyEmptyWithoutAttendance() async {
+        let source = FakeParentSource()
+        let m = model(source)
+        #expect(m.phase == .loading)
+        await m.load()
+        #expect(m.phase == .ready)
+        #expect(m.children.isEmpty)
+        #expect(m.selected == nil)
+        #expect(source.calls == ["students"])
+    }
+
+    @Test func oneChildIsSelectedAndWeekLoads() async throws {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        source.attendance = { familyWeek($0, [familySession(15, attendance: "present")], FamilySummaryDTO(present: 1)) }
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let m = model(source, remembered: remembered)
+        await m.load()
+        #expect(m.selectedId == "a")
+        #expect(remembered.withLock { $0 } == "a")
+        let week = try #require(m.week)
+        #expect(week.days[1].mark == .present)
+        #expect(week.attended == 1 && week.recorded == 1)
+        #expect(!m.weekLoading)
+    }
+
+    @Test func twoChildrenRememberSelectionAndSwitchReloadsWeek() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: "b")
+        let m = model(source, remembered: remembered)
+        await m.load()
+        #expect(m.selectedId == "b")
+
+        await m.select("a")
+        #expect(m.selectedId == "a")
+        #expect(remembered.withLock { $0 } == "a")
+        #expect(source.calls == ["students", "attendance:b", "attendance:a"])
+
+        await m.select("khong-co")
+        #expect(m.selectedId == "a")
+    }
+
+    @Test func rememberedChildGoneFallsBackToFirst() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let m = model(source, remembered: .init(initialState: "x"))
+        await m.load()
+        #expect(m.selectedId == "a")
+    }
+
+    @Test func consentRequiredThenAcceptReloads() async {
+        let source = FakeParentSource()
+        let consented = OSAllocatedUnfairLock(initialState: false)
+        source.students = { if consented.withLock({ $0 }) { [child("a")] } else { throw consentRequired() } }
+        source.accept = { consented.withLock { $0 = true } }
+        let m = model(source)
+        await m.load()
+        #expect(m.phase == .consent)
+        #expect(m.termsVersion == "2026-12-01")
+
+        await m.accept()
+        #expect(m.phase == .ready)
+        #expect(m.selectedId == "a")
+        #expect(!m.accepting)
+        #expect(source.calls == ["students", "accept", "students", "attendance:a"])
+    }
+
+    @Test func consentRequiredWithoutVersionAsksStatus() async {
+        let source = FakeParentSource()
+        source.students = { throw consentRequired(nil) }
+        source.status = { ConsentStatusDTO(currentTermsVersion: "2027-01-01") }
+        let m = model(source)
+        await m.load()
+        #expect(m.phase == .consent)
+        #expect(m.termsVersion == "2027-01-01")
+    }
+
+    @Test func acceptNetworkErrorKeepsKeyOtherErrorRenews() async {
+        let source = FakeParentSource()
+        source.students = { throw consentRequired() }
+        source.accept = { throw APIError(kind: .offline) }
+        let m = model(source)
+        await m.load()
+        await m.accept()
+        #expect(m.consentError == .network)
+        #expect(m.phase == .consent)
+        await m.accept()
+        #expect(Set(source.keys).count == 1)
+
+        source.accept = { throw APIError(kind: .http, status: 429, code: "RATE_LIMITED") }
+        await m.accept()
+        #expect(m.consentError == .generic)
+        await m.accept()
+        #expect(Set(source.keys).count == 2)
+    }
+
+    @Test func staleTermsFetchesNewVersion() async {
+        let source = FakeParentSource()
+        source.students = { throw consentRequired("v1") }
+        source.accept = { throw APIError(kind: .http, status: 409, code: "CONFLICT_STALE") }
+        source.status = { ConsentStatusDTO(currentTermsVersion: "v2") }
+        let m = model(source)
+        await m.load()
+        await m.accept()
+        #expect(m.consentError == .stale)
+        #expect(m.termsVersion == "v2")
+    }
+
+    @Test func childrenNetworkErrorFailsOfflineThenRetry() async {
+        let source = FakeParentSource()
+        let fail = OSAllocatedUnfairLock(initialState: true)
+        source.students = { if fail.withLock({ $0 }) { throw APIError(kind: .offline) } else { [child("a")] } }
+        let m = model(source)
+        await m.load()
+        #expect(m.phase == .failed)
+        #expect(m.offline)
+
+        fail.withLock { $0 = false }
+        await m.load()
+        #expect(m.phase == .ready)
+        #expect(!m.offline)
+    }
+
+    @Test func childrenServerErrorFailsNotOffline() async {
+        let source = FakeParentSource()
+        source.students = { throw APIError(kind: .http, status: 500, code: "INTERNAL") }
+        let m = model(source)
+        await m.load()
+        #expect(m.phase == .failed)
+        #expect(!m.offline)
+    }
+
+    @Test func weekErrorThenRetry() async {
+        let source = FakeParentSource()
+        let fail = OSAllocatedUnfairLock(initialState: true)
+        source.students = { [child("a")] }
+        source.attendance = { id in if fail.withLock({ $0 }) { throw APIError(kind: .timeout) } else { familyWeek(id) } }
+        let m = model(source)
+        await m.load()
+        #expect(m.weekFailed)
+        #expect(m.offline)
+        #expect(m.phase == .ready)
+
+        fail.withLock { $0 = false }
+        await m.retryWeek()
+        #expect(!m.weekFailed)
+        #expect(m.week?.days.count == 7)
+    }
+
+    @Test func consentRequiredOnWeekGoesToConsent() async {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        source.attendance = { _ in throw consentRequired("v3") }
+        let m = model(source)
+        await m.load()
+        #expect(m.phase == .consent)
+        #expect(m.termsVersion == "v3")
+    }
+}
+
+struct ParentRulesTests {
+    private let now = try! Date("2026-12-17T12:00:00Z", strategy: .iso8601) // T5 17/12 19:00 giờ VN
+
+    @Test func groupsSessionsIntoSevenDaysByServerOffset() {
+        let w = weekView(familyWeek("a", [
+            familySession(14, attendance: "present"),
+            familySession(15, attendance: "unexcused"),
+            familySession(16, attendance: "excused"),
+            familySession(17, status: "planned", hour: 20), // 20:00 > 19:00: sắp tới
+            familySession(17, status: "planned", hour: 8), // đã qua, chưa điểm danh
+            familySession(18, status: "cancelled"),
+            familySession(19, attendance: "late"),
+        ], FamilySummaryDTO(present: 1, late: 1, excused: 1, unexcused: 1, notRecorded: 1, upcoming: 1)), now: now)
+        #expect(w.days.map(\.mark) == [.present, .absent, .excused, .notRecorded, .cancelled, .late, .none])
+        #expect(w.days.first?.weekday == 1 && w.days.first?.day == 14)
+        #expect(w.attended == 2 && w.recorded == 4)
+        #expect(w.next == "T5 17/12 · 20:00")
+    }
+
+    @Test func absentWinsWhenSeveralSessionsOneDay() {
+        let w = weekView(familyWeek("a", [familySession(15, attendance: "present", hour: 8), familySession(15, attendance: "unexcused")]), now: now)
+        #expect(w.days[1].mark == .absent)
+    }
+
+    @Test func emptyWeekAndBadDatesAreSkipped() {
+        var bad = familySession(15)
+        bad = FamilySessionDTO(sessionId: bad.sessionId, classId: bad.classId, className: bad.className, startsAt: "khong-phai-gio",
+                               endsAt: bad.endsAt, sessionStatus: bad.sessionStatus)
+        let w = weekView(familyWeek("a", [bad]), now: now)
+        #expect(w.days.map(\.mark) == Array(repeating: .none, count: 7))
+        #expect(w.next == nil)
+        #expect(w.recorded == 0)
+    }
+
+    @Test func classLineAndWeekday() {
+        #expect(classLine(child("a")) == "Toán 9A · Cô Lan")
+        #expect(classLine(FamilyStudentDTO(id: "x", fullName: "X")) == "")
+        #expect(weekdayShort(7) == "CN")
+    }
+}
+
+/// Giải mã đúng ví dụ của contract và gửi đúng body, header (cùng ca với `ParentApiTest` bên Android).
+struct ParentAPITests {
+    private let store = InMemoryTokenStore(Tokens(accessToken: "a", refreshToken: "r"))
+
+    @Test func studentsAndAttendanceDecodeContractExamples() async throws {
+        let server = MockServer { request in
+            switch request.url?.path {
+            case "/v1/family/students":
+                Stub(status: 200, json: #"{"items":[{"id":"s1","fullName":"Nguyễn Minh Anh","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Lan"}]}]}"#)
+            default:
+                // Ví dụ contract thiếu `upcoming`: mặc định 0.
+                Stub(status: 200, json: #"{"studentId":"s1","weekStart":"2026-12-14","weekEnd":"2026-12-20","summary":{"present":1,"late":0,"excused":0,"unexcused":1,"notRecorded":0},"sessions":[{"sessionId":"x","classId":"c1","className":"Toán 9A","startsAt":"2026-12-15T18:00:00+07:00","endsAt":"2026-12-15T19:30:00+07:00","sessionStatus":"taught","isMakeup":false,"attendanceStatus":"present"},{"sessionId":"y","classId":"c1","className":"Toán 9A","startsAt":"2026-12-17T18:00:00+07:00","endsAt":"2026-12-17T19:30:00+07:00","sessionStatus":"cancelled","isMakeup":true,"attendanceStatus":null}]}"#)
+            }
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        let list = try await api.students()
+        #expect(list.first?.classes.first?.teacherName == "Cô Lan")
+        let w = try await api.attendance(studentId: "s1")
+        #expect(w.summary.upcoming == 0)
+        #expect(w.sessions[1].attendanceStatus == nil)
+        #expect(w.sessions[1].isMakeup)
+        let req = try #require(server.requests(to: "family/students/s1/attendance").first)
+        #expect(req.url?.query == nil)
+    }
+
+    @Test func consentStatusAndAcceptSendsIdempotencyKey() async throws {
+        let server = MockServer { request in
+            switch request.url?.path {
+            case "/v1/consents/status":
+                Stub(status: 200, json: #"{"role":"parent","currentTermsVersion":"2026-12-01","accepted":false,"acceptedAt":null,"acceptedTermsVersion":null}"#)
+            default:
+                Stub(status: 201, json: #"{"id":"c1","role":"parent","termsVersion":"2026-12-01","acceptedAt":"2026-12-15T10:30:00+07:00"}"#)
+            }
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        let status = try await api.consentStatus()
+        #expect(status.currentTermsVersion == "2026-12-01")
+        #expect(!status.accepted)
+        #expect(server.requests(to: "consents/status").first?.url?.query == "role=parent")
+
+        try await api.acceptConsent(termsVersion: "2026-12-01", key: "k-1")
+        let req = try #require(server.requests(to: "consents").first)
+        #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "k-1")
+        #expect(req.jsonBody == ["role": "parent", "termsVersion": "2026-12-01"])
+    }
+
+    @Test func consentRequiredErrorExposesTermsVersion() async {
+        let server = MockServer { _ in
+            Stub(status: 403, json: #"{"code":"CONSENT_REQUIRED","message":"x","details":{"termsVersion":"2026-12-01"},"requestId":"r"}"#)
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        do {
+            _ = try await api.students()
+            Issue.record("phải ném lỗi")
+        } catch let e as APIError {
+            #expect(e.consentTermsVersion == .some("2026-12-01"))
+        } catch {
+            Issue.record("lỗi lạ \(error)")
+        }
+        #expect(APIError(kind: .offline).consentTermsVersion == nil)
+    }
+}

@@ -41,7 +41,9 @@ struct RootView: View {
                 TeacherSpaceView(app: model)
             case .onboarding(let onboarding):
                 OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
-            case .parent, .student:
+            case .parent:
+                ParentSpaceView(app: model)
+            case .student:
                 PlaceholderSpaceView(app: model)
             }
         }

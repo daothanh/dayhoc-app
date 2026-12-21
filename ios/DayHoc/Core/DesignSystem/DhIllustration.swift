@@ -9,6 +9,8 @@ enum DhIllustrationType {
     case bell
     /// Sổ (SF Symbol `book.closed`) cho Empty của tab Lớp (I02). shortcut: thay bằng glyph Notebook của DS khi xuất bộ icon.
     case notebook
+    /// Mũ tốt nghiệp (SF Symbol `graduationcap`) cho P05 Phụ huynh chưa kết nối lớp.
+    case student
 
     fileprivate var glyph: String { "ill_calendar_blank" }
     fileprivate var glyphShift: CGFloat { self == .calendarPlus ? -4 : 0 }
@@ -27,6 +29,8 @@ struct DhIllustration: View {
             Image(systemName: "bell").resizable().scaledToFit()
         } else if type == .notebook {
             Image(systemName: "book.closed").resizable().scaledToFit()
+        } else if type == .student {
+            Image(systemName: "graduationcap").resizable().scaledToFit()
         } else {
             Image(type.glyph).renderingMode(.template).resizable()
         }

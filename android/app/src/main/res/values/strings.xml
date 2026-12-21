@@ -663,4 +663,38 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="schedule_error_cancelled">Buổi đã bị hủy.</string>
     <string name="schedule_error_past">Giờ mới phải ở tương lai.</string>
     <string name="schedule_error_generic">Chưa đổi được lịch. Thử lại sau.</string>
+
+    <!-- Không gian phụ huynh (NA-11a): P01a, tab Con (P02 rút gọn), C18, P05 -->
+    <string name="nav_child">Con</string>
+    <string name="nav_notifications">Thông báo</string>
+    <string name="parent_consent_title">Một bước nữa</string>
+    <string name="parent_consent_body">DayHoc cần sự đồng ý của anh/chị trước khi hiển thị thông tin học tập của con.</string>
+    <string name="parent_consent_check">Tôi đồng ý cho xử lý dữ liệu cá nhân của tôi và con theo Nghị định 13/2023.</string>
+    <string name="parent_consent_details">Xem chi tiết</string>
+    <string name="parent_consent_accept">Đồng ý &amp; tiếp tục</string>
+    <string name="parent_consent_sheet_title">Xử lý dữ liệu cá nhân</string>
+    <string name="parent_consent_sheet_body">DayHoc xử lý họ tên, lớp học, lịch học và điểm danh của con cùng thông tin tài khoản của anh/chị, chỉ để hiển thị cho anh/chị và giáo viên của con, theo Nghị định 13/2023/NĐ-CP.</string>
+    <string name="parent_consent_version">Phiên bản điều khoản: %1$s</string>
+    <string name="parent_consent_error_stale">Điều khoản vừa được cập nhật. Đọc lại rồi đồng ý.</string>
+    <string name="parent_consent_error_generic">Chưa ghi nhận được. Thử lại sau.</string>
+    <string name="parent_empty_title">Chưa kết nối với lớp nào</string>
+    <string name="parent_empty_body">Giáo viên của con sẽ gửi link hoặc mã mời. Mỗi lời mời chỉ dành cho con của bạn.</string>
+    <string name="parent_load_failed">Không tải được thông tin của con.</string>
+    <string name="parent_offline_title">Đang ngoại tuyến</string>
+    <string name="parent_offline_body">Cần có mạng để xem thông tin của con.</string>
+    <string name="parent_pick_child">Chọn con</string>
+    <string name="parent_viewing">Đang xem</string>
+    <string name="parent_week_title">Tuần này</string>
+    <string name="parent_week_attended">Có mặt %1$d/%2$d</string>
+    <string name="parent_week_legend">● có mặt · ○ vắng · ◌ sắp tới</string>
+    <string name="parent_week_next">Buổi tới: %1$s</string>
+    <string name="parent_week_failed">Không tải được điểm danh tuần này.</string>
+    <string name="parent_mark_present">có mặt</string>
+    <string name="parent_mark_late">đi muộn</string>
+    <string name="parent_mark_absent">vắng</string>
+    <string name="parent_mark_excused">vắng có phép</string>
+    <string name="parent_mark_not_recorded">chưa điểm danh</string>
+    <string name="parent_mark_upcoming">sắp tới</string>
+    <string name="parent_mark_cancelled">buổi nghỉ</string>
+    <string name="parent_mark_none">không có buổi</string>
 </resources>

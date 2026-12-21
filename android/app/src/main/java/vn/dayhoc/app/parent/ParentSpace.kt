@@ -1,0 +1,366 @@
+package vn.dayhoc.app.parent
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhAvatar
+import vn.dayhoc.app.core.designsystem.DhBottomNav
+import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
+import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhCardStyle
+import vn.dayhoc.app.core.designsystem.DhCheckbox
+import vn.dayhoc.app.core.designsystem.DhChevron
+import vn.dayhoc.app.core.designsystem.DhChip
+import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhEmptyState
+import vn.dayhoc.app.core.designsystem.DhIllustrationType
+import vn.dayhoc.app.core.designsystem.DhListRow
+import vn.dayhoc.app.core.designsystem.DhNavItem
+import vn.dayhoc.app.core.designsystem.DhOfflineBanner
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhSkeletonBar
+import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhSkeletonRow
+import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.LocalSuccessColor
+import vn.dayhoc.app.core.designsystem.LocalWarningColor
+import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.session.MembershipDto
+import vn.dayhoc.app.core.session.MembershipStore
+import vn.dayhoc.app.core.session.RoleSpaceScaffold
+
+/**
+ * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Chỉ tab Con chạy; ba tab còn lại
+ * `Disabled` như P05 tới khi có màn (#46–#48). Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+ * Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
+ */
+@Composable
+fun ParentSpace(
+    vm: ParentViewModel,
+    store: MembershipStore,
+    onSwitched: (MembershipDto) -> Unit,
+    onAddRole: () -> Unit,
+    onLogout: suspend () -> Unit,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var loggingOut by remember { mutableStateOf(false) }
+    val logout: () -> Unit = {
+        if (!loggingOut) {
+            loggingOut = true
+            scope.launch {
+                onLogout()
+                // Có hộp thoại "còn buổi chưa đồng bộ" thì chưa đăng xuất: trả nút về bình thường.
+                loggingOut = false
+            }
+        }
+    }
+    val items = listOf(
+        DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
+        DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
+        DhNavItem(stringResource(R.string.nav_fees), R.drawable.ic_nav_wallet, R.drawable.ic_nav_wallet_bold, enabled = false),
+        DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, enabled = false),
+    )
+    val consent = state.phase == ParentPhase.Consent
+    RoleSpaceScaffold(store, onSwitched, onAddRole, title = if (consent) null else items[0].label) {
+        if (consent) {
+            ConsentContent(state, vm::accept, logout)
+            return@RoleSpaceScaffold
+        }
+        Column(Modifier.fillMaxSize()) {
+            if (state.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+            when (state.phase) {
+                ParentPhase.Loading -> Skeleton()
+                ParentPhase.Failed -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DhBottomNavHeight)) {
+                    DhEmptyState(
+                        title = stringResource(R.string.parent_load_failed),
+                        description = null,
+                        actionText = stringResource(R.string.retry),
+                        onAction = vm::load,
+                    )
+                    LogoutButton(logout)
+                }
+                else -> ChildContent(state, vm::select, vm::retryWeek, logout)
+            }
+        }
+        DhBottomNav(items, 0, {}, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun LogoutButton(onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        DhTextButton(stringResource(R.string.logout), onClick)
+    }
+}
+
+@Composable
+private fun Skeleton() {
+    Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+        DhSkeletonRow()
+        repeat(2) { DhSkeletonCard() }
+    }
+}
+
+/** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+        ) {
+            Text(stringResource(R.string.parent_consent_title), style = TeachHubText.h1, color = colors.onSurface)
+            Text(stringResource(R.string.parent_consent_body), style = TeachHubText.body, color = colors.onSurfaceVariant)
+            DhCard(style = if (checked) DhCardStyle.Emphasis else DhCardStyle.Default) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) { checked = it },
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+                ) {
+                    DhCheckbox(checked, null)
+                    Text(
+                        stringResource(R.string.parent_consent_check),
+                        Modifier.weight(1f).padding(top = Dimens.spacingControl),
+                        style = TeachHubText.body,
+                        color = colors.onSurface,
+                    )
+                }
+                DhTextButton(stringResource(R.string.parent_consent_details), { details = true })
+            }
+            state.consentError?.let { e ->
+                Text(
+                    stringResource(
+                        when (e) {
+                            ConsentError.Network -> R.string.error_network
+                            ConsentError.Stale -> R.string.parent_consent_error_stale
+                            ConsentError.Generic -> R.string.parent_consent_error_generic
+                        },
+                    ),
+                    style = TeachHubText.caption,
+                    color = colors.error,
+                )
+            }
+        }
+        Column(
+            Modifier.navigationBarsPadding().padding(Dimens.spacingPage),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+        ) {
+            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
+            LogoutButton(onLogout)
+        }
+    }
+    if (details) {
+        ModalBottomSheet(onDismissRequest = { details = false }) {
+            Column(
+                Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+            ) {
+                Text(stringResource(R.string.parent_consent_sheet_title), style = TeachHubText.h3, color = colors.onSurface)
+                // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
+                Text(stringResource(R.string.parent_consent_sheet_body), style = TeachHubText.body, color = colors.onSurface)
+                state.termsVersion?.let {
+                    Text(stringResource(R.string.parent_consent_version, it), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần. */
+@Composable
+private fun ChildContent(state: ParentUiState, onSelect: (String) -> Unit, onRetryWeek: () -> Unit, onLogout: () -> Unit) {
+    val child = state.selected
+    var picker by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+    ) {
+        if (child == null) {
+            // P05 (Figma B16) chỉ phần chữ: nhập mã mời làm ở #45.
+            DhEmptyState(
+                title = stringResource(R.string.parent_empty_title),
+                description = stringResource(R.string.parent_empty_body),
+                actionText = null,
+                onAction = {},
+                illustration = DhIllustrationType.Student,
+            )
+        } else {
+            ChildHeader(child, canPick = state.children.size > 1) { picker = true }
+            WeekCard(state, onRetryWeek)
+            // #22: nút "Báo vắng" và danh sách buổi đã báo đặt ngay dưới thẻ chuyên cần (thứ tự P02: Chuyên cần → Báo vắng).
+        }
+        LogoutButton(onLogout)
+    }
+    if (picker) ChildPickerSheet(state, onDismiss = { picker = false }) {
+        picker = false
+        onSelect(it)
+    }
+}
+
+@Composable
+private fun ChildHeader(child: FamilyStudentDto, canPick: Boolean, onPick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Dimens.fieldRadius))
+            .then(if (canPick) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.parent_pick_child), onClick = onPick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+    ) {
+        DhAvatar(child.fullName, size = 48.dp)
+        Column(Modifier.weight(1f)) {
+            Text(if (canPick) "${child.fullName} ▾" else child.fullName, style = TeachHubText.h3, color = colors.onSurface)
+            val line = classLine(child)
+            if (line.isNotEmpty()) Text(line, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WeekCard(state: ParentUiState, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val week = state.week
+    DhCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.parent_week_title), Modifier.weight(1f), style = TeachHubText.h3, color = colors.onSurface)
+            if (week != null && week.recorded > 0) {
+                DhChip(
+                    stringResource(R.string.parent_week_attended, week.attended, week.recorded),
+                    style = if (week.attended == week.recorded) DhChipStyle.Success else DhChipStyle.Warning,
+                )
+            }
+        }
+        when {
+            week != null -> {
+                val today = LocalDate.now()
+                Row(Modifier.fillMaxWidth()) { week.days.forEach { DayCell(it, it.date == today, Modifier.weight(1f)) } }
+                val legend = stringResource(R.string.parent_week_legend)
+                val next = week.next?.let { stringResource(R.string.parent_week_next, formatNext(it)) }
+                Text(listOfNotNull(legend, next).joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            }
+            state.weekFailed -> {
+                Text(stringResource(R.string.parent_week_failed), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+                DhTextButton(stringResource(R.string.retry), onRetry)
+            }
+            else -> {
+                DhSkeletonBar(null, 48.dp, radius = 10.dp)
+                DhSkeletonBar(200.dp, 9.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(day: WeekDay, today: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val (glyph, tint) = when (day.mark) {
+        DayMark.Present -> "●" to LocalSuccessColor.current
+        DayMark.Late -> "●" to LocalWarningColor.current
+        DayMark.Absent -> "○" to colors.error
+        DayMark.Excused -> "P" to LocalWarningColor.current
+        DayMark.NotRecorded -> "–" to colors.onSurfaceVariant
+        DayMark.Upcoming -> "◌" to colors.onSurface
+        DayMark.Cancelled -> "×" to colors.onSurfaceVariant
+        DayMark.None -> "·" to colors.onSurfaceVariant
+    }
+    val markText = stringResource(
+        when (day.mark) {
+            DayMark.Present -> R.string.parent_mark_present
+            DayMark.Late -> R.string.parent_mark_late
+            DayMark.Absent -> R.string.parent_mark_absent
+            DayMark.Excused -> R.string.parent_mark_excused
+            DayMark.NotRecorded -> R.string.parent_mark_not_recorded
+            DayMark.Upcoming -> R.string.parent_mark_upcoming
+            DayMark.Cancelled -> R.string.parent_mark_cancelled
+            DayMark.None -> R.string.parent_mark_none
+        },
+    )
+    val label = weekdayShort(day.date.dayOfWeek)
+    val background = when {
+        day.mark == DayMark.Absent -> colors.error.copy(alpha = 0.08f)
+        today -> colors.surfaceContainerLow
+        else -> colors.surface
+    }
+    Column(
+        modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(Dimens.fieldRadius))
+            .background(background)
+            .clearAndSetSemantics { contentDescription = "$label ${day.date.dayOfMonth}/${day.date.monthValue}: $markText" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(label, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Text(glyph, style = TeachHubText.bodyBold, color = tint, textAlign = TextAlign.Center)
+    }
+}
+
+/** [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem". "Kết nối thêm con" làm ở #45. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+        ) {
+            Text(stringResource(R.string.parent_pick_child), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)
+            state.children.forEach { c ->
+                val current = c.id == state.selectedId
+                DhListRow(
+                    title = c.fullName,
+                    subtitle = classLine(c).ifEmpty { null },
+                    highlighted = current,
+                    onClick = { if (current) onDismiss() else onSelect(c.id) },
+                    leading = { DhAvatar(c.fullName) },
+                    trailing = { if (current) DhChip(stringResource(R.string.parent_viewing), style = DhChipStyle.Filled) else DhChevron() },
+                )
+            }
+        }
+    }
+}
