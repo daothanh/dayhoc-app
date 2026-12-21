@@ -26,6 +26,8 @@ enum UITestLaunch {
         case attendanceOffline = "attendance-offline"
         /// Như `attendanceOffline` nhưng chỉ lần mở T04 đầu tải được; mở lại (sau "Hoàn tác") lỗi 500.
         case attendanceUndoLoadFail = "attendance-undo-loadfail"
+        /// Đã đăng nhập, vai trò Phụ huynh, chưa đồng ý điều khoản (mọi API `family` trả 403 `CONSENT_REQUIRED`); một con.
+        case parent
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -76,7 +78,7 @@ extension AppEnvironment {
         let tokenStore = UITestTokenStore()
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
-             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
+             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -153,6 +155,8 @@ final class UITestBackend: @unchecked Sendable {
     private var recorded: [String: [String: Any]] = [:]
     /// Số lần GET điểm danh (mode `attendanceUndoLoadFail`).
     private var attendanceGets = 0
+    /// Mode `parent`: đã gọi `POST /consents` chưa.
+    private var parentConsented = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -163,6 +167,7 @@ final class UITestBackend: @unchecked Sendable {
             classLocked = false
             recorded = [:]
             attendanceGets = 0
+            parentConsented = false
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -185,6 +190,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
+        if mode == .parent, let stub = lock.withLock({ parentRoute(method, path) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -225,6 +231,45 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"items":[]}"#)
         default:
             return .ok("{}")
+        }
+    }
+
+    // MARK: - Không gian phụ huynh (mode `parent`)
+
+    /// Chưa đồng ý thì API `family` trả 403 `CONSENT_REQUIRED`; đồng ý xong thì có một con với một buổi có mặt hôm nay. Gọi trong `lock`.
+    private func parentRoute(_ method: String, _ path: String) -> UITestStub? {
+        let terms = "2026-12-01"
+        if path.hasPrefix("/v1/family/"), !parentConsented {
+            return UITestStub(status: 403, json: #"{"code":"CONSENT_REQUIRED","message":"","requestId":"ui-test","details":{"termsVersion":"\#(terms)"}}"#)
+        }
+        switch (method, path) {
+        case ("GET", "/v1/consents/status"):
+            return .ok(#"{"role":"parent","currentTermsVersion":"\#(terms)","accepted":\#(parentConsented),"acceptedAt":null,"acceptedTermsVersion":null}"#)
+        case ("POST", "/v1/consents"):
+            parentConsented = true
+            return .created(#"{"id":"c1","role":"parent","termsVersion":"\#(terms)","acceptedAt":"2026-12-15T10:30:00+07:00"}"#)
+        case ("GET", "/v1/family/students"):
+            return .ok(#"{"items":[{"id":"st1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}"#)
+        case ("GET", "/v1/family/students/st1/attendance"):
+            let tz = TimeZone.current
+            let start = Date().addingTimeInterval(-3 * 3600)
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = tz
+            cal.firstWeekday = 2
+            let monday = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: start)) ?? start
+            let session: [String: Any] = [
+                // Giờ UTC `…Z` như backend thật (`toISOString()`).
+                "sessionId": "ses1", "classId": "c1", "className": "Toán 9A", "startsAt": start.formatted(.iso8601),
+                "endsAt": start.addingTimeInterval(90 * 60).formatted(.iso8601), "sessionStatus": "taught", "isMakeup": false,
+                "attendanceStatus": "present",
+            ]
+            let summary = ["present": 1, "late": 0, "excused": 0, "unexcused": 0, "notRecorded": 0, "upcoming": 0]
+            return .ok(Self.json([
+                "studentId": "st1", "weekStart": dayString(monday, tz), "weekEnd": dayString(monday.addingTimeInterval(6 * 86400), tz),
+                "summary": summary, "sessions": [session],
+            ]))
+        default:
+            return nil
         }
     }
 
@@ -447,6 +492,8 @@ final class UITestBackend: @unchecked Sendable {
 
     private func memberships(for mode: UITestLaunch.Mode) -> String {
         switch mode {
+        case .parent:
+            return #"{"items":[{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m2"}"#
         case .rolePicker:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh · Cô Lan"}],"lastMembershipId":null}"#
         default:

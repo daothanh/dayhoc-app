@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var toastId = 0
     /// Nút của toast đang hiện (vd. "Hoàn tác" điểm danh); chỉ hiện khi `toast` đúng chữ của nút.
     var toastAction: DhToastAction?
+    /// Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con.
+    var parentSelectedChild: String?
 
     let memberships: MembershipStore
     private let env: AppEnvironment
@@ -220,6 +222,7 @@ final class AppModel {
         memberships.clear()
         addingRole = nil
         toastAction = nil
+        parentSelectedChild = nil
         push.clearOpenRequest()
         pushRegistration.reset()
         // Mất phiên (kể cả hết hạn, không gọi được /push/unregister): xóa token FCM để push của người cũ không tới máy nữa.

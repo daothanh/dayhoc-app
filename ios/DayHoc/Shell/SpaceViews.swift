@@ -391,8 +391,8 @@ struct TeacherSpaceView: View {
     }
 }
 
-/// Không gian phụ huynh, học sinh ở trạng thái chưa có lời mời (US-0.10 AC3).
-/// shortcut: chỉ có chip vai trò và đăng xuất; màn thật và bottom nav `Parent`/`Student` làm ở NA-11, NA-12.
+/// Không gian học sinh ở trạng thái chưa có lời mời (US-0.10 AC3).
+/// shortcut: chỉ có chip vai trò và đăng xuất; màn thật và bottom nav `Student` làm ở NA-12.
 struct PlaceholderSpaceView: View {
     let app: AppModel
 

@@ -54,4 +54,17 @@ struct AppModelRoutingTests {
         let dto = try JSONDecoder().decode(OnboardingDTO.self, from: Data(stub.json.utf8))
         #expect(dto.current == .addStudents, "json: \(stub.json)")
     }
+
+    /// NA-11a: vai trò Phụ huynh mở không gian phụ huynh (RootView → ParentSpaceView), Học sinh vẫn màn chờ.
+    @Test(arguments: [("parent", "parent"), ("student", "student")])
+    func roleOpensItsSpace(role: String, expected: String) async {
+        let memberships = #"{"items":[{"id":"m1","role":"\#(role)","label":"x"}],"lastMembershipId":"m1"}"#
+        let model = makeModel { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: memberships) : Stub(status: 200, json: "{}")
+        }
+
+        await model.start()
+
+        #expect(name(model.route) == expected, "route thực tế: \(name(model.route))")
+    }
 }

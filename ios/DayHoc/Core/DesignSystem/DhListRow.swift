@@ -1,19 +1,21 @@
 import SwiftUI
 
 /// C08 List Row: phần đầu tuỳ ý (vd radio, Figma I21), tiêu đề + phụ đề, phần cuối tuỳ ý; Pressed đổi nền sang Fill.
+/// `highlighted` (Figma "Highlighted"): nền primaryContainer, viền primary 2, bo 12, không kẻ chân.
 struct DhListRow<Leading: View, Trailing: View>: View {
     let title: LocalizedStringKey
     var subtitle: String?
     var onTap: (() -> Void)?
+    var highlighted = false
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         if let onTap {
-            Button(action: onTap) { DhListRowBody(title: title, subtitle: subtitle, leading: leading, trailing: trailing) }
+            Button(action: onTap) { DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, leading: leading, trailing: trailing) }
                 .buttonStyle(DhPressableStyle())
         } else {
-            DhListRowBody(title: title, subtitle: subtitle, leading: leading, trailing: trailing)
+            DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, leading: leading, trailing: trailing)
         }
     }
 }
@@ -27,6 +29,7 @@ extension DhListRow where Leading == EmptyView {
 private struct DhListRowBody<Leading: View, Trailing: View>: View {
     let title: LocalizedStringKey
     let subtitle: String?
+    let highlighted: Bool
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
@@ -47,8 +50,12 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
         }
         .padding(TeachHubTokens.Dimens.spacingControl)
         .frame(minHeight: 56)
-        .background(pressed ? colors.surfaceContainerLow : colors.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(colors.surfaceContainerLow).frame(height: 1) }
+        .background {
+            let shape = RoundedRectangle(cornerRadius: highlighted ? TeachHubTokens.Dimens.fieldRadius : 0)
+            shape.fill(pressed ? colors.surfaceContainerLow : (highlighted ? colors.primaryContainer : colors.surface))
+                .overlay { if highlighted { shape.stroke(colors.primary, lineWidth: 2) } }
+        }
+        .overlay(alignment: .bottom) { if !highlighted { Rectangle().fill(colors.surfaceContainerLow).frame(height: 1) } }
         .contentShape(Rectangle())
     }
 }

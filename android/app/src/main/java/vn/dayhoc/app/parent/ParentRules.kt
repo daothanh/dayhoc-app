@@ -1,0 +1,59 @@
+package vn.dayhoc.app.parent
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/** Ô ngày của thẻ chuyên cần (P02 D). Thứ tự = ưu tiên khi một ngày có nhiều buổi: vắng nổi nhất. */
+enum class DayMark { Absent, Excused, Late, Present, NotRecorded, Upcoming, Cancelled, None }
+
+data class WeekDay(val date: LocalDate, val mark: DayMark)
+
+/** [attended]/[recorded] = "Có mặt 2/3" (đi muộn tính là có mặt); [next] = giờ bắt đầu buổi tới trong tuần, theo [zone]. */
+data class WeekView(val days: List<WeekDay>, val attended: Int, val recorded: Int, val next: ZonedDateTime?)
+
+/**
+ * Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Server gửi giờ UTC (`…Z`): đổi sang [zone] rồi mới lấy ngày.
+ * shortcut: múi giờ máy thay cho múi giờ tenant, đổi khi API trả timezone (#24, teachhub-backend#223).
+ */
+fun weekView(dto: FamilyWeekDto, now: Instant, zone: ZoneId): WeekView {
+    val start = LocalDate.parse(dto.weekStart)
+    val sessions = dto.sessions.mapNotNull { s ->
+        val begin = runCatching { OffsetDateTime.parse(s.startsAt).atZoneSameInstant(zone) }.getOrNull() ?: return@mapNotNull null
+        val end = runCatching { OffsetDateTime.parse(s.endsAt) }.getOrNull() ?: return@mapNotNull null
+        Triple(s, begin, markOf(s, end.toInstant(), now))
+    }
+    val days = (0L..6L).map { i ->
+        val date = start.plusDays(i)
+        WeekDay(date, sessions.filter { it.second.toLocalDate() == date }.minOfOrNull { it.third } ?: DayMark.None)
+    }
+    val sum = dto.summary
+    val next = sessions.filter { it.first.sessionStatus != "cancelled" && it.second.toInstant().isAfter(now) }.minByOrNull { it.second }?.second
+    return WeekView(days, sum.present + sum.late, sum.present + sum.late + sum.excused + sum.unexcused, next)
+}
+
+private fun markOf(s: FamilySessionDto, end: Instant, now: Instant): DayMark = when {
+    s.sessionStatus == "cancelled" -> DayMark.Cancelled
+    s.attendanceStatus == "present" -> DayMark.Present
+    s.attendanceStatus == "late" -> DayMark.Late
+    s.attendanceStatus == "excused" -> DayMark.Excused
+    s.attendanceStatus == "unexcused" -> DayMark.Absent
+    end.isAfter(now) -> DayMark.Upcoming
+    else -> DayMark.NotRecorded
+}
+
+/** "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ". */
+fun classLine(student: FamilyStudentDto): String =
+    student.classes.joinToString(", ") { "${it.name} · ${it.teacherName}" }
+
+/** "T2" … "T7", "CN". */
+fun weekdayShort(d: DayOfWeek): String = if (d == DayOfWeek.SUNDAY) "CN" else "T${d.value + 1}"
+
+private val DAY_TIME = DateTimeFormatter.ofPattern("dd/MM · HH:mm")
+
+/** "T6 13/11 · 17:30" theo múi giờ của [t]. */
+fun formatNext(t: ZonedDateTime): String = "${weekdayShort(t.dayOfWeek)} ${DAY_TIME.format(t)}"

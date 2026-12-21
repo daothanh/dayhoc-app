@@ -27,6 +27,7 @@ import vn.dayhoc.app.core.push.PushApi
 import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
+import vn.dayhoc.app.parent.ParentApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.attendance.AttendanceApi
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -92,6 +93,11 @@ class AppContainer(context: Context) {
     val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
 
     val classesApi: ClassesApi = network.retrofit.create(ClassesApi::class.java)
+
+    val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
+
+    /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
+    val parentSelectedChild = MutableStateFlow<String?>(null)
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
@@ -205,6 +211,7 @@ class AppContainer(context: Context) {
      */
     suspend fun forgetSession() {
         membershipStore.clear()
+        parentSelectedChild.value = null
         push.forgetToken()
         // Hết phiên: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         localStore.unbindOwner()
