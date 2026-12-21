@@ -297,6 +297,107 @@ extension AttendanceSyncEngineTests {
     }
 }
 
+extension AttendanceSyncEngineTests {
+    @Test func cancelPendingRemovesNeverSentBatchOfCurrentOwner() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1"), makeBatch("k2")])
+        let engine = makeEngine(service, outbox)
+        #expect(await engine.neverAttempted("k2"))
+        guard case .cancelled(let b) = try await engine.cancelPending(idempotencyKey: "k2") else { Issue.record("phải bỏ được"); return }
+        #expect(b.idempotencyKey == "k2")
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k1"])
+    }
+
+    @Test func cancelPendingLeavesFailedMissingOtherOwnersAndNoOwner() async throws {
+        let other = OutboxOwner(userId: "u2", tenantId: "t1")
+        let outbox = InMemoryOutbox([makeBatch("f", state: .failed, errorCode: "X"), makeBatch("o", owner: other), makeBatch("k1")])
+        let engine = makeEngine(service, outbox)
+        #expect(try await engine.cancelPending(idempotencyKey: "f") == .alreadySent)
+        #expect(try await engine.cancelPending(idempotencyKey: "gone") == .alreadySent)
+        #expect(try await engine.cancelPending(idempotencyKey: "o") == .ownerMismatch)
+        #expect(try await makeEngine(service, outbox, owner: nil).cancelPending(idempotencyKey: "k1") == .ownerMismatch)
+        #expect(await outbox.snapshot().count == 3)
+    }
+
+    @Test func cancelPendingWhileSendingWaitsAndCannotUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        let gate = AsyncGate()
+        service.setSync { _, req in await gate.wait(); return FakeService.ok(req) }
+        let engine = makeEngine(service, outbox)
+        async let flush = engine.flush()
+        while service.syncCalls.isEmpty { await Task.yield() }
+        async let cancel = engine.cancelPending(idempotencyKey: "k1")
+        try? await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        _ = try await flush
+        #expect(try await cancel == .alreadySent)
+        #expect(service.syncCalls.count == 1)
+    }
+
+    @Test func connectRefusedCountsAsNeverSentAndCanUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(URLError(.cannotConnectToHost)) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await engine.neverAttempted("k1"))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
+        #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func unknownHostCanUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(URLError(.cannotFindHost)) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
+    }
+
+    @Test func connectionLostMidRequestKeepsBatchButRefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(URLError(.networkConnectionLost)) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().single?.state == .pending)
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+    }
+
+    @Test func onlyNeverSentURLErrorsAreMarked() {
+        #expect(APIError(URLError(.notConnectedToInternet)).neverLeftDevice)
+        #expect(APIError(URLError(.dnsLookupFailed)).neverLeftDevice)
+        #expect(!APIError(URLError(.timedOut)).neverLeftDevice)
+        #expect(!APIError(URLError(.networkConnectionLost)).neverLeftDevice)
+        #expect(!APIError(kind: .offline).neverLeftDevice)
+    }
+
+    @Test func timeoutKeepsBatchPendingButRefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(kind: .timeout) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().single?.state == .pending)
+        #expect(!(await engine.neverAttempted("k1")))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+        #expect(await outbox.snapshot().count == 1)
+    }
+
+    @Test func databaseErrorAfter200RefusesUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        await outbox.setFailRemove(true)
+        service.setSync { _, req in FakeService.ok(req) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().count == 1)
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") == .alreadySent)
+    }
+
+    @Test func offlineEnqueueOnlyCanUndo() async throws {
+        let outbox = InMemoryOutbox()
+        let engine = makeEngine(service, outbox)
+        try await engine.enqueue(makeBatch("k1"))
+        #expect(await engine.neverAttempted("k1"))
+        #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
+    }
+}
+
 /// Cổng để giữ một lời gọi giả cho tới khi test mở.
 actor AsyncGate {
     private var isOpen = false

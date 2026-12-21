@@ -105,6 +105,15 @@ fun overlayPending(rows: List<AttRow>, batches: List<OutboxBatch>): List<AttRow>
     }
 }
 
+/** "Hoàn tác": giá trị của lô vừa bỏ thành thay đổi chưa lưu (giữ `original` của server) để giáo viên sửa rồi lưu lại. */
+fun restoreEdits(rows: List<AttRow>, mutations: List<OutboxMutation>): List<AttRow> {
+    val byStudent = mutations.associateBy { it.studentId }
+    return rows.map { r ->
+        val m = byStudent[r.studentId] ?: return@map r
+        AttStatus.fromWire(m.status)?.let { r.copy(status = it, note = m.note) } ?: r
+    }
+}
+
 /** Kết quả áp phản hồi của server vào danh sách. */
 data class Applied(val rows: List<AttRow>, val staleCount: Int)
 

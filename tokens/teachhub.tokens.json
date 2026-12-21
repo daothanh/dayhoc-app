@@ -58,6 +58,8 @@
       "spacingPage": { "$type": "dimension", "$value": 16 },
       "spacingPageLarge": { "$type": "dimension", "$value": 24 },
       "focusRingWidth": { "$type": "dimension", "$value": 2 },
+      "touchTarget": { "$type": "dimension", "$value": 44 },
+      "toastBottomInset": { "$type": "dimension", "$value": 96 },
       "buttonElevation": { "$type": "number", "$value": 0 },
       "appBarElevation": { "$type": "number", "$value": 0 }
     }

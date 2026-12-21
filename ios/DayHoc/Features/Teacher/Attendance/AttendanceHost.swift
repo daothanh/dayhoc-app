@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Điểm đến của T04 trong NavigationStack: `sessionId` và giờ kết thúc buổi (API T04 không trả giờ kết thúc).
+/// `undoKey`: "Hoàn tác" lô vừa lưu trên máy; T04 bỏ lô (chỉ khi chưa gửi) sau khi tải xong rồi hiện lại giá trị.
 struct AttendanceRoute: Hashable, Identifiable {
     let sessionId: String
     let endsAt: Date
+    var undoKey: String?
     var id: String { sessionId }
 }
 
@@ -15,7 +17,8 @@ struct AttendanceHost: View {
 
     @State private var model: AttendanceModel
 
-    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void) {
+    /// `onUndo`: bấm "Hoàn tác" trên toast: mở lại T04 với khóa lô (T04 tự bỏ lô nếu vẫn chưa gửi).
+    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndo: @escaping (AttendanceRoute) -> Void) {
         self.route = route
         self.timeZone = timeZone
         self.onClose = onClose
@@ -30,7 +33,7 @@ struct AttendanceHost: View {
             connectivity: services.connectivity,
             ownerProvider: { await app.currentOwner() },
             notify: { notice in
-                app.toast = switch notice {
+                let text = switch notice {
                 case .saved(_, let names) where !names.isEmpty:
                     String(localized: "attendance.saved.rejected \(names.joined(separator: ", "))")
                 case .saved(let n, _) where n > 0: String(localized: "attendance.saved.notified \(n)")
@@ -38,9 +41,17 @@ struct AttendanceHost: View {
                 case .savedLocal: String(localized: "attendance.saved.local")
                 case .stale: String(localized: "attendance.stale")
                 }
+                // Chỉ lô chưa từng gửi mới có "Hoàn tác" (quyết định của Owner).
+                if case .savedLocal(_, let key?) = notice {
+                    app.toastAction = DhToastAction(text: text, label: String(localized: "attendance.undo")) {
+                        onUndo(AttendanceRoute(sessionId: route.sessionId, endsAt: route.endsAt, undoKey: key))
+                    }
+                }
+                app.toast = text
             },
             onEnqueued: { services.onEnqueued() },
-            timeZone: timeZone
+            timeZone: timeZone,
+            undoKey: route.undoKey
         ))
     }
 

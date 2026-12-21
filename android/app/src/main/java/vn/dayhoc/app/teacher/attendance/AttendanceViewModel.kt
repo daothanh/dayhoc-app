@@ -26,7 +26,12 @@ sealed interface AttendanceNotice {
 
     /** Đồng bộ nền xong nhưng [count] học sinh server không ghi được. */
     data class PartlyRejected(val count: Int) : AttendanceNotice
-    data object SavedLocal : AttendanceNotice
+
+    /**
+     * Lô mới nằm trong outbox. [undoKey]: khóa lô khi lô chưa từng gửi, toast có "Hoàn tác" (A08); `null` = lô có thể đã
+     * tới server, không hoàn tác. [endsAt] để mở lại T04.
+     */
+    data class SavedLocal(val sessionId: String, val undoKey: String?, val endsAt: String = "") : AttendanceNotice
     data class Dropped(val code: String) : AttendanceNotice
 }
 
@@ -85,7 +90,12 @@ class AttendanceViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val collapseDelayMs: Long = 300,
+    /** "Hoàn tác" (A08): khóa lô cần bỏ khi tải xong lần đầu; bỏ được thì giá trị của lô thành thay đổi chưa lưu. */
+    private var undoKey: String? = null,
 ) : ViewModel() {
+    /** Mutation của lô vừa "Hoàn tác", giữ tới khi áp được (tải lại sau lỗi vẫn còn). */
+    private var restore: List<OutboxMutation> = emptyList()
+
     private val _state = MutableStateFlow(AttendanceUiState())
     val state: StateFlow<AttendanceUiState> = _state.asStateFlow()
 
@@ -123,6 +133,21 @@ class AttendanceViewModel(
                 fromCache = true
                 cached
             }
+            // "Hoàn tác": chỉ bỏ lô khi đã có danh sách để hiện lại; tải lỗi thì lô vẫn nằm trong outbox, chờ gửi.
+            val undoError = undoKey?.let { key ->
+                undoKey = null
+                try {
+                    when (val r = engine.cancelPending(key)) {
+                        is CancelResult.Cancelled -> null.also { restore = r.batch.mutations }
+                        CancelResult.AlreadySent -> SaveError(UNDO_SENT, retry = false)
+                        CancelResult.OwnerMismatch -> SaveError(OWNER_MISSING, retry = false)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    SaveError(DISCARD_FAILED, retry = false)
+                }
+            }
             // Đọc outbox lỗi: không biết còn lô nào của buổi này, nên không cho điểm danh (tránh ghi đè mù).
             val batches = try {
                 outbox.all().filter { it.owner == owner && it.sessionId == sessionId }
@@ -141,7 +166,7 @@ class AttendanceViewModel(
                     loading = false,
                     className = dto.className,
                     startsAt = toInstantOrNull(dto.startsAt),
-                    rows = overlayPending(rowsOf(dto.items), batches),
+                    rows = restoreEdits(overlayPending(rowsOf(dto.items), batches), restore),
                     editMode = dto.sessionStatus == "taught" || batches.any { b -> b.state == OutboxState.Pending } ||
                         (fromCache && dto.items.any { i -> i.status != null }),
                     readOnly = when {
@@ -154,8 +179,10 @@ class AttendanceViewModel(
                     lastEditedAt = lastEdit(dto.items)?.at,
                     lastEditedBy = lastEdit(dto.items)?.by,
                     failedCode = failedCode,
+                    error = undoError ?: it.error,
                 )
             }
+            restore = emptyList()
             // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
             if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && _state.value.readOnly == null) resend()
         }
@@ -213,7 +240,7 @@ class AttendanceViewModel(
                     s.offline -> {
                         engine.enqueue(batch)
                         enqueued = batch
-                        finishLocal()
+                        finishLocal(batch)
                     }
                     else -> submit(batch, fresh = existing == null)
                 }
@@ -275,7 +302,7 @@ class AttendanceViewModel(
                     _state.update { it.copy(saving = false, rows = applied.rows, editMode = true, staleNotice = true) }
                 }
             }
-            is BatchOutcome.Kept -> if (o.network) finishLocal() else fail(SaveError(null, retry = true))
+            is BatchOutcome.Kept -> if (o.network) finishLocal(batch) else fail(SaveError(null, retry = true))
             is BatchOutcome.Failed -> failed(o.code)
             is BatchOutcome.Deleted -> {
                 enqueued = null
@@ -303,7 +330,7 @@ class AttendanceViewModel(
                 else -> if (now.state == OutboxState.Failed) {
                     failed(now.errorCode)
                 } else {
-                    finishLocal()
+                    finishLocal(batch)
                 }
             }
         }
@@ -321,9 +348,11 @@ class AttendanceViewModel(
     /** "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp. */
     fun upgrade() = _state.update { it.copy(error = SaveError(COMING_SOON, retry = false)) }
 
-    private fun finishLocal() {
+    private fun finishLocal(batch: OutboxBatch) {
+        // Hỏi trước khi hẹn gửi: lần gửi vừa hẹn có thể đang chờ mạng khi toast hiện.
+        val undoable = batch.idempotencyKey.takeIf(engine::neverAttempted)
         onEnqueued()
-        notify(AttendanceNotice.SavedLocal)
+        notify(AttendanceNotice.SavedLocal(sessionId, undoable))
         _state.update { it.copy(saving = false, done = true) }
     }
 
@@ -402,5 +431,6 @@ class AttendanceViewModel(
         const val OWNER_MISSING = "OWNER_MISSING"
         const val DISCARD_FAILED = "DISCARD_FAILED"
         const val COMING_SOON = "COMING_SOON"
+        const val UNDO_SENT = "UNDO_SENT"
     }
 }

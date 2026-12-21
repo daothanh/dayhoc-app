@@ -27,7 +27,7 @@ struct LoginView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: otpPresented) { OtpView(model: model) }
         }
-        .overlay(alignment: .bottom) { Toast(text: $toast) }
+        .overlay(alignment: .bottom) { DhToast(text: $toast) }
         // Lỗi không gắn với ô nhập (quá nhanh, mất mạng…) báo bằng toast để không làm nhảy bố cục.
         .onChange(of: model.failure) { _, failure in
             if let message = failure?.toastMessage { toast = message }

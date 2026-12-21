@@ -24,7 +24,11 @@ final class AppModel {
     /// "Thêm vai trò" mở từ T00: T01c hiện dạng sheet trên không gian đang mở.
     var addingRole: RolePickerModel?
     /// Toast ngắn ("Đang ở vai trò …").
-    var toast: String?
+    var toast: String? { didSet { toastId &+= 1 } }
+    /// Đổi mỗi lần đặt `toast` (kể cả cùng chữ) để toast mới chạy lại đồng hồ tự ẩn.
+    private(set) var toastId = 0
+    /// Nút của toast đang hiện (vd. "Hoàn tác" điểm danh); chỉ hiện khi `toast` đúng chữ của nút.
+    var toastAction: DhToastAction?
 
     let memberships: MembershipStore
     private let env: AppEnvironment
@@ -76,6 +80,8 @@ final class AppModel {
     /// [T00] Đổi vai trò: không đăng nhập lại, chỉ đổi không gian.
     func switchTo(_ membership: MembershipDTO) async {
         memberships.select(membership)
+        // Nút "Hoàn tác" thuộc không gian cũ: bỏ.
+        toastAction = nil
         toast = String(localized: "role.switchedTo \(String(localized: Roles.name(membership.role)))")
         await open(membership.role)
     }
@@ -213,6 +219,7 @@ final class AppModel {
         // Học phí Trọn khóa đang chờ thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
         memberships.clear()
         addingRole = nil
+        toastAction = nil
         push.clearOpenRequest()
         pushRegistration.reset()
         // Mất phiên (kể cả hết hạn, không gọi được /push/unregister): xóa token FCM để push của người cũ không tới máy nữa.

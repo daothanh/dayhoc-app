@@ -22,6 +22,10 @@ enum UITestLaunch {
         /// `attendanceLong`: lớp 40 học sinh tên dài, học sinh đầu có ghi chú dài.
         case attendanceNote = "attendance-note"
         case attendanceLong = "attendance-long"
+        /// "Hoàn tác" (#17): cùng dữ liệu `attendanceNote` nhưng gửi lô luôn mất mạng, nên lô nằm lại outbox (lưu trên máy).
+        case attendanceOffline = "attendance-offline"
+        /// Như `attendanceOffline` nhưng chỉ lần mở T04 đầu tải được; mở lại (sau "Hoàn tác") lỗi 500.
+        case attendanceUndoLoadFail = "attendance-undo-loadfail"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -72,7 +76,7 @@ extension AppEnvironment {
         let tokenStore = UITestTokenStore()
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
-             .attendanceNote, .attendanceLong:
+             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -95,6 +99,10 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let stub = UITestBackend.shared.respond(to: request, mode: UITestLaunch.mode ?? .login)
+        if stub.status == UITestStub.offline.status {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let url = request.url ?? URL(string: "https://uitest.dayhoc.local")!
         let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -109,6 +117,8 @@ struct UITestStub: Sendable {
     var json = ""
 
     static let noContent = UITestStub(status: 204)
+    /// Mất mạng: request lỗi `URLError.notConnectedToInternet`, không có phản hồi.
+    static let offline = UITestStub(status: -1)
 
     static func ok(_ json: String) -> UITestStub { UITestStub(status: 200, json: json) }
 
@@ -141,6 +151,8 @@ final class UITestBackend: @unchecked Sendable {
     private var classLocked = false
     /// Mode `attendanceNote`: dòng điểm danh đã ghi theo học sinh (`status`, `note` đúng như body gửi lên).
     private var recorded: [String: [String: Any]] = [:]
+    /// Số lần GET điểm danh (mode `attendanceUndoLoadFail`).
+    private var attendanceGets = 0
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -150,6 +162,7 @@ final class UITestBackend: @unchecked Sendable {
             sessionStart = Date().addingTimeInterval(-60)
             classLocked = false
             recorded = [:]
+            attendanceGets = 0
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -157,7 +170,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong:
+            case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
                 onboardingCurrent = nil
                 classes = []
                 (managed, rosters) = Self.seedClasses()
@@ -172,7 +185,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
-        if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong].contains(mode),
+        if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
         case (_, "/v1/app-config"):
@@ -233,8 +246,10 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/classes"):
             return .ok(Self.json(["items": [["id": "c-readonly", "name": "Hóa 10", "location": "Phòng 201", "enrolledCount": 2]]]))
         case ("GET", "/v1/sessions/\(Self.sessionId)/attendance"):
+            attendanceGets += 1
+            if mode == .attendanceUndoLoadFail && attendanceGets > 1 { return .error(500, "INTERNAL_ERROR") }
             let items: [[String: Any]] = switch mode {
-            case .attendanceNote:
+            case .attendanceNote, .attendanceOffline, .attendanceUndoLoadFail:
                 [["studentId": "s1", "fullName": "Nguyễn Văn An"], ["studentId": "s2", "fullName": "Trần Thị Bình"]].map {
                     $0.merging(recorded[$0["studentId"] as! String] ?? [:]) { $1 }
                 }
@@ -245,6 +260,8 @@ final class UITestBackend: @unchecked Sendable {
                 "sessionId": Self.sessionId, "sessionDate": dayString(sessionStart, tz), "sessionStatus": recorded.isEmpty ? "planned" : "taught",
                 "canEdit": !classLocked, "editableUntil": formatIso(sessionStart.addingTimeInterval(2 * 86400), tz), "items": items,
             ]) { $1 }))
+        case ("POST", "/v1/attendance/sync") where mode == .attendanceOffline || mode == .attendanceUndoLoadFail:
+            return .offline
         case ("POST", "/v1/attendance/sync") where mode == .attendanceNote:
             let mutations = Self.body(of: request)["mutations"] as? [[String: Any]] ?? []
             for m in mutations {

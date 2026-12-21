@@ -127,6 +127,8 @@ final class AttendanceServices: Sendable {
     }
 
     static func scheduleBackground() {
+        // Hẹn tác vụ chưa đăng ký thì BGTaskScheduler dừng app (UI test, test host không đăng ký).
+        guard registered.withLock({ $0 }) else { return }
         let request = BGProcessingTaskRequest(identifier: backgroundTaskId)
         request.requiresNetworkConnectivity = true
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)

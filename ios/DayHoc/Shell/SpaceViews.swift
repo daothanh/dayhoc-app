@@ -280,7 +280,7 @@ struct TeacherSpaceView: View {
                     .presentationBackground(colors.surface)
                 }
                 .navigationDestination(item: $attendance) { route in
-                    AttendanceHost(app: app, route: route, timeZone: today.timeZone) { attendance = nil }
+                    AttendanceHost(app: app, route: route, timeZone: today.timeZone, onClose: { attendance = nil }, onUndo: { attendance = $0 })
                 }
                 .navigationDestination(item: $change) { route in
                     SessionChangeView(

@@ -322,6 +322,7 @@ private fun errorRes(code: String?) = when (code) {
     AttendanceViewModel.COMING_SOON -> R.string.coming_soon
     AttendanceViewModel.OWNER_MISSING -> R.string.attendance_error_owner
     AttendanceViewModel.DISCARD_FAILED -> R.string.attendance_error_discard
+    AttendanceViewModel.UNDO_SENT -> R.string.attendance_undo_too_late
     else -> R.string.attendance_error_generic
 }
 

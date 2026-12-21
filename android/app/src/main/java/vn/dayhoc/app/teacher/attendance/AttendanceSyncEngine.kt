@@ -1,5 +1,9 @@
 package vn.dayhoc.app.teacher.attendance
 
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.time.Clock
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -44,6 +48,18 @@ sealed interface BatchOutcome {
     data class Deleted(val code: String, val result: SyncResultDto? = null) : BatchOutcome
 }
 
+/** Kết quả "Hoàn tác" (A08). */
+sealed interface CancelResult {
+    /** Lô chưa từng gửi đã được bỏ khỏi outbox. */
+    data class Cancelled(val batch: OutboxBatch) : CancelResult
+
+    /** Lô đã (có thể) tới server, đã lỗi hoặc không còn trong outbox: không hoàn tác. */
+    data object AlreadySent : CancelResult
+
+    /** Chưa có chủ hoặc lô của chủ khác: không đụng. */
+    data object OwnerMismatch : CancelResult
+}
+
 /** [outcomes] theo `Idempotency-Key`. */
 data class FlushReport(val result: FlushResult, val outcomes: Map<String, BatchOutcome> = emptyMap())
 
@@ -62,6 +78,15 @@ class AttendanceSyncEngine(
     private val owner: () -> OutboxOwner?,
 ) {
     private val mutex = Mutex()
+
+    /**
+     * Khóa lô đã đưa cho `api.sync` mà có thể đã tới server (hết giờ, lỗi server, 200 rồi lỗi CSDL…): không cho
+     * "Hoàn tác". Chỉ trong bộ nhớ: tiến trình chết thì toast 5 giây cũng mất.
+     */
+    private val attempted: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Lô chưa từng được gửi (hay chỉ lỗi không kết nối được): T03 mới hiện "Hoàn tác". */
+    fun neverAttempted(idempotencyKey: String): Boolean = idempotencyKey !in attempted
     private val _events = MutableSharedFlow<SyncEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<SyncEvent> = _events.asSharedFlow()
 
@@ -120,6 +145,23 @@ class AttendanceSyncEngine(
         return hit.mapTo(HashSet()) { it.sessionId }
     }
 
+    /**
+     * "Hoàn tác" (A08): bỏ lô [idempotencyKey] chỉ khi còn chờ, của chủ hiện tại và chưa từng gửi. Lô đang gửi thì chờ
+     * lần flush đó xong rồi mới xét, nên lô đã (có thể) lên server không bao giờ bị bỏ.
+     */
+    suspend fun cancelPending(idempotencyKey: String): CancelResult = mutex.withLock {
+        val me = owner() ?: return@withLock CancelResult.OwnerMismatch
+        val b = outbox.all().firstOrNull { it.idempotencyKey == idempotencyKey }
+        when {
+            b == null || b.state != OutboxState.Pending || idempotencyKey in attempted -> CancelResult.AlreadySent
+            b.owner != me -> CancelResult.OwnerMismatch
+            else -> {
+                outbox.remove(b.idempotencyKey)
+                CancelResult.Cancelled(b)
+            }
+        }
+    }
+
     /** Chạy [block] khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL). */
     suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
 
@@ -136,8 +178,17 @@ class AttendanceSyncEngine(
                 // Trước mỗi lần gửi: chủ không đổi và lô còn trong outbox (T04 có thể đã bỏ nó).
                 if (owner() != me) return FlushReport(FlushResult.Done, outcomes)
                 if (outbox.all().none { it.idempotencyKey == b.idempotencyKey }) continue
+                attempted += b.idempotencyKey
+                var unsent = false
                 try {
-                    val result = apiCall { api.sync(b.idempotencyKey, b.request()) }
+                    val result = apiCall {
+                        try {
+                            api.sync(b.idempotencyKey, b.request())
+                        } catch (e: IOException) {
+                            unsent = neverLeftDevice(e)
+                            throw e
+                        }
+                    }
                     when (val v = verdictOf(result.results)) {
                         BatchVerdict.Done -> {
                             // Lỗi DB sau 200 không tính lần thử và giữ lô pending: gửi lại cùng khóa sẽ ra `duplicate`.
@@ -152,6 +203,8 @@ class AttendanceSyncEngine(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ApiError) {
+                    // Chỉ lỗi chắc chắn chưa rời máy mới cho "Hoàn tác" lại; đứt giữa chừng, hết giờ… vẫn coi như đã gửi.
+                    if (unsent) attempted -= b.idempotencyKey
                     when (val d = decideOnError(e, b.attempts)) {
                         is ErrorDecision.Drop -> terminal(b, d.code, null, own, outcomes, blocked)
                         is ErrorDecision.Keep -> {
@@ -194,3 +247,7 @@ class AttendanceSyncEngine(
         }
     }
 }
+
+/** Request chắc chắn chưa rời máy: không phân giải được tên, không kết nối được, không có đường tới máy chủ. */
+internal fun neverLeftDevice(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.take(8).any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }

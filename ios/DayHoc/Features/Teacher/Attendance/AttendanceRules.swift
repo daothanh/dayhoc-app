@@ -99,6 +99,16 @@ func overlayPending(_ rows: [AttRow], batches: [OutboxBatch]) -> [AttRow] {
     }
 }
 
+/// "Hoàn tác": giá trị của lô vừa bỏ thành thay đổi chưa lưu (giữ `original` của server) để giáo viên sửa rồi lưu lại.
+func restoreEdits(_ rows: [AttRow], mutations: [OutboxMutation]) -> [AttRow] {
+    let byStudent = Dictionary(mutations.map { ($0.studentId, $0) }, uniquingKeysWith: { _, last in last })
+    return rows.map { r in
+        var r = r
+        if let m = byStudent[r.studentId], let s = AttStatus(rawValue: m.status) { r.status = s; r.note = m.note }
+        return r
+    }
+}
+
 struct Applied: Equatable, Sendable {
     let rows: [AttRow]
     let staleCount: Int

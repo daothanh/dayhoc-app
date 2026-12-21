@@ -7,7 +7,13 @@ struct RootView: View {
 
     var body: some View {
         content
-            .overlay(alignment: .bottom) { Toast(text: Binding(get: { model.toast }, set: { model.toast = $0 })) }
+            .overlay(alignment: .bottom) {
+                DhToast(
+                    text: Binding(get: { model.toast }, set: { model.toast = $0 }),
+                    id: model.toastId,
+                    action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
+                )
+            }
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
             }
@@ -90,29 +96,5 @@ private struct UpdateRequiredView: View {
         }
         .padding(TeachHubTokens.Dimens.spacingSection)
         .dhScreen()
-    }
-}
-
-/// Toast ngắn ở đáy màn, tự ẩn sau 2,5 giây.
-struct Toast: View {
-    @Binding var text: String?
-
-    @Environment(\.dhColors) private var colors
-
-    var body: some View {
-        if let text {
-            Text(text)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(colors.onInverseSurface)
-                .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
-                .padding(.vertical, TeachHubTokens.Dimens.spacingControl)
-                .background(colors.onSurface, in: Capsule())
-                .padding(.bottom, 96)
-                .transition(.opacity)
-                .task(id: text) {
-                    try? await Task.sleep(for: .seconds(2.5))
-                    self.text = nil
-                }
-        }
     }
 }

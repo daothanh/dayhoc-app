@@ -200,4 +200,113 @@ class AttendanceSyncEngineTest {
         wipe.await()
         assertTrue(wiped)
     }
+    @Test
+    fun `cancelPending bo lo chua tung gui cua chu hien tai va tra lo do`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1"), batch("k2")))
+        val e = engine(outbox)
+        assertTrue(e.neverAttempted("k2"))
+        assertEquals("k2", (e.cancelPending("k2") as CancelResult.Cancelled).batch.idempotencyKey)
+        assertEquals(listOf("k1"), outbox.all().map { it.idempotencyKey })
+    }
+
+    @Test
+    fun `cancelPending khong dung lo loi, lo khong con, lo cua chu khac va khi khong co chu`() = runTest {
+        val other = OutboxOwner("u2", "t1")
+        val outbox = InMemoryOutbox(listOf(batch("f", state = OutboxState.Failed, errorCode = "X"), batch("o", owner = other)))
+        val e = engine(outbox)
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("f"))
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("gone"))
+        assertEquals(CancelResult.OwnerMismatch, e.cancelPending("o"))
+        owner = null
+        outbox.enqueue(batch("k1"))
+        assertEquals(CancelResult.OwnerMismatch, e.cancelPending("k1"))
+        assertEquals(3, outbox.all().size)
+    }
+
+    @Test
+    fun `cancelPending luc lo dang gui thi cho gui xong va khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        val gate = CompletableDeferred<Unit>()
+        api.syncHandler = { _, req -> gate.await(); FakeAttendanceApi.okResult(req) }
+        val e = engine(outbox)
+        val flush = async { e.flush() }
+        advanceUntilIdle()
+        val cancel = async { e.cancelPending("k1") }
+        advanceUntilIdle()
+        assertTrue(!cancel.isCompleted)
+        gate.complete(Unit)
+        flush.await()
+        assertEquals(CancelResult.AlreadySent, cancel.await())
+        assertEquals(1, api.syncCalls.size)
+    }
+
+    @Test
+    fun `khong ket noi duoc thi lo coi nhu chua gui, hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw java.net.ConnectException("refused") }
+        val e = engine(outbox)
+        e.flush()
+        assertTrue(e.neverAttempted("k1"))
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `het gio khi gui thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw ApiError.Timeout }
+        val e = engine(outbox)
+        e.flush()
+        assertEquals(OutboxState.Pending, outbox.all().single().state)
+        assertTrue(!e.neverAttempted("k1"))
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+        assertEquals(1, outbox.all().size)
+    }
+
+    @Test
+    fun `server nhan roi loi CSDL thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val failing = object : OutboxStore by InMemoryOutbox(listOf(batch("k1"))) {
+            override suspend fun remove(idempotencyKey: String) = error("CSDL hỏng")
+        }
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        val e = engine(failing)
+        e.flush()
+        assertEquals(1, failing.all().size)
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+    }
+
+    @Test
+    fun `chi ghi outbox ngoai tuyen thi hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox()
+        val e = engine(outbox)
+        e.enqueue(batch("k1"))
+        assertTrue(e.neverAttempted("k1"))
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
+    }
+    @Test
+    fun `khong phan giai duoc ten may chu thi hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw java.net.UnknownHostException("api") }
+        val e = engine(outbox)
+        e.flush()
+        assertTrue(e.cancelPending("k1") is CancelResult.Cancelled)
+    }
+
+    @Test
+    fun `dut ket noi giua chung thi lo van cho nhung khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw java.net.SocketException("Connection reset") }
+        val e = engine(outbox)
+        e.flush()
+        assertEquals(OutboxState.Pending, outbox.all().single().state)
+        assertEquals(CancelResult.AlreadySent, e.cancelPending("k1"))
+    }
+
+    @Test
+    fun `nhan dien loi chua roi may qua chuoi nguyen nhan`() {
+        assertTrue(neverLeftDevice(java.io.IOException("wrap", java.net.NoRouteToHostException())))
+        assertTrue(!neverLeftDevice(java.io.EOFException()))
+        assertTrue(!neverLeftDevice(java.net.SocketTimeoutException()))
+        assertTrue(!neverLeftDevice(javax.net.ssl.SSLException("after handshake")))
+    }
 }

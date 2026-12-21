@@ -44,6 +44,7 @@ import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
 import java.time.ZoneId
 import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
@@ -113,7 +114,7 @@ data class ClassFormRoute(val classId: String? = null, val section: ClassSection
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. */
 @Serializable
-data class AttendanceRoute(val sessionId: String, val endsAt: String)
+data class AttendanceRoute(val sessionId: String, val endsAt: String, val undoKey: String? = null)
 
 /** [startStep] = mở lại đúng bước đã bỏ qua (banner ở T03); `null` = bước đang dở theo server. */
 @Serializable
@@ -246,7 +247,7 @@ fun AppRoot(container: AppContainer) {
                         null
                     }
                 },
-                onOpenAttendance = { id, endsAt -> nav.navigate(AttendanceRoute(id, endsAt)) { launchSingleTop = true } },
+                onOpenAttendance = { id, endsAt, undoKey -> nav.navigate(AttendanceRoute(id, endsAt, undoKey)) { launchSingleTop = true } },
                 onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                 classNotice = container.classNotice,
                 onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
@@ -269,8 +270,9 @@ fun AppRoot(container: AppContainer) {
                     engine = container.syncEngine,
                     connectivity = container.connectivity,
                     ownerProvider = container::currentOwner,
-                    notify = { container.attendanceNotice.value = it },
+                    notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
                     onEnqueued = container::onOutboxEnqueued,
+                    undoKey = route.undoKey,
                 )
             }
             AttendanceScreen(vm, route.endsAt, ZoneId.systemDefault(), onClose = { nav.popBackStack() })

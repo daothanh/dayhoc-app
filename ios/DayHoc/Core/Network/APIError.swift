@@ -28,6 +28,9 @@ struct APIError: Error, Equatable {
     var fieldErrors: [String: [String]] = [:]
     /// Body lỗi gốc, để feature đọc `details` riêng (vd `candidates` của học viên trùng).
     var body: Data?
+    /// Request chắc chắn chưa rời máy (không có mạng, không phân giải hay kết nối được máy chủ): lệnh ghi chưa tới server.
+    /// Đứt giữa chừng, hết giờ… là `false`.
+    var neverLeftDevice = false
 
     init(kind: Kind, status: Int? = nil, code: String? = nil, retryAfterSec: Int? = nil) {
         self.kind = kind
@@ -65,6 +68,9 @@ struct APIError: Error, Equatable {
 
     init(_ error: URLError) {
         self.init(kind: error.code == .timedOut ? .timeout : .offline)
+        neverLeftDevice = [
+            .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff,
+        ].contains(error.code)
     }
 }
 

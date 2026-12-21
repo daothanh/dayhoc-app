@@ -354,7 +354,7 @@ class AttendanceViewModelTest {
     fun `mat mang luc luu vao outbox, ve T03, bao da luu tren may`() = runTest {
         val vm = vm()
         vm.select("s2", AttStatus.Unexcused)
-        api.syncHandler = { _, _ -> throw ApiError.Network }
+        api.syncHandler = { _, _ -> throw java.net.UnknownHostException("api") }
         vm.save()
         advanceUntilIdle()
 
@@ -362,7 +362,7 @@ class AttendanceViewModelTest {
         assertEquals("sess-1", batch.sessionId)
         assertTrue(batch.markSessionTaught)
         assertEquals(listOf("present", "unexcused", "present"), batch.mutations.map { it.status })
-        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.SavedLocal), notices)
+        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.SavedLocal("sess-1", batch.idempotencyKey)), notices)
         assertEquals(1, enqueued)
         assertTrue(vm.state.value.done)
     }
@@ -378,7 +378,7 @@ class AttendanceViewModelTest {
         advanceUntilIdle()
         assertTrue(api.syncCalls.isEmpty())
         assertEquals(1, outbox.all().size)
-        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.SavedLocal), notices)
+        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.SavedLocal("sess-1", outbox.all().single().idempotencyKey)), notices)
     }
 
     @Test
@@ -716,5 +716,114 @@ class AttendanceViewModelTest {
         vm.resend()
         advanceUntilIdle()
         assertEquals("Đến muộn", api.syncCalls.single().second.mutations.single().note)
+    }
+    private fun TestScope.vmUndo(undoKey: String, dto: SessionAttendanceDto = attendanceDto(students)): AttendanceViewModel {
+        api.attendance = { dto }
+        return AttendanceViewModel(
+            "sess-1", api, outbox, roster, FixedDevice(), engine, net, { owner }, { notices += it }, { enqueued++ }, clock, { "id-${++seq}" },
+            undoKey = undoKey,
+        ).also { advanceUntilIdle() }
+    }
+
+    /** Lưu ngoại tuyến: An "Vắng KP", ghi chú cho Dũng; trả khóa "Hoàn tác" của toast. */
+    private fun TestScope.saveOfflineForUndo(): String {
+        val first = vm()
+        net.set(false)
+        advanceUntilIdle()
+        first.select("s2", AttStatus.Unexcused)
+        first.toggle("s3")
+        first.editNote("s3", "Đi muộn 10 phút")
+        first.save()
+        advanceUntilIdle()
+        return (notices.single() as AttendanceNotice.SavedLocal).undoKey!!
+    }
+
+    @Test
+    fun `luu online server nhan thi thong bao Saved, khong co Hoan tac`() = runTest {
+        val vm = vm()
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(notices.none { it is AttendanceNotice.SavedLocal })
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `het gio khi gui thi van luu tren may nhung khong co Hoan tac`() = runTest {
+        val vm = vm()
+        api.syncHandler = { _, _ -> throw ApiError.Timeout }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.SavedLocal("sess-1", null)), notices)
+        assertEquals(1, outbox.all().size)
+    }
+
+    @Test
+    fun `hoan tac mo lai T04, tai xong moi bo lo, hien lai trang thai, ghi chu chua luu va luu lai lap lo moi`() = runTest {
+        val key = saveOfflineForUndo()
+        assertEquals(1, outbox.all().size)
+
+        val vm = vmUndo(key)
+        assertTrue(outbox.all().isEmpty())
+        val s = vm.state.value
+        assertEquals(listOf(AttStatus.Present, AttStatus.Unexcused, AttStatus.Present), s.rows.map { it.status })
+        assertEquals("Đi muộn 10 phút", s.rows.first { it.studentId == "s3" }.note)
+        assertTrue(s.dirty)
+        assertFalse(s.editMode)
+        assertTrue(s.canSave)
+        assertNull(s.error)
+
+        vm.save()
+        advanceUntilIdle()
+        val again = outbox.all().single()
+        assertTrue(again.idempotencyKey != key)
+        // Lần đầu (buổi chưa dạy): lại gửi mọi học sinh.
+        assertEquals(listOf("present", "unexcused", "present"), again.mutations.map { it.status })
+        assertEquals("Đi muộn 10 phút", again.mutations.first { it.studentId == "s3" }.note)
+    }
+
+    @Test
+    fun `hoan tac ma tai T04 loi thi khong bo lo, lo van cho gui`() = runTest {
+        val key = saveOfflineForUndo()
+        api.attendance = { throw ApiError.Http("INTERNAL_ERROR", 500) }
+        val vm = AttendanceViewModel(
+            "sess-1", api, outbox, roster, FixedDevice(), engine, net, { owner }, { notices += it }, { enqueued++ }, clock, { "id-${++seq}" },
+            undoKey = key,
+        ).also { advanceUntilIdle() }
+        assertTrue(vm.state.value.loadFailed)
+        assertEquals(key, outbox.all().single().idempotencyKey)
+    }
+
+    @Test
+    fun `hoan tac khi lo da gui thi bao khong hoan tac duoc va hien ban server`() = runTest {
+        val key = saveOfflineForUndo()
+        // Đồng bộ nền vừa gửi xong lô.
+        net.set(true)
+        engine.flush()
+        val vm = vmUndo(key, attendanceDto(students))
+        assertEquals(AttendanceViewModel.UNDO_SENT, vm.state.value.error?.code)
+        assertFalse(vm.state.value.dirty)
+    }
+
+    @Test
+    fun `hoan tac lo sua cua buoi da day thi luu lai chi gui hoc sinh doi`() = runTest {
+        val dto = attendanceDto(listOf(item("s1", "An", "present"), item("s2", "Chi", "present")), status = "taught")
+        outbox.enqueue(
+            OutboxBatch(
+                "k-edit", "sess-1", OWNER, "device-1", "2026-11-09T17:40:00.000+07:00",
+                listOf(OutboxMutation("m1", "s2", "late", "Kẹt xe", "2026-11-09T17:40:00.000+07:00")), true, 1,
+            ),
+        )
+        val vm = vmUndo("k-edit", dto)
+        assertTrue(vm.state.value.editMode)
+        assertTrue(vm.state.value.dirty)
+        net.set(false)
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        val m = outbox.all().single().mutations.single()
+        assertEquals("s2" to "late", m.studentId to m.status)
+        assertEquals("Kẹt xe", m.note)
+        assertTrue(m.clientMutationId != "m1")
     }
 }
