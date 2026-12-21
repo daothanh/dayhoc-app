@@ -2,7 +2,13 @@ package vn.dayhoc.app.teacher.attendance
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -101,8 +107,8 @@ private object Device : DeviceIdProvider {
     override suspend fun get() = "device-1"
 }
 
-private object Online : ConnectivityMonitor {
-    override val online: StateFlow<Boolean> = MutableStateFlow(true).asStateFlow()
+private class Connectivity(on: Boolean) : ConnectivityMonitor {
+    override val online: StateFlow<Boolean> = MutableStateFlow(on).asStateFlow()
 }
 
 /** `sync` mặc định: server từ chối mọi mục vì lớp chỉ đọc. */
@@ -142,12 +148,16 @@ private object FakeScheduleApi : ScheduleApi {
     override suspend fun makeup(id: String, key: String, body: StartsAtRequest): SessionDto = error("không dùng")
 }
 
-internal class AttendanceEnv(vararg seed: OutboxBatch) {
+/** [online] = false: T04 lưu trên máy, Hôm nay hiện toast "Hoàn tác" như TeacherSpace. */
+internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     val outbox = InMemoryOutbox(seed.toList())
     val api = FakeAttendanceApi()
     private val roster = InMemoryRoster()
-    private val engine = AttendanceSyncEngine(api, outbox, roster) { OWNER }
+    private val connectivity = Connectivity(online)
+    val engine = AttendanceSyncEngine(api, outbox, roster) { OWNER }
     private val outboxSessions = outbox.batches.map { outboxSessionsOf(it, OWNER) }
+    private val notice = MutableStateFlow<AttendanceNotice?>(null)
+    private var undone: List<OutboxMutation> = emptyList()
 
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
@@ -158,7 +168,16 @@ internal class AttendanceEnv(vararg seed: OutboxBatch) {
                 val vm = viewModel { TodayViewModel(FakeTodayApi, outboxSessions = outboxSessions) }
                 LaunchedEffect(Unit) { vm.refresh() }
                 val s by vm.state.collectAsStateWithLifecycle()
-                TodayContent(s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {})
+                val snackbar = remember { SnackbarHostState() }
+                AttendanceNoticeEffect(
+                    notice, snackbar,
+                    undo = { key -> engine.cancelPending(key)?.also { undone = it.mutations } != null },
+                    onReopen = { _, _ -> nav.navigate("attendance") },
+                )
+                Box {
+                    TodayContent(s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {})
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                }
             }
             composable("schedule") {
                 val vm = viewModel { ScheduleViewModel(FakeScheduleApi, outboxSessions = outboxSessions) }
@@ -168,7 +187,10 @@ internal class AttendanceEnv(vararg seed: OutboxBatch) {
             }
             composable("attendance") {
                 val vm = viewModel {
-                    AttendanceViewModel(SESSION_ID, api, outbox, roster, Device, engine, Online, { OWNER }, {}, {})
+                    AttendanceViewModel(
+                        SESSION_ID, api, outbox, roster, Device, engine, connectivity, { OWNER }, { notice.value = it }, {},
+                        restore = undone.also { undone = emptyList() },
+                    )
                 }
                 AttendanceScreen(vm, null, ZONE, onClose = { nav.popBackStack() })
             }

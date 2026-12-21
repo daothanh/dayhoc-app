@@ -25,6 +25,8 @@ final class AppModel {
     var addingRole: RolePickerModel?
     /// Toast ngắn ("Đang ở vai trò …").
     var toast: String?
+    /// Nút của toast đang hiện (vd. "Hoàn tác" điểm danh); đặt sau `toast` cùng chữ.
+    var toastAction: ToastAction?
 
     let memberships: MembershipStore
     private let env: AppEnvironment

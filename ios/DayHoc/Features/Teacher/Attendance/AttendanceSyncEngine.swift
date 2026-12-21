@@ -114,6 +114,18 @@ actor AttendanceSyncEngine {
         for key in keys { try await outbox.remove(key) }
     }
 
+    /// "Hoàn tác" (A08): bỏ lô `idempotencyKey` nếu còn chờ gửi và là của chủ hiện tại; trả lô đã bỏ. Lô đang gửi thì chờ
+    /// lần flush đó xong rồi mới xét, nên lô đã lên server (hay đã lỗi, của chủ khác) không bị đụng: trả `nil`.
+    func cancelPending(idempotencyKey: String) async throws -> OutboxBatch? {
+        await acquire()
+        defer { release() }
+        guard let me = owner(),
+              let b = try await outbox.all().first(where: { $0.idempotencyKey == idempotencyKey && $0.owner == me && $0.state == .pending })
+        else { return nil }
+        try await outbox.remove(b.idempotencyKey)
+        return b
+    }
+
     /// "Gửi lại": lô lỗi của buổi về chờ gửi, trong khóa của engine; trả các lô đang chờ của buổi (T04 theo dõi lô cuối).
     @discardableResult
     func retryFailed(sessionId: String) async throws -> [OutboxBatch] {

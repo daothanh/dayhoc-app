@@ -297,6 +297,50 @@ extension AttendanceSyncEngineTests {
     }
 }
 
+extension AttendanceSyncEngineTests {
+    @Test func cancelPendingRemovesCurrentOwnersPendingBatchAndReturnsIt() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1"), makeBatch("k2")])
+        let removed = try await makeEngine(service, outbox).cancelPending(idempotencyKey: "k2")
+        #expect(removed?.idempotencyKey == "k2")
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k1"])
+    }
+
+    @Test func cancelPendingLeavesFailedOtherOwnersAndMissingBatches() async throws {
+        let other = OutboxOwner(userId: "u2", tenantId: "t1")
+        let outbox = InMemoryOutbox([makeBatch("f", state: .failed, errorCode: "X"), makeBatch("o", owner: other), makeBatch("k1")])
+        let engine = makeEngine(service, outbox)
+        #expect(try await engine.cancelPending(idempotencyKey: "f") == nil)
+        #expect(try await engine.cancelPending(idempotencyKey: "o") == nil)
+        #expect(try await engine.cancelPending(idempotencyKey: "gone") == nil)
+        #expect(try await makeEngine(service, outbox, owner: nil).cancelPending(idempotencyKey: "k1") == nil)
+        #expect(await outbox.snapshot().count == 3)
+    }
+
+    @Test func cancelPendingWhileSendingWaitsAndCannotUndo() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        let gate = AsyncGate()
+        service.setSync { _, req in await gate.wait(); return FakeService.ok(req) }
+        let engine = makeEngine(service, outbox)
+        async let flush = engine.flush()
+        while service.syncCalls.isEmpty { await Task.yield() }
+        async let cancel = engine.cancelPending(idempotencyKey: "k1")
+        try? await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        _ = try await flush
+        #expect(try await cancel == nil)
+        #expect(service.syncCalls.count == 1)
+    }
+
+    @Test func cancelPendingAfterNetworkFailureStillUndoes() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        service.setSync { _, _ in throw APIError(kind: .offline) }
+        let engine = makeEngine(service, outbox)
+        _ = try await engine.flush()
+        #expect(try await engine.cancelPending(idempotencyKey: "k1")?.idempotencyKey == "k1")
+        #expect(await outbox.snapshot().isEmpty)
+    }
+}
+
 /// Cổng để giữ một lời gọi giả cho tới khi test mở.
 actor AsyncGate {
     private var isOpen = false

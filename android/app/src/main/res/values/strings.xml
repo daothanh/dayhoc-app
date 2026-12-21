@@ -309,6 +309,8 @@
     <string name="attendance_saved">Đã lưu điểm danh</string>
     <string name="attendance_saved_notified">Đã lưu điểm danh · đã báo %1$d phụ huynh</string>
     <string name="attendance_saved_local">Đã lưu trên máy · sẽ đồng bộ khi có mạng</string>
+    <string name="attendance_undo">Hoàn tác</string>
+    <string name="attendance_undo_too_late">Đã gửi lên máy chủ, không hoàn tác được</string>
     <string name="attendance_dropped">Không đồng bộ được điểm danh của một buổi, lô này đã bị bỏ.</string>
     <string name="today_chip_sync_failed">Đồng bộ lỗi</string>
     <string name="today_chip_awaiting_upgrade">Chờ nâng cấp</string>

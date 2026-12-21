@@ -44,6 +44,7 @@ import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
 import java.time.ZoneId
 import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.repeatLabel
@@ -247,6 +248,7 @@ fun AppRoot(container: AppContainer) {
                     }
                 },
                 onOpenAttendance = { id, endsAt -> nav.navigate(AttendanceRoute(id, endsAt)) { launchSingleTop = true } },
+                undoAttendance = container::undoAttendance,
                 onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                 classNotice = container.classNotice,
                 onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
@@ -269,8 +271,9 @@ fun AppRoot(container: AppContainer) {
                     engine = container.syncEngine,
                     connectivity = container.connectivity,
                     ownerProvider = container::currentOwner,
-                    notify = { container.attendanceNotice.value = it },
+                    notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
                     onEnqueued = container::onOutboxEnqueued,
+                    restore = container.takeUndone(route.sessionId),
                 )
             }
             AttendanceScreen(vm, route.endsAt, ZoneId.systemDefault(), onClose = { nav.popBackStack() })

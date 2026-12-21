@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
@@ -199,5 +200,53 @@ class AttendanceSyncEngineTest {
         flush.await()
         wipe.await()
         assertTrue(wiped)
+    }
+    @Test
+    fun `cancelPending bo lo con cho cua chu hien tai va tra lo do`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1"), batch("k2")))
+        val removed = engine(outbox).cancelPending("k2")
+        assertEquals("k2", removed?.idempotencyKey)
+        assertEquals(listOf("k1"), outbox.all().map { it.idempotencyKey })
+    }
+
+    @Test
+    fun `cancelPending khong dung lo loi, lo cua chu khac, lo khong con`() = runTest {
+        val other = OutboxOwner("u2", "t1")
+        val outbox = InMemoryOutbox(listOf(batch("f", state = OutboxState.Failed, errorCode = "X"), batch("o", owner = other)))
+        val e = engine(outbox)
+        assertNull(e.cancelPending("f"))
+        assertNull(e.cancelPending("o"))
+        assertNull(e.cancelPending("gone"))
+        owner = null
+        outbox.enqueue(batch("k1"))
+        assertNull(e.cancelPending("k1"))
+        assertEquals(3, outbox.all().size)
+    }
+
+    @Test
+    fun `cancelPending luc lo dang gui thi cho gui xong va khong hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        val gate = CompletableDeferred<Unit>()
+        api.syncHandler = { _, req -> gate.await(); FakeAttendanceApi.okResult(req) }
+        val e = engine(outbox)
+        val flush = async { e.flush() }
+        advanceUntilIdle()
+        val cancel = async { e.cancelPending("k1") }
+        advanceUntilIdle()
+        assertTrue(!cancel.isCompleted)
+        gate.complete(Unit)
+        flush.await()
+        assertNull(cancel.await())
+        assertEquals(1, api.syncCalls.size)
+    }
+
+    @Test
+    fun `cancelPending luc gui loi mang thi lo van cho va hoan tac duoc`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1")))
+        api.syncHandler = { _, _ -> throw ApiError.Network }
+        val e = engine(outbox)
+        e.flush()
+        assertEquals("k1", e.cancelPending("k1")?.idempotencyKey)
+        assertTrue(outbox.all().isEmpty())
     }
 }

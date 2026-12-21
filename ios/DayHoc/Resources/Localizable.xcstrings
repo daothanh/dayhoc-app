@@ -4434,6 +4434,28 @@
         }
       }
     },
+    "attendance.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác"
+          }
+        }
+      }
+    },
+    "attendance.undo.tooLate": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi lên máy chủ, không hoàn tác được"
+          }
+        }
+      }
+    },
     "attendance.dropped": {
       "extractionState": "manual",
       "localizations": {

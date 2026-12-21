@@ -120,6 +120,16 @@ class AttendanceSyncEngine(
         return hit.mapTo(HashSet()) { it.sessionId }
     }
 
+    /**
+     * "Hoàn tác" (A08): bỏ lô [idempotencyKey] nếu còn chờ gửi và là của chủ hiện tại; trả lô đã bỏ. Lô đang gửi thì chờ
+     * lần flush đó xong rồi mới xét, nên lô đã lên server (hay đã lỗi, của chủ khác) không bị đụng: trả `null`.
+     */
+    suspend fun cancelPending(idempotencyKey: String): OutboxBatch? = mutex.withLock {
+        val me = owner() ?: return@withLock null
+        outbox.all().firstOrNull { it.idempotencyKey == idempotencyKey && it.owner == me && it.state == OutboxState.Pending }
+            ?.also { outbox.remove(it.idempotencyKey) }
+    }
+
     /** Chạy [block] khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL). */
     suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
 

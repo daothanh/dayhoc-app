@@ -26,7 +26,9 @@ sealed interface AttendanceNotice {
 
     /** Đồng bộ nền xong nhưng [count] học sinh server không ghi được. */
     data class PartlyRejected(val count: Int) : AttendanceNotice
-    data object SavedLocal : AttendanceNotice
+
+    /** Lô [idempotencyKey] mới nằm trong outbox, chưa gửi: toast có "Hoàn tác" (A08). [endsAt] để mở lại T04. */
+    data class SavedLocal(val sessionId: String, val idempotencyKey: String, val endsAt: String = "") : AttendanceNotice
     data class Dropped(val code: String) : AttendanceNotice
 }
 
@@ -85,6 +87,8 @@ class AttendanceViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val collapseDelayMs: Long = 300,
+    /** "Hoàn tác": mutation của lô vừa bỏ, hiện lại thành thay đổi chưa lưu ở lần tải đầu thành công. */
+    private var restore: List<OutboxMutation> = emptyList(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(AttendanceUiState())
     val state: StateFlow<AttendanceUiState> = _state.asStateFlow()
@@ -141,7 +145,7 @@ class AttendanceViewModel(
                     loading = false,
                     className = dto.className,
                     startsAt = toInstantOrNull(dto.startsAt),
-                    rows = overlayPending(rowsOf(dto.items), batches),
+                    rows = restoreEdits(overlayPending(rowsOf(dto.items), batches), restore),
                     editMode = dto.sessionStatus == "taught" || batches.any { b -> b.state == OutboxState.Pending } ||
                         (fromCache && dto.items.any { i -> i.status != null }),
                     readOnly = when {
@@ -156,6 +160,7 @@ class AttendanceViewModel(
                     failedCode = failedCode,
                 )
             }
+            restore = emptyList()
             // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
             if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && _state.value.readOnly == null) resend()
         }
@@ -213,7 +218,7 @@ class AttendanceViewModel(
                     s.offline -> {
                         engine.enqueue(batch)
                         enqueued = batch
-                        finishLocal()
+                        finishLocal(batch)
                     }
                     else -> submit(batch, fresh = existing == null)
                 }
@@ -275,7 +280,7 @@ class AttendanceViewModel(
                     _state.update { it.copy(saving = false, rows = applied.rows, editMode = true, staleNotice = true) }
                 }
             }
-            is BatchOutcome.Kept -> if (o.network) finishLocal() else fail(SaveError(null, retry = true))
+            is BatchOutcome.Kept -> if (o.network) finishLocal(batch) else fail(SaveError(null, retry = true))
             is BatchOutcome.Failed -> failed(o.code)
             is BatchOutcome.Deleted -> {
                 enqueued = null
@@ -303,7 +308,7 @@ class AttendanceViewModel(
                 else -> if (now.state == OutboxState.Failed) {
                     failed(now.errorCode)
                 } else {
-                    finishLocal()
+                    finishLocal(batch)
                 }
             }
         }
@@ -321,9 +326,9 @@ class AttendanceViewModel(
     /** "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp. */
     fun upgrade() = _state.update { it.copy(error = SaveError(COMING_SOON, retry = false)) }
 
-    private fun finishLocal() {
+    private fun finishLocal(batch: OutboxBatch) {
         onEnqueued()
-        notify(AttendanceNotice.SavedLocal)
+        notify(AttendanceNotice.SavedLocal(sessionId, batch.idempotencyKey))
         _state.update { it.copy(saving = false, done = true) }
     }
 

@@ -7,7 +7,12 @@ struct RootView: View {
 
     var body: some View {
         content
-            .overlay(alignment: .bottom) { Toast(text: Binding(get: { model.toast }, set: { model.toast = $0 })) }
+            .overlay(alignment: .bottom) {
+                Toast(
+                    text: Binding(get: { model.toast }, set: { model.toast = $0 }),
+                    action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
+                )
+            }
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
             }
@@ -93,26 +98,55 @@ private struct UpdateRequiredView: View {
     }
 }
 
-/// Toast ngắn ở đáy màn, tự ẩn sau 2,5 giây.
+/// Nút trên toast (vd. "Hoàn tác", Figma A08): chỉ hiện khi toast đang hiện đúng `text`, nên toast khác đè lên thì nút mất.
+struct ToastAction {
+    let text: String
+    let label: String
+    let run: () -> Void
+}
+
+/// Toast ngắn ở đáy màn, tự ẩn sau 2,5 giây; có nút thì 5 giây.
 struct Toast: View {
     @Binding var text: String?
+    var action: Binding<ToastAction?> = .constant(nil)
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         if let text {
-            Text(text)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(colors.onInverseSurface)
-                .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
-                .padding(.vertical, TeachHubTokens.Dimens.spacingControl)
-                .background(colors.onSurface, in: Capsule())
-                .padding(.bottom, 96)
-                .transition(.opacity)
-                .task(id: text) {
-                    try? await Task.sleep(for: .seconds(2.5))
-                    self.text = nil
+            let button = action.wrappedValue.flatMap { $0.text == text ? $0 : nil }
+            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                Text(text)
+                    .font(.footnote.weight(.medium))
+                if let button {
+                    Button {
+                        self.text = nil
+                        action.wrappedValue = nil
+                        button.run()
+                    } label: {
+                        Text(button.label).font(.footnote.weight(.semibold)).underline()
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
+            }
+            .foregroundStyle(colors.onInverseSurface)
+            .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
+            // Có nút: vùng chạm 44pt đã đủ cao.
+            .padding(.vertical, button == nil ? TeachHubTokens.Dimens.spacingControl : 0)
+            .background(colors.onSurface, in: Capsule())
+            .padding(.bottom, 96)
+            .transition(.opacity)
+            .task(id: text) {
+                try? await Task.sleep(for: .seconds(button == nil ? 2.5 : toastActionSeconds))
+                guard !Task.isCancelled else { return }
+                self.text = nil
+                if action.wrappedValue?.text == text { action.wrappedValue = nil }
+            }
         }
     }
 }
+
+/// Thời gian toast có nút "Hoàn tác" (Figma A08).
+let toastActionSeconds: Double = 5

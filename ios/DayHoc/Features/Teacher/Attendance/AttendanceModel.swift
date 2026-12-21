@@ -5,7 +5,8 @@ import Observation
 enum AttendanceNotice: Equatable, Sendable {
     /// `rejectedNames`: học sinh server không ghi được (từng phần tử bị từ chối).
     case saved(parentsToNotify: Int, rejectedNames: [String] = [])
-    case savedLocal
+    /// Lô `idempotencyKey` mới nằm trong outbox, chưa gửi: toast có "Hoàn tác" (A08).
+    case savedLocal(sessionId: String, idempotencyKey: String)
     /// Một số học sinh vừa được sửa trên thiết bị khác; T04 ở lại với bản của server.
     case stale
 }
@@ -84,6 +85,8 @@ final class AttendanceModel {
     /// Lô đã lập nhưng giáo viên đổi trạng thái sau đó: xóa khi lưu lại.
     private var superseded: [String] = []
     private var collapseTask: Task<Void, Never>?
+    /// "Hoàn tác": mutation của lô vừa bỏ, hiện lại thành thay đổi chưa lưu ở lần tải đầu thành công.
+    private var restore: [OutboxMutation]
 
     init(
         sessionId: String,
@@ -100,8 +103,10 @@ final class AttendanceModel {
         timeZone: TimeZone = .autoupdatingCurrent,
         newId: @escaping () -> String = { UUID().uuidString.lowercased() },
         collapseDelay: Duration = .milliseconds(300),
-        sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        restore: [OutboxMutation] = []
     ) {
+        self.restore = restore
         self.sessionId = sessionId
         self.service = service
         self.outbox = outbox
@@ -168,7 +173,8 @@ final class AttendanceModel {
         let planLimit = !dto.canEdit && (until.map { now() <= $0 } ?? false)
         className = dto.className
         startsAt = parseInstant(dto.startsAt)
-        rows = overlayPending(rowsOf(dto.items), batches: batches)
+        rows = restoreEdits(overlayPending(rowsOf(dto.items), batches: batches), mutations: restore)
+        restore = []
         editMode = dto.sessionStatus == "taught" || batches.contains { $0.state == .pending }
             || (fromCache && dto.items.contains { $0.status != nil })
         readOnly = dto.sessionStatus == "cancelled" ? .cancelled : planLimit ? .planLimit : (!dto.canEdit || expired ? .expired : nil)
@@ -239,7 +245,7 @@ final class AttendanceModel {
                     return fail(SaveError(code: AttendanceLocalError.ownerMissing, retry: true))
                 }
                 enqueued = batch
-                finishLocal()
+                finishLocal(batch)
             } else {
                 await submit(batch, fresh: existing == nil)
             }
@@ -300,7 +306,7 @@ final class AttendanceModel {
                 saving = false
                 notify(.stale)
             }
-        case .kept(network: true): finishLocal()
+        case .kept(network: true): finishLocal(batch)
         case .kept(network: false): fail(SaveError(code: nil, retry: true))
         case .failed(let code):
             failed(code)
@@ -324,7 +330,7 @@ final class AttendanceModel {
                 if now.state == .failed {
                     failed(now.errorCode)
                 } else {
-                    finishLocal()
+                    finishLocal(batch)
                 }
             } else {
                 enqueued = nil
@@ -349,9 +355,9 @@ final class AttendanceModel {
     /// "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp.
     func upgrade() { error = SaveError(code: AttendanceLocalError.comingSoon, retry: false) }
 
-    private func finishLocal() {
+    private func finishLocal(_ batch: OutboxBatch) {
         onEnqueued()
-        notify(.savedLocal)
+        notify(.savedLocal(sessionId: sessionId, idempotencyKey: batch.idempotencyKey))
         saving = false
         done = true
     }
