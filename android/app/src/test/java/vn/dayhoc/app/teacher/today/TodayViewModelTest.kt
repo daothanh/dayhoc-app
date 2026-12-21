@@ -51,6 +51,7 @@ class TodayViewModelTest {
         assertEquals("Tại nhà", data.sessions[0].location)
         assertEquals(15 to 16, data.sessions[2].attended to data.sessions[2].total)
         assertEquals(SessionKind.Cancelled, data.sessions[3].kind)
+        assertEquals(listOf(false, true, false, false), data.sessions.map { it.isMakeup })
         assertEquals(Overdue(1, 500_000), data.overdue)
         assertEquals(3, data.unread)
         assertEquals(listOf(OnboardingStep.SetSchedule), data.setupSteps)
@@ -195,7 +196,7 @@ private class FakeTodayApi : TodayApi {
     var today = listOf(
         SessionDto("s4", "c4", "Sử 6", "2026-11-09T20:00:00+07:00", "2026-11-09T21:00:00+07:00", "cancelled"),
         SessionDto("s3", "c3", "Toán 7", "2026-11-09T15:00:00+07:00", "2026-11-09T16:30:00+07:00", "taught"),
-        SessionDto("s2", "c2", "Lý 8", "2026-11-09T19:15:00+07:00", "2026-11-09T20:45:00+07:00", "planned"),
+        SessionDto("s2", "c2", "Lý 8", "2026-11-09T19:15:00+07:00", "2026-11-09T20:45:00+07:00", "planned", isMakeup = true),
         SessionDto("s1", "c1", "Toán 9A", "2026-11-09T17:30:00+07:00", "2026-11-09T19:00:00+07:00", "planned"),
     )
 

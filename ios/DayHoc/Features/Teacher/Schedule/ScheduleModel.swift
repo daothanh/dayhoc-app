@@ -117,7 +117,8 @@ final class ScheduleModel {
                 attended: nil,
                 total: nil,
                 status: dto.status,
-                classId: dto.classId
+                classId: dto.classId,
+                isMakeup: dto.isMakeup
             )
         }.sorted { $0.start < $1.start }
     }

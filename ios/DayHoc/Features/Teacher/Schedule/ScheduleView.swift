@@ -114,6 +114,7 @@ struct ScheduleView: View {
                             .foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    if s.isMakeup { DhChip(text: String(localized: "today.chip.makeup")) }
                     chip(s, clashWith: clashWith)
                 }
                 if s.syncFailed {

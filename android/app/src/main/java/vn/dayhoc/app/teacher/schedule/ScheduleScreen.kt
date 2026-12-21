@@ -197,6 +197,7 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                     )
                     Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
                 }
+                if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
                 when {
                     cancelled -> DhChip(stringResource(R.string.today_chip_cancelled), style = DhChipStyle.DangerFilled)
                     clashWith != null -> DhChip(stringResource(R.string.schedule_conflict, clashWith), style = DhChipStyle.Warning)

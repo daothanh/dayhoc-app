@@ -70,7 +70,7 @@ private final class FakeScheduleSource: ScheduleDataSource, @unchecked Sendable 
         if let sessionsError { throw sessionsError }
         calls.append((from, to))
         return [
-            SessionDTO(id: "s2", classId: "c2", className: "Lý 8", startsAt: "2026-11-11T18:30:00+07:00", endsAt: "2026-11-11T20:00:00+07:00", status: "planned"),
+            SessionDTO(id: "s2", classId: "c2", className: "Lý 8", startsAt: "2026-11-11T18:30:00+07:00", endsAt: "2026-11-11T20:00:00+07:00", status: "planned", isMakeup: true),
             SessionDTO(id: "s1", classId: "c1", className: "Toán 9A", startsAt: "2026-11-11T17:30:00+07:00", endsAt: "2026-11-11T19:00:00+07:00", status: "planned"),
         ]
     }
@@ -104,6 +104,7 @@ struct ScheduleModelTests {
         #expect(source.calls.map { "\($0.0)|\($0.1)" } == ["2026-11-09|2026-11-15"])
         #expect(m.sessions?.map(\.id) == ["s1", "s2"])
         #expect(m.sessions?.first?.enrolled == 18)
+        #expect(m.sessions?.map(\.isMakeup) == [false, true])
         m.shiftWeek(1)
         #expect(m.sessions == nil)
         await m.idle()

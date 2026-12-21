@@ -123,6 +123,7 @@ struct TodayView: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if s.isMakeup { DhChip(text: String(localized: "today.chip.makeup")) }
             if let chip = chip(s) { chip }
         }
         .contentShape(Rectangle())

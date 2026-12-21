@@ -98,6 +98,7 @@ class ScheduleViewModelTest {
         assertEquals(listOf("2026-11-09" to "2026-11-15"), api.calls)
         assertEquals(listOf("s1", "s2"), s.sessions!!.map { it.id })
         assertEquals(18, s.sessions!!.first().enrolled)
+        assertEquals(listOf(false, true), s.sessions!!.map { it.isMakeup })
         vm.shiftWeek(1)
         assertEquals(null, vm.state.value.sessions)
         advanceUntilIdle()
@@ -172,7 +173,7 @@ private class FakeScheduleApi : ScheduleApi {
         calls += from to to
         return SessionList(
             listOf(
-                SessionDto("s2", "c2", "Lý 8", "2026-11-11T18:30:00+07:00", "2026-11-11T20:00:00+07:00", "planned"),
+                SessionDto("s2", "c2", "Lý 8", "2026-11-11T18:30:00+07:00", "2026-11-11T20:00:00+07:00", "planned", isMakeup = true),
                 SessionDto("s1", "c1", "Toán 9A", "2026-11-11T17:30:00+07:00", "2026-11-11T19:00:00+07:00", "planned"),
             ),
         )

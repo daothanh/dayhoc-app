@@ -41,6 +41,8 @@ data class SessionDto(
     val startsAt: String,
     val endsAt: String,
     val status: String,
+    /** Buổi bù cho một buổi đã hủy (`makeupOf`). */
+    val isMakeup: Boolean = false,
 )
 
 @Serializable

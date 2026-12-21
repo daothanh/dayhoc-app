@@ -3268,6 +3268,17 @@
         }
       }
     },
+    "today.chip.makeup": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi bù"
+          }
+        }
+      }
+    },
     "today.chip.missed": {
       "extractionState": "manual",
       "localizations": {

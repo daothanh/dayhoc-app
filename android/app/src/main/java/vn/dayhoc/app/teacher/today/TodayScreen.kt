@@ -185,6 +185,7 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
                 Text(s.className, style = TeachHubText.bodyBold, color = colors.onSurface, maxLines = 1)
                 Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
             }
+            if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
             when (s.kind) {
                 SessionKind.Teaching -> DhChip(stringResource(R.string.today_chip_teaching), style = DhChipStyle.Filled)
                 SessionKind.Missed -> DhChip(stringResource(R.string.today_chip_missed), style = DhChipStyle.Filled)

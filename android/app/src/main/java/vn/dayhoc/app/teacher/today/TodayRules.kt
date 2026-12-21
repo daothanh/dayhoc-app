@@ -43,6 +43,8 @@ data class TodaySession(
     val syncFailed: Boolean = false,
     /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ nâng cấp". */
     val awaitingUpgrade: Boolean = false,
+    /** Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05. */
+    val isMakeup: Boolean = false,
 )
 
 /** Tính lại [TodaySession.kind] theo `now` rồi xếp lại: thẻ tự chuyển Sắp tới → Đang dạy → Chưa điểm danh theo giờ. */
