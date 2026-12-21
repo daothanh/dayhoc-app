@@ -13,8 +13,15 @@ enum AbsenceReason: String, CaseIterable, Sendable {
     }
 }
 
-/// Ghi chú tối đa (contract `CreateAbsenceRequest.note.maxLength`).
+/// Ghi chú tối đa (contract `CreateAbsenceRequest.note.maxLength`), đếm theo UTF-16 như backend.
 let absenceNoteMax = 300
+
+/// Bỏ trọn ký tự từ cuối tới khi còn ≤ 300 đơn vị UTF-16 (không cắt đôi emoji).
+func truncatedNote(_ note: String) -> String {
+    var s = note
+    while s.utf16.count > absenceNoteMax { s.removeLast() }
+    return s
+}
 
 /// Một buổi trong danh sách chọn của P04; `reported` = đã có báo vắng đang hiệu lực ("đã báo vắng", không chọn được).
 struct AbsenceOption: Equatable, Sendable, Identifiable {
@@ -59,7 +66,7 @@ func nextBookable(_ options: [AbsenceOption], preferred: String? = nil) -> Absen
 
 /// Gửi được khi đã chọn buổi chưa báo, có lý do, ghi chú ≤ 300 và (lý do Khác) có ghi chú.
 func canSubmit(_ option: AbsenceOption?, reason: AbsenceReason?, note: String) -> Bool {
-    guard let option, !option.reported, let reason, note.count <= absenceNoteMax else { return false }
+    guard let option, !option.reported, let reason, note.utf16.count <= absenceNoteMax else { return false }
     return reason != .other || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 

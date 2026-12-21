@@ -17,6 +17,8 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var absenceList: @Sendable (String) throws -> [AbsenceDTO] = { _ in [] }
     var report: @Sendable (AbsenceBody) throws -> AbsenceDTO = { absenceDTO($0.sessionId, reason: $0.reason) }
     var cancel: @Sendable (String) throws -> Void = { _ in }
+    /// Gán thì `absences()` chờ hàm này xong (giả lập mạng chậm).
+    var absenceGate: (@Sendable (String) async -> Void)?
     private var _absenceCalls: [String] = []
     private var _reportKeys: [String] = []
     private var _bodies: [AbsenceBody] = []
@@ -43,6 +45,7 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     }
     func absences(studentId: String) async throws -> [AbsenceDTO] {
         lock.withLock { _absenceCalls.append("absences:\(studentId)") }
+        if let absenceGate { await absenceGate(studentId) }
         return try absenceList(studentId)
     }
     func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO {
@@ -312,6 +315,76 @@ struct ParentAbsenceListTests {
         source.absenceList = { _ in throw consentRequired("v9") }
         await m.refreshAbsences()
         #expect(m.phase == .consent)
+    }
+}
+
+/// Cổng mở bằng tay cho test: `wait()` treo tới khi `open()`.
+final class TestGate: @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock<(open: Bool, waiters: [CheckedContinuation<Void, Never>])>(initialState: (false, []))
+    func wait() async {
+        await withCheckedContinuation { c in
+            let resume = state.withLock { s -> Bool in
+                if s.open { return true }
+                s.waiters.append(c)
+                return false
+            }
+            if resume { c.resume() }
+        }
+    }
+    func open() {
+        let waiters = state.withLock { s -> [CheckedContinuation<Void, Never>] in
+            s.open = true
+            defer { s.waiters = [] }
+            return s.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+}
+
+@MainActor
+struct ParentAbsenceRaceTests {
+    private func model(_ source: FakeParentSource) -> ParentModel {
+        ParentModel(source: source, now: { try! Date("2026-12-16T12:00:00Z", strategy: .iso8601) }, timeZone: vnZone)
+    }
+
+    private func waitUntil(_ cond: @escaping () -> Bool) async {
+        for _ in 0..<500 where !cond() { try? await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    /// Đổi con A → B trong lúc báo vắng của A còn chậm: tuần của B vẫn tải xong (không kẹt skeleton).
+    @Test func fastSwitchWithSlowAbsencesStillLoadsNewWeek() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        source.absenceList = { id in [absenceDTO("s-\(id)")] }
+        let gate = TestGate()
+        source.absenceGate = { id in if id == "a" { await gate.wait() } }
+        let m = model(source)
+        let loading = Task { await m.load() }
+        await waitUntil { source.absenceCalls.contains("absences:a") }
+        await m.select("b")
+        gate.open()
+        await loading.value
+        #expect(m.selectedId == "b")
+        #expect(!m.weekLoading)
+        #expect(m.week != nil)
+        #expect(m.absences.map(\.id) == ["ab-s-b"])
+    }
+
+    /// Danh sách cũ đang tải không làm hiện lại báo vắng vừa hủy.
+    @Test func staleRefreshDoesNotResurrectCancelledAbsence() async {
+        let source = FakeParentSource()
+        source.students = { [child("a")] }
+        source.absenceList = { _ in [absenceDTO("s1"), absenceDTO("s2")] }
+        let m = model(source)
+        await m.load()
+        let gate = TestGate()
+        source.absenceGate = { _ in await gate.wait() }
+        let refresh = Task { await m.refreshAbsences() }
+        await waitUntil { source.absenceCalls.filter { $0 == "absences:a" }.count == 2 }
+        await m.cancelAbsence("ab-s1")
+        gate.open()
+        await refresh.value
+        #expect(m.absences.map(\.id) == ["ab-s2"])
     }
 }
 

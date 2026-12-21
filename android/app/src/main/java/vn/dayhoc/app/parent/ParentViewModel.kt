@@ -125,6 +125,8 @@ class ParentViewModel(
     /** "Hủy báo vắng" sau khi xác nhận. 204 (cả khi đã hủy trước đó) → bỏ khỏi danh sách; 409 đã bắt đầu, 404 → báo và tải lại. */
     fun cancelAbsence(absenceId: String) {
         if (_state.value.cancelling != null) return
+        // Danh sách đang tải có thể vẫn chứa dòng sắp hủy: bỏ kết quả đó.
+        absencesJob?.cancel()
         _state.update { it.copy(cancelling = absenceId, notice = null) }
         viewModelScope.launch {
             try {

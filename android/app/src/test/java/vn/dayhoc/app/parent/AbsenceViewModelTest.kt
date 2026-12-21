@@ -209,4 +209,37 @@ class AbsenceViewModelTest {
         assertEquals(ABSENCE_NOTE_MAX, vm.state.value.note.length)
         assertNull(vm.state.value.error)
     }
+
+    @Test
+    fun `doi ly do sau loi mang thi khoa moi, giu nguyen body thi giu khoa`() = runTest {
+        api.report = { throw ApiError.Network }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.fill(AbsenceReason.Sick)
+        vm.submit()
+        advanceUntilIdle()
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, api.reportKeys.distinct().size)
+        vm.setReason(AbsenceReason.Family)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(2, api.reportKeys.distinct().size)
+        vm.setNote("thêm ghi chú")
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(3, api.reportKeys.distinct().size)
+    }
+
+    @Test
+    fun `ghi chu dem UTF-16 va khong cat doi emoji`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setNote("a".repeat(299) + "😀")
+        assertEquals("a".repeat(299), vm.state.value.note)
+        vm.setNote("a".repeat(298) + "😀")
+        assertEquals(ABSENCE_NOTE_MAX, vm.state.value.note.length)
+        vm.fill(AbsenceReason.Sick, "a".repeat(298) + "😀")
+        assertTrue(vm.state.value.canSubmit)
+    }
 }

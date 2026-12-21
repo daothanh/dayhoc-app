@@ -60,6 +60,9 @@ class AbsenceViewModel(
     private var job: Job? = null
     private var key: String? = null
 
+    /** Body của lần gửi gần nhất: chỉ dùng lại [key] khi body y hệt (đổi lý do/ghi chú mà giữ khóa thì server trả bản cũ hoặc 422). */
+    private var lastBody: AbsenceRequestBody? = null
+
     init {
         viewModelScope.launch { connectivity.online.collect { on -> _state.update { it.copy(offline = !on) } } }
         load()
@@ -96,7 +99,7 @@ class AbsenceViewModel(
 
     fun setReason(reason: AbsenceReason) = _state.update { it.copy(reason = reason) }
 
-    fun setNote(note: String) = _state.update { it.copy(note = note.take(ABSENCE_NOTE_MAX)) }
+    fun setNote(note: String) = _state.update { it.copy(note = truncateNote(note)) }
 
     fun errorShown() = _state.update { it.copy(error = null) }
 
@@ -106,11 +109,13 @@ class AbsenceViewModel(
         val option = s.selected ?: return
         val reason = s.reason ?: return
         if (!s.canSubmit) return
-        val k = key ?: UUID.randomUUID().toString().also { key = it }
+        val body = AbsenceRequestBody(option.sessionId, studentId, reason.wire, s.note.trim().ifEmpty { null })
+        val k = key?.takeIf { body == lastBody } ?: UUID.randomUUID().toString()
+        key = k
+        lastBody = body
         _state.update { it.copy(sending = true, error = null) }
         viewModelScope.launch {
             try {
-                val body = AbsenceRequestBody(option.sessionId, studentId, reason.wire, s.note.trim().ifEmpty { null })
                 val created = apiCall { api.reportAbsence(k, body) }
                 key = null
                 _state.update { it.copy(sending = false, phase = AbsencePhase.Done, done = created) }

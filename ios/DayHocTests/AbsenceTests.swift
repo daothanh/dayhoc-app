@@ -245,4 +245,34 @@ struct AbsenceModelTests {
         m.note = String(repeating: "a", count: 400)
         #expect(m.note.count == absenceNoteMax)
     }
+
+    @Test func changedBodyAfterNetworkErrorGetsNewKeySameBodyKeepsKey() async {
+        let s = source()
+        s.report = { _ in throw APIError(kind: .offline) }
+        let m = model(s)
+        await m.load()
+        m.reason = .sick
+        await m.submit()
+        await m.submit()
+        #expect(Set(s.reportKeys).count == 1)
+        m.reason = .family
+        await m.submit()
+        #expect(Set(s.reportKeys).count == 2)
+        m.note = "thêm ghi chú"
+        await m.submit()
+        #expect(Set(s.reportKeys).count == 3)
+    }
+
+    @Test func noteCountsUTF16AndKeepsEmojiWhole() async {
+        let m = model(source())
+        await m.load()
+        m.note = String(repeating: "a", count: 299) + "😀"
+        #expect(m.note == String(repeating: "a", count: 299))
+        m.note = String(repeating: "a", count: 298) + "😀"
+        #expect(m.note.utf16.count == absenceNoteMax)
+        m.reason = .sick
+        #expect(m.canSubmit)
+        #expect(!canSubmit(m.selected, reason: .sick, note: String(repeating: "a", count: 299) + "😀"))
+    }
 }
+

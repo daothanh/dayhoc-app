@@ -19,8 +19,18 @@ enum class AbsenceReason(val wire: String) {
     }
 }
 
-/** Ghi chú tối đa (contract `CreateAbsenceRequest.note.maxLength`). */
+/** Ghi chú tối đa (contract `CreateAbsenceRequest.note.maxLength`), đếm theo UTF-16 như backend (`String.length`). */
 const val ABSENCE_NOTE_MAX = 300
+
+/**
+ * Cắt còn ≤ 300 đơn vị UTF-16, không cắt đôi cặp surrogate (emoji).
+ * shortcut: emoji ghép bằng ZWJ có thể còn nửa cụm ở cuối; dùng BreakIterator nếu người dùng gặp.
+ */
+fun truncateNote(note: String): String {
+    if (note.length <= ABSENCE_NOTE_MAX) return note
+    val cut = if (Character.isHighSurrogate(note[ABSENCE_NOTE_MAX - 1])) ABSENCE_NOTE_MAX - 1 else ABSENCE_NOTE_MAX
+    return note.substring(0, cut)
+}
 
 /** Một buổi trong danh sách chọn của P04; [reported] = đã có báo vắng đang hiệu lực ("Đã báo vắng", không chọn được). */
 data class AbsenceOption(

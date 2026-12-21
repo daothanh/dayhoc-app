@@ -15,6 +15,9 @@ class FakeParentApi : ParentApi {
     /** (studentId, week) → tuần, thay [attendance] khi gán; `week` = `null` là tuần hiện tại. */
     var attendanceWeek: ((String, String?) -> FamilyWeekDto)? = null
     var absenceList: (String) -> List<AbsenceDto> = { emptyList() }
+
+    /** Gán thì `absences()` chờ tới khi hoàn tất (giả lập mạng chậm). */
+    var absenceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var report: (AbsenceRequestBody) -> AbsenceDto = { absence(it.sessionId, reason = it.reason) }
     var cancel: (String) -> Unit = {}
     val calls = mutableListOf<String>()
@@ -45,6 +48,7 @@ class FakeParentApi : ParentApi {
 
     override suspend fun absences(studentId: String): AbsenceListDto {
         calls += "absences:$studentId"
+        absenceGate?.await()
         return AbsenceListDto(absenceList(studentId))
     }
 

@@ -86,7 +86,15 @@ struct AbsenceView: View {
             )
             .frame(maxHeight: .infinity)
         case .form where model.options.isEmpty:
-            DhEmptyState(title: "absence.empty.title", description: String(localized: "absence.empty.body"))
+            VStack(spacing: 0) {
+                // 409/404 rồi tải lại mà hết buổi: thanh gửi (chỗ hiện lỗi) đã ẩn, nên báo lỗi ngay trên trạng thái trống.
+                if let error = model.error {
+                    Text(String(localized: error.message)).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.error)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(TeachHubTokens.Dimens.spacingPage)
+                }
+                DhEmptyState(title: "absence.empty.title", description: String(localized: "absence.empty.body"))
+            }
         case .form:
             AbsenceForm(model: model)
         }
@@ -154,7 +162,7 @@ private struct AbsenceForm: View {
                     label: model.reason == .other ? "absence.note.labelRequired" : "absence.note.label",
                     text: $model.note,
                     prompt: "absence.note.placeholder",
-                    helper: "absence.note.count \(model.note.count) \(absenceNoteMax)",
+                    helper: "absence.note.count \(model.note.utf16.count) \(absenceNoteMax)",
                     identifier: "absence.note",
                     maxLines: 4
                 )

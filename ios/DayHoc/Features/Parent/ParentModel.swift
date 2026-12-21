@@ -40,6 +40,8 @@ final class ParentModel {
     private var consentKey: String?
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
+    /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
+    private var absencesTask: Task<Void, Never>?
 
     init(
         source: any ParentDataSource,
@@ -99,18 +101,33 @@ final class ParentModel {
 
     /// Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ.
     func refreshAbsences() async {
-        guard phase == .ready, let id = selectedId else { return }
-        do {
-            let items = try await source.absences(studentId: id)
-            if selectedId == id { absences = items }
-        } catch {
-            _ = await toConsent(error as? APIError)
+        await startAbsences()?.value
+    }
+
+    /// Chạy riêng (song song với tuần) và hủy lần trước; kết quả chỉ ghi khi chưa bị hủy và vẫn đúng con.
+    @discardableResult
+    private func startAbsences() -> Task<Void, Never>? {
+        guard phase == .ready, let id = selectedId else { return nil }
+        absencesTask?.cancel()
+        let task = Task { [self] in
+            do {
+                let items = try await source.absences(studentId: id)
+                guard !Task.isCancelled, selectedId == id else { return }
+                absences = items
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                _ = await toConsent(error as? APIError)
+            }
         }
+        absencesTask = task
+        return task
     }
 
     /// "Hủy báo vắng" sau khi xác nhận. 204 (cả khi đã hủy trước đó) → bỏ khỏi danh sách; 409 đã bắt đầu, 404 → báo và tải lại.
     func cancelAbsence(_ absenceId: String) async {
         guard cancelling == nil else { return }
+        // Danh sách đang tải có thể vẫn chứa dòng sắp hủy: bỏ kết quả đó.
+        absencesTask?.cancel()
         cancelling = absenceId
         notice = nil
         do {
@@ -157,8 +174,8 @@ final class ParentModel {
     }
 
     private func loadWeek(_ id: String) async {
-        // shortcut: tải báo vắng trước rồi mới tới tuần (nối tiếp, thêm một lượt mạng); gộp song song nếu tab Con chậm.
-        await refreshAbsences()
+        // Báo vắng chạy song song; không chờ gì trước khi thay `weekTask`, để lần tải của con cũ không hủy được tuần của con mới.
+        let absencesLoad = startAbsences()
         weekTask?.cancel()
         weekLoading = true
         weekFailed = false
@@ -180,6 +197,7 @@ final class ParentModel {
         }
         weekTask = task
         await task.value
+        await absencesLoad?.value
     }
 
     /// 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này.

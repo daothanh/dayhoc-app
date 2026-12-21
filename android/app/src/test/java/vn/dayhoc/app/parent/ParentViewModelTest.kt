@@ -1,12 +1,14 @@
 package vn.dayhoc.app.parent
 
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -255,5 +257,42 @@ class ParentViewModelTest {
         vm.refreshAbsences()
         advanceUntilIdle()
         assertEquals(ParentPhase.Consent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `danh sach dang tai cu khong lam hien lai bao vang vua huy`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        api.absenceList = { listOf(absence("s1"), absence("s2")) }
+        val vm = vm()
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        api.absenceGate = gate
+        vm.refreshAbsences()
+        runCurrent() // lần tải đang chờ mạng, sẽ trả danh sách cũ còn ab-s1
+        vm.cancelAbsence("ab-s1")
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("ab-s2"), vm.state.value.absences.map { it.id })
+    }
+
+    @Test
+    fun `doi con nhanh khi bao vang cua con cu cham thi tuan con moi van tai xong`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        val gate = CompletableDeferred<Unit>()
+        api.absenceGate = gate
+        api.absenceList = { id -> listOf(absence("s-$id")) }
+        val vm = vm()
+        runCurrent()
+        vm.select("b")
+        api.absenceGate = null
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals("b", s.selectedId)
+        assertFalse(s.weekLoading)
+        assertEquals("b", s.week?.let { "b" })
+        assertEquals(listOf("ab-s-b"), s.absences.map { it.id })
     }
 }

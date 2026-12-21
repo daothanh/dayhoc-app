@@ -12,8 +12,8 @@ final class AbsenceModel {
     private(set) var options: [AbsenceOption] = []
     private(set) var selectedId: String?
     var reason: AbsenceReason?
-    /// Cắt ở 300 ký tự.
-    var note = "" { didSet { if note.count > absenceNoteMax { note = String(note.prefix(absenceNoteMax)) } } }
+    /// Cắt ở 300 đơn vị UTF-16 như backend (zod `max(300)`), bỏ trọn ký tự cuối, không cắt đôi emoji.
+    var note = "" { didSet { if note.utf16.count > absenceNoteMax { note = truncatedNote(note) } } }
     private(set) var sending = false
     /// Lỗi gửi gần nhất; màn báo một lần rồi gọi `errorShown()`.
     private(set) var error: AbsenceError?
@@ -30,6 +30,8 @@ final class AbsenceModel {
     private let connectivity: any ConnectivityMonitor
     private let now: () -> Date
     private var key: String?
+    /// Body của lần gửi gần nhất: chỉ dùng lại `key` khi body y hệt (đổi lý do/ghi chú mà giữ khóa thì server trả bản cũ hoặc 422).
+    private var lastBody: AbsenceBody?
     private var loading = false
 
     init(
@@ -92,13 +94,14 @@ final class AbsenceModel {
     /// "Gửi báo vắng" và "Thử lại" của thông báo lỗi.
     func submit() async {
         guard canSubmit, let option = selected, let reason else { return }
-        let k = key ?? UUID().uuidString.lowercased()
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = AbsenceBody(sessionId: option.sessionId, studentId: studentId, reason: reason.rawValue, note: trimmed.isEmpty ? nil : trimmed)
+        let k = (body == lastBody ? key : nil) ?? UUID().uuidString.lowercased()
         key = k
+        lastBody = body
         sending = true
         error = nil
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let body = AbsenceBody(sessionId: option.sessionId, studentId: studentId, reason: reason.rawValue, note: trimmed.isEmpty ? nil : trimmed)
             done = try await source.reportAbsence(body, key: k)
             key = nil
             sending = false
