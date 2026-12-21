@@ -55,7 +55,8 @@ class AbsenceViewModelTest {
         advanceUntilIdle()
         val s = vm.state.value
         assertEquals(AbsencePhase.Form, s.phase)
-        assertEquals(listOf("absences:a", "attendance:a", "attendance:a:2026-12-21", "students"), api.calls)
+        assertEquals(listOf("absences:a", "attendance:a", "attendance:a:2026-12-21"), api.calls - "students")
+        assertTrue("students" in api.calls)
         assertEquals(listOf("s1718", "s1818", "s2218"), s.options.map { it.sessionId })
         assertEquals("s1818", s.selectedId)
         assertFalse(s.canSubmit)
@@ -100,6 +101,18 @@ class AbsenceViewModelTest {
         val missing = vm()
         advanceUntilIdle()
         assertEquals(R.string.absence_fee_notice, missing.state.value.feeNotice)
+    }
+
+    @Test
+    fun `tai lai ma danh sach con loi thi giu dong hoc phi cu`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(FamilyStudentDto("a", "An", listOf(FamilyClassDto("k1", "Toán 9A", "Cô Lan", chargeExcused = false))))) }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(R.string.absence_fee_free, vm.state.value.feeNotice)
+        api.students = { throw ApiError.Network }
+        vm.load(keepSelection = true)
+        advanceUntilIdle()
+        assertEquals(R.string.absence_fee_free, vm.state.value.feeNotice)
     }
 
     @Test

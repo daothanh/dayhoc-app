@@ -8,6 +8,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,20 +77,23 @@ class AbsenceViewModel(
         if (!keepSelection) _state.update { it.copy(phase = AbsencePhase.Loading) }
         job = viewModelScope.launch {
             try {
+                // Chỉ để hiện dòng học phí theo lớp, chạy song song; lỗi thì giữ bản trước (lần đầu: câu chung).
+                val students = async {
+                    try {
+                        apiCall { api.students() }.items.firstOrNull { it.id == studentId }?.classes.orEmpty()
+                            .mapNotNull { c -> c.chargeExcused?.let { c.id to it } }.toMap()
+                    } catch (e: ApiError) {
+                        null
+                    }
+                }
                 val reported = apiCall { api.absences(studentId) }.items.map { it.sessionId }.toSet()
                 val current = apiCall { api.attendance(studentId) }
                 val next = apiCall { api.attendance(studentId, LocalDate.parse(current.weekStart).plusDays(7).toString()) }
                 val options = absenceOptions(listOf(current, next), reported, now(), zone)
-                // Chỉ để hiện dòng học phí theo lớp: lỗi thì giữ câu chung.
-                val charge = try {
-                    apiCall { api.students() }.items.firstOrNull { it.id == studentId }?.classes.orEmpty()
-                        .mapNotNull { c -> c.chargeExcused?.let { c.id to it } }.toMap()
-                } catch (e: ApiError) {
-                    emptyMap()
-                }
+                val charge = students.await()
                 _state.update {
                     val keep = it.selectedId.takeIf { keepSelection } ?: preferredSessionId
-                    it.copy(phase = AbsencePhase.Form, options = options, chargeExcused = charge, selectedId = nextBookable(options, keep)?.sessionId)
+                    it.copy(phase = AbsencePhase.Form, options = options, chargeExcused = charge ?: it.chargeExcused, selectedId = nextBookable(options, keep)?.sessionId)
                 }
             } catch (e: CancellationException) {
                 throw e

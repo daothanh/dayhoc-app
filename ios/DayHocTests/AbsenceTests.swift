@@ -108,7 +108,8 @@ struct AbsenceModelTests {
         #expect(m.phase == .loading)
         await m.load()
         #expect(m.phase == .form)
-        #expect(s.calls == ["attendance:a", "attendance:a:2026-12-21", "students"])
+        #expect(s.calls.filter { $0 != "students" } == ["attendance:a", "attendance:a:2026-12-21"])
+        #expect(s.calls.contains("students"))
         #expect(m.options.map(\.sessionId) == ["s1718", "s1818", "s2218"])
         #expect(m.selectedId == "s1818")
         #expect(!m.canSubmit)
@@ -153,6 +154,17 @@ struct AbsenceModelTests {
         let missing = model(s)
         await missing.load()
         #expect(missing.feeNotice.key == "absence.feeNotice")
+    }
+
+    @Test func reloadKeepsFeeNoticeWhenStudentsFail() async {
+        let s = source()
+        s.students = { [FamilyStudentDTO(id: "a", fullName: "An", classes: [FamilyClassDTO(id: "k1", name: "Toán 9A", teacherName: "Cô Lan", chargeExcused: false)])] }
+        let m = model(s)
+        await m.load()
+        #expect(m.feeNotice.key == "absence.feeNotice.free")
+        s.students = { throw APIError(kind: .offline) }
+        await m.load(keepSelection: true)
+        #expect(m.feeNotice.key == "absence.feeNotice.free")
     }
 
     @Test func preselectedSessionFromRouteKept() async {

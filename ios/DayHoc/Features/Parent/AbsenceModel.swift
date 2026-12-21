@@ -70,13 +70,16 @@ final class AbsenceModel {
         defer { loading = false }
         if !keepSelection { phase = .loading }
         do {
+            // Chỉ để hiện dòng học phí theo lớp, chạy song song; lỗi thì giữ bản trước (lần đầu: câu chung).
+            async let students = softStudents()
             let reported = Set(try await source.absences(studentId: studentId).map(\.sessionId))
             let current = try await source.attendance(studentId: studentId, week: nil)
             let next = try await source.attendance(studentId: studentId, week: Self.plusWeek(current.weekStart))
             let list = absenceOptions([current, next], reported: reported, now: now())
-            // Chỉ để hiện dòng học phí theo lớp: lỗi thì giữ câu chung.
-            let classes = (try? await source.students())?.first { $0.id == studentId }?.classes ?? []
-            chargeExcused = Dictionary(classes.compactMap { c in c.chargeExcused.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            if let list = try await students {
+                let classes = list.first { $0.id == studentId }?.classes ?? []
+                chargeExcused = Dictionary(classes.compactMap { c in c.chargeExcused.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            }
             let keep = keepSelection ? selectedId : preferred
             options = list
             selectedId = nextBookable(list, preferred: keep ?? preferred)?.sessionId
@@ -88,6 +91,17 @@ final class AbsenceModel {
             } else if !keepSelection {
                 phase = .failed
             }
+        }
+    }
+
+    /// `nil` khi lỗi (trừ hủy: ném tiếp để `load` dừng).
+    private func softStudents() async throws -> [FamilyStudentDTO]? {
+        do {
+            return try await source.students()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
         }
     }
 
