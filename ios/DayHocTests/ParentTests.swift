@@ -344,3 +344,14 @@ struct ParentAPITests {
         #expect(APIError(kind: .offline).consentTermsVersion == nil)
     }
 }
+
+struct IsoDateTests {
+    /// Backend gửi `toISOString()` (có `.000Z`); bộ đọc ISO mặc định của Swift từ chối phần lẻ giây.
+    @Test func readsWithAndWithoutFractionalSeconds() {
+        let plain = isoDate("2026-12-13T23:00:00Z")
+        #expect(plain != nil)
+        #expect(isoDate("2026-12-13T23:00:00.000Z") == plain)
+        #expect(isoDate("2026-12-14T06:00:00+07:00") == plain)
+        #expect(isoDate("không phải ngày") == nil)
+    }
+}

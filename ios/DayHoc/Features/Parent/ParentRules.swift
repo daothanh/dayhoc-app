@@ -32,7 +32,7 @@ func weekView(_ dto: FamilyWeekDTO, now: Date, timeZone: TimeZone) -> WeekView {
     let ymd = dto.weekStart.split(separator: "-").compactMap { Int($0) }
     let start = ymd.count == 3 ? cal.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2])) ?? now : now
     let sessions: [(FamilySessionDTO, Date, DayMark)] = dto.sessions.compactMap { s in
-        guard let begin = try? Date(s.startsAt, strategy: .iso8601), let end = try? Date(s.endsAt, strategy: .iso8601) else { return nil }
+        guard let begin = isoDate(s.startsAt), let end = isoDate(s.endsAt) else { return nil }
         return (s, begin, markOf(s, end: end, now: now))
     }
     let days = (0..<7).map { i -> WeekDay in
@@ -71,4 +71,9 @@ private func formatNext(_ p: DateComponents) -> String {
 /// "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ".
 func classLine(_ student: FamilyStudentDTO) -> String {
     student.classes.map { "\($0.name) · \($0.teacherName)" }.joined(separator: ", ")
+}
+
+/// Ngày giờ ISO có offset (`Z`, `+07:00`, có hoặc không phần lẻ giây như `toISOString()` của backend) → `Date`; sai thì `nil`.
+func isoDate(_ iso: String) -> Date? {
+    (try? Date(iso, strategy: .iso8601)) ?? (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
 }
