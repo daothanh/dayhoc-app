@@ -547,6 +547,118 @@ struct AttendanceModelTests {
         #expect(m.readOnly == .expired)
         #expect(!m.canSave)
     }
+
+    // MARK: Ghi chú từng học sinh (#18, Figma A28)
+
+    private func noteBatch(_ key: String, _ note: String?, state: OutboxState) -> OutboxBatch {
+        let b = makeBatch(key, state: state, errorCode: state == .failed ? "FORBIDDEN" : nil)
+        return OutboxBatch(
+            idempotencyKey: b.idempotencyKey, sessionId: b.sessionId, owner: b.owner, deviceId: b.deviceId, deviceTime: b.deviceTime,
+            mutations: b.mutations.map { OutboxMutation(clientMutationId: $0.clientMutationId, studentId: $0.studentId, status: $0.status, note: note, clientUpdatedAt: $0.clientUpdatedAt) },
+            markSessionTaught: b.markSessionTaught, createdAt: b.createdAt, attempts: b.attempts, state: b.state, errorCode: b.errorCode
+        )
+    }
+
+    @Test func noteOnlyChangeInEditModeIsDirtyAndSendsOneTrimmedMutation() async {
+        let m = await model(attendanceDto([item("s1", "An", "present"), item("s2", "Chi", "late", note: "Muộn 5 phút")], status: "taught"))
+        #expect(!m.dirty)
+        m.editNote("s2", "  Muộn 15 phút  ")
+        #expect(m.dirty)
+        #expect(m.canSave)
+        service.setSync { _, req in FakeService.ok(req) }
+        await m.save()
+        let muts = service.syncCalls.single?.body.mutations ?? []
+        #expect(muts.count == 1)
+        #expect(muts.first?.studentId == "s2")
+        #expect(muts.first?.status == "late")
+        #expect(muts.first?.note == "Muộn 15 phút")
+    }
+
+    @Test func whitespaceOnlyChangeIsNotDirtyAndBlankNoteSendsNil() async {
+        let m = await model(attendanceDto([item("s1", "An", "present", note: "Ốm")], status: "taught"))
+        m.editNote("s1", " Ốm ")
+        #expect(!m.dirty)
+        m.editNote("s1", "   ")
+        #expect(m.dirty)
+        service.setSync { _, req in FakeService.ok(req) }
+        await m.save()
+        let muts = service.syncCalls.single?.body.mutations ?? []
+        #expect(muts.count == 1)
+        #expect(muts.first?.note == nil)
+    }
+
+    @Test func noteIsCappedAt500() async {
+        let m = await model()
+        m.editNote("s1", String(repeating: "a", count: noteMax + 20))
+        #expect(m.rows.first?.note?.count == noteMax)
+        service.setSync { _, req in FakeService.ok(req) }
+        await m.save()
+        #expect(service.syncCalls.single?.body.mutations.first { $0.studentId == "s1" }?.note?.count == noteMax)
+    }
+
+    @Test func typingNoteAfterSelectDoesNotCollapseRow() async {
+        let m = await model(manualCollapse: true)
+        m.toggle("s1")
+        m.select("s1", .late)
+        while box.wake.isEmpty { await Task.yield() }
+        m.editNote("s1", "Đến muộn")
+        box.wake.removeFirst().resume()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(m.expandedId == "s1")
+    }
+
+    @Test func readOnlySessionIgnoresNoteEdits() async {
+        let m = await model(attendanceDto(students, status: "cancelled"))
+        m.editNote("s1", "x")
+        #expect(m.rows.first?.note == nil)
+        #expect(!m.dirty)
+    }
+
+    @Test func changingNoteAfterErrorBuildsNewBatchWithNote() async {
+        let m = await model()
+        let fail = FailSwitch()
+        service.setSync { _, req in
+            if fail.on { throw httpError(500, "INTERNAL_ERROR") }
+            return FakeService.ok(req)
+        }
+        await m.save()
+        m.editNote("s1", "Ốm")
+        fail.on = false
+        await m.save()
+        let calls = service.syncCalls
+        #expect(calls.count == 2 && calls[0].key != calls[1].key)
+        #expect(calls.last?.body.mutations.first { $0.studentId == "s1" }?.note == "Ốm")
+        #expect(await outbox.snapshot().isEmpty)
+    }
+
+    @Test func offlineSaveKeepsNoteInOutbox() async {
+        net.set(false)
+        let m = await model()
+        m.editNote("s2", "Quên vở")
+        await m.save()
+        #expect(await outbox.snapshot().single?.mutations.first { $0.studentId == "s2" }?.note == "Quên vở")
+    }
+
+    @Test func pendingBatchWithNoteIsShownAsSavedAndNotDirty() async {
+        await outbox.enqueue(noteBatch("k", "Đến muộn", state: .pending))
+        let m = await model()
+        let row = m.rows.first { $0.studentId == "s1" }
+        #expect(row?.note == "Đến muộn")
+        #expect(row?.originalNote == "Đến muộn")
+        #expect(!m.dirty)
+    }
+
+    @Test func failedBatchWithNoteKeepsServerOriginalAndResendSendsNote() async {
+        await outbox.enqueue(noteBatch("kf", "Đến muộn", state: .failed))
+        let m = await model(attendanceDto([item("s1", "An", note: "cũ"), item("s2", "Chi")]))
+        let row = m.rows.first { $0.studentId == "s1" }
+        #expect(row?.note == "Đến muộn")
+        #expect(row?.originalNote == "cũ")
+        #expect(row?.changed == true)
+        service.setSync { _, req in FakeService.ok(req) }
+        await m.resend()
+        #expect(service.syncCalls.single?.body.mutations.single?.note == "Đến muộn")
+    }
 }
 
 final class FailSwitch: @unchecked Sendable {

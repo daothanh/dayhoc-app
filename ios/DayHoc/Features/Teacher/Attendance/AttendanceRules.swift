@@ -8,7 +8,8 @@ enum AttStatus: String, CaseIterable, Sendable {
 }
 
 /// Một hàng học sinh ở T04. `original` là giá trị đang lưu trên server (`nil` = chưa có dòng điểm danh);
-/// `status` là giá trị đang hiển thị. `parentReported`: phụ huynh đã báo vắng trước (điền sẵn, không tính vào số báo).
+/// `status` là giá trị đang hiển thị; `originalNote` / `note` tương tự cho ghi chú (`note` là chữ đang gõ, chưa cắt khoảng trắng).
+/// `parentReported`: phụ huynh đã báo vắng trước (điền sẵn, không tính vào số báo).
 struct AttRow: Equatable, Sendable {
     let studentId: String
     let name: String
@@ -18,9 +19,19 @@ struct AttRow: Equatable, Sendable {
     var parentReported = false
     /// Lý do phụ huynh báo: `sick` | `family` | `other`; chỉ có khi `parentReported`.
     var parentReason: String?
+    var originalNote: String?
 
-    /// Khác giá trị đang lưu (chưa có dòng thì mặc định "Có mặt").
-    var changed: Bool { status != (original ?? .present) }
+    /// Khác giá trị đang lưu (chưa có dòng thì mặc định "Có mặt"), kể cả chỉ đổi ghi chú.
+    var changed: Bool { status != (original ?? .present) || cleanNote(note) != cleanNote(originalNote) }
+}
+
+/// Ghi chú tối đa của API (`AttendanceItem.note`).
+let noteMax = 500
+
+/// Ghi chú gửi đi: cắt khoảng trắng hai đầu, rỗng thì `nil`.
+func cleanNote(_ s: String?) -> String? {
+    guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+    return t
 }
 
 func rowsOf(_ items: [AttendanceItemDTO]) -> [AttRow] {
@@ -29,7 +40,7 @@ func rowsOf(_ items: [AttendanceItemDTO]) -> [AttRow] {
         // Phụ huynh đã báo mà chưa có dòng điểm danh: điền sẵn "Vắng có phép" (US-3.1 AC5).
         let prefilled: AttStatus? = $0.parentReport != nil ? .excused : nil
         return AttRow(studentId: $0.studentId, name: $0.fullName, status: server ?? prefilled ?? .present, original: server ?? prefilled, note: $0.note,
-                      parentReported: $0.parentReport != nil, parentReason: $0.parentReport?.reason)
+                      parentReported: $0.parentReport != nil, parentReason: $0.parentReport?.reason, originalNote: $0.note)
     }
 }
 
@@ -63,10 +74,10 @@ func saveLabel(_ rows: [AttRow], editMode: Bool, offline: Bool) -> SaveLabel {
     return n > 0 ? .notify(n) : .save
 }
 
-/// Lần đầu: mutation cho mọi học sinh. Chế độ sửa: chỉ học sinh đổi. `newId` sinh `clientMutationId`, `now` là `clientUpdatedAt`.
+/// Lần đầu: mutation cho mọi học sinh. Chế độ sửa: chỉ học sinh đổi (trạng thái hoặc ghi chú). `newId` sinh `clientMutationId`, `now` là `clientUpdatedAt`.
 func buildMutations(_ rows: [AttRow], editMode: Bool, newId: () -> String, now: String) -> [OutboxMutation] {
     rows.filter { !editMode || $0.changed }
-        .map { OutboxMutation(clientMutationId: newId(), studentId: $0.studentId, status: $0.status.rawValue, note: $0.note, clientUpdatedAt: now) }
+        .map { OutboxMutation(clientMutationId: newId(), studentId: $0.studentId, status: $0.status.rawValue, note: cleanNote($0.note), clientUpdatedAt: now) }
 }
 
 /// Chồng các lô của buổi lên danh sách server để giáo viên thấy điều mình đã lưu. Lô đang chờ: giá trị trong lô
@@ -83,7 +94,7 @@ func overlayPending(_ rows: [AttRow], batches: [OutboxBatch]) -> [AttRow] {
     return rows.map { r in
         var r = r
         if let m = failed[r.studentId], let s = AttStatus(rawValue: m.status) { r.status = s; r.note = m.note }
-        if let m = pending[r.studentId], let s = AttStatus(rawValue: m.status) { r.status = s; r.original = s; r.note = m.note }
+        if let m = pending[r.studentId], let s = AttStatus(rawValue: m.status) { r.status = s; r.original = s; r.note = m.note; r.originalNote = m.note }
         return r
     }
 }
@@ -103,13 +114,14 @@ func applyResults(_ rows: [AttRow], mutations: [OutboxMutation], results: [Mutat
         guard let r = byId[m.clientMutationId], var row = byStudent[m.studentId] else { continue }
         switch r.result {
         case "applied", "duplicate":
-            if let s = AttStatus(rawValue: m.status) { row.original = s; byStudent[m.studentId] = row }
+            if let s = AttStatus(rawValue: m.status) { row.original = s; row.originalNote = m.note; byStudent[m.studentId] = row }
         case "stale":
             stale += 1
             if let cur = r.current, let s = AttStatus(rawValue: cur.status) {
                 row.status = s
                 row.original = s
                 row.note = cur.note
+                row.originalNote = cur.note
                 byStudent[m.studentId] = row
             }
         default: break

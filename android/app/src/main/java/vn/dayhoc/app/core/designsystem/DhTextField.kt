@@ -30,6 +30,8 @@ fun DhTextField(
     suffix: String? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    /** > 1: ô nhiều dòng (ghi chú), cao tới [maxLines] dòng rồi cuộn trong ô. */
+    maxLines: Int = 1,
 ) {
     val colors = MaterialTheme.colorScheme
     OutlinedTextField(
@@ -46,7 +48,8 @@ fun DhTextField(
         leadingIcon = leadingIcon,
         visualTransformation = visualTransformation,
         suffix = suffix?.let { { Text(it) } },
-        singleLine = true,
+        singleLine = maxLines == 1,
+        maxLines = maxLines,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         shape = RoundedCornerShape(Dimens.fieldRadius),

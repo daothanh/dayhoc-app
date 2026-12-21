@@ -16,9 +16,10 @@ Test Android đọc trực tiếp các file này (`android/app/src/test/.../Atte
 
 ## Định dạng chung
 
-- Hàng học sinh (`rows[]`): `studentId`, `name`, `status`, `original`, `note`, `parentReported`.
+- Hàng học sinh (`rows[]`): `studentId`, `name`, `status`, `original`, `note`, `originalNote` (tùy chọn), `parentReported`.
   - `status` / `original`: `present` | `late` | `excused` | `unexcused` (đúng `AttendanceStatus` của API). `original` là giá trị đang lưu trên server, `null` = chưa có dòng điểm danh (mặc định hiểu là `present`). `status` là giá trị đang hiển thị.
-  - Hàng "đổi" = `status` khác `original ?? present`.
+  - `originalNote`: ghi chú đang lưu trên server; thiếu trường = bằng `note` (chưa đổi ghi chú). Ghi chú gửi đi đã cắt khoảng trắng hai đầu, rỗng thì `null`.
+  - Hàng "đổi" = `status` khác `original ?? present`, hoặc ghi chú (đã cắt khoảng trắng) khác `originalNote`.
   - `parentReported`: phụ huynh đã báo vắng trước (không tính vào số phụ huynh được báo). `parentReason` (tùy chọn, chỉ `roster.json`): `sick` | `family` | `other`.
 - Mutation: `clientMutationId`, `studentId`, `status`, `note`, `clientUpdatedAt` (ISO 8601 có offset, luôn có giây).
 - `kind` của thẻ buổi: `Teaching` | `Missed` | `Upcoming` | `Taught` | `Cancelled`.

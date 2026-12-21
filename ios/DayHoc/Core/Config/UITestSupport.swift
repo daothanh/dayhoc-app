@@ -18,6 +18,10 @@ enum UITestLaunch {
         /// (lớp vừa thành chỉ đọc). `attendanceFailed`: cùng dữ liệu, máy chủ từ chối lô bằng lỗi khác (422).
         case attendanceReadOnly = "attendance-readonly"
         case attendanceFailed = "attendance-failed"
+        /// Ghi chú từng học sinh (#18): máy chủ nhận lô và lưu ghi chú như máy chủ thật (mở lại T04 thấy đúng giá trị đã gửi).
+        /// `attendanceLong`: lớp 40 học sinh tên dài, học sinh đầu có ghi chú dài.
+        case attendanceNote = "attendance-note"
+        case attendanceLong = "attendance-long"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -67,7 +71,8 @@ extension AppEnvironment {
         configuration.protocolClasses = [UITestMockURLProtocol.self]
         let tokenStore = UITestTokenStore()
         switch mode {
-        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed:
+        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
+             .attendanceNote, .attendanceLong:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -134,6 +139,8 @@ final class UITestBackend: @unchecked Sendable {
     /// Mode điểm danh: giờ buổi hôm nay (đặt lúc khởi động) và lớp đã bị máy chủ khóa chỉ đọc chưa.
     private var sessionStart = Date()
     private var classLocked = false
+    /// Mode `attendanceNote`: dòng điểm danh đã ghi theo học sinh (`status`, `note` đúng như body gửi lên).
+    private var recorded: [String: [String: Any]] = [:]
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -142,6 +149,7 @@ final class UITestBackend: @unchecked Sendable {
             rosters = [:]
             sessionStart = Date().addingTimeInterval(-60)
             classLocked = false
+            recorded = [:]
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -149,7 +157,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .classes, .attendanceReadOnly, .attendanceFailed:
+            case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong:
                 onboardingCurrent = nil
                 classes = []
                 (managed, rosters) = Self.seedClasses()
@@ -164,7 +172,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
-        if mode == .attendanceReadOnly || mode == .attendanceFailed,
+        if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
         case (_, "/v1/app-config"):
@@ -220,16 +228,32 @@ final class UITestBackend: @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/v1/sessions"):
             let end = formatIso(sessionStart.addingTimeInterval(90 * 60), tz)
-            let session = common.merging(["id": Self.sessionId, "endsAt": end, "status": "planned"]) { $1 }
+            let session = common.merging(["id": Self.sessionId, "endsAt": end, "status": recorded.isEmpty ? "planned" : "taught"]) { $1 }
             return .ok(Self.json(["items": [session]]))
         case ("GET", "/v1/classes"):
             return .ok(Self.json(["items": [["id": "c-readonly", "name": "Hóa 10", "location": "Phòng 201", "enrolledCount": 2]]]))
         case ("GET", "/v1/sessions/\(Self.sessionId)/attendance"):
-            let items = [["studentId": "s5", "fullName": "Hoàng Gia Huy"], ["studentId": "s6", "fullName": "Vũ Thảo My"]]
+            let items: [[String: Any]] = switch mode {
+            case .attendanceNote:
+                [["studentId": "s1", "fullName": "Nguyễn Văn An"], ["studentId": "s2", "fullName": "Trần Thị Bình"]].map {
+                    $0.merging(recorded[$0["studentId"] as! String] ?? [:]) { $1 }
+                }
+            case .attendanceLong: Self.longClass()
+            default: [["studentId": "s5", "fullName": "Hoàng Gia Huy"], ["studentId": "s6", "fullName": "Vũ Thảo My"]]
+            }
             return .ok(Self.json(common.merging([
-                "sessionId": Self.sessionId, "sessionDate": dayString(sessionStart, tz), "sessionStatus": "planned",
+                "sessionId": Self.sessionId, "sessionDate": dayString(sessionStart, tz), "sessionStatus": recorded.isEmpty ? "planned" : "taught",
                 "canEdit": !classLocked, "editableUntil": formatIso(sessionStart.addingTimeInterval(2 * 86400), tz), "items": items,
             ]) { $1 }))
+        case ("POST", "/v1/attendance/sync") where mode == .attendanceNote:
+            let mutations = Self.body(of: request)["mutations"] as? [[String: Any]] ?? []
+            for m in mutations {
+                recorded[m["studentId"] as? String ?? ""] = ["status": m["status"] ?? NSNull(), "note": m["note"] ?? NSNull()]
+            }
+            let results = mutations.map {
+                ["clientMutationId": $0["clientMutationId"] ?? "", "studentId": $0["studentId"] ?? "", "result": "applied"]
+            }
+            return .ok(Self.json(["sessionId": Self.sessionId, "sessionStatus": "taught", "results": results, "parentsToNotify": 0]))
         case ("POST", "/v1/attendance/sync"):
             guard mode == .attendanceReadOnly else { return .error(422, "VALIDATION_FAILED") }
             classLocked = true
@@ -241,6 +265,19 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(Self.json(["sessionId": Self.sessionId, "sessionStatus": "planned", "results": results, "parentsToNotify": 0]))
         default:
             return nil
+        }
+    }
+
+    /// 40 học sinh tên dài; học sinh 1 "Muộn" kèm ghi chú dài (kiểm bố cục, #18). Học sinh 2 tên ngắn để so chiều cao hàng.
+    static let longName = "Tôn Nữ Khánh Linh Phương Nguyễn Hoàng Bảo Ngọc Anh Thư"
+    static let longNote = String(repeating: "Đến muộn 15 phút vì xe buýt hỏng giữa đường, phụ huynh đã gọi báo trước cho giáo viên chủ nhiệm. ", count: 5)
+        .trimmingCharacters(in: .whitespaces)
+
+    private static func longClass() -> [[String: Any]] {
+        (1...40).map { i -> [String: Any] in
+            var s: [String: Any] = ["studentId": "s\(i)", "fullName": i == 2 ? "An 2" : "\(longName) \(i)"]
+            if i == 1 { s["status"] = "late"; s["note"] = longNote }
+            return s
         }
     }
 

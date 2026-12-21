@@ -1,5 +1,5 @@
 {
-  "_doc": "Dựng mutations từ danh sách hàng. editMode=false: mutation cho mọi học sinh; editMode=true: chỉ học sinh có status khác original (original=null nghĩa là mặc định present). ids cấp tuần tự cho clientMutationId.",
+  "_doc": "Dựng mutations từ danh sách hàng. editMode=false: mutation cho mọi học sinh; editMode=true: chỉ học sinh có status khác original (original=null nghĩa là mặc định present) hoặc ghi chú khác originalNote (thiếu = bằng note). Ghi chú gửi đi cắt khoảng trắng hai đầu, rỗng thành null. ids cấp tuần tự cho clientMutationId.",
   "cases": [
     {
       "name": "lần đầu, mọi học sinh có mutation",
@@ -149,6 +149,69 @@
           "clientMutationId": "m1",
           "studentId": "s2",
           "status": "unexcused",
+          "note": null,
+          "clientUpdatedAt": "2026-11-09T17:45:00+07:00"
+        }
+      ]
+    },
+    {
+      "name": "note-only change creates a mutation, trimmed, blank becomes null",
+      "editMode": true,
+      "now": "2026-11-09T17:45:00+07:00",
+      "ids": [
+        "m1",
+        "m2"
+      ],
+      "rows": [
+        {
+          "studentId": "s1",
+          "name": "Nguyễn An",
+          "status": "present",
+          "original": "present",
+          "note": "  Đến muộn 15 phút  ",
+          "originalNote": null,
+          "parentReported": false
+        },
+        {
+          "studentId": "s2",
+          "name": "Lê Chi",
+          "status": "late",
+          "original": "late",
+          "note": "   ",
+          "originalNote": "Muộn 5 phút",
+          "parentReported": false
+        },
+        {
+          "studentId": "s3",
+          "name": "Phạm Dũng",
+          "status": "excused",
+          "original": "excused",
+          "note": " Ốm ",
+          "originalNote": "Ốm",
+          "parentReported": false
+        },
+        {
+          "studentId": "s4",
+          "name": "Hoàng Em",
+          "status": "present",
+          "original": "present",
+          "note": null,
+          "originalNote": null,
+          "parentReported": false
+        }
+      ],
+      "expected": [
+        {
+          "clientMutationId": "m1",
+          "studentId": "s1",
+          "status": "present",
+          "note": "Đến muộn 15 phút",
+          "clientUpdatedAt": "2026-11-09T17:45:00+07:00"
+        },
+        {
+          "clientMutationId": "m2",
+          "studentId": "s2",
+          "status": "late",
           "note": null,
           "clientUpdatedAt": "2026-11-09T17:45:00+07:00"
         }
