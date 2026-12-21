@@ -246,6 +246,13 @@ struct MembershipZoneTests {
         #expect(tenantTimeZone(nil, device: device) == device)
     }
 
+    /// Hôm nay của form lớp theo múi giờ tenant: 17:30Z ngày 9/11 là ngày 10/11 ở VN, dù máy ở múi giờ nào.
+    @Test func calendarTodayUsesTenantDay() throws {
+        let at = try #require(ISO8601DateFormatter().date(from: "2026-11-09T17:30:00Z"))
+        #expect(isoDate(calendarToday(in: TimeZone(identifier: "Asia/Ho_Chi_Minh")!, now: at)) == "2026-11-10")
+        #expect(isoDate(calendarToday(in: TimeZone(identifier: "UTC")!, now: at)) == "2026-11-09")
+    }
+
     @Test func decodesMembershipsWithAndWithoutTimezone() throws {
         let json = #"{"items":[{"id":"a","role":"tenant_owner","label":"GV","tenantId":"t","timezone":"Asia/Ho_Chi_Minh","studentId":null},{"id":"b","role":"parent","label":"PH","tenantId":null,"timezone":null,"studentId":null},{"id":"c","role":"tenant_owner","label":"GV cũ","tenantId":"t"}],"lastMembershipId":null}"#
         let res = try JSONDecoder().decode(MembershipsDTO.self, from: Data(json.utf8))

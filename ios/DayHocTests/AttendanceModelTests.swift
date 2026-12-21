@@ -341,8 +341,9 @@ struct AttendanceModelTests {
         #expect(cancelled.readOnly == .cancelled)
     }
 
-    /// Hạn sửa 7 ngày server tính theo múi giờ tenant: 23:59:59 +07:00 = 16:59:59Z, dù máy ở UTC lúc 17:30Z vẫn thấy là ngày 9.
-    @Test func editWindowEndsAtTenantMidnightWhateverTheDeviceZone() async throws {
+    /// App không tự tính 7 ngày: so thời điểm với `editableUntil` của server (giờ tenant, +07:00 = 16:59:59Z).
+    /// Máy ở UTC lúc 17:30Z vẫn thấy là ngày 9 nhưng đã quá hạn.
+    @Test func editWindowComparesServerEditableUntilInstantNotDeviceDay() async throws {
         _ = await model(attendanceDto(students, editableUntil: "2026-11-09T23:59:59+07:00")) // lưu bản chụp
         func open(at iso: String) async throws -> AttendanceModel {
             box.clock = try #require(ISO8601DateFormatter().date(from: iso))

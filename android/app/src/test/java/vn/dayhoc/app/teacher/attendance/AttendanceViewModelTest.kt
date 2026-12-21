@@ -486,9 +486,10 @@ class AttendanceViewModelTest {
     }
 
     @Test
-    fun `han sua 7 ngay het luc 23_59_59 gio tenant, du may o mui gio khac`() = runTest {
+    fun `han sua so theo thoi diem editableUntil cua server, khong theo ngay cua may`() = runTest {
         vm()
-        // Hạn sửa server tính theo múi giờ tenant (+07:00) = 16:59:59Z; máy ở UTC lúc 17:30Z vẫn thấy là ngày 9.
+        // App không tự tính 7 ngày: so thời điểm với `editableUntil` (server tính theo giờ tenant, +07:00 = 16:59:59Z).
+        // Máy ở UTC lúc 17:30Z vẫn thấy là ngày 9 nhưng đã quá hạn.
         val dto = attendanceDto(students).copy(editableUntil = "2026-11-09T23:59:59+07:00")
         roster.map["sess-1"] = kotlinx.serialization.json.Json.encodeToString(SessionAttendanceDto.serializer(), dto)
         api.attendance = { throw ApiError.Network }

@@ -58,6 +58,19 @@ struct AppModelRoutingTests {
         #expect(model.today.timeZone.identifier == "Asia/Tokyo")
     }
 
+    /// Đổi sang vai trò giáo viên ở tenant khác (cùng múi giờ): Hôm nay tạo mới, không giữ dữ liệu của tenant cũ.
+    @Test func switchingTenantRebuildsToday() async throws {
+        let memberships = #"{"items":[{"id":"m1","role":"tenant_owner","label":"A","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"},{"id":"m2","role":"tenant_owner","label":"B","tenantId":"t2","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#
+        let model = makeModel { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: memberships) : Stub(status: 200, json: "{}")
+        }
+        await model.start()
+        let first = model.today
+        let m2 = try #require(model.memberships.items.first { $0.id == "m2" })
+        await model.switchTo(m2)
+        #expect(model.today !== first)
+    }
+
     @Test func mockOnboardingResponseDecodes() throws {
         UITestBackend.shared.configure(for: .onboardingStudents)
         var request = URLRequest(url: URL(string: "https://uitest.dayhoc.local/v1/onboarding")!)

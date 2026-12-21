@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
@@ -182,190 +184,192 @@ fun AppRoot(container: AppContainer) {
         if (n > 0) unsynced = n else forceLogout()
     }
 
-    NavHost(navController = nav, startDestination = SplashRoute) {
-        composable<SplashRoute> {
-            val vm = viewModel { SplashViewModel(container.tokenStore, container.membershipStore) }
-            SplashScreen(vm) { dest ->
-                nav.resetTo(
-                    when (dest) {
-                        SplashDest.Login -> LoginRoute
-                        SplashDest.RolePicker -> RolePickerRoute()
-                        is SplashDest.Space -> spaceRoute(dest.role)
+    val activeMembership by container.membershipStore.state.collectAsState()
+    CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone()) {
+        NavHost(navController = nav, startDestination = SplashRoute) {
+            composable<SplashRoute> {
+                val vm = viewModel { SplashViewModel(container.tokenStore, container.membershipStore) }
+                SplashScreen(vm) { dest ->
+                    nav.resetTo(
+                        when (dest) {
+                            SplashDest.Login -> LoginRoute
+                            SplashDest.RolePicker -> RolePickerRoute()
+                            is SplashDest.Space -> spaceRoute(dest.role)
+                        },
+                    )
+                }
+            }
+            composable<LoginRoute> {
+                val vm = viewModel { LoginViewModel(container.authRepository, createSavedStateHandle()) }
+                val appleCode by container.appleCallbackCode.collectAsState()
+                LaunchedEffect(appleCode) {
+                    val code = appleCode ?: return@LaunchedEffect
+                    container.appleCallbackCode.value = null
+                    vm.onAppleCallback(code)
+                }
+                // Đăng nhập xong: splash tải vai trò rồi mở đúng nơi.
+                LoginScreen(vm, onLoggedIn = { nav.resetTo(SplashRoute) })
+            }
+            composable<RolePickerRoute> { entry ->
+                val adding = entry.toRoute<RolePickerRoute>().adding
+                val vm = viewModel { RolePickerViewModel(container.membershipStore) }
+                RolePickerScreen(
+                    viewModel = vm,
+                    onOpened = { m -> nav.resetTo(spaceRoute(m.role)) },
+                    onCenterOwner = { nav.navigate(CenterWaitlistRoute) },
+                    onBack = if (adding) ({ nav.popBackStack() }) else null,
+                )
+            }
+            composable<CenterWaitlistRoute> {
+                val vm = viewModel { CenterWaitlistViewModel(container.sessionApi) }
+                CenterWaitlistScreen(vm, onBack = { nav.popBackStack() })
+            }
+            composable<TeacherRoute> {
+                // Gắn chủ dữ liệu ngoại tuyến (người dùng + tenant) trước khi vào không gian giáo viên, và gắn lại khi đổi tenant.
+                val membership by container.membershipStore.state.collectAsState()
+                val tenantId = membership.active?.tenantId
+                val zone = membership.active.zone()
+                val bound by produceState(false, tenantId) {
+                    value = false
+                    container.bindAttendanceOwner(tenantId)
+                    value = true
+                }
+                if (!bound) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                    return@composable
+                }
+                // Chạm thông báo push (app tắt/nền/mở): mở màn Thông báo một lần.
+                val openNotifications by container.push.openNotifications.collectAsState()
+                LaunchedEffect(openNotifications) {
+                    if (!openNotifications) return@LaunchedEffect
+                    container.push.openNotifications.value = false
+                    nav.navigate(NotificationsRoute) { launchSingleTop = true }
+                }
+                TeacherSpace(
+                    zone = zone,
+                    push = container.push,
+                    store = container.membershipStore,
+                    onboardingApi = container.onboardingApi,
+                    today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
+                    classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
+                    schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
+                    attendanceNotice = container.attendanceNotice,
+                    syncEvents = container.syncEngine.events,
+                    loadRepeat = { classId ->
+                        try {
+                            repeatLabel(apiCall { container.attendanceApi.classDetail(classId) }.scheduleRules.map { it.weekday })
+                        } catch (e: ApiError) {
+                            null
+                        }
                     },
+                    onOpenAttendance = { id, endsAt, undoKey -> nav.navigate(AttendanceRoute(id, endsAt, undoKey)) { launchSingleTop = true } },
+                    onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
+                    classNotice = container.classNotice,
+                    onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
+                    onOpenClass = { id -> nav.navigate(ClassDetailRoute(id)) { launchSingleTop = true } },
+                    onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
+                    onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
+                    onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                    onLogout = logout,
                 )
             }
-        }
-        composable<LoginRoute> {
-            val vm = viewModel { LoginViewModel(container.authRepository, createSavedStateHandle()) }
-            val appleCode by container.appleCallbackCode.collectAsState()
-            LaunchedEffect(appleCode) {
-                val code = appleCode ?: return@LaunchedEffect
-                container.appleCallbackCode.value = null
-                vm.onAppleCallback(code)
+            composable<AttendanceRoute> { entry ->
+                val route = entry.toRoute<AttendanceRoute>()
+                val zone = LocalTenantZone.current
+                val vm = viewModel {
+                    AttendanceViewModel(
+                        sessionId = route.sessionId,
+                        api = container.attendanceApi,
+                        outbox = container.localStore,
+                        roster = container.localStore,
+                        device = container.localStore,
+                        engine = container.syncEngine,
+                        connectivity = container.connectivity,
+                        ownerProvider = container::currentOwner,
+                        notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
+                        onEnqueued = container::onOutboxEnqueued,
+                        undoKey = route.undoKey,
+                    )
+                }
+                AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
-            // Đăng nhập xong: splash tải vai trò rồi mở đúng nơi.
-            LoginScreen(vm, onLoggedIn = { nav.resetTo(SplashRoute) })
-        }
-        composable<RolePickerRoute> { entry ->
-            val adding = entry.toRoute<RolePickerRoute>().adding
-            val vm = viewModel { RolePickerViewModel(container.membershipStore) }
-            RolePickerScreen(
-                viewModel = vm,
-                onOpened = { m -> nav.resetTo(spaceRoute(m.role)) },
-                onCenterOwner = { nav.navigate(CenterWaitlistRoute) },
-                onBack = if (adding) ({ nav.popBackStack() }) else null,
-            )
-        }
-        composable<CenterWaitlistRoute> {
-            val vm = viewModel { CenterWaitlistViewModel(container.sessionApi) }
-            CenterWaitlistScreen(vm, onBack = { nav.popBackStack() })
-        }
-        composable<TeacherRoute> {
-            // Gắn chủ dữ liệu ngoại tuyến (người dùng + tenant) trước khi vào không gian giáo viên, và gắn lại khi đổi tenant.
-            val membership by container.membershipStore.state.collectAsState()
-            val tenantId = membership.active?.tenantId
-            val zone = membership.active.zone()
-            val bound by produceState(false, tenantId) {
-                value = false
-                container.bindAttendanceOwner(tenantId)
-                value = true
+            composable<NotificationsRoute> {
+                val zone = LocalTenantZone.current
+                val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
+                NotificationsScreen(vm, zone, onBack = { nav.popBackStack() })
             }
-            if (!bound) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-                return@composable
+            composable<ClassFormRoute> { entry ->
+                val route = entry.toRoute<ClassFormRoute>()
+                val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
+                ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
+                    // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
+                    container.classNotice.value = done
+                    nav.popBackStack()
+                })
             }
-            // Chạm thông báo push (app tắt/nền/mở): mở màn Thông báo một lần.
-            val openNotifications by container.push.openNotifications.collectAsState()
-            LaunchedEffect(openNotifications) {
-                if (!openNotifications) return@LaunchedEffect
-                container.push.openNotifications.value = false
-                nav.navigate(NotificationsRoute) { launchSingleTop = true }
-            }
-            TeacherSpace(
-                zone = zone,
-                push = container.push,
-                store = container.membershipStore,
-                onboardingApi = container.onboardingApi,
-                today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
-                classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
-                schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
-                attendanceNotice = container.attendanceNotice,
-                syncEvents = container.syncEngine.events,
-                loadRepeat = { classId ->
-                    try {
-                        repeatLabel(apiCall { container.attendanceApi.classDetail(classId) }.scheduleRules.map { it.weekday })
-                    } catch (e: ApiError) {
-                        null
-                    }
-                },
-                onOpenAttendance = { id, endsAt, undoKey -> nav.navigate(AttendanceRoute(id, endsAt, undoKey)) { launchSingleTop = true } },
-                onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
-                classNotice = container.classNotice,
-                onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
-                onOpenClass = { id -> nav.navigate(ClassDetailRoute(id)) { launchSingleTop = true } },
-                onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
-                onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
-                onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
-                onLogout = logout,
-            )
-        }
-        composable<AttendanceRoute> { entry ->
-            val route = entry.toRoute<AttendanceRoute>()
-            val zone = container.membershipStore.state.collectAsState().value.active.zone()
-            val vm = viewModel {
-                AttendanceViewModel(
-                    sessionId = route.sessionId,
-                    api = container.attendanceApi,
-                    outbox = container.localStore,
-                    roster = container.localStore,
-                    device = container.localStore,
-                    engine = container.syncEngine,
-                    connectivity = container.connectivity,
-                    ownerProvider = container::currentOwner,
-                    notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
-                    onEnqueued = container::onOutboxEnqueued,
-                    clock = Clock.system(zone),
-                    undoKey = route.undoKey,
+            composable<ClassDetailRoute> { entry ->
+                val id = entry.toRoute<ClassDetailRoute>().classId
+                val vm = viewModel { ClassDetailViewModel(container.classesApi, id) }
+                ClassDetailScreen(
+                    vm,
+                    notice = container.classNotice,
+                    onBack = { nav.popBackStack() },
+                    onEdit = { section -> nav.navigate(ClassFormRoute(id, section)) { launchSingleTop = true } },
+                    onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
+                    onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
+                    onArchived = {
+                        container.classNotice.value = ClassFormDone.Archived
+                        nav.popBackStack(TeacherRoute, inclusive = false)
+                    },
+                    onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
+                    onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
                 )
             }
-            AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
-        }
-        composable<NotificationsRoute> {
-            val zone = container.membershipStore.state.collectAsState().value.active.zone()
-            val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
-            NotificationsScreen(vm, zone, onBack = { nav.popBackStack() })
-        }
-        composable<ClassFormRoute> { entry ->
-            val route = entry.toRoute<ClassFormRoute>()
-            val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
-            ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
-                // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
-                container.classNotice.value = done
-                nav.popBackStack()
-            })
-        }
-        composable<ClassDetailRoute> { entry ->
-            val id = entry.toRoute<ClassDetailRoute>().classId
-            val vm = viewModel { ClassDetailViewModel(container.classesApi, id) }
-            ClassDetailScreen(
-                vm,
-                notice = container.classNotice,
-                onBack = { nav.popBackStack() },
-                onEdit = { section -> nav.navigate(ClassFormRoute(id, section)) { launchSingleTop = true } },
-                onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
-                onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
-                onArchived = {
-                    container.classNotice.value = ClassFormDone.Archived
-                    nav.popBackStack(TeacherRoute, inclusive = false)
-                },
-                onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
-                onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
-            )
-        }
-        composable<ParentNoticesRoute> { entry ->
-            val id = entry.toRoute<ParentNoticesRoute>().classId
-            // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
-            val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
-            val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
-            ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
-        }
-        composable<StudentProfileRoute> { entry ->
-            val sid = entry.toRoute<StudentProfileRoute>().studentId
-            val vm = viewModel { StudentProfileViewModel(container.classesApi, sid) }
-            StudentProfileScreen(vm, onBack = { nav.popBackStack() })
-        }
-        composable<StudentImportRoute> { entry ->
-            val id = entry.toRoute<StudentImportRoute>().classId
-            val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
-            StudentImportScreen(vm, onDone = { nav.popBackStack() })
-        }
-        composable<AddStudentRoute> { entry ->
-            val route = entry.toRoute<AddStudentRoute>()
-            val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
-            AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
-        }
-        composable<OnboardingRoute> { entry ->
-            val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
-            val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
-            OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
-        }
-        composable<ParentRoute> {
-            ParentSpace(
-                vm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) },
-                store = container.membershipStore,
-                onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
-                onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
-                onLogout = logout,
-                onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
-            )
-        }
-        composable<AbsenceRoute> { entry ->
-            val route = entry.toRoute<AbsenceRoute>()
-            val vm = viewModel { AbsenceViewModel(container.parentApi, route.studentId, route.sessionId, container.connectivity) }
-            AbsenceScreen(vm, route.studentName, onClose = { nav.popBackStack() })
-        }
-        composable<StudentRoute> {
-            PlaceholderSpace(container.membershipStore, nav, logout)
+            composable<ParentNoticesRoute> { entry ->
+                val id = entry.toRoute<ParentNoticesRoute>().classId
+                // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
+                val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
+                val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
+                ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
+            }
+            composable<StudentProfileRoute> { entry ->
+                val sid = entry.toRoute<StudentProfileRoute>().studentId
+                val vm = viewModel { StudentProfileViewModel(container.classesApi, sid) }
+                StudentProfileScreen(vm, onBack = { nav.popBackStack() })
+            }
+            composable<StudentImportRoute> { entry ->
+                val id = entry.toRoute<StudentImportRoute>().classId
+                val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
+                StudentImportScreen(vm, onDone = { nav.popBackStack() })
+            }
+            composable<AddStudentRoute> { entry ->
+                val route = entry.toRoute<AddStudentRoute>()
+                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
+                AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
+            }
+            composable<OnboardingRoute> { entry ->
+                val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
+                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
+                OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
+            }
+            composable<ParentRoute> {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) },
+                    store = container.membershipStore,
+                    onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
+                    onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                    onLogout = logout,
+                    onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
+                )
+            }
+            composable<AbsenceRoute> { entry ->
+                val route = entry.toRoute<AbsenceRoute>()
+                val vm = viewModel { AbsenceViewModel(container.parentApi, route.studentId, route.sessionId, container.connectivity) }
+                AbsenceScreen(vm, route.studentName, onClose = { nav.popBackStack() })
+            }
+            composable<StudentRoute> {
+                PlaceholderSpace(container.membershipStore, nav, logout)
+            }
         }
     }
 
