@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// [T05] Lịch — Ngày (Figma D01, D30, D31): hàng tuần ‹ ›, dải 7 ngày có chấm, danh sách buổi của ngày chọn.
-/// Chạm buổi → `onSession` (sheet T05a). `pending`, `failed` là lô điểm danh trong outbox (đọc từ Hôm nay).
+/// Chạm buổi → `onSession` (sheet T05a). `pending`, `failed`, `awaitingUpgrade` là lô điểm danh trong outbox (đọc từ Hôm nay).
 struct ScheduleView: View {
     let model: ScheduleModel
     let pending: Set<String>
     let failed: Set<String>
+    var awaitingUpgrade: Set<String> = []
     let onSession: (TodaySession) -> Void
 
     @Environment(\.dhColors) private var colors
@@ -13,7 +14,7 @@ struct ScheduleView: View {
     private var tz: TimeZone { model.timeZone }
 
     var body: some View {
-        let sessions = model.sessions.map { mergePending($0, pendingIds: pending, failedIds: failed) }
+        let sessions = model.sessions.map { mergePending($0, pendingIds: pending, failedIds: failed, upgradeIds: awaitingUpgrade) }
         let day = sessions?.filter { dayString($0.start, tz) == dayString(model.selected, tz) }
         VStack(spacing: 0) {
             if model.offline { DhOfflineBanner(title: "today.offline.title", description: "today.offline.body") }
@@ -117,6 +118,8 @@ struct ScheduleView: View {
                 }
                 if s.syncFailed {
                     DhChip(text: String(localized: "today.chip.syncFailed"), style: .danger)
+                } else if s.awaitingUpgrade {
+                    DhChip(text: String(localized: "today.chip.awaitingUpgrade"), style: .warning)
                 } else if s.pending {
                     DhChip(text: String(localized: "today.chip.pending"), style: .dashed)
                 }

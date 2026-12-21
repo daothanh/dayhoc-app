@@ -38,7 +38,8 @@ struct TodayView: View {
     }
 
     private func content(_ data: TodayData, now: Date) -> some View {
-        let sessions = arrange(data.sessions, now: now, pendingIds: model.pendingSessions, failedIds: model.failedSessions)
+        let sessions = arrange(data.sessions, now: now, pendingIds: model.pendingSessions, failedIds: model.failedSessions,
+                                   upgradeIds: model.awaitingUpgradeSessions)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 Text(formatDateLine(data.date, model.timeZone))
@@ -98,6 +99,8 @@ struct TodayView: View {
                 // Lô chờ đồng bộ: phụ huynh chưa được báo (US-3.5), đọc từ outbox nên không cần mạng.
                 if s.syncFailed {
                     DhChip(text: String(localized: "today.chip.syncFailed"), style: .danger)
+                } else if s.awaitingUpgrade {
+                    DhChip(text: String(localized: "today.chip.awaitingUpgrade"), style: .warning)
                 } else if s.pending {
                     DhChip(text: String(localized: "today.chip.pending"), style: .dashed)
                 }

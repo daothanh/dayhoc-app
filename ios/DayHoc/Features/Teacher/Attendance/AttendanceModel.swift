@@ -362,6 +362,26 @@ final class AttendanceModel {
         superseded = []
     }
 
+    /// "Bỏ điểm danh này" (đã xác nhận): xóa lô lỗi của buổi (chủ hiện tại) khỏi outbox rồi tải lại bản của server.
+    /// Xóa lỗi thì giữ lô và báo, không nuốt.
+    func discardFailed() async {
+        guard failedCode != nil, !saving else { return }
+        saving = true
+        error = nil
+        guard let owner = await ownerProvider() else { return fail(SaveError(code: AttendanceLocalError.ownerMissing, retry: false)) }
+        do {
+            let failed = try await outbox.all().filter { $0.owner == owner && $0.sessionId == sessionId && $0.state == .failed }
+            try await engine.remove(keys: failed.map(\.idempotencyKey))
+        } catch {
+            if Task.isCancelled || error is CancellationError { saving = false; return }
+            return fail(SaveError(code: AttendanceLocalError.discardFailed, retry: false))
+        }
+        enqueued = nil
+        failedCode = nil
+        saving = false
+        await load()
+    }
+
     func askDiscard() { if !saving { confirmDiscard = true } }
     func stay() { confirmDiscard = false }
 

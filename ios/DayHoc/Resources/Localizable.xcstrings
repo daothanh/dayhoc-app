@@ -3873,6 +3873,50 @@
         }
       }
     },
+    "today.chip.awaitingUpgrade": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chờ nâng cấp"
+          }
+        }
+      }
+    },
+    "attendance.discardKept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ điểm danh này"
+          }
+        }
+      }
+    },
+    "attendance.discardKept.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ điểm danh chưa gửi?"
+          }
+        }
+      }
+    },
+    "attendance.discardKept.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh buổi này lưu trên máy sẽ bị xóa và không gửi lên khi nâng cấp."
+          }
+        }
+      }
+    },
     "today.chip.syncFailed": {
       "extractionState": "manual",
       "localizations": {

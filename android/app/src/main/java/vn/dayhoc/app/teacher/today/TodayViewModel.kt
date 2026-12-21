@@ -17,10 +17,28 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.attendance.OutboxBatch
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.attendance.OutboxState
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
-/** Buổi có lô điểm danh trong outbox: [pending] = mọi lô (chờ và lỗi), [failed] = buổi có lô bị từ chối vĩnh viễn. */
-data class OutboxSessions(val pending: Set<String> = emptySet(), val failed: Set<String> = emptySet())
+/**
+ * Buổi có lô điểm danh trong outbox: [pending] = mọi lô (chờ và lỗi), [failed] = buổi có lô bị từ chối vĩnh viễn,
+ * [awaitingUpgrade] = buổi mà mọi lô lỗi đều do lớp chỉ đọc vì vượt gói (không nằm trong [failed]).
+ */
+data class OutboxSessions(
+    val pending: Set<String> = emptySet(),
+    val failed: Set<String> = emptySet(),
+    val awaitingUpgrade: Set<String> = emptySet(),
+)
+
+/** Phân loại lô của [owner] theo buổi cho chip ở T03/T05. */
+fun outboxSessionsOf(batches: List<OutboxBatch>, owner: OutboxOwner?): OutboxSessions {
+    val mine = batches.filter { it.owner == owner }
+    val failedBy = mine.filter { it.state == OutboxState.Failed }.groupBy({ it.sessionId }, { it.errorCode })
+    val upgrade = failedBy.filterValues { codes -> codes.all { it == ApiError.READONLY_PLAN_LIMIT } }.keys
+    return OutboxSessions(mine.map { it.sessionId }.toSet(), failedBy.keys - upgrade, upgrade)
+}
 
 /** Buổi gần nhất sau hôm nay, dùng cho mô tả Empty. */
 data class NextSession(val className: String, val day: LocalDate, val time: String)
@@ -51,6 +69,8 @@ data class TodayUiState(
     val pending: Set<String> = emptySet(),
     /** Trong [pending]: buổi có lô bị server từ chối vĩnh viễn. */
     val syncFailed: Set<String> = emptySet(),
+    /** Trong [pending]: buổi chỉ có lô giữ lại vì lớp chỉ đọc, chờ nâng cấp. */
+    val awaitingUpgrade: Set<String> = emptySet(),
 ) {
     val syncing get() = loading || refreshing
 }
@@ -68,7 +88,7 @@ class TodayViewModel(
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed) } } }
+        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed, awaitingUpgrade = o.awaitingUpgrade) } } }
     }
 
     private var job: Job? = null
@@ -81,7 +101,7 @@ class TodayViewModel(
         job = viewModelScope.launch {
             try {
                 val data = fetch()
-                _state.update { TodayUiState(data = data, loading = false, pending = it.pending, syncFailed = it.syncFailed) }
+                _state.update { TodayUiState(data = data, loading = false, pending = it.pending, syncFailed = it.syncFailed, awaitingUpgrade = it.awaitingUpgrade) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -89,7 +109,7 @@ class TodayViewModel(
                 val network = e == ApiError.Network || e == ApiError.Timeout
                 _state.update { s ->
                     when {
-                        s.data == null -> TodayUiState(loading = false, failed = true, pending = s.pending, syncFailed = s.syncFailed)
+                        s.data == null -> TodayUiState(loading = false, failed = true, pending = s.pending, syncFailed = s.syncFailed, awaitingUpgrade = s.awaitingUpgrade)
                         network -> s.copy(refreshing = false, offline = true)
                         else -> s.copy(refreshing = false, refreshError = true)
                     }

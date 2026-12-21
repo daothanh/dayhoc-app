@@ -41,6 +41,8 @@ data class TodaySession(
     val pending: Boolean = false,
     /** Lô của buổi bị server từ chối vĩnh viễn (nằm trong outbox, chờ giáo viên gửi lại): chip "Đồng bộ lỗi". */
     val syncFailed: Boolean = false,
+    /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ nâng cấp". */
+    val awaitingUpgrade: Boolean = false,
 )
 
 /** Tính lại [TodaySession.kind] theo `now` rồi xếp lại: thẻ tự chuyển Sắp tới → Đang dạy → Chưa điểm danh theo giờ. */
@@ -49,17 +51,23 @@ fun arrange(
     now: Instant,
     pendingIds: Set<String> = emptySet(),
     failedIds: Set<String> = emptySet(),
+    upgradeIds: Set<String> = emptySet(),
 ): List<TodaySession> = sortSessions(
-    mergePending(sessions.map { it.copy(kind = classify(it.status, it.start, it.end, now)) }, pendingIds, failedIds),
+    mergePending(sessions.map { it.copy(kind = classify(it.status, it.start, it.end, now)) }, pendingIds, failedIds, upgradeIds),
 )
 
 /** Buổi có lô trong outbox (chờ hoặc lỗi; trừ buổi đã hủy trên server) thành thẻ Taught + [TodaySession.pending]. */
-fun mergePending(sessions: List<TodaySession>, pendingIds: Set<String>, failedIds: Set<String> = emptySet()): List<TodaySession> =
+fun mergePending(
+    sessions: List<TodaySession>,
+    pendingIds: Set<String>,
+    failedIds: Set<String> = emptySet(),
+    upgradeIds: Set<String> = emptySet(),
+): List<TodaySession> =
     sessions.map {
         if (it.id in pendingIds && it.kind != SessionKind.Cancelled) {
-            it.copy(kind = SessionKind.Taught, pending = true, syncFailed = it.id in failedIds)
+            it.copy(kind = SessionKind.Taught, pending = true, syncFailed = it.id in failedIds, awaitingUpgrade = it.id in upgradeIds)
         } else {
-            it.copy(pending = false, syncFailed = false)
+            it.copy(pending = false, syncFailed = false, awaitingUpgrade = false)
         }
     }
 

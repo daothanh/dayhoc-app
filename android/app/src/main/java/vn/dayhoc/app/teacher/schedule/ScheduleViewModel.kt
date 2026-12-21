@@ -45,6 +45,7 @@ data class ScheduleUiState(
     val notice: ScheduleNotice? = null,
     val pending: Set<String> = emptySet(),
     val syncFailed: Set<String> = emptySet(),
+    val awaitingUpgrade: Set<String> = emptySet(),
 )
 
 /** [T05] Lịch của giáo viên: một tuần mỗi lần tải; dời, hủy, tạo buổi bù (US-2.2). */
@@ -60,7 +61,7 @@ class ScheduleViewModel(
     private var job: Job? = null
 
     init {
-        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed) } } }
+        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed, awaitingUpgrade = o.awaitingUpgrade) } } }
     }
 
     /** Chạm ô ngày; sang tuần khác thì tải tuần đó. */

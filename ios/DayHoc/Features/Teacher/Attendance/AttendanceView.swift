@@ -8,6 +8,7 @@ struct AttendanceView: View {
     let onClose: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @State private var confirmDiscardKept = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,6 +53,12 @@ struct AttendanceView: View {
         } message: {
             Text("attendance.discard.body")
         }
+        .alert("attendance.discardKept.title", isPresented: $confirmDiscardKept) {
+            Button("attendance.discard.stay", role: .cancel) {}
+            Button("attendance.discardKept", role: .destructive) { Task { await model.discardFailed() } }
+        } message: {
+            Text("attendance.discardKept.body")
+        }
     }
 
     private func back() {
@@ -85,8 +92,11 @@ struct AttendanceView: View {
                                 warning: true
                             )
                             if kept {
-                                DhSecondaryButton(title: "attendance.resend", fullWidth: false, small: true) { Task { await model.resend() } }
-                                    .disabled(model.saving)
+                                HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                                    DhSecondaryButton(title: "attendance.resend", fullWidth: false, small: true) { Task { await model.resend() } }
+                                    DhSecondaryButton(title: "attendance.discardKept", fullWidth: false, small: true) { confirmDiscardKept = true }
+                                }
+                                .disabled(model.saving)
                             }
                         }
                         .padding(.bottom, TeachHubTokens.Dimens.spacingControl)

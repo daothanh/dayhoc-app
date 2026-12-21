@@ -36,4 +36,21 @@ struct TodayPendingTests {
         #expect(out.first?.kind == .cancelled)
         #expect(out.first?.pending == false)
     }
+
+    @Test func readOnlyOnlyFailuresAwaitUpgradeMixedOrOtherAreSyncFailed() {
+        let c = classifyFailed([
+            makeBatch("k1", session: "ro", state: .failed, errorCode: readOnlyPlanLimit),
+            makeBatch("k2", session: "ro"),
+            makeBatch("k3", session: "mix", state: .failed, errorCode: readOnlyPlanLimit),
+            makeBatch("k4", session: "mix", state: .failed, errorCode: "FORBIDDEN"),
+            makeBatch("k5", session: "other", state: .failed, errorCode: "FORBIDDEN"),
+            makeBatch("k6", session: "wait"),
+        ])
+        #expect(c.failed == ["mix", "other"])
+        #expect(c.awaitingUpgrade == ["ro"])
+        let out = mergePending([s("ro", "planned", -3), s("mix", "planned", -2)], pendingIds: ["ro", "mix"],
+                               failedIds: c.failed, upgradeIds: c.awaitingUpgrade)
+        #expect(out.map(\.awaitingUpgrade) == [true, false])
+        #expect(out.map(\.syncFailed) == [false, true])
+    }
 }

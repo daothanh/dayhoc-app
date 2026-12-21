@@ -33,27 +33,35 @@ struct TodaySession: Identifiable, Equatable, Sendable {
     var pending = false
     /// Lô của buổi bị server từ chối vĩnh viễn (giữ trong outbox): thẻ báo "Đồng bộ lỗi".
     var syncFailed = false
+    /// Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): thẻ báo "Chờ nâng cấp".
+    var awaitingUpgrade = false
 }
 
 /// Tính lại `kind` theo `now` rồi xếp lại: thẻ tự chuyển Sắp tới → Đang dạy → Chưa điểm danh theo giờ.
-func arrange(_ sessions: [TodaySession], now: Date, pendingIds: Set<String> = [], failedIds: Set<String> = []) -> [TodaySession] {
+func arrange(
+    _ sessions: [TodaySession], now: Date, pendingIds: Set<String> = [], failedIds: Set<String> = [], upgradeIds: Set<String> = []
+) -> [TodaySession] {
     let classified = sessions.map { s -> TodaySession in
         var s = s
         s.kind = classify(status: s.status, start: s.start, end: s.end, now: now)
         return s
     }
-    return sortSessions(mergePending(classified, pendingIds: pendingIds, failedIds: failedIds))
+    return sortSessions(mergePending(classified, pendingIds: pendingIds, failedIds: failedIds, upgradeIds: upgradeIds))
 }
 
 /// Buổi có lô chờ đồng bộ (trừ buổi đã hủy trên server) thành thẻ Taught + `pending`; buổi có lô `failed`
-/// (`failedIds`, tập con của `pendingIds`) thêm `syncFailed`. Cả hai tập đã lọc theo chủ hiện tại.
-func mergePending(_ sessions: [TodaySession], pendingIds: Set<String>, failedIds: Set<String> = []) -> [TodaySession] {
+/// (`failedIds`, tập con của `pendingIds`) thêm `syncFailed`; chỉ lỗi do lớp chỉ đọc (`upgradeIds`) thêm `awaitingUpgrade`.
+/// Các tập đã lọc theo chủ hiện tại.
+func mergePending(
+    _ sessions: [TodaySession], pendingIds: Set<String>, failedIds: Set<String> = [], upgradeIds: Set<String> = []
+) -> [TodaySession] {
     sessions.map { s in
         var s = s
         let hit = pendingIds.contains(s.id) && s.kind != .cancelled
         if hit { s.kind = .taught }
         s.pending = hit
         s.syncFailed = hit && failedIds.contains(s.id)
+        s.awaitingUpgrade = hit && upgradeIds.contains(s.id)
         return s
     }
 }

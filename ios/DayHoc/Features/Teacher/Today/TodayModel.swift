@@ -38,7 +38,10 @@ final class TodayModel {
     /// Mã buổi có lô điểm danh chưa đồng bộ trong outbox (đọc cục bộ, không đợi mạng), và trong đó buổi có lô lỗi.
     /// Chỉ tính lô của chủ hiện tại (T03 không hiện lô của người khác).
     var pendingSessions: Set<String> { Set(ownBatches.map(\.sessionId)) }
-    var failedSessions: Set<String> { Set(ownBatches.filter { $0.state == .failed }.map(\.sessionId)) }
+    /// Lô lỗi chia hai: `failedSessions` có lô lỗi khác lớp chỉ đọc ("Đồng bộ lỗi"), `awaitingUpgradeSessions` mọi lô lỗi
+    /// đều do lớp chỉ đọc vì vượt gói ("Chờ nâng cấp").
+    var failedSessions: Set<String> { classifyFailed(ownBatches).failed }
+    var awaitingUpgradeSessions: Set<String> { classifyFailed(ownBatches).awaitingUpgrade }
     private var batches: [OutboxBatch] = []
     private var owner: OutboxOwner?
     private var ownBatches: [OutboxBatch] { owner.map { o in batches.filter { $0.owner == o } } ?? [] }
@@ -202,4 +205,11 @@ final class TodayModel {
             return nil
         }
     }
+}
+
+/// Buổi có lô lỗi (đã lọc theo chủ): `awaitingUpgrade` = mọi lô lỗi của buổi đều `READONLY_PLAN_LIMIT`, `failed` = còn lại.
+func classifyFailed(_ batches: [OutboxBatch]) -> (failed: Set<String>, awaitingUpgrade: Set<String>) {
+    let failed = batches.filter { $0.state == .failed }
+    let other = Set(failed.filter { $0.errorCode != readOnlyPlanLimit }.map(\.sessionId))
+    return (other, Set(failed.map(\.sessionId)).subtracting(other))
 }
