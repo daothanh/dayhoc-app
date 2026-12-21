@@ -14,6 +14,10 @@ enum UITestLaunch {
         case onboardingSchedule = "onboarding-schedule"
         /// Đã đăng nhập, xong onboarding, có sẵn ba lớp (thường, đã điểm danh, chỉ đọc) để kiểm thử quản lý lớp.
         case classes
+        /// Đã đăng nhập, lớp Hóa 10 có buổi đang dạy hôm nay; máy chủ từ chối lô điểm danh `READONLY_PLAN_LIMIT`
+        /// (lớp vừa thành chỉ đọc). `attendanceFailed`: cùng dữ liệu, máy chủ từ chối lô bằng lỗi khác (422).
+        case attendanceReadOnly = "attendance-readonly"
+        case attendanceFailed = "attendance-failed"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -55,11 +59,15 @@ extension AppEnvironment {
     /// Có phiên sẵn cho các màn cần đi qua cửa đăng nhập (chọn vai trò, onboarding).
     static func uiTest(mode: UITestLaunch.Mode) -> AppEnvironment {
         UITestBackend.shared.configure(for: mode)
+        // Outbox điểm danh (CSDL của `LocalStore`) sạch mỗi lần chạy, như UserDefaults.
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "dayhoc_local.db" + suffix))
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [UITestMockURLProtocol.self]
         let tokenStore = UITestTokenStore()
         switch mode {
-        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes:
+        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -123,12 +131,17 @@ final class UITestBackend: @unchecked Sendable {
     /// Mode `classes`: chi tiết lớp (thêm khóa `status` active/archived) và roster theo lớp, dạng JSON object.
     private var managed: [[String: Any]] = []
     private var rosters: [String: [[String: Any]]] = [:]
+    /// Mode điểm danh: giờ buổi hôm nay (đặt lúc khởi động) và lớp đã bị máy chủ khóa chỉ đọc chưa.
+    private var sessionStart = Date()
+    private var classLocked = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
         lock.withLock {
             managed = []
             rosters = [:]
+            sessionStart = Date().addingTimeInterval(-60)
+            classLocked = false
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -136,7 +149,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .classes:
+            case .classes, .attendanceReadOnly, .attendanceFailed:
                 onboardingCurrent = nil
                 classes = []
                 (managed, rosters) = Self.seedClasses()
@@ -151,6 +164,8 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
+        if mode == .attendanceReadOnly || mode == .attendanceFailed,
+           let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
         case (_, "/v1/app-config"):
             return .ok(#"{"minSupportedVersion":{"android":"0.0.0","ios":"0.0.0"}}"#)
@@ -160,6 +175,8 @@ final class UITestBackend: @unchecked Sendable {
             return .noContent
         case ("POST", "/v1/auth/login"):
             return login(for: mode)
+        case ("GET", "/v1/auth/me"):
+            return .ok(Self.userJSON)
         case ("GET", "/v1/onboarding"):
             return .ok(lock.withLock { Self.onboarding(current: onboardingCurrent) })
         case ("PATCH", let p) where p.hasPrefix("/v1/onboarding/steps/"):
@@ -187,6 +204,43 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"items":[]}"#)
         default:
             return .ok("{}")
+        }
+    }
+
+    // MARK: - Điểm danh lớp chỉ đọc (mode `attendanceReadOnly`, `attendanceFailed`)
+
+    private static let sessionId = "ses-ro"
+
+    /// Một buổi đang dạy của Hóa 10 (bắt đầu 1 phút trước). Máy chủ thật trả `canEdit = false` khi lớp chỉ đọc mà còn hạn
+    /// sửa; lô đầu tiên bị từ chối thì lớp coi như đã khóa. Gọi trong `lock`.
+    private func attendanceRoute(_ method: String, _ path: String, _ request: URLRequest, _ mode: UITestLaunch.Mode) -> UITestStub? {
+        let tz = TimeZone.current
+        let start = formatIso(sessionStart, tz)
+        let common: [String: Any] = ["classId": "c-readonly", "className": "Hóa 10", "startsAt": start]
+        switch (method, path) {
+        case ("GET", "/v1/sessions"):
+            let end = formatIso(sessionStart.addingTimeInterval(90 * 60), tz)
+            let session = common.merging(["id": Self.sessionId, "endsAt": end, "status": "planned"]) { $1 }
+            return .ok(Self.json(["items": [session]]))
+        case ("GET", "/v1/classes"):
+            return .ok(Self.json(["items": [["id": "c-readonly", "name": "Hóa 10", "location": "Phòng 201", "enrolledCount": 2]]]))
+        case ("GET", "/v1/sessions/\(Self.sessionId)/attendance"):
+            let items = [["studentId": "s5", "fullName": "Hoàng Gia Huy"], ["studentId": "s6", "fullName": "Vũ Thảo My"]]
+            return .ok(Self.json(common.merging([
+                "sessionId": Self.sessionId, "sessionDate": dayString(sessionStart, tz), "sessionStatus": "planned",
+                "canEdit": !classLocked, "editableUntil": formatIso(sessionStart.addingTimeInterval(2 * 86400), tz), "items": items,
+            ]) { $1 }))
+        case ("POST", "/v1/attendance/sync"):
+            guard mode == .attendanceReadOnly else { return .error(422, "VALIDATION_FAILED") }
+            classLocked = true
+            // Đúng dạng phản hồi thật: 200, từng phần tử `rejected` kèm `errorCode` (xem `verdictOf`).
+            let results = (Self.body(of: request)["mutations"] as? [[String: Any]] ?? []).map {
+                ["clientMutationId": $0["clientMutationId"] ?? "", "studentId": $0["studentId"] ?? "",
+                 "result": "rejected", "errorCode": readOnlyPlanLimit]
+            }
+            return .ok(Self.json(["sessionId": Self.sessionId, "sessionStatus": "planned", "results": results, "parentsToNotify": 0]))
+        default:
+            return nil
         }
     }
 
