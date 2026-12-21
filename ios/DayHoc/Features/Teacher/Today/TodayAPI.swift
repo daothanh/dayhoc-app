@@ -12,6 +12,24 @@ struct SessionDTO: Decodable, Equatable, Sendable {
     let endsAt: String
     /// `planned` | `taught` | `cancelled`.
     let status: String
+    /// Buổi bù cho một buổi đã hủy (`makeupOf`).
+    var isMakeup = false
+}
+
+extension SessionDTO {
+    private enum CodingKeys: String, CodingKey { case id, classId, className, startsAt, endsAt, status, isMakeup }
+
+    // Ở extension để giữ init memberwise; `isMakeup` thiếu thì false.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        classId = try c.decode(String.self, forKey: .classId)
+        className = try c.decode(String.self, forKey: .className)
+        startsAt = try c.decode(String.self, forKey: .startsAt)
+        endsAt = try c.decode(String.self, forKey: .endsAt)
+        status = try c.decode(String.self, forKey: .status)
+        isMakeup = try c.decodeIfPresent(Bool.self, forKey: .isMakeup) ?? false
+    }
 }
 
 struct ClassInfoDTO: Decodable, Equatable, Sendable {

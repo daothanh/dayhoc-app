@@ -102,7 +102,7 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     var today: [SessionDTO] = [
         SessionDTO(id: "s4", classId: "c4", className: "Sử 6", startsAt: "2026-11-09T20:00:00+07:00", endsAt: "2026-11-09T21:00:00+07:00", status: "cancelled"),
         SessionDTO(id: "s3", classId: "c3", className: "Toán 7", startsAt: "2026-11-09T15:00:00+07:00", endsAt: "2026-11-09T16:30:00+07:00", status: "taught"),
-        SessionDTO(id: "s2", classId: "c2", className: "Lý 8", startsAt: "2026-11-09T19:15:00+07:00", endsAt: "2026-11-09T20:45:00+07:00", status: "planned"),
+        SessionDTO(id: "s2", classId: "c2", className: "Lý 8", startsAt: "2026-11-09T19:15:00+07:00", endsAt: "2026-11-09T20:45:00+07:00", status: "planned", isMakeup: true),
         SessionDTO(id: "s1", classId: "c1", className: "Toán 9A", startsAt: "2026-11-09T17:30:00+07:00", endsAt: "2026-11-09T19:00:00+07:00", status: "planned"),
     ]
     var upcoming: [SessionDTO] = []
@@ -144,6 +144,18 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     }
 }
 
+/// Cùng ca kiểm thử với `SessionDtoTest` bên Android.
+struct SessionDTOTests {
+    private func dto(_ extra: String) throws -> SessionDTO {
+        let json = #"{"id":"s","classId":"c","className":"Toán 9A","startsAt":"2026-11-09T17:30:00+07:00","endsAt":"2026-11-09T19:00:00+07:00","status":"planned"\#(extra)}"#
+        return try JSONDecoder().decode(SessionDTO.self, from: Data(json.utf8))
+    }
+
+    @Test func missingIsMakeupDefaultsToFalse() throws { #expect(try dto("").isMakeup == false) }
+
+    @Test func decodesIsMakeupTrue() throws { #expect(try dto(#","isMakeup":true,"makeupOf":"s0""#).isMakeup) }
+}
+
 /// Cùng ca kiểm thử với `TodayViewModelTest` bên Android (09/11/2026 17:45 giờ VN: buổi 17:30–19:00 đang dạy).
 @MainActor
 struct TodayModelTests {
@@ -163,6 +175,7 @@ struct TodayModelTests {
         #expect(d.sessions[0].location == "Tại nhà")
         #expect(d.sessions[2].attended == 15 && d.sessions[2].total == 16)
         #expect(d.sessions[3].kind == .cancelled)
+        #expect(d.sessions.map(\.isMakeup) == [false, true, false, false])
         #expect(d.overdue == Overdue(count: 1, total: 500_000))
         #expect(d.unread == 3)
         #expect(d.setupSteps == [.setSchedule])

@@ -146,6 +146,7 @@
     <string name="today_chip_taught">Đã điểm danh</string>
     <string name="today_chip_taught_count">Đã điểm danh %1$d/%2$d</string>
     <string name="today_chip_cancelled">Đã hủy</string>
+    <string name="today_chip_makeup">Buổi bù</string>
     <string name="today_attendance">Điểm danh</string>
     <string name="today_setup_title">Còn %1$d việc cần thiết lập</string>
     <string name="today_setup_add_students">Thêm học sinh</string>

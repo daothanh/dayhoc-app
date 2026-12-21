@@ -155,6 +155,7 @@ class TodayViewModel(
                 attended = att?.let { it.summary.present + it.summary.late },
                 total = att?.items?.size,
                 status = dto.status,
+                isMakeup = dto.isMakeup,
             )
         }
         val next = if (list.isEmpty()) nextSession(today) else null

@@ -165,7 +165,8 @@ final class TodayModel {
                 attended: att.map { $0.summary.present + $0.summary.late },
                 total: att?.items.count,
                 status: dto.status,
-                classId: dto.classId
+                classId: dto.classId,
+                isMakeup: dto.isMakeup
             )
         }
         let next = list.isEmpty ? try await nextSession(after: current) : nil

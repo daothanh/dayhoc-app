@@ -124,6 +124,7 @@ class ScheduleViewModel(
                 attended = null,
                 total = null,
                 status = dto.status,
+                isMakeup = dto.isMakeup,
             )
         }.sortedBy { it.start }
     }
