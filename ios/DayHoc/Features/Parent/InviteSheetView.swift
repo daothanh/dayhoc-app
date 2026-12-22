@@ -46,6 +46,9 @@ struct InviteSheetView: View {
         }
         .padding(TeachHubTokens.Dimens.spacingPage)
         .onChange(of: text) { if model.inviteError != nil { model.clearInviteError() } }
+        // Mở hay đóng sheet đều bắt đầu sạch, không mang lỗi của lần trước.
+        .onAppear { model.clearInviteError() }
+        .onDisappear { model.clearInviteError() }
         .presentationDetents([.medium])
         .presentationBackground(colors.surface)
     }

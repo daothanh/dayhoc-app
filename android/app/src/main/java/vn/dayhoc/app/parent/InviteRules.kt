@@ -10,18 +10,22 @@ sealed interface InviteInput {
 /** Crockford base32 theo `RedeemInviteCodeRequest.code`: server tự đổi `I`/`L` → `1`, `O` → `0`, chỉ cấm `U`. */
 private val CODE = Regex("^[0-9A-TV-Z]{8}$")
 
+/** Token base64url trong link `https://dayhoc.app/i#t=<token>`, ở bất kỳ đâu trong chữ dán vào. */
+private val LINK_TOKEN = Regex("#(?:[^&\\s]*&)*t=([A-Za-z0-9_-]{1,128})")
+
+/** Một mã 8 ký tự đứng riêng trong câu; biên là chữ/số Unicode để không cắt giữa chữ có dấu. */
+private val LONE_CODE = Regex("(?<![\\p{L}\\p{N}])[0-9A-TV-Za-tv-z]{8}(?![\\p{L}\\p{N}])")
+
 /**
- * Link `https://dayhoc.app/i#t=<token>`: token nằm ở fragment. Mã: bỏ khoảng trắng và gạch, viết hoa ("7k3q-z9xm" → "7K3QZ9XM").
- * `null` = không phải mã cũng không phải link có `t=`: báo sai định dạng, không gọi server.
+ * Đọc ô nhập, kể cả khi dán nguyên tin nhắn mời của giáo viên ("…: https://dayhoc.app/i#t=… Hoặc nhập mã 7K3QZ9XM …"):
+ * có link thì lấy token (link thắng); không thì cả ô là mã ("7k3q-z9xm" → "7K3QZ9XM", bỏ khoảng trắng và gạch);
+ * không thì tìm đúng một mã đứng riêng trong câu. `null` = không đọc được: báo sai định dạng, không gọi server.
  */
 fun parseInviteInput(raw: String): InviteInput? {
-    val text = raw.trim()
-    if (text.contains('#') || text.contains("://")) {
-        val token = text.substringAfter('#', "").split('&').firstOrNull { it.startsWith("t=") }?.removePrefix("t=")
-        return token?.takeIf { it.length in 1..128 }?.let(InviteInput::Token)
-    }
-    val code = text.filterNot { it.isWhitespace() || it == '-' }.uppercase()
-    return if (CODE.matches(code)) InviteInput.Code(code) else null
+    LINK_TOKEN.find(raw)?.let { return InviteInput.Token(it.groupValues[1]) }
+    val code = raw.filterNot { it.isWhitespace() || it == '-' }.uppercase()
+    if (CODE.matches(code)) return InviteInput.Code(code)
+    return LONE_CODE.findAll(raw).singleOrNull()?.value?.uppercase()?.let(InviteInput::Code)
 }
 
 /** Lỗi nhập mã ở P05a. */

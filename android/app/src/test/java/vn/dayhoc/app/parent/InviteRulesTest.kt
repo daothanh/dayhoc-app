@@ -26,6 +26,17 @@ class InviteRulesTest {
     }
 
     @Test
+    fun `dan nguyen tin nhan moi cua giao vien`() {
+        val share = "Mời anh/chị theo dõi việc học của Nguyễn Minh Anh trên DayHoc: https://dayhoc.app/i#t=q3Zp8mT1_x-V0k\n" +
+            "Hoặc nhập mã 7K3QZ9XM trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày)."
+        // Có link thì link thắng, token dừng ở hết ký tự base64url.
+        assertEquals(InviteInput.Token("q3Zp8mT1_x-V0k"), parseInviteInput(share))
+        assertEquals(InviteInput.Code("7K3QZ9XM"), parseInviteInput("Hoặc nhập mã 7k3qz9xm trong ứng dụng (mã dùng trong 48 giờ)."))
+        // Hai mã trong câu: không đoán.
+        assertNull(parseInviteInput("mã 7K3QZ9XM hoặc AAAABBBB"))
+    }
+
+    @Test
     fun `rac khong goi server`() {
         assertNull(parseInviteInput(""))
         assertNull(parseInviteInput("7K3QZ9X"))

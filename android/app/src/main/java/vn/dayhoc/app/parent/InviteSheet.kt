@@ -2,6 +2,8 @@ package vn.dayhoc.app.parent
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -28,6 +32,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhIconButton
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhTextField
@@ -40,9 +45,14 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onEdit: () -> Unit, onDismiss: () -> Unit) {
+fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onClearError: () -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var remaining by remember { mutableLongStateOf(0L) }
+    // Mở hay đóng sheet đều bắt đầu sạch, không mang lỗi của lần trước.
+    DisposableEffect(Unit) {
+        onClearError()
+        onDispose { onClearError() }
+    }
     LaunchedEffect(state.lockedUntil) {
         val until = state.lockedUntil
         if (until == null) {
@@ -50,7 +60,8 @@ fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onEdit: () -> 
             return@LaunchedEffect
         }
         do {
-            remaining = Duration.between(Instant.now(), until).seconds.coerceAtLeast(0)
+            // Làm tròn lên: không hiện 14:59 ngay lúc đầu, không mở khóa sớm.
+            remaining = (Duration.between(Instant.now(), until).toMillis().coerceAtLeast(0) + 999) / 1000
             delay(1_000)
         } while (remaining > 0)
     }
@@ -71,7 +82,10 @@ fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onEdit: () -> 
             Modifier.navigationBarsPadding().imePadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
-            Text(stringResource(R.string.parent_invite_title), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.parent_invite_title), Modifier.weight(1f), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)
+                DhIconButton(R.drawable.ic_close, stringResource(R.string.parent_invite_close), onDismiss)
+            }
             if (locked) {
                 DhInfoBanner(
                     title = stringResource(R.string.parent_invite_locked_title),
@@ -83,7 +97,7 @@ fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onEdit: () -> 
                 value = text,
                 onValueChange = {
                     text = it
-                    if (state.inviteError != null) onEdit()
+                    if (state.inviteError != null) onClearError()
                 },
                 label = stringResource(R.string.parent_invite_label),
                 supportingText = error ?: stringResource(R.string.parent_invite_hint),

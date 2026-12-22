@@ -580,6 +580,16 @@ struct InviteRulesTests {
         #expect(parseInviteInput("https://dayhoc.app/i#t=") == nil)
     }
 
+    @Test func pastedTeacherShareMessage() {
+        let share = "Mời anh/chị theo dõi việc học của Nguyễn Minh Anh trên DayHoc: https://dayhoc.app/i#t=q3Zp8mT1_x-V0k\n"
+            + "Hoặc nhập mã 7K3QZ9XM trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày)."
+        // Có link thì link thắng, token dừng ở hết ký tự base64url.
+        #expect(parseInviteInput(share) == .token("q3Zp8mT1_x-V0k"))
+        #expect(parseInviteInput("Hoặc nhập mã 7k3qz9xm trong ứng dụng (mã dùng trong 48 giờ).") == .code("7K3QZ9XM"))
+        // Hai mã trong câu: không đoán.
+        #expect(parseInviteInput("mã 7K3QZ9XM hoặc AAAABBBB") == nil)
+    }
+
     @Test func garbageIsRejected() {
         for raw in ["", "7K3QZ9X", "7K3QZ9XMA", "7K3QZ9XU", "xin chào cô"] {
             #expect(parseInviteInput(raw) == nil, "\(raw)")
@@ -643,7 +653,7 @@ struct ParentInviteTests {
         #expect(m.inviteError == nil)
     }
 
-    @Test func gone410IsInvalidAndNextTryGetsNewKey() async {
+    @Test func gone410IsInvalidSameInputKeepsKeyChangedInputNewKey() async {
         let source = FakeParentSource()
         source.redeem = { _ in throw APIError(status: 410, body: Data(#"{"code":"INVITE_INVALID","message":"","requestId":"t"}"#.utf8), retryAfterHeader: nil) }
         let m = model(source, clock: .init(initialState: start))
@@ -651,9 +661,32 @@ struct ParentInviteTests {
         await m.redeem("7K3QZ9XM")
         #expect(m.inviteError == .invalid)
         #expect(!m.redeeming)
+        // Cùng khóa: server phát lại 410 đã lưu, không tính thêm một lần sai.
         await m.redeem("7K3QZ9XM")
-        #expect(source.inviteKeys.count == 2)
-        #expect(source.inviteKeys[0] != source.inviteKeys[1])
+        #expect(source.inviteKeys[0] == source.inviteKeys[1])
+        await m.redeem("AAAABBBB")
+        #expect(source.inviteKeys[0] != source.inviteKeys[2])
+    }
+
+    /// Nhận lời mời lúc lần tải đầu còn chờ: lần đó tải lại thêm một lượt, con mới vẫn hiện và được chọn.
+    @Test func redeemDuringInitialLoadStillSelectsNewChild() async {
+        let source = FakeParentSource()
+        let linked = OSAllocatedUnfairLock(initialState: false)
+        source.students = { linked.withLock { $0 } ? [child("a"), child("new")] : [child("a")] }
+        source.redeem = { _ in
+            linked.withLock { $0 = true }
+            return InviteAcceptedDTO(membershipId: "m1", studentId: "new", studentName: "Con new")
+        }
+        let gate = TestGate()
+        source.absenceGate = { id in if id == "a" { await gate.wait() } }
+        let m = model(source, clock: .init(initialState: start))
+        let loading = Task { await m.load() }
+        for _ in 0..<500 where !source.absenceCalls.contains("absences:a") { try? await Task.sleep(for: .milliseconds(2)) }
+        await m.redeem("7K3QZ9XM")
+        gate.open()
+        await loading.value
+        #expect(m.children.map(\.id) == ["a", "new"])
+        #expect(m.selectedId == "new")
     }
 
     @Test func locked429CountsDownFromRetryAfterAndBlocksUntilExpiry() async {

@@ -48,6 +48,8 @@ final class ParentModel {
     /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server.
     private var inviteKey: String?
     private var lastInvite: InviteInput?
+    /// Danh sách con đã cũ (vừa nhận lời mời) trong lúc một lần `load()` còn chạy.
+    private var reloadPending = false
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
     /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
@@ -67,11 +69,19 @@ final class ParentModel {
         self.now = now
     }
 
-    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản.
+    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời.
+    /// Đang tải mà có `reloadPending` (vừa thêm con) thì lần đang chạy tải lại thêm một lượt khi xong.
     func load() async {
         guard !loadingChildren else { return }
         loadingChildren = true
         defer { loadingChildren = false }
+        repeat {
+            reloadPending = false
+            await loadOnce()
+        } while reloadPending && !Task.isCancelled
+    }
+
+    private func loadOnce() async {
         phase = .loading
         do {
             let list = try await source.students()
@@ -176,11 +186,13 @@ final class ParentModel {
             redeeming = false
             remember(accepted.studentId)
             added = accepted.studentName
+            reloadPending = true
             await load()
         } catch {
             redeeming = false
             let api = error as? APIError ?? APIError(kind: .invalidResponse)
-            if !api.retryable { inviteKey = nil }
+            // 410 giữ khóa: gửi lại y hệt thì server phát lại 410 đã lưu, không tính thêm một lần sai.
+            if !api.retryable, api.status != 410 { inviteKey = nil }
             if await toConsent(api) { return }
             if api.status == 429, api.code == ParentAPI.inviteCodeLocked {
                 // Thiếu retryAfterSec thì khóa 15 phút như cửa sổ đếm sai của server.

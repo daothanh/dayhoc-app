@@ -81,7 +81,7 @@ class InviteViewModelTest {
     }
 
     @Test
-    fun `410 INVITE_INVALID`() = runTest {
+    fun `410 INVITE_INVALID, gui lai y het giu khoa, doi ma thi khoa moi`() = runTest {
         api.redeem = { throw ApiError.Http(ParentApi.INVITE_INVALID, 410) }
         val vm = vm()
         advanceUntilIdle()
@@ -89,10 +89,13 @@ class InviteViewModelTest {
         advanceUntilIdle()
         assertEquals(InviteError.Invalid, vm.state.value.inviteError)
         assertFalse(vm.state.value.redeeming)
-        // Lỗi dứt khoát: thử lại cùng mã là lần thử mới, khóa mới.
+        // Cùng khóa: server phát lại 410 đã lưu, không tính thêm một lần sai.
         vm.redeem("7K3QZ9XM")
         advanceUntilIdle()
-        assertNotEquals(api.inviteKeys[0], api.inviteKeys[1])
+        assertEquals(api.inviteKeys[0], api.inviteKeys[1])
+        vm.redeem("AAAABBBB")
+        advanceUntilIdle()
+        assertNotEquals(api.inviteKeys[0], api.inviteKeys[2])
     }
 
     @Test

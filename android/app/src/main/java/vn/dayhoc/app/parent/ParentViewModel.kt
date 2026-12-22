@@ -189,10 +189,11 @@ class ParentViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
-                if (!e.retryable) inviteKey = null
+                val http = e as? ApiError.Http
+                // 410 giữ khóa: gửi lại y hệt thì server phát lại 410 đã lưu, không tính thêm một lần sai.
+                if (!e.retryable && http?.httpStatus != 410) inviteKey = null
                 _state.update { it.copy(redeeming = false) }
                 if (toConsent(e)) return@launch
-                val http = e as? ApiError.Http
                 if (http?.httpStatus == 429 && http.code == ParentApi.INVITE_CODE_LOCKED) {
                     // Thiếu retryAfterSec thì khóa 15 phút như cửa sổ đếm sai của server.
                     _state.update { it.copy(lockedUntil = now().plusSeconds((http.retryAfterSec ?: 900).toLong())) }

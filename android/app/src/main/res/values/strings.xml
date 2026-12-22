@@ -686,6 +686,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="parent_viewing">Đang xem</string>
     <string name="parent_add_child">Kết nối thêm con</string>
     <string name="parent_invite_open">Dán link hoặc nhập mã mời</string>
+    <string name="parent_invite_close">Đóng</string>
     <string name="parent_invite_title">Nhập mã mời hoặc dán link</string>
     <string name="parent_invite_label">Mã mời hoặc link</string>
     <string name="parent_invite_hint">Mã 8 ký tự trong tin nhắn giáo viên gửi.</string>
