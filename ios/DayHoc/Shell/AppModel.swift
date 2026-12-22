@@ -47,6 +47,8 @@ final class AppModel {
     /// và `AsyncStream` kết thúc, từ đó không còn nhận sự kiện nào.
     let push: PushController
     @ObservationIgnored private var pushRegistration = PushRegistrationState()
+    /// Đếm push đến khi app đang mở: không gian phụ huynh theo dõi để tải lại huy hiệu Thông báo.
+    private(set) var foregroundPushes = 0
     @ObservationIgnored private var expiryListener: Task<Void, Never>?
 
     init(env: AppEnvironment, push: PushController = .shared) {
@@ -59,7 +61,9 @@ final class AppModel {
         }
         push.onToken = { [weak self] in Task { await self?.registerPush() } }
         push.onForegroundPush = { [weak self] in
-            guard let self, case .teacher = route else { return }
+            guard let self else { return }
+            foregroundPushes += 1
+            guard case .teacher = route else { return }
             Task { await self.today.refresh() }
         }
         push.isLoggedIn = { [weak self] in self?.env.auth.hasSession ?? false }

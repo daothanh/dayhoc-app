@@ -79,6 +79,14 @@ struct ParentNotificationKindsTests {
         #expect(item("payment_reminder", ["invoiceId": s("i"), "studentName": s("Bảo"), "dueDate": s("2026-11-20")]) == nil)
         #expect(item("payment_claim_rejected", ["invoiceId": s("i"), "reason": s("x")]) == nil)
         #expect(item("schedule_rules_changed", ["className": s("Toán")]) == nil)
+        #expect(item("schedule_rules_changed", ["className": s("Toán"), "firstAffectedOn": s("2026-02-30")]) == nil)
+    }
+
+    @Test func roleByType() {
+        #expect(notificationRole("payment_claim_rejected") == Roles.parent)
+        #expect(notificationRole("student_absence_reported") == Roles.teacher)
+        #expect(notificationRole("homework_due") == nil)
+        #expect(notificationRole(nil) == nil)
     }
 }
 
@@ -162,6 +170,16 @@ struct ParentNotificationsModelTests {
         push.tapped(opensNotifications: true)
         #expect(parentTab(afterPush: push, current: 0) == parentNotificationsTab)
         #expect(parentTab(afterPush: push, current: 0) == 0)
+        push.tapped(opensNotifications: true, type: "invoice_issued")
+        #expect(parentTab(afterPush: push, current: 0) == parentNotificationsTab)
+    }
+
+    @Test func teacherPushDoesNotSwitchOrConsume() {
+        let push = PushController()
+        push.isLoggedIn = { true }
+        push.tapped(opensNotifications: true, type: "billing_ready")
+        #expect(parentTab(afterPush: push, current: 0) == 0)
+        #expect(push.openNotificationsRequested)
     }
 
     @Test func navBadgeDefaultsToNone() {

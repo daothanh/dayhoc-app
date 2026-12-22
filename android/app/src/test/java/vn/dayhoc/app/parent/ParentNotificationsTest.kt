@@ -118,11 +118,21 @@ class ParentNotificationsTest {
     @Test
     fun `cham push chuyen sang tab Thong bao mot lan`() {
         val open = MutableStateFlow(false)
-        assertEquals(TAB_CHILD, tabAfterPush(open, TAB_CHILD))
+        assertEquals(TAB_CHILD, tabAfterPush(open, null, TAB_CHILD))
         open.value = true
-        assertEquals(TAB_NOTIFICATIONS, tabAfterPush(open, TAB_CHILD))
+        assertEquals(TAB_NOTIFICATIONS, tabAfterPush(open, "invoice_issued", TAB_CHILD))
         assertFalse(open.value)
-        assertEquals(TAB_CHILD, tabAfterPush(open, TAB_CHILD))
+        assertEquals(TAB_CHILD, tabAfterPush(open, null, TAB_CHILD))
+        // Không rõ loại thì vẫn mở tab Thông báo.
+        open.value = true
+        assertEquals(TAB_NOTIFICATIONS, tabAfterPush(open, null, TAB_CHILD))
+    }
+
+    @Test
+    fun `push cua vai tro giao vien khong chuyen tab, khong tieu thu`() {
+        val open = MutableStateFlow(true)
+        assertEquals(TAB_CHILD, tabAfterPush(open, "billing_ready", TAB_CHILD))
+        assertTrue(open.value)
     }
 
     private class FakeNotificationsApi : NotificationsApi {

@@ -363,6 +363,8 @@ fun AppRoot(container: AppContainer) {
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
                     notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError) },
                     openNotifications = container.push.openNotifications,
+                    openNotificationsType = container.push.openNotificationsType,
+                    bellRefresh = container.push.bellRefresh,
                 )
             }
             composable<AbsenceRoute> { entry ->

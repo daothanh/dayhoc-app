@@ -13,6 +13,7 @@ import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.core.format.formatVnd
 import vn.dayhoc.app.core.format.toInstantOrNull
+import vn.dayhoc.app.core.session.Roles
 
 /** Loại thông báo app biết hiển thị; `type` khác thì bỏ qua im lặng (luật hợp đồng). */
 enum class NotificationKind {
@@ -154,6 +155,21 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
 }
 
 private val SCHEDULE_CHANGES = setOf("rescheduled", "cancelled", "makeup")
+
+private val TEACHER_TYPES = setOf(
+    "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
+)
+private val PARENT_TYPES = setOf(
+    "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",
+    "invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected",
+)
+
+/** Vai trò nhận loại thông báo [type] (`Roles.*`); loại lạ hoặc thiếu → `null` (không đoán). */
+fun notificationRole(type: String?): String? = when (type) {
+    in TEACHER_TYPES -> Roles.TEACHER
+    in PARENT_TYPES -> Roles.PARENT
+    else -> null
+}
 
 /** Gom theo ngày (múi giờ máy), giữ thứ tự mới → cũ của server. */
 fun groupByDay(items: List<NotificationItem>): List<NotificationGroup> =

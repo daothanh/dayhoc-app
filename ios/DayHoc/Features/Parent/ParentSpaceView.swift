@@ -9,6 +9,7 @@ struct ParentSpaceView: View {
     @State private var notifications: NotificationsModel
     @State private var loggingOut = false
     @State private var tab = 0
+    @Environment(\.scenePhase) private var scenePhase
     /// P04 đang mở (màn đẩy).
     @State private var absence: AbsenceRoute?
 
@@ -39,7 +40,10 @@ struct ParentSpaceView: View {
 
     var body: some View {
         let consent = model.phase == .consent
-        RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : "nav.child"), trailing: { EmptyView() }) {
+        RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : "nav.child"), trailing: {
+            // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
+            if !consent && tab == parentNotificationsTab { NotificationsReadAllButton(model: notifications) }
+        }) {
             // ZStack, không Group: `.task` trên Group gắn vào từng con, đổi P01a ↔ tab Con sẽ tải lại mãi khi tuần trả 403.
             ZStack {
                 if consent {
@@ -87,6 +91,11 @@ struct ParentSpaceView: View {
             .onChange(of: app.push.openNotificationsRequested, initial: true) {
                 tab = parentTab(afterPush: app.push, current: tab)
             }
+            // Push đến lúc app đang mở, hoặc quay lại từ nền: tải lại cho huy hiệu.
+            .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
+            }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }
             }
@@ -113,9 +122,11 @@ struct ParentSpaceView: View {
 let parentNotificationsTab = 3
 
 /// Có lần chạm push đang chờ thì tiêu thụ và trả tab Thông báo; không thì giữ `current`.
+/// Push của vai trò giáo viên thì để nguyên cho không gian giáo viên mở khi người dùng chuyển vai trò.
 @MainActor
 func parentTab(afterPush push: PushController, current: Int) -> Int {
-    push.consumeOpenRequest() ? parentNotificationsTab : current
+    guard push.openNotificationsRequested, notificationRole(push.openNotificationsType) != Roles.teacher else { return current }
+    return push.consumeOpenRequest() ? parentNotificationsTab : current
 }
 
 /// Giữ `AbsenceModel` suốt đời màn P04.

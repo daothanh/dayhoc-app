@@ -14,25 +14,34 @@ struct NotificationsView: View {
                 title: "notifications.title",
                 onBack: onClose,
                 leading: { EmptyView() },
-                trailing: {
-                    if model.hasUnread {
-                        Button { Task { await model.markAllRead() } } label: {
-                            Text("notifications.readAll")
-                                .dhText(TeachHubTokens.Typo.buttonSmall)
-                                .foregroundStyle(colors.secondary)
-                                .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("notifications.readAll")
-                    }
-                }
+                trailing: { NotificationsReadAllButton(model: model) }
             )
             NotificationsList(model: model, onError: onError)
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.refresh() }
+    }
+}
+
+/// "Đọc hết" trên App Bar, chỉ hiện khi còn tin chưa đọc (kể cả tin loại lạ bị ẩn).
+struct NotificationsReadAllButton: View {
+    let model: NotificationsModel
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if model.hasUnread {
+            Button { Task { await model.markAllRead() } } label: {
+                Text("notifications.readAll")
+                    .dhText(TeachHubTokens.Typo.buttonSmall)
+                    .foregroundStyle(colors.secondary)
+                    .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("notifications.readAll")
+        }
     }
 }
 

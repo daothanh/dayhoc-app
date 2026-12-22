@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import vn.dayhoc.app.core.session.Roles
 
 /** #48: loại thông báo của phụ huynh theo payload trong contract (`/v1/notifications`), cùng một bộ ánh xạ. */
 class NotificationKindsTest {
@@ -77,5 +78,13 @@ class NotificationKindsTest {
         assertNull(map("payment_reminder", """{"invoiceId":"i","studentName":"Bảo","dueDate":"2026-11-20"}"""))
         assertNull(map("payment_claim_rejected", """{"invoiceId":"i","reason":"x"}"""))
         assertNull(map("schedule_rules_changed", """{"className":"Toán"}"""))
+    }
+
+    @Test
+    fun `vai tro theo loai thong bao`() {
+        assertEquals(Roles.PARENT, notificationRole("payment_claim_rejected"))
+        assertEquals(Roles.TEACHER, notificationRole("student_absence_reported"))
+        assertNull(notificationRole("homework_due"))
+        assertNull(notificationRole(null))
     }
 }

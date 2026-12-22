@@ -68,8 +68,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let opens = PushPayload.opensNotifications(response.notification.request.content.userInfo)
-        await MainActor.run { PushController.shared.tapped(opensNotifications: opens) }
+        let userInfo = response.notification.request.content.userInfo
+        let opens = PushPayload.opensNotifications(userInfo)
+        let type = userInfo["type"] as? String
+        await MainActor.run { PushController.shared.tapped(opensNotifications: opens, type: type) }
     }
 }
 

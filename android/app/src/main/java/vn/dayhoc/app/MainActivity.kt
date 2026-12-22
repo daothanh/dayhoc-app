@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.push.EXTRA_NOTIFICATION_ID
+import vn.dayhoc.app.core.push.EXTRA_TYPE
 import vn.dayhoc.app.core.push.opensNotifications
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.shell.AppRoot
@@ -46,10 +47,14 @@ class MainActivity : ComponentActivity() {
     /** Chạm thông báo push (khay hệ thống: data nằm trong extras): đã đăng nhập thì mở màn Thông báo, chưa thì mở app như thường. */
     private fun handlePushTap(intent: Intent) {
         if (!opensNotifications(intent::getStringExtra)) return
+        val type = intent.getStringExtra(EXTRA_TYPE)
         intent.removeExtra(EXTRA_NOTIFICATION_ID)
         val container = (application as DayHocApp).container
         lifecycleScope.launch {
-            if (container.tokenStore.tokens != null || container.tokenStore.load() != null) container.push.openNotifications.value = true
+            if (container.tokenStore.tokens != null || container.tokenStore.load() != null) {
+                container.push.openNotificationsType.value = type
+                container.push.openNotifications.value = true
+            }
         }
     }
 

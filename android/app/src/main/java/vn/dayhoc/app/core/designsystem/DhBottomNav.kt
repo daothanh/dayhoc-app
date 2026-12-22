@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -142,21 +143,27 @@ fun DhBottomNav(
                                 )
                                 navBadgeText(item.badge)?.let { text ->
                                     // Cùng màu chấm chuông App Bar (DhBellButton), viền màu nền để tách khỏi icon.
-                                    Text(
-                                        text,
-                                        color = colors.errorContainer,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        modifier = Modifier
+                                    Box(
+                                        Modifier
                                             .align(Alignment.TopEnd)
                                             .offset(x = 10.dp, y = (-4).dp)
+                                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                                             .clip(CircleShape)
                                             .background(colors.onErrorContainer)
                                             .border(1.5.dp, colors.surface, CircleShape)
-                                            .padding(horizontal = 5.dp)
-                                            .defaultMinSize(minWidth = 16.dp),
-                                    )
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text,
+                                            color = colors.errorContainer,
+                                            fontSize = 10.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                             Text(

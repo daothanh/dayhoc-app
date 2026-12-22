@@ -28,6 +28,8 @@ final class NotificationsModel {
     private let tz: TimeZone
     private let pageSize = 30
     private var loaded = false
+    /// Đang tải trang đầu: lần gọi `refresh()` chồng lên bị bỏ qua.
+    private var refreshing = false
 
     init(source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent) {
         self.source = source
@@ -50,6 +52,9 @@ final class NotificationsModel {
 
     /// Tải lại từ trang đầu (lần đầu, kéo xuống, thử lại).
     func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
         let first = !loaded
         if first { loading = true }
         failed = false

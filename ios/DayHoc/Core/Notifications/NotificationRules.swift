@@ -132,11 +132,28 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     return NotificationItem(id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil)
 }
 
-/// "2026-11-20" → "20/11"; sai định dạng → `nil`.
+/// "2026-11-20" → "20/11"; sai định dạng hoặc ngày không có thật (2026-02-30) → `nil`, như `LocalDate.parse` bên Android.
 private func dayMonth(_ date: String) -> String? {
-    let parts = date.split(separator: "-")
-    guard parts.count == 3, parts.allSatisfy({ Int($0) != nil }), parts[1].count == 2, parts[2].count == 2 else { return nil }
-    return "\(parts[2])/\(parts[1])"
+    let parts = date.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+    let valid = DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate
+    return valid ? "\(parts[2])/\(parts[1])" : nil
+}
+
+private let teacherTypes: Set = [
+    "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
+]
+private let parentTypes: Set = [
+    "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",
+    "invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected",
+]
+
+/// Vai trò nhận loại thông báo (`Roles.*`); loại lạ hoặc thiếu → `nil` (không đoán).
+func notificationRole(_ type: String?) -> String? {
+    guard let type else { return nil }
+    if teacherTypes.contains(type) { return Roles.teacher }
+    return parentTypes.contains(type) ? Roles.parent : nil
 }
 
 /// "2026-11-01" → 11.

@@ -33,6 +33,8 @@ final class PushController {
     private(set) var fcmToken: String?
     /// Có lần chạm vào thông báo chờ mở màn Thông báo; không gian giáo viên tiêu thụ một lần.
     private(set) var openNotificationsRequested = false
+    /// `type` của push vừa chạm; `nil` = không rõ.
+    private(set) var openNotificationsType: String?
 
     @ObservationIgnored var onToken: (() -> Void)?
     @ObservationIgnored var onForegroundPush: (() -> Void)?
@@ -46,8 +48,9 @@ final class PushController {
 
     func foregroundPushArrived() { onForegroundPush?() }
 
-    func tapped(opensNotifications: Bool) {
+    func tapped(opensNotifications: Bool, type: String? = nil) {
         guard opensNotifications, isLoggedIn?() ?? true else { return }
+        openNotificationsType = type
         openNotificationsRequested = true
     }
 
