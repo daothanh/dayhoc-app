@@ -71,8 +71,8 @@ import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
-import vn.dayhoc.app.teacher.notifications.NotificationsScreen
-import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
+import vn.dayhoc.app.core.notifications.NotificationsScreen
+import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel

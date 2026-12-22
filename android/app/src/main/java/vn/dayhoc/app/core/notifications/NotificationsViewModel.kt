@@ -1,4 +1,4 @@
-package vn.dayhoc.app.teacher.notifications
+package vn.dayhoc.app.core.notifications
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope

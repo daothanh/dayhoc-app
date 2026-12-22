@@ -21,7 +21,7 @@ import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.classify
-import vn.dayhoc.app.teacher.today.toInstantOrNull
+import vn.dayhoc.app.core.format.toInstantOrNull
 
 /** Kết quả đổi lịch, màn báo một lần rồi gọi [ScheduleViewModel.noticeShown]. */
 sealed interface ScheduleNotice {

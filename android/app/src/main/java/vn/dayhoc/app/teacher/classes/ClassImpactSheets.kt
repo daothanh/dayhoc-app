@@ -27,7 +27,7 @@ import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhRadio
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
-import vn.dayhoc.app.teacher.today.formatVnd
+import vn.dayhoc.app.core.format.formatVnd
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
 

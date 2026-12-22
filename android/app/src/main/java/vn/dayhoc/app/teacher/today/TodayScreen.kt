@@ -51,6 +51,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import vn.dayhoc.app.core.format.formatShortDay
+import vn.dayhoc.app.core.format.formatVnd
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhBellButton
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight

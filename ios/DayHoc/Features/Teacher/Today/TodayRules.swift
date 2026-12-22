@@ -73,41 +73,8 @@ func sortSessions(_ sessions: [TodaySession]) -> [TodaySession] {
     sessions.sorted { ($0.kind, $0.start) < ($1.kind, $1.start) }
 }
 
-// ISO8601DateFormatter an toàn đa luồng; Foundation chưa khai Sendable.
-nonisolated(unsafe) private let plainISO = ISO8601DateFormatter()
-nonisolated(unsafe) private let fractionalISO: ISO8601DateFormatter = {
-    let f = ISO8601DateFormatter()
-    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return f
-}()
-
-func parseInstant(_ iso: String) -> Date? { plainISO.date(from: iso) ?? fractionalISO.date(from: iso) }
-
-private func hhmm(_ date: Date, _ tz: TimeZone) -> String {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = tz
-    let c = cal.dateComponents([.hour, .minute], from: date)
-    return String(format: "%02ld:%02ld", c.hour ?? 0, c.minute ?? 0)
-}
-
-func formatTime(_ date: Date, _ tz: TimeZone) -> String { hhmm(date, tz) }
-
 func formatTimeRange(_ start: Date, _ end: Date, _ tz: TimeZone) -> String {
-    "\(hhmm(start, tz))–\(hhmm(end, tz))"
-}
-
-/// Ngày theo giờ máy, dạng `yyyy-MM-dd` cho tham số `from`, `to`.
-func dayString(_ date: Date, _ tz: TimeZone) -> String {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = tz
-    let c = cal.dateComponents([.year, .month, .day], from: date)
-    return String(format: "%04ld-%02ld-%02ld", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-}
-
-private func weekdayIndex(_ date: Date, _ tz: TimeZone) -> Int {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = tz
-    return (cal.component(.weekday, from: date) + 5) % 7 + 1 // 1 = thứ Hai … 7 = Chủ nhật
+    "\(formatTime(start, tz))–\(formatTime(end, tz))"
 }
 
 private let weekdayLong = ["", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
@@ -122,24 +89,6 @@ func formatDateLine(_ date: Date, _ tz: TimeZone) -> String {
 func formatSheetDay(_ date: Date, _ tz: TimeZone) -> String {
     let d = dayString(date, tz).split(separator: "-")
     return "\(weekdayLong[weekdayIndex(date, tz)]) \(d[2])/\(d[1])"
-}
-
-/// "T2 16/11" cho dòng "Buổi tiếp theo".
-func formatShortDay(_ date: Date, _ tz: TimeZone) -> String {
-    let i = weekdayIndex(date, tz)
-    let d = dayString(date, tz).split(separator: "-")
-    return "\(i == 7 ? "CN" : "T\(i + 1)") \(d[2])/\(d[1])"
-}
-
-/// "6.800.000 đ".
-func formatVnd(_ amount: Int) -> String {
-    let digits = Array(String(amount))
-    var out = ""
-    for (i, ch) in digits.enumerated() {
-        if i > 0, (digits.count - i) % 3 == 0 { out.append(".") }
-        out.append(ch)
-    }
-    return out + " đ"
 }
 
 /// Bước onboarding đã bỏ qua mà banner nhắc lại (US-0.2 AC2): chỉ thêm học sinh, đặt lịch học.

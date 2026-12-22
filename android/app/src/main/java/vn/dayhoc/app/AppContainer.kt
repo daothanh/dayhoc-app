@@ -39,7 +39,7 @@ import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
-import vn.dayhoc.app.teacher.notifications.NotificationsApi
+import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
 import vn.dayhoc.app.teacher.today.TodayApi

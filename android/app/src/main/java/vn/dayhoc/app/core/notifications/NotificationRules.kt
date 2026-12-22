@@ -1,4 +1,4 @@
-package vn.dayhoc.app.teacher.notifications
+package vn.dayhoc.app.core.notifications
 
 import java.time.LocalDate
 import java.time.ZoneId
@@ -7,10 +7,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import vn.dayhoc.app.teacher.today.formatShortDay
-import vn.dayhoc.app.teacher.today.formatTime
-import vn.dayhoc.app.teacher.today.formatVnd
-import vn.dayhoc.app.teacher.today.toInstantOrNull
+import vn.dayhoc.app.core.format.formatShortDay
+import vn.dayhoc.app.core.format.formatTime
+import vn.dayhoc.app.core.format.formatVnd
+import vn.dayhoc.app.core.format.toInstantOrNull
 
 /** Loại thông báo app biết hiển thị; `type` khác thì bỏ qua im lặng (luật hợp đồng). */
 enum class NotificationKind {

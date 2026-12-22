@@ -1,4 +1,4 @@
-package vn.dayhoc.app.teacher.notifications
+package vn.dayhoc.app.core.notifications
 
 import java.time.LocalDate
 import java.time.ZoneId

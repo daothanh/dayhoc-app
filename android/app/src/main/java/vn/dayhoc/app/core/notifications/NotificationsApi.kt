@@ -1,4 +1,4 @@
-package vn.dayhoc.app.teacher.notifications
+package vn.dayhoc.app.core.notifications
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject

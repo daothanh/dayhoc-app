@@ -12,7 +12,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import vn.dayhoc.app.R
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
-import vn.dayhoc.app.teacher.today.formatVnd
+import vn.dayhoc.app.core.format.formatVnd
 
 /** Trạng thái mời phụ huynh của một học sinh (gộp theo các phụ huynh, US-1.6 AC4). */
 enum class InviteState { NotInvited, Invited, Activated, Expired }

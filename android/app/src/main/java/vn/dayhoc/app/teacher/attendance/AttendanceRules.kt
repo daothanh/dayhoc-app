@@ -5,7 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import vn.dayhoc.app.core.network.ApiError
-import vn.dayhoc.app.teacher.today.toInstantOrNull
+import vn.dayhoc.app.core.format.toInstantOrNull
 
 /** Trạng thái điểm danh. [wire] là giá trị của API (`AttendanceStatus`). */
 enum class AttStatus(val wire: String) {

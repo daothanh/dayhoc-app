@@ -1,4 +1,4 @@
-package vn.dayhoc.app.teacher.notifications
+package vn.dayhoc.app.core.notifications
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

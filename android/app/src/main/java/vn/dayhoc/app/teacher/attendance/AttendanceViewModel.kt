@@ -17,7 +17,7 @@ import kotlinx.serialization.json.Json
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
 import vn.dayhoc.app.core.network.apiCall
-import vn.dayhoc.app.teacher.today.toInstantOrNull
+import vn.dayhoc.app.core.format.toInstantOrNull
 
 /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô. */
 sealed interface AttendanceNotice {

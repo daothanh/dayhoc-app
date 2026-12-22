@@ -79,7 +79,7 @@ import vn.dayhoc.app.teacher.onboarding.firstSession
 import vn.dayhoc.app.teacher.onboarding.hhmm
 import vn.dayhoc.app.teacher.onboarding.minutesOf
 import vn.dayhoc.app.teacher.onboarding.parseVnd
-import vn.dayhoc.app.teacher.today.formatVnd
+import vn.dayhoc.app.core.format.formatVnd
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private const val MAX_INSTALLMENTS = 12

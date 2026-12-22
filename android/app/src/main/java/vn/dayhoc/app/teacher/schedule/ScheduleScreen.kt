@@ -69,9 +69,9 @@ import vn.dayhoc.app.teacher.onboarding.DateDialog
 import vn.dayhoc.app.teacher.onboarding.TimeDialog
 import vn.dayhoc.app.teacher.today.SessionKind
 import vn.dayhoc.app.teacher.today.TodaySession
-import vn.dayhoc.app.teacher.today.formatShortDay
+import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.teacher.today.formatSheetDay
-import vn.dayhoc.app.teacher.today.formatTime
+import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.teacher.today.formatTimeRange
 import vn.dayhoc.app.teacher.today.mergePending
 

@@ -3,10 +3,10 @@ package vn.dayhoc.app.teacher.today
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
+import vn.dayhoc.app.core.format.toInstant
+import vn.dayhoc.app.core.format.toInstantOrNull
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
@@ -77,21 +77,10 @@ fun mergePending(
 fun sortSessions(sessions: List<TodaySession>): List<TodaySession> =
     sessions.sortedWith(compareBy({ it.kind.ordinal }, { it.start }))
 
-fun toInstant(iso: String): Instant = OffsetDateTime.parse(iso).toInstant()
-
-/** Chuỗi giờ sai định dạng thì `null`: buổi đó bị bỏ qua thay vì làm sập màn. */
-fun toInstantOrNull(iso: String): Instant? = try {
-    toInstant(iso)
-} catch (e: DateTimeParseException) {
-    null
-}
-
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
 fun formatTimeRange(start: Instant, end: Instant, zone: ZoneId): String =
     "${HHMM.format(start.atZone(zone))}–${HHMM.format(end.atZone(zone))}"
-
-fun formatTime(at: Instant, zone: ZoneId): String = HHMM.format(at.atZone(zone))
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
@@ -106,19 +95,11 @@ private fun weekdayLong(d: DayOfWeek) = when (d) {
     DayOfWeek.SUNDAY -> "Chủ Nhật"
 }
 
-private fun weekdayShort(d: DayOfWeek) = if (d == DayOfWeek.SUNDAY) "CN" else "T${d.value + 1}"
-
 /** "Thứ Hai, 09/11/2026". */
 fun formatDateLine(date: LocalDate) = "${weekdayLong(date.dayOfWeek)}, ${DMY.format(date)}"
 
 /** "Thứ Hai 09/11" cho dòng ngày của sheet Chi tiết buổi. */
 fun formatSheetDay(date: LocalDate) = "${weekdayLong(date.dayOfWeek)} ${DM.format(date)}"
-
-/** "T2 16/11" cho dòng "Buổi tiếp theo". */
-fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.format(date)}"
-
-/** "6.800.000 đ". */
-fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"
 
 /** Bước onboarding đã bỏ qua mà banner nhắc lại (US-0.2 AC2): chỉ thêm học sinh, đặt lịch học. */
 fun skippedSetupSteps(onboarding: OnboardingDto): List<OnboardingStep> =
