@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 /** P04 (cùng ca với `AbsenceModelTests` bên iOS): tải hai tuần, gửi 201/200, giữ khóa khi thử lại, lỗi 409/404/429/403, ngoại tuyến. */
@@ -54,7 +55,8 @@ class AbsenceViewModelTest {
         advanceUntilIdle()
         val s = vm.state.value
         assertEquals(AbsencePhase.Form, s.phase)
-        assertEquals(listOf("absences:a", "attendance:a", "attendance:a:2026-12-21"), api.calls)
+        assertEquals(listOf("absences:a", "attendance:a", "attendance:a:2026-12-21"), api.calls - "students")
+        assertTrue("students" in api.calls)
         assertEquals(listOf("s1718", "s1818", "s2218"), s.options.map { it.sessionId })
         assertEquals("s1818", s.selectedId)
         assertFalse(s.canSubmit)
@@ -62,6 +64,55 @@ class AbsenceViewModelTest {
 
         vm.select("s1718") // đã báo: không chọn được
         assertEquals("s1818", vm.state.value.selectedId)
+    }
+
+    @Test
+    fun `dong hoc phi theo lop cua buoi dang chon, doi buoi khac lop thi doi theo`() = runTest {
+        api.attendanceWeek = { id, w ->
+            if (w == null) week(id, listOf(session(17, status = "planned"), session(18, status = "planned").copy(classId = "k2"), session(19, status = "planned").copy(classId = "k3")))
+            else week(id)
+        }
+        api.students = {
+            FamilyStudentListDto(listOf(FamilyStudentDto("a", "An", listOf(
+                FamilyClassDto("k1", "Toán 9A", "Cô Lan", chargeExcused = true),
+                FamilyClassDto("k2", "Lý 8", "Cô Lan", chargeExcused = false),
+                FamilyClassDto("k3", "Văn 7", "Cô Lan"), // backend cũ: thiếu trường
+            ))))
+        }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("s1718", vm.state.value.selectedId)
+        assertEquals(R.string.absence_fee_charged, vm.state.value.feeNotice)
+        vm.select("s1818")
+        assertEquals(R.string.absence_fee_free, vm.state.value.feeNotice)
+        vm.select("s1918")
+        assertEquals(R.string.absence_fee_notice, vm.state.value.feeNotice)
+    }
+
+    @Test
+    fun `khong tai duoc danh sach con hoac khong thay lop thi cau chung`() = runTest {
+        api.students = { throw ApiError.Network }
+        val failed = vm()
+        advanceUntilIdle()
+        assertEquals(AbsencePhase.Form, failed.state.value.phase)
+        assertEquals(R.string.absence_fee_notice, failed.state.value.feeNotice)
+
+        api.students = { FamilyStudentListDto(listOf(FamilyStudentDto("a", "An", listOf(FamilyClassDto("other", "Lý 8", "Cô Lan", chargeExcused = true))))) }
+        val missing = vm()
+        advanceUntilIdle()
+        assertEquals(R.string.absence_fee_notice, missing.state.value.feeNotice)
+    }
+
+    @Test
+    fun `tai lai ma danh sach con loi thi giu dong hoc phi cu`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(FamilyStudentDto("a", "An", listOf(FamilyClassDto("k1", "Toán 9A", "Cô Lan", chargeExcused = false))))) }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(R.string.absence_fee_free, vm.state.value.feeNotice)
+        api.students = { throw ApiError.Network }
+        vm.load(keepSelection = true)
+        advanceUntilIdle()
+        assertEquals(R.string.absence_fee_free, vm.state.value.feeNotice)
     }
 
     @Test

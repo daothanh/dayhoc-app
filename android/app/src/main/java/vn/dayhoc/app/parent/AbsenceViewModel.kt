@@ -8,6 +8,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,8 +34,11 @@ data class AbsenceUiState(
     val done: AbsenceDto? = null,
     /** 403 `CONSENT_REQUIRED`: đóng màn, tab Con tải lại và mở P01a. */
     val consentRequired: Boolean = false,
+    /** classId → buổi vắng có phép có tính học phí không; lớp thiếu trường (backend cũ) không có ở đây. */
+    val chargeExcused: Map<String, Boolean> = emptyMap(),
 ) {
     val selected: AbsenceOption? get() = options.firstOrNull { it.sessionId == selectedId }
+    val feeNotice: Int get() = absenceFeeNotice(selected?.let { chargeExcused[it.classId] })
     val canSubmit: Boolean get() = !offline && !sending && canSubmit(selected, reason, note)
 
     /** Đã chọn lý do hoặc gõ ghi chú: đóng màn phải hỏi (Figma C13). Buổi chọn sẵn không tính. */
@@ -73,13 +77,23 @@ class AbsenceViewModel(
         if (!keepSelection) _state.update { it.copy(phase = AbsencePhase.Loading) }
         job = viewModelScope.launch {
             try {
+                // Chỉ để hiện dòng học phí theo lớp, chạy song song; lỗi thì giữ bản trước (lần đầu: câu chung).
+                val students = async {
+                    try {
+                        apiCall { api.students() }.items.firstOrNull { it.id == studentId }?.classes.orEmpty()
+                            .mapNotNull { c -> c.chargeExcused?.let { c.id to it } }.toMap()
+                    } catch (e: ApiError) {
+                        null
+                    }
+                }
                 val reported = apiCall { api.absences(studentId) }.items.map { it.sessionId }.toSet()
                 val current = apiCall { api.attendance(studentId) }
                 val next = apiCall { api.attendance(studentId, LocalDate.parse(current.weekStart).plusDays(7).toString()) }
                 val options = absenceOptions(listOf(current, next), reported, now(), zone)
+                val charge = students.await()
                 _state.update {
                     val keep = it.selectedId.takeIf { keepSelection } ?: preferredSessionId
-                    it.copy(phase = AbsencePhase.Form, options = options, selectedId = nextBookable(options, keep)?.sessionId)
+                    it.copy(phase = AbsencePhase.Form, options = options, chargeExcused = charge ?: it.chargeExcused, selectedId = nextBookable(options, keep)?.sessionId)
                 }
             } catch (e: CancellationException) {
                 throw e

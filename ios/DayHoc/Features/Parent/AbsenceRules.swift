@@ -24,6 +24,15 @@ func truncatedNote(_ note: String) -> String {
 }
 
 /// Một buổi trong danh sách chọn của P04; `reported` = đã có báo vắng đang hiệu lực ("đã báo vắng", không chọn được).
+/// AC4: dòng học phí dưới form theo lớp của buổi đang chọn; `nil` (backend cũ, không thấy lớp) = câu chung.
+func absenceFeeNotice(_ chargeExcused: Bool?) -> LocalizedStringResource {
+    switch chargeExcused {
+    case true?: "absence.feeNotice.charged"
+    case false?: "absence.feeNotice.free"
+    case nil: "absence.feeNotice"
+    }
+}
+
 struct AbsenceOption: Equatable, Sendable, Identifiable {
     let sessionId: String
     let classId: String

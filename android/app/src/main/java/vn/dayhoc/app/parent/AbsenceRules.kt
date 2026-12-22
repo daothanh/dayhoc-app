@@ -5,6 +5,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 /** Lý do báo vắng theo contract (`AbsenceReason`). */
@@ -17,6 +18,13 @@ enum class AbsenceReason(val wire: String) {
     companion object {
         fun fromWire(w: String) = entries.firstOrNull { it.wire == w }
     }
+}
+
+/** AC4: dòng học phí dưới form theo lớp của buổi đang chọn; [chargeExcused] `null` (backend cũ, không thấy lớp) = câu chung. */
+fun absenceFeeNotice(chargeExcused: Boolean?): Int = when (chargeExcused) {
+    true -> R.string.absence_fee_charged
+    false -> R.string.absence_fee_free
+    null -> R.string.absence_fee_notice
 }
 
 /** Ghi chú tối đa (contract `CreateAbsenceRequest.note.maxLength`), đếm theo UTF-16 như backend (`String.length`). */

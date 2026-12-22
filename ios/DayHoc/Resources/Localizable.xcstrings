@@ -7195,6 +7195,28 @@
         }
       }
     },
+    "absence.feeNotice.charged": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi vắng có phép của lớp này vẫn tính học phí."
+          }
+        }
+      }
+    },
+    "absence.feeNotice.free": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi vắng có phép của lớp này không tính học phí."
+          }
+        }
+      }
+    },
     "absence.send": {
       "extractionState": "manual",
       "localizations": {

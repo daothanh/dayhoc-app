@@ -713,6 +713,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="absence_note_placeholder">VD: Con sốt từ tối qua</string>
     <string name="absence_note_count">%1$d/%2$d</string>
     <string name="absence_fee_notice">Buổi vắng có phép vẫn có thể tính học phí theo quy định của lớp.</string>
+    <string name="absence_fee_charged">Buổi vắng có phép của lớp này vẫn tính học phí.</string>
+    <string name="absence_fee_free">Buổi vắng có phép của lớp này không tính học phí.</string>
     <string name="absence_send">Gửi báo vắng</string>
     <string name="absence_sending">Đang gửi…</string>
     <string name="absence_empty_title">Chưa có buổi học sắp tới</string>
