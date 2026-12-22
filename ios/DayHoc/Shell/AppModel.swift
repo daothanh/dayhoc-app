@@ -40,6 +40,8 @@ final class AppModel {
     var connectivity: any ConnectivityMonitor { env.connectivity }
     /// [T03] của phiên hiện tại: tạo một lần cho mỗi phiên (đăng nhập lại thì tạo mới, không giữ dữ liệu của người cũ).
     private(set) var today: TodayModel
+    /// Tenant mà `today` đang tính cho (múi giờ, dữ liệu).
+    @ObservationIgnored private var todayTenant: String?
 
     /// Vòng nghe hết phiên do model giữ: nếu để `.task` của view giữ, view dựng lại sẽ hủy task
     /// và `AsyncStream` kết thúc, từ đó không còn nhận sự kiện nào.
@@ -165,6 +167,12 @@ final class AppModel {
         case Roles.teacher:
             // Gắn chủ dữ liệu trước khi vào không gian giáo viên (và mỗi khi đổi tenant).
             await bindAttendanceOwner(tenantId: memberships.active?.tenantId)
+            // Hôm nay tính theo múi giờ tenant; đổi tenant thì dữ liệu cũ không dùng lại được.
+            let tenant = memberships.active?.tenantId
+            if tenant != todayTenant {
+                today = Self.makeToday(env, timeZone: tenantTimeZone(memberships.active))
+                todayTenant = tenant
+            }
             route = .teacher
             await openOnboardingIfPending()
             await startPush()
@@ -193,8 +201,8 @@ final class AppModel {
         return env.attendance.currentOwner
     }
 
-    private static func makeToday(_ env: AppEnvironment) -> TodayModel {
-        TodayModel(source: TodayAPI(api: env.api), outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
+    private static func makeToday(_ env: AppEnvironment, timeZone: TimeZone = .autoupdatingCurrent) -> TodayModel {
+        TodayModel(source: TodayAPI(api: env.api), timeZone: timeZone, outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
     }
 
     /// Giáo viên mới hoặc còn bước onboarding dở: vào onboarding, tiếp đúng bước dở (US-0.2 AC1, AC3).
@@ -234,6 +242,7 @@ final class AppModel {
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
         today = Self.makeToday(env)
+        todayTenant = nil
         if case .login = route { return }
         route = .login(LoginModel(auth: env.auth, google: env.google) { [weak self] user in
             // Đăng nhập xong: tải vai trò rồi mở đúng nơi.

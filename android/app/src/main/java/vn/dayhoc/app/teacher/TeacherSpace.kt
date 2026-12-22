@@ -65,6 +65,8 @@ import vn.dayhoc.app.teacher.today.TodayViewModel
  */
 @Composable
 fun TeacherSpace(
+    /** Múi giờ tenant của vai trò đang mở (múi giờ máy khi không có). */
+    zone: ZoneId,
     push: PushManager,
     store: MembershipStore,
     onboardingApi: OnboardingApi,
@@ -216,7 +218,7 @@ fun TeacherSpace(
         if (tab == 0) {
             TodayContent(
                 state = todayState,
-                zone = ZoneId.systemDefault(),
+                zone = zone,
                 onRefresh = today::refresh,
                 onComingSoon = showComingSoon,
                 onSession = { sheet = it },
@@ -227,7 +229,7 @@ fun TeacherSpace(
         } else if (tab == 1) {
             ScheduleContent(
                 scheduleState,
-                ZoneId.systemDefault(),
+                zone,
                 onSelect = schedule::select,
                 onShiftWeek = schedule::shiftWeek,
                 onRefresh = schedule::refresh,
@@ -268,7 +270,7 @@ fun TeacherSpace(
         sheet?.let { session ->
             SessionSheet(
                 session = session,
-                zone = ZoneId.systemDefault(),
+                zone = zone,
                 loadRepeat = loadRepeat,
                 onAttend = {
                     sheet = null
@@ -293,7 +295,7 @@ fun TeacherSpace(
             SessionChangeScreen(
                 session,
                 makeup,
-                ZoneId.systemDefault(),
+                zone,
                 busy = scheduleState.busy,
                 onClose = { changing = null },
                 onConfirm = { startsAt -> schedule.reschedule(session, startsAt, makeup) { changing = null } },
@@ -302,7 +304,7 @@ fun TeacherSpace(
         cancelling?.let { session ->
             CancelSessionDialog(
                 session,
-                ZoneId.systemDefault(),
+                zone,
                 busy = scheduleState.busy,
                 onDismiss = { cancelling = null },
                 onConfirm = { schedule.cancel(session) { cancelling = null } },

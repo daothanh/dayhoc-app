@@ -1,5 +1,6 @@
 package vn.dayhoc.app.core.session
 
+import java.time.ZoneId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
@@ -44,7 +45,16 @@ data class MembershipDto(
     val label: String,
     val tenantId: String? = null,
     val studentId: String? = null,
+    /** Múi giờ IANA của tenant; `null` với vai trò phụ huynh, học sinh (không gắn tenant) và backend cũ. */
+    val timezone: String? = null,
 )
+
+/**
+ * Múi giờ để tính "hôm nay", giờ buổi và tuần lịch: múi giờ tenant của vai trò ([MembershipDto.timezone]);
+ * không có hoặc không hợp lệ thì múi giờ máy.
+ */
+fun MembershipDto?.zone(device: ZoneId = ZoneId.systemDefault()): ZoneId =
+    this?.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: device
 
 @Serializable
 data class MembershipsResponse(val items: List<MembershipDto>, val lastMembershipId: String? = null)

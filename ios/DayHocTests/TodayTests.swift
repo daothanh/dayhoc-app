@@ -210,6 +210,21 @@ struct TodayModelTests {
         #expect(source.sessionCalls.last?.0 == "2026-11-10" && source.sessionCalls.last?.1 == "2026-11-23")
     }
 
+    /// Gần nửa đêm: 00:30 ngày 10/11 giờ VN = 17:30 ngày 9/11 UTC. Hôm nay và giờ buổi theo múi giờ tenant, không theo máy.
+    @Test func nearMidnightUsesTenantDayNotDevice() async throws {
+        let at = try #require(ISO8601DateFormatter().date(from: "2026-11-09T17:30:00Z"))
+        source.today = [SessionDTO(id: "m", classId: "c1", className: "Toán 9A", startsAt: "2026-11-10T00:15:00+07:00", endsAt: "2026-11-10T01:00:00+07:00", status: "planned")]
+        let tenant = TodayModel(source: source, now: { at }, timeZone: vn)
+        await tenant.refresh()
+        #expect(source.sessionCalls.first?.0 == "2026-11-10" && source.sessionCalls.first?.1 == "2026-11-10")
+        let s = try #require(tenant.data?.sessions.first)
+        #expect(formatTimeRange(s.start, s.end, vn).hasPrefix("00:15"))
+
+        let device = TodayModel(source: source, now: { at }, timeZone: TimeZone(identifier: "UTC")!)
+        await device.refresh()
+        #expect(source.sessionCalls.contains { $0.0 == "2026-11-09" && $0.1 == "2026-11-09" })
+    }
+
     @Test func emptyDayWithoutNextSession() async {
         source.today = []
         let m = model()

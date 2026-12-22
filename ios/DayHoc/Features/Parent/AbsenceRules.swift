@@ -102,7 +102,7 @@ enum AbsenceError: Equatable, Sendable {
     }
 }
 
-/// Lịch theo múi giờ máy. shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24).
+/// Lịch theo múi giờ máy. shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác.
 private func calendar(_ tz: TimeZone) -> Calendar {
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = tz

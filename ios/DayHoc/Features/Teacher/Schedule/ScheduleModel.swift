@@ -29,7 +29,6 @@ final class ScheduleModel {
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    // shortcut: dùng múi giờ máy thay cho múi giờ tenant, đổi khi membership có timezone
     init(source: any ScheduleDataSource, now: @escaping () -> Date = { .now }, timeZone: TimeZone = .autoupdatingCurrent) {
         self.source = source
         self.now = now

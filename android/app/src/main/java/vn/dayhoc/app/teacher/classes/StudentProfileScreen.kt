@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -244,7 +245,7 @@ private fun HistoryCard(history: List<StudentStatusChangeDto>) {
                         R.string.student_history_line,
                         stringResource(studentStatusRes(it.fromStatus)),
                         stringResource(studentStatusRes(it.toStatus)),
-                        formatDay(it.changedAt),
+                        formatDay(it.changedAt, LocalTenantZone.current),
                     ),
                     style = TeachHubText.body,
                 )

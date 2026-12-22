@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -475,7 +476,7 @@ private fun ColumnScope.ScheduleStep(state: OnboardingUiState, vm: OnboardingVie
         ScheduleRowsEditor(rows, vm::updateRow, vm::addRow, vm::removeRow)
         val cls = state.classItem
         val rules = rows.mapNotNull { r -> r.weekday?.let { RuleDto(it, r.start, r.duration) } }
-        val first = if (valid && cls != null) firstSession(rules, LocalDate.parse(cls.startDate), LocalDate.now()) else null
+        val first = if (valid && cls != null) firstSession(rules, LocalDate.parse(cls.startDate), LocalDate.now(LocalTenantZone.current)) else null
         if (first != null) {
             val (date, rule) = first
             val whenText = "${days[rule.weekday - 1]} ${date.dayOfMonth}/${date.monthValue} · " +
@@ -789,12 +790,12 @@ internal fun OptionsSheet(title: String, options: List<String>, onDismiss: () ->
 internal fun DateDialog(
     initial: LocalDate?,
     onDismiss: () -> Unit,
-    minDate: LocalDate? = LocalDate.now(),
+    minDate: LocalDate? = LocalDate.now(LocalTenantZone.current),
     /** Có thì nút phụ là "Bỏ chọn" (ngày không bắt buộc) thay cho "Hủy". */
     onClear: (() -> Unit)? = null,
     onPick: (LocalDate) -> Unit,
 ) {
-    val today = LocalDate.now()
+    val today = LocalDate.now(LocalTenantZone.current)
     val st = rememberDatePickerState(
         initialSelectedDateMillis = (initial ?: today.plusDays(90)).toEpochDay() * DAY_MS,
         selectableDates = object : SelectableDates {

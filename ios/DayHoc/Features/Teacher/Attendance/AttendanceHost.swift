@@ -50,7 +50,8 @@ struct AttendanceHost: View {
                 app.toast = text
             },
             onEnqueued: { services.onEnqueued() },
-            timeZone: timeZone,
+            // `deviceTime` mang offset của máy (như SyncEngine); múi giờ tenant chỉ để hiển thị.
+            timeZone: .autoupdatingCurrent,
             undoKey: route.undoKey
         ))
     }

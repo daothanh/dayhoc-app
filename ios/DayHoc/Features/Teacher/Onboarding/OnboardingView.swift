@@ -119,6 +119,7 @@ private struct StepBody: View {
 private struct CreateClassStep: View {
     @Bindable var model: OnboardingModel
     @Environment(\.dhColors) private var colors
+    @Environment(\.tenantTimeZone) private var tenantZone
 
     private static let feeOptions: [(type: String, label: LocalizedStringKey)] = [
         (FeeTypes.perSession, "feeType.perSession"),
@@ -154,7 +155,7 @@ private struct CreateClassStep: View {
                         model.classForm.feeType = option.type
                         // Trọn khóa cần ngày kết thúc: gợi ý sau 90 ngày, giáo viên sửa được.
                         if option.type == FeeTypes.course, model.classForm.endDate == nil {
-                            model.classForm.endDate = Calendar.current.date(byAdding: .day, value: 90, to: .now)
+                            model.classForm.endDate = Calendar.current.date(byAdding: .day, value: 90, to: calendarToday(in: tenantZone))
                         }
                     } label: {
                         HStack(spacing: 12) {
@@ -174,7 +175,7 @@ private struct CreateClassStep: View {
                     DatePicker(
                         "onboarding.endDate",
                         selection: Binding(get: { model.classForm.endDate ?? .now }, set: { model.classForm.endDate = $0 }),
-                        in: Calendar.current.startOfDay(for: .now)...,
+                        in: calendarToday(in: tenantZone)...,
                         displayedComponents: .date
                     )
                 }
@@ -353,6 +354,7 @@ private struct AddedRow: View {
 private struct ScheduleStep: View {
     @Bindable var model: OnboardingModel
     @Environment(\.dhColors) private var colors
+    @Environment(\.tenantTimeZone) private var tenantZone
 
     var body: some View {
         let valid = rowsValid(model.rows)
@@ -395,7 +397,7 @@ private struct ScheduleStep: View {
 
     /// "T4 11/11 · 17:30–19:00".
     private func firstSessionText(_ cls: ClassDTO) -> String? {
-        guard let start = parseIsoDate(cls.startDate), let first = firstSession(rules, start: start, today: .now) else {
+        guard let start = parseIsoDate(cls.startDate), let first = firstSession(rules, start: start, today: calendarToday(in: tenantZone)) else {
             return nil
         }
         let c = Calendar.current.dateComponents([.day, .month], from: first.date)

@@ -121,7 +121,6 @@ class TodayViewModel(
     fun refreshErrorShown() = _state.update { it.copy(refreshError = false) }
 
     private suspend fun fetch(): TodayData = coroutineScope {
-        // shortcut: dùng múi giờ máy thay cho múi giờ tenant, đổi khi membership có timezone
         val today = LocalDate.now(clock)
         val day = today.toString()
         val sessions = async { apiCall { api.sessions(day, day) }.items }

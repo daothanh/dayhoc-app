@@ -51,7 +51,7 @@ fun bookable(s: FamilySessionDto, now: Instant, reported: Set<String>): Boolean 
 
 /**
  * Gộp các tuần (tuần này, tuần sau), bỏ buổi trùng, giữ buổi sắp tới, sắp theo giờ bắt đầu; giờ đổi sang [zone].
- * shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24).
+ * shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác.
  */
 fun absenceOptions(weeks: List<FamilyWeekDto>, reported: Set<String>, now: Instant, zone: ZoneId): List<AbsenceOption> =
     weeks.flatMap { it.sessions }

@@ -17,6 +17,7 @@ struct RootView: View {
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
             }
+            .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
             .task { await model.start() }
     }
@@ -38,7 +39,8 @@ struct RootView: View {
             case .rolePicker(let picker):
                 RolePickerView(model: picker, api: api)
             case .teacher:
-                TeacherSpaceView(app: model)
+                // Đổi sang tenant khác: dựng lại không gian (Lịch, sheet) theo múi giờ và dữ liệu của tenant mới.
+                TeacherSpaceView(app: model).id(model.memberships.active?.tenantId)
             case .onboarding(let onboarding):
                 OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
             case .parent:

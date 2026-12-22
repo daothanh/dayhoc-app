@@ -44,6 +44,11 @@ struct CenterWaitlistRequest: Encodable, Equatable, Sendable {
     let teacherCount: Int
 }
 
+/// Múi giờ để tính "hôm nay", giờ buổi và tuần lịch: múi giờ tenant của vai trò; không có hoặc không hợp lệ thì múi giờ máy.
+func tenantTimeZone(_ membership: MembershipDTO?, device: TimeZone = .autoupdatingCurrent) -> TimeZone {
+    membership?.timezone.flatMap(TimeZone.init(identifier:)) ?? device
+}
+
 /// `true` khi `current` thấp hơn `minimum` theo `major.minor.patch`; phần `-beta`, `+12` bị bỏ, số lạ coi là 0.
 func isVersionBelow(_ current: String, _ minimum: String) -> Bool {
     func parts(_ v: String) -> [Int] {
