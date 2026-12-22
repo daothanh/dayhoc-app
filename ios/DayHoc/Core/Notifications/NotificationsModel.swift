@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// [T03b] Màn Thông báo: phân trang theo cursor, đánh dấu đã đọc lạc quan (lỗi thì hoàn lại).
+/// [T03b] Thông báo của vai trò đang mở (giáo viên, phụ huynh): phân trang theo cursor, đánh dấu đã đọc lạc quan (lỗi thì hoàn lại).
 /// Cùng ca kiểm thử với `NotificationsViewModelTest` bên Android.
 @Observable @MainActor
 final class NotificationsModel {
@@ -15,9 +15,13 @@ final class NotificationsModel {
     private(set) var loadingMore = false
     /// Đếm lần làm mới / đánh dấu lỗi khi đã có dữ liệu: màn báo toast mỗi lần tăng.
     private(set) var errorCount = 0
+    /// Lần làm mới gần nhất lỗi vì mất mạng: màn có thể hiện banner ngoại tuyến.
+    private(set) var offline = false
 
     /// Báo số chưa đọc mới cho Hôm nay (chấm trên chuông).
     @ObservationIgnored var onUnreadChange: (Int) -> Void = { _ in }
+    /// Lỗi API khi làm mới (phụ huynh: 403 `CONSENT_REQUIRED` → P01a).
+    @ObservationIgnored var onError: (APIError) async -> Void = { _ in }
 
     private var nextCursor: String?
     private let source: any NotificationsDataSource
@@ -58,9 +62,13 @@ final class NotificationsModel {
             nextCursor = page.nextCursor
             unreadCount = page.unreadCount
             loaded = true
+            offline = false
         } catch {
             if Task.isCancelled || error is CancellationError { return }
+            let api = error as? APIError
+            offline = api?.kind == .offline || api?.kind == .timeout
             if first { failed = true } else { errorCount += 1 }
+            if let api { await onError(api) }
         }
         loading = false
     }

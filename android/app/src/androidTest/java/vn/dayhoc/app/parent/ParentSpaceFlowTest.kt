@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -33,6 +34,12 @@ import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.notifications.MarkReadRequest
+import vn.dayhoc.app.core.notifications.MarkReadResult
+import vn.dayhoc.app.core.notifications.NotificationDto
+import vn.dayhoc.app.core.notifications.NotificationPageDto
+import vn.dayhoc.app.core.notifications.NotificationsApi
+import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
 import vn.dayhoc.app.core.session.AppConfig
@@ -47,7 +54,7 @@ private const val TIMEOUT_MS = 10_000L
 
 /**
  * E2E vào không gian phụ huynh (NA-11a) như AppRoot: chưa đồng ý → P01a → tick + "Đồng ý & tiếp tục" → tab Con
- * có tên con, lớp, thẻ "Tuần này"; ba tab còn lại khóa. AppRoot cần AppContainer thật nên dựng ParentSpace trực tiếp.
+ * có tên con, lớp, thẻ "Tuần này"; Lịch, Học phí khóa. AppRoot cần AppContainer thật nên dựng ParentSpace trực tiếp.
  */
 class ParentSpaceFlowTest {
     @get:Rule
@@ -68,6 +75,8 @@ class ParentSpaceFlowTest {
                     onAddRole = {},
                     onLogout = {},
                     onReportAbsence = {},
+                    notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                    openNotifications = MutableStateFlow(false),
                 )
             }
         }
@@ -109,6 +118,8 @@ class ParentSpaceFlowTest {
                             onAddRole = {},
                             onLogout = {},
                             onReportAbsence = { nav.navigate("absence") },
+                            notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                            openNotifications = MutableStateFlow(false),
                         )
                     }
                     composable("absence") {
@@ -138,6 +149,43 @@ class ParentSpaceFlowTest {
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Đã báo vắng T", substring = true)).fetchSemanticsNodes().isEmpty() }
         // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
+    }
+
+    /** #48: chạm push trong không gian phụ huynh → tab Thông báo; huy hiệu "1" trên tab, chạm dòng thì hết huy hiệu. */
+    @Test
+    fun cham_push_mo_tab_Thong_bao_cham_dong_het_huy_hieu() {
+        val api = FlowParentApi(consented = true)
+        val notifications = FlowNotificationsApi()
+        val push = MutableStateFlow(false)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        compose.setContent {
+            TeachHubTheme {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    store = store,
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                    onReportAbsence = {},
+                    notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
+                    openNotifications = push,
+                )
+            }
+        }
+
+        compose.waitForText("Tuần này")
+        compose.waitForText("1")
+        push.value = true
+        compose.waitForText("Học phí tháng 11 của Nguyễn Nam")
+        compose.runOnIdle { assertEquals(false, push.value) }
+        compose.onNodeWithText("Học phí tháng 11 của Nguyễn Nam").performClick()
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("1")).fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(listOf("n1"), notifications.read) }
     }
 }
 
@@ -212,4 +260,21 @@ private class MemoryDataStore : DataStore<Preferences> {
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
         transform(data.value).also { data.value = it }
+}
+
+private class FlowNotificationsApi : NotificationsApi {
+    val read = mutableListOf<String>()
+
+    override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+        val payload = """{"invoiceId":"i1","studentId":"s1","studentName":"Nguyễn Nam","periodMonth":"2026-11-01","totalAmount":1200000,"dueDate":"2026-11-20"}"""
+        val items = listOf(
+            NotificationDto("n1", "invoice_issued", "normal", Json.parseToJsonElement(payload) as JsonObject, if ("n1" in read) "2026-11-09T09:00:00+07:00" else null, "2026-11-09T08:05:00+07:00"),
+        )
+        return NotificationPageDto(items, null, if ("n1" in read) 0 else 1)
+    }
+
+    override suspend fun markRead(key: String, body: MarkReadRequest): MarkReadResult {
+        read += body.ids
+        return MarkReadResult(body.ids.size, 0)
+    }
 }

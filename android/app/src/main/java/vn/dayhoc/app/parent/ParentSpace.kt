@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -72,13 +74,15 @@ import vn.dayhoc.app.core.designsystem.LocalSuccessColor
 import vn.dayhoc.app.core.designsystem.LocalWarningColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.notifications.NotificationsList
+import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 
 /**
- * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Chỉ tab Con chạy; ba tab còn lại
- * `Disabled` như P05 tới khi có màn (#46–#48). Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+ * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con và Thông báo chạy; Lịch, Học phí
+ * `Disabled` như P05 tới khi có màn (#46, #47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
  * Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
  */
 @Composable
@@ -90,8 +94,18 @@ fun ParentSpace(
     onLogout: suspend () -> Unit,
     /** Mở P04 cho con đang xem. */
     onReportAbsence: (FamilyStudentDto) -> Unit,
+    notifications: NotificationsViewModel,
+    /** Chạm push (`PushManager.openNotifications`): chuyển sang tab Thông báo rồi đặt lại `false`. */
+    openNotifications: MutableStateFlow<Boolean>,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val notif by notifications.state.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(TAB_CHILD) }
+    val pushTap by openNotifications.collectAsStateWithLifecycle()
+    LaunchedEffect(pushTap) { tab = tabAfterPush(openNotifications, tab) }
+    // Chờ biết đã đồng ý điều khoản; rồi tải một lần cho huy hiệu và tải lại mỗi lần mở tab Thông báo.
+    val canLoad = state.phase == ParentPhase.Ready || state.phase == ParentPhase.Failed
+    LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
     // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED): tải lại danh sách báo vắng.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshAbsences() }
     val snackbar = remember { SnackbarHostState() }
@@ -119,15 +133,26 @@ fun ParentSpace(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
         DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
         DhNavItem(stringResource(R.string.nav_fees), R.drawable.ic_nav_wallet, R.drawable.ic_nav_wallet_bold, enabled = false),
-        DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, enabled = false),
+        DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, badge = notif.unreadCount),
     )
     val consent = state.phase == ParentPhase.Consent
-    RoleSpaceScaffold(store, onSwitched, onAddRole, title = if (consent) null else items[0].label) {
+    RoleSpaceScaffold(store, onSwitched, onAddRole, title = if (consent) null else items[tab].label) {
         if (consent) {
             ConsentContent(state, vm::accept, logout)
             return@RoleSpaceScaffold
         }
-        Column(Modifier.fillMaxSize()) {
+        if (tab == TAB_NOTIFICATIONS) {
+            Column(Modifier.fillMaxSize()) {
+                if (state.offline || notif.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+                NotificationsList(
+                    notifications,
+                    vm.zone,
+                    Modifier.weight(1f),
+                    bottomPadding = DhBottomNavHeight,
+                    emptyBody = stringResource(R.string.notif_parent_empty_body),
+                )
+            }
+        } else Column(Modifier.fillMaxSize()) {
             if (state.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
             when (state.phase) {
                 ParentPhase.Loading -> Skeleton()
@@ -144,9 +169,16 @@ fun ParentSpace(
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
-        DhBottomNav(items, 0, {}, Modifier.align(Alignment.BottomCenter))
+        DhBottomNav(items, tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
     }
 }
+
+internal const val TAB_CHILD = 0
+internal const val TAB_NOTIFICATIONS = 3
+
+/** Có lần chạm push đang chờ thì tiêu thụ (đặt lại `false`) và trả tab Thông báo; không thì giữ [current]. */
+internal fun tabAfterPush(open: MutableStateFlow<Boolean>, current: Int): Int =
+    if (open.compareAndSet(expect = true, update = false)) TAB_NOTIFICATIONS else current
 
 @Composable
 private fun LogoutButton(onClick: () -> Unit) {

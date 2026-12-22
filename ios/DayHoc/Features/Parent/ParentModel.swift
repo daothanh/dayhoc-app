@@ -200,6 +200,11 @@ final class ParentModel {
         await absencesLoad?.value
     }
 
+    /// Lỗi từ màn khác của không gian phụ huynh (tab Thông báo): 403 `CONSENT_REQUIRED` → P01a, lỗi khác bỏ qua.
+    func handleAPIError(_ error: APIError) async {
+        _ = await toConsent(error)
+    }
+
     /// 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này.
     private func toConsent(_ error: APIError?) async -> Bool {
         guard let fromError = error?.consentTermsVersion else { return false }

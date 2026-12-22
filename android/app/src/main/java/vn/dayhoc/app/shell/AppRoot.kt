@@ -353,13 +353,16 @@ fun AppRoot(container: AppContainer) {
                 OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
             }
             composable<ParentRoute> {
+                val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
                 ParentSpace(
-                    vm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) },
+                    vm = parentVm,
                     store = container.membershipStore,
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                     onLogout = logout,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
+                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError) },
+                    openNotifications = container.push.openNotifications,
                 )
             }
             composable<AbsenceRoute> { entry ->

@@ -9,6 +9,14 @@ struct DhNavItem: Identifiable {
     var systemIcon = false
     /// `false`: tab `Disabled` (Figma P05), mờ và không chạm được.
     var enabled = true
+    /// Số trên huy hiệu góc icon (số chưa đọc); `nil` hoặc ≤ 0 thì không hiện.
+    var badge: Int?
+}
+
+/// Chữ trên huy hiệu: `nil` = không hiện, quá 99 thì "99+".
+func navBadgeText(_ badge: Int?) -> String? {
+    guard let badge, badge > 0 else { return nil }
+    return badge > 99 ? "99+" : String(badge)
 }
 
 /// Bottom Nav dạng viên nổi (Design System, 22/11/2026): thanh bo tròn nổi trên nội dung, nền blur,
@@ -37,6 +45,21 @@ struct DhBottomNav: View {
                             }
                         }
                         .frame(width: 24, height: 24)
+                        .overlay(alignment: .topTrailing) {
+                            if let text = navBadgeText(item.badge) {
+                                // Cùng màu chấm chuông App Bar (DhBellButton), viền màu nền để tách khỏi icon.
+                                Text(text)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(colors.errorContainer)
+                                    .padding(.horizontal, 5)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(Capsule().fill(colors.onErrorContainer))
+                                    .overlay(Capsule().stroke(colors.surface, lineWidth: 1.5))
+                                    .fixedSize()
+                                    .offset(x: 10, y: -4)
+                                    .accessibilityIdentifier("nav.\(item.id).badge")
+                            }
+                        }
                         Text(item.label)
                             .font(.system(size: 11, weight: active ? .bold : .regular))
                             .lineLimit(1)

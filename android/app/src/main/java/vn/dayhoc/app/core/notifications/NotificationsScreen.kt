@@ -3,6 +3,7 @@ package vn.dayhoc.app.core.notifications
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
@@ -50,10 +52,6 @@ private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 fun NotificationsScreen(viewModel: NotificationsViewModel, zone: ZoneId, onBack: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }
-    val today = remember(zone) { LocalDate.now(zone) }
-    val listState = rememberLazyListState()
-    val nearEnd by remember { derivedStateOf { listState.isNearEnd() } }
-    LaunchedEffect(nearEnd, s.items.size) { if (nearEnd) viewModel.loadMore() }
 
     Scaffold(
         topBar = {
@@ -67,43 +65,65 @@ fun NotificationsScreen(viewModel: NotificationsViewModel, zone: ZoneId, onBack:
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when {
-                s.failed -> DhEmptyState(
-                    title = stringResource(R.string.today_load_failed),
-                    description = null,
-                    actionText = stringResource(R.string.today_retry),
-                    onAction = viewModel::refresh,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-                    repeat(6) { DhSkeletonRow() }
-                }
-                else -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
-                    val groups = groupByDay(s.items)
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = listState,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.spacingPage),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
-                    ) {
-                        if (groups.isEmpty()) {
-                            item {
-                                Box(Modifier.fillParentMaxSize(), Alignment.Center) {
-                                    DhEmptyState(
-                                        title = stringResource(R.string.notif_empty_title),
-                                        description = stringResource(R.string.notif_empty_body),
-                                        actionText = null,
-                                        onAction = {},
-                                        illustration = DhIllustrationType.Bell,
-                                    )
-                                }
+        NotificationsList(viewModel, zone, Modifier.padding(padding))
+    }
+}
+
+/**
+ * Thân màn Thông báo (lỗi, skeleton, danh sách kéo để làm mới, trống A34) không kèm App Bar: màn đẩy của giáo viên
+ * và tab Thông báo của phụ huynh. [bottomPadding] chừa chỗ cho Bottom Nav nổi. Nơi gọi tự gọi `refresh()`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationsList(
+    viewModel: NotificationsViewModel,
+    zone: ZoneId,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp,
+    emptyBody: String = stringResource(R.string.notif_empty_body),
+) {
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    val today = remember(zone) { LocalDate.now(zone) }
+    val listState = rememberLazyListState()
+    val nearEnd by remember { derivedStateOf { listState.isNearEnd() } }
+    LaunchedEffect(nearEnd, s.items.size) { if (nearEnd) viewModel.loadMore() }
+
+    Box(modifier.fillMaxSize()) {
+        when {
+            s.failed -> DhEmptyState(
+                title = stringResource(R.string.today_load_failed),
+                description = null,
+                actionText = stringResource(R.string.today_retry),
+                onAction = viewModel::refresh,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                repeat(6) { DhSkeletonRow() }
+            }
+            else -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+                val groups = groupByDay(s.items)
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(start = Dimens.spacingPage, top = Dimens.spacingPage, end = Dimens.spacingPage, bottom = Dimens.spacingPage + bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+                ) {
+                    if (groups.isEmpty()) {
+                        item {
+                            Box(Modifier.fillParentMaxSize(), Alignment.Center) {
+                                DhEmptyState(
+                                    title = stringResource(R.string.notif_empty_title),
+                                    description = emptyBody,
+                                    actionText = null,
+                                    onAction = {},
+                                    illustration = DhIllustrationType.Bell,
+                                )
                             }
                         }
-                        groups.forEach { g ->
-                            item(key = "h-${g.day}") { SectionHeader(g.day, today) }
-                            itemsIndexed(g.items, key = { _, it -> it.id }) { _, n -> NotificationRow(n) { viewModel.markRead(n.id) } }
-                        }
+                    }
+                    groups.forEach { g ->
+                        item(key = "h-${g.day}") { SectionHeader(g.day, today) }
+                        itemsIndexed(g.items, key = { _, it -> it.id }) { _, n -> NotificationRow(n) { viewModel.markRead(n.id) } }
                     }
                 }
             }
@@ -140,6 +160,11 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         NotificationKind.StudentAbsent -> stringResource(R.string.notif_student_absent, t[0], t[1])
         NotificationKind.AbsentCorrection -> stringResource(R.string.notif_absent_correction, t[0])
         NotificationKind.ScheduleChanged -> stringResource(R.string.notif_schedule_changed, t[0])
+        NotificationKind.ScheduleRulesChanged -> stringResource(R.string.notif_schedule_rules_changed, t[0], t[1])
+        NotificationKind.InvoiceIssued -> stringResource(R.string.notif_invoice_issued, t[0], t[1])
+        NotificationKind.PaymentRecorded -> stringResource(R.string.notif_payment_recorded, t[0], t[1])
+        NotificationKind.PaymentReminder -> stringResource(R.string.notif_payment_reminder, t[0])
+        NotificationKind.PaymentClaimRejected -> stringResource(R.string.notif_claim_rejected)
     }
     val reason = when (n.reason) {
         "sick" -> R.string.attendance_reason_sick
@@ -147,9 +172,23 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         "other" -> R.string.attendance_reason_other
         else -> null
     }
+    val u = n.subtitleArgs
     val subtitle = when {
-        n.kind == NotificationKind.BillingReady -> stringResource(R.string.notif_billing_ready_sub, n.subtitleArgs[0], n.subtitleArgs[1])
+        n.kind == NotificationKind.BillingReady -> stringResource(R.string.notif_billing_ready_sub, u[0], u[1])
         n.kind == NotificationKind.AbsenceReported && reason != null -> stringResource(R.string.notif_absence_reason, stringResource(reason), n.time)
+        n.kind == NotificationKind.ScheduleChanged && u.isNotEmpty() -> stringResource(
+            when (u[0]) {
+                "cancelled" -> R.string.notif_schedule_cancelled
+                "makeup" -> R.string.notif_schedule_makeup
+                else -> R.string.notif_schedule_rescheduled
+            },
+            u[1],
+        )
+        n.kind == NotificationKind.InvoiceIssued -> stringResource(R.string.notif_due_sub, u[0], u[1])
+        n.kind == NotificationKind.PaymentReminder -> stringResource(R.string.notif_remaining_due_sub, u[0], u[1])
+        n.kind == NotificationKind.PaymentRecorded ->
+            if (u.isEmpty()) stringResource(R.string.notif_payment_paid, n.time) else stringResource(R.string.notif_payment_remaining, u[0], n.time)
+        n.kind == NotificationKind.PaymentClaimRejected && u.isNotEmpty() -> stringResource(R.string.notif_absence_reason, u[0], n.time)
         else -> n.time
     }
     val fallback = stringResource(R.string.notif_avatar_fallback)

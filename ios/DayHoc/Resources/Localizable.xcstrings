@@ -4797,6 +4797,149 @@
         }
       }
     },
+    "notifications.scheduleCancelled %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy buổi %@"
+          }
+        }
+      }
+    },
+    "notifications.scheduleRescheduled %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dời sang %@"
+          }
+        }
+      }
+    },
+    "notifications.scheduleMakeup %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi bù %@"
+          }
+        }
+      }
+    },
+    "notifications.scheduleRulesChanged %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học lớp %1$@ đổi từ %2$@"
+          }
+        }
+      }
+    },
+    "notifications.invoiceIssued %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí tháng %1$lld của %2$@"
+          }
+        }
+      }
+    },
+    "notifications.dueSub %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · hạn %2$@"
+          }
+        }
+      }
+    },
+    "notifications.paymentRecorded %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhận %1$@ học phí của %2$@"
+          }
+        }
+      }
+    },
+    "notifications.paymentPaid %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thanh toán đủ · %@"
+          }
+        }
+      }
+    },
+    "notifications.paymentRemaining %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn lại %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "notifications.paymentReminder %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc đóng học phí của %@"
+          }
+        }
+      }
+    },
+    "notifications.remainingDueSub %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %1$@ · hạn %2$@"
+          }
+        }
+      }
+    },
+    "notifications.claimRejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên chưa xác nhận khoản chuyển của bạn"
+          }
+        }
+      }
+    },
+    "notifications.parentEmpty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh, lịch học và học phí của con sẽ hiện ở đây."
+          }
+        }
+      }
+    },
     "schedule.cancel.body": {
       "extractionState": "manual",
       "localizations": {

@@ -197,6 +197,11 @@ class ParentViewModel(
         }
     }
 
+    /** Lỗi từ màn khác của không gian phụ huynh (tab Thông báo): 403 `CONSENT_REQUIRED` → P01a, lỗi khác bỏ qua. */
+    fun onApiError(e: ApiError) {
+        viewModelScope.launch { toConsent(e) }
+    }
+
     /** 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này. */
     private suspend fun toConsent(e: ApiError): Boolean {
         if (e !is ApiError.Http || e.httpStatus != 403 || e.code != ParentApi.CONSENT_REQUIRED) return false

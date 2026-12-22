@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Chỉ tab Con chạy; ba tab còn lại
-/// `Disabled` như P05 tới khi có màn (#46–#48). Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+/// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con và Thông báo chạy; Lịch, Học phí
+/// `Disabled` như P05 tới khi có màn (#46, #47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
 /// Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
 struct ParentSpaceView: View {
     let app: AppModel
     @State private var model: ParentModel
+    @State private var notifications: NotificationsModel
     @State private var loggingOut = false
     @State private var tab = 0
     /// P04 đang mở (màn đẩy).
@@ -13,27 +14,47 @@ struct ParentSpaceView: View {
 
     init(app: AppModel) {
         self.app = app
-        _model = State(initialValue: ParentModel(
+        let parent = ParentModel(
             source: ParentAPI(api: app.api),
             remembered: { [weak app] in app?.parentSelectedChild },
             remember: { [weak app] in app?.parentSelectedChild = $0 }
-        ))
+        )
+        _model = State(initialValue: parent)
+        let n = NotificationsModel(source: NotificationsAPI(api: app.api))
+        n.onError = { [weak parent] in await parent?.handleAPIError($0) }
+        _notifications = State(initialValue: n)
     }
 
-    private let items = [
-        DhNavItem(id: 0, label: "nav.child", icon: "person", systemIcon: true),
-        DhNavItem(id: 1, label: "nav.schedule", icon: "calendar", enabled: false),
-        DhNavItem(id: 2, label: "nav.fees", icon: "wallet", enabled: false),
-        DhNavItem(id: 3, label: "nav.notifications", icon: "bell", systemIcon: true, enabled: false),
-    ]
+    private var items: [DhNavItem] {
+        [
+            DhNavItem(id: 0, label: "nav.child", icon: "person", systemIcon: true),
+            DhNavItem(id: 1, label: "nav.schedule", icon: "calendar", enabled: false),
+            DhNavItem(id: 2, label: "nav.fees", icon: "wallet", enabled: false),
+            DhNavItem(id: parentNotificationsTab, label: "nav.notifications", icon: "bell", systemIcon: true, badge: notifications.unreadCount),
+        ]
+    }
+
+    /// Chờ biết đã đồng ý điều khoản (Ready hoặc Failed) rồi mới gọi `/notifications`.
+    private var canLoadNotifications: Bool { model.phase == .ready || model.phase == .failed }
 
     var body: some View {
         let consent = model.phase == .consent
-        RoleSpace(app: app, title: consent ? nil : "nav.child", trailing: { EmptyView() }) {
+        RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : "nav.child"), trailing: { EmptyView() }) {
             // ZStack, không Group: `.task` trên Group gắn vào từng con, đổi P01a ↔ tab Con sẽ tải lại mãi khi tuần trả 403.
             ZStack {
                 if consent {
                     ParentConsentView(model: model, logout: logout)
+                } else if tab == parentNotificationsTab {
+                    VStack(spacing: 0) {
+                        if model.offline || notifications.offline {
+                            DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body")
+                        }
+                        NotificationsList(model: notifications, emptyBody: "notifications.parentEmpty.body") {
+                            app.toast = String(localized: "notifications.refreshFailed")
+                        }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
                 } else {
                     VStack(spacing: 0) {
                         if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
@@ -56,6 +77,16 @@ struct ParentSpaceView: View {
                 }
             }
             .task { await model.load() }
+            // Tải một lần cho huy hiệu khi đã qua P01a, và tải lại mỗi lần mở tab Thông báo.
+            .task(id: "\(canLoadNotifications)-\(tab)") {
+                let notLoaded = notifications.loading || notifications.failed
+                guard canLoadNotifications, tab == parentNotificationsTab || notLoaded else { return }
+                await notifications.refresh()
+            }
+            // Chạm vào push (kể cả lúc app khởi động nguội) → tab Thông báo, tiêu thụ một lần.
+            .onChange(of: app.push.openNotificationsRequested, initial: true) {
+                tab = parentTab(afterPush: app.push, current: tab)
+            }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }
             }
@@ -77,6 +108,14 @@ struct ParentSpaceView: View {
             loggingOut = false
         }
     }
+}
+
+let parentNotificationsTab = 3
+
+/// Có lần chạm push đang chờ thì tiêu thụ và trả tab Thông báo; không thì giữ `current`.
+@MainActor
+func parentTab(afterPush push: PushController, current: Int) -> Int {
+    push.consumeOpenRequest() ? parentNotificationsTab : current
 }
 
 /// Giữ `AbsenceModel` suốt đời màn P04.

@@ -6,11 +6,13 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -40,13 +42,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
-/** [enabled] = false: tab `Disabled` (Figma P05), mờ và không chạm được. */
+/**
+ * [enabled] = false: tab `Disabled` (Figma P05), mờ và không chạm được.
+ * [badge] = số trên huy hiệu góc icon (số chưa đọc); `null` hoặc ≤ 0 thì không hiện.
+ */
 data class DhNavItem(
     val label: String,
     @param:DrawableRes val icon: Int,
     @param:DrawableRes val selectedIcon: Int,
     val enabled: Boolean = true,
+    val badge: Int? = null,
 )
+
+/** Chữ trên huy hiệu: `null` = không hiện, quá 99 thì "99+". */
+fun navBadgeText(badge: Int?): String? = when {
+    badge == null || badge <= 0 -> null
+    badge > 99 -> "99+"
+    else -> badge.toString()
+}
 
 /** Chiều cao thanh kể cả lề ngoài: danh sách đặt padding đáy bằng số này để mục cuối không bị che. */
 val DhBottomNavHeight = 82.dp
@@ -120,12 +133,32 @@ fun DhBottomNav(
                                 item.enabled -> colors.onSurfaceVariant
                                 else -> colors.onSurfaceVariant.copy(alpha = 0.38f)
                             }
-                            Icon(
-                                painterResource(if (active) item.selectedIcon else item.icon),
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(24.dp),
-                            )
+                            Box {
+                                Icon(
+                                    painterResource(if (active) item.selectedIcon else item.icon),
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                navBadgeText(item.badge)?.let { text ->
+                                    // Cùng màu chấm chuông App Bar (DhBellButton), viền màu nền để tách khỏi icon.
+                                    Text(
+                                        text,
+                                        color = colors.errorContainer,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 10.dp, y = (-4).dp)
+                                            .clip(CircleShape)
+                                            .background(colors.onErrorContainer)
+                                            .border(1.5.dp, colors.surface, CircleShape)
+                                            .padding(horizontal = 5.dp)
+                                            .defaultMinSize(minWidth = 16.dp),
+                                    )
+                                }
+                            }
                             Text(
                                 item.label,
                                 color = tint,

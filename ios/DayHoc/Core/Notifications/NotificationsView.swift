@@ -28,6 +28,25 @@ struct NotificationsView: View {
                     }
                 }
             )
+            NotificationsList(model: model, onError: onError)
+        }
+        .dhScreen()
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await model.refresh() }
+    }
+}
+
+/// Thân màn Thông báo (skeleton, lỗi, danh sách kéo để làm mới, trống A34) không kèm App Bar: màn đẩy của giáo viên
+/// và tab Thông báo của phụ huynh. Nơi gọi tự gọi `refresh()`.
+struct NotificationsList: View {
+    let model: NotificationsModel
+    var emptyBody: LocalizedStringResource = "notifications.empty.body"
+    let onError: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        Group {
             if model.loading {
                 skeleton
             } else if model.failed {
@@ -40,9 +59,6 @@ struct NotificationsView: View {
                 content
             }
         }
-        .dhScreen()
-        .toolbar(.hidden, for: .navigationBar)
-        .task { await model.refresh() }
         .onChange(of: model.errorCount) { onError() }
     }
 
@@ -52,7 +68,7 @@ struct NotificationsView: View {
             ScrollView {
                 DhEmptyState(
                     title: "notifications.empty.title",
-                    description: String(localized: "notifications.empty.body"),
+                    description: String(localized: emptyBody),
                     illustration: .bell
                 )
                 .containerRelativeFrame(.vertical)

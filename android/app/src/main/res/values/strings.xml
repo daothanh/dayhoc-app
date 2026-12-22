@@ -135,6 +135,19 @@
     <string name="notif_student_absent">%1$s vắng buổi %2$s</string>
     <string name="notif_absent_correction">Đã điều chỉnh điểm danh %1$s</string>
     <string name="notif_schedule_changed">Lịch lớp %1$s đã thay đổi</string>
+    <string name="notif_schedule_cancelled">Hủy buổi %1$s</string>
+    <string name="notif_schedule_rescheduled">Dời sang %1$s</string>
+    <string name="notif_schedule_makeup">Buổi bù %1$s</string>
+    <string name="notif_schedule_rules_changed">Lịch học lớp %1$s đổi từ %2$s</string>
+    <string name="notif_invoice_issued">Học phí tháng %1$s của %2$s</string>
+    <string name="notif_due_sub">%1$s · hạn %2$s</string>
+    <string name="notif_payment_recorded">Đã nhận %1$s học phí của %2$s</string>
+    <string name="notif_payment_paid">Đã thanh toán đủ · %1$s</string>
+    <string name="notif_payment_remaining">Còn lại %1$s · %2$s</string>
+    <string name="notif_payment_reminder">Nhắc đóng học phí của %1$s</string>
+    <string name="notif_remaining_due_sub">Còn %1$s · hạn %2$s</string>
+    <string name="notif_claim_rejected">Giáo viên chưa xác nhận khoản chuyển của bạn</string>
+    <string name="notif_parent_empty_body">Điểm danh, lịch học và học phí của con sẽ hiện ở đây.</string>
     <!-- DhAvatar lấy chữ đầu hai từ: "Dạy Học" → "DH". -->
     <string name="notif_avatar_fallback">Dạy Học</string>
     <string name="today_section_sessions">Buổi dạy hôm nay (%1$d)</string>

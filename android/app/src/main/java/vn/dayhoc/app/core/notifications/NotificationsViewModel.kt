@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 
 data class NotificationsUiState(
@@ -27,12 +28,18 @@ data class NotificationsUiState(
     val failed: Boolean = false,
     /** Tải thêm / làm mới lỗi khi đã có dữ liệu: giữ dữ liệu cũ, không báo (kéo lại là thử lại). */
     val loaded: Boolean = false,
+    /** Lần làm mới gần nhất lỗi vì mất mạng: màn có thể hiện banner ngoại tuyến. */
+    val offline: Boolean = false,
 )
 
-/** [T03b] Thông báo của giáo viên: danh sách phân trang theo con trỏ, chạm dòng hoặc "Đọc hết" để đánh dấu đã đọc. */
+/**
+ * [T03b] Thông báo của vai trò đang mở (giáo viên, phụ huynh): danh sách phân trang theo con trỏ, chạm dòng hoặc
+ * "Đọc hết" để đánh dấu đã đọc. [onError] nhận lỗi API khi làm mới (phụ huynh: 403 `CONSENT_REQUIRED` → P01a).
+ */
 class NotificationsViewModel(
     private val api: NotificationsApi,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val onError: (ApiError) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(NotificationsUiState())
     val state: StateFlow<NotificationsUiState> = _state.asStateFlow()
@@ -60,7 +67,9 @@ class NotificationsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { if (it.loaded) it.copy(refreshing = false) else it.copy(loading = false, failed = true) }
+                val offline = e == ApiError.Network || e == ApiError.Timeout
+                _state.update { if (it.loaded) it.copy(refreshing = false, offline = offline) else it.copy(loading = false, failed = true, offline = offline) }
+                if (e is ApiError) onError(e)
             }
         }
     }
