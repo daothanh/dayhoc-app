@@ -55,7 +55,6 @@ final class TodayModel {
     @ObservationIgnored private var outboxTask: Task<Void, Never>?
     @ObservationIgnored private var ownerTask: Task<Void, Never>?
 
-    // shortcut: dùng múi giờ máy thay cho múi giờ tenant, đổi khi membership có timezone
     init(
         source: any TodayDataSource,
         now: @escaping () -> Date = { .now },

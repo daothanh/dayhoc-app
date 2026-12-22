@@ -55,6 +55,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -395,9 +396,9 @@ private fun InfoBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modif
     }
     when (pickDate) {
         // Lớp đã bắt đầu từ trước vẫn giữ được ngày cũ: không chặn ngày quá khứ.
-        "start" -> DateDialog(f.startDate ?: LocalDate.now(), { pickDate = null }, minDate = null) { d -> vm.update { it.copy(startDate = d) } }
+        "start" -> DateDialog(f.startDate ?: LocalDate.now(LocalTenantZone.current), { pickDate = null }, minDate = null) { d -> vm.update { it.copy(startDate = d) } }
         "end" -> DateDialog(
-            f.endDate ?: (f.startDate ?: LocalDate.now()).plusWeeks(12),
+            f.endDate ?: (f.startDate ?: LocalDate.now(LocalTenantZone.current)).plusWeeks(12),
             { pickDate = null },
             minDate = f.startDate,
             onClear = { vm.update { it.copy(endDate = null) } },
@@ -431,7 +432,7 @@ private fun ScheduleBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: M
     }
     val rules = rulesOf(f)
     val start = f.startDate
-    val first = if (start != null && FormError.Rows !in formErrors(f)) firstSession(rules, start, LocalDate.now()) else null
+    val first = if (start != null && FormError.Rows !in formErrors(f)) firstSession(rules, start, LocalDate.now(LocalTenantZone.current)) else null
     if (first != null) {
         val (date, rule) = first
         val list = rules.joinToString(" · ") { "${days[it.weekday - 1]} ${it.startTime}" }

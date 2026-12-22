@@ -31,7 +31,7 @@ final class ParentModel {
 
     private let source: any ParentDataSource
     private let now: () -> Date
-    /// shortcut: múi giờ máy thay cho múi giờ tenant tới khi API trả timezone (#24).
+    /// shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác.
     let timeZone: TimeZone
     /// Con đang xem sống theo phiên app (AppModel) để đổi vai trò rồi quay lại vẫn đúng con.
     private let remembered: () -> String?

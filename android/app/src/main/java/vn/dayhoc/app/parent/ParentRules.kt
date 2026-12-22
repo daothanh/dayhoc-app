@@ -18,7 +18,7 @@ data class WeekView(val days: List<WeekDay>, val attended: Int, val recorded: In
 
 /**
  * Gom buổi của tuần (Thứ Hai → Chủ Nhật) vào 7 ô. Server gửi giờ UTC (`…Z`): đổi sang [zone] rồi mới lấy ngày.
- * shortcut: múi giờ máy thay cho múi giờ tenant, đổi khi API trả timezone (#24, teachhub-backend#223).
+ * shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác.
  */
 fun weekView(dto: FamilyWeekDto, now: Instant, zone: ZoneId): WeekView {
     val start = LocalDate.parse(dto.weekStart)

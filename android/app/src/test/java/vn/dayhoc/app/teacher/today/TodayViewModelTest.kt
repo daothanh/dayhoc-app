@@ -92,6 +92,26 @@ class TodayViewModelTest {
     }
 
     @Test
+    fun `gan nua dem, hom nay va gio buoi theo mui gio tenant, khong theo may`() = runTest {
+        // 00:30 ngày 10/11 giờ VN = 17:30 ngày 9/11 UTC (máy đặt UTC vẫn là ngày 9).
+        val at = Instant.parse("2026-11-09T17:30:00Z")
+        api.today = listOf(SessionDto("m", "c1", "Toán 9A", "2026-11-10T00:15:00+07:00", "2026-11-10T01:00:00+07:00", "planned"))
+        val tenant = TodayViewModel(api, Clock.fixed(at, zone))
+        tenant.refresh()
+        advanceUntilIdle()
+        assertEquals("2026-11-10" to "2026-11-10", api.sessionCalls.first())
+        val s = tenant.state.value.data!!.sessions.single()
+        assertEquals(java.time.LocalDate.of(2026, 11, 10), vn.dayhoc.app.teacher.schedule.dayOf(s, zone))
+        assertEquals("00:15", formatTime(s.start, zone))
+
+        val device = TodayViewModel(api, Clock.fixed(at, ZoneId.of("UTC")))
+        device.refresh()
+        advanceUntilIdle()
+        // Cùng thời điểm, múi giờ máy UTC thì "hôm nay" là ngày 9: chính lỗi mà múi giờ tenant tránh.
+        assertTrue(("2026-11-09" to "2026-11-09") in api.sessionCalls)
+    }
+
+    @Test
     fun `khong co buoi hom nay va khong co buoi ke tiep`() = runTest {
         api.today = emptyList()
         val vm = vm()

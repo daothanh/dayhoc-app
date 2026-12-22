@@ -403,6 +403,7 @@ private struct InfoBlock: View {
     @Bindable var model: ClassFormModel
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.tenantTimeZone) private var tenantZone
 
     private var f: ClassFields { model.fields }
 
@@ -482,7 +483,7 @@ private struct InfoBlock: View {
                 DateSelect(
                     date: f.startDate,
                     invalid: invalid(.startDate),
-                    fallback: Calendar(identifier: .gregorian).startOfDay(for: .now)
+                    fallback: calendarToday(in: tenantZone)
                 ) { model.fields.startDate = $0 }
                 .disabled(model.startLocked)
                 .accessibilityIdentifier("classForm.startDate")
@@ -492,7 +493,7 @@ private struct InfoBlock: View {
                     date: f.endDate,
                     invalid: invalid(.endDate),
                     minDate: f.startDate,
-                    fallback: Calendar.current.date(byAdding: .weekOfYear, value: 12, to: f.startDate ?? .now) ?? .now,
+                    fallback: Calendar.current.date(byAdding: .weekOfYear, value: 12, to: f.startDate ?? calendarToday(in: tenantZone)) ?? .now,
                     onClear: { model.fields.endDate = nil }
                 ) { model.fields.endDate = $0 }
             }
@@ -508,6 +509,7 @@ private struct ScheduleBlock: View {
     @Bindable var model: ClassFormModel
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.tenantTimeZone) private var tenantZone
 
     var body: some View {
         let f = model.fields
@@ -540,7 +542,7 @@ private struct ScheduleBlock: View {
     @ViewBuilder
     private func preview(_ f: ClassFields) -> some View {
         let rules = rulesOf(f)
-        if let start = f.startDate, !formErrors(f).contains(.rows), let first = firstSession(rules, start: start, today: .now) {
+        if let start = f.startDate, !formErrors(f).contains(.rows), let first = firstSession(rules, start: start, today: calendarToday(in: tenantZone)) {
             let c = Calendar.current.dateComponents([.day, .month], from: first.date)
             let day = "\(weekdays[first.rule.weekday - 1]) \(c.day ?? 0)/\(c.month ?? 0)"
             let list = rules.map { "\(weekdays[$0.weekday - 1]) \($0.startTime)" }.joined(separator: " · ")
