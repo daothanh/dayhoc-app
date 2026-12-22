@@ -66,6 +66,11 @@ struct ParentSpaceView: View {
                 app.toast = String(localized: notice == .generic || notice == .network ? "absence.cancel.failed" : notice.message)
                 model.noticeShown()
             }
+            .onChange(of: model.added) { _, name in
+                guard let name else { return }
+                app.toast = String(localized: "parent.invite.added \(name)")
+                model.addedShown()
+            }
         }
     }
 
@@ -202,32 +207,48 @@ private struct ChildTab: View {
 
     @State private var picker = false
     @State private var confirmCancel: AbsenceDTO?
+    /// P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18.
+    @State private var invite = false
+    /// Bấm "Kết nối thêm con": mở P05a sau khi C18 đóng hẳn (SwiftUI không mở sheet chồng lúc sheet kia đang đóng).
+    @State private var inviteAfterPicker = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 if let child = model.selected {
-                    ChildHeader(child: child, canPick: model.children.count > 1) { picker = true }
+                    // Luôn mở được C18 để tới "Kết nối thêm con", kể cả khi mới có một con.
+                    ChildHeader(child: child, canPick: true) { picker = true }
                     // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
                     ForEach(model.absences) { a in
                         ReportedAbsence(absence: a, timeZone: model.timeZone, cancelling: model.cancelling == a.id) { confirmCancel = a }
                     }
                     WeekCard(model: model) { onReportAbsence(child) }
                 } else {
-                    // P05 (Figma B16) chỉ phần chữ: nhập mã mời làm ở #45.
-                    DhEmptyState(title: "parent.empty.title", description: String(localized: "parent.empty.body"), illustration: .student)
+                    // P05 (Figma B16): ẩn quét QR và nhắn giáo viên, chỉ còn nhập mã/dán link.
+                    DhEmptyState(
+                        title: "parent.empty.title", description: String(localized: "parent.empty.body"),
+                        actionTitle: "parent.invite.open", illustration: .student
+                    ) { invite = true }
                 }
                 LogoutButton(action: logout)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
-        .sheet(isPresented: $picker) {
+        .sheet(isPresented: $picker, onDismiss: {
+            if inviteAfterPicker { invite = true }
+            inviteAfterPicker = false
+        }) {
             ChildPicker(model: model) { id in
                 picker = false
                 Task { await model.select(id) }
+            } onAddChild: {
+                inviteAfterPicker = true
+                picker = false
             } onClose: { picker = false }
             .presentationDetents([.medium])
         }
+        .sheet(isPresented: $invite) { InviteSheetView(model: model) { invite = false } }
+        .onChange(of: model.added) { _, name in if name != nil { invite = false } }
         .overlay {
             if let a = confirmCancel {
                 CancelAbsenceDialog(day: isoDate(a.sessionStartsAt).map { formatDay($0, timeZone: model.timeZone) } ?? "") {
@@ -401,10 +422,11 @@ private struct DayCell: View {
     }
 }
 
-/// [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem". "Kết nối thêm con" làm ở #45.
+/// [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem", cuối sheet "Kết nối thêm con" mở P05a.
 private struct ChildPicker: View {
     let model: ParentModel
     let onSelect: (String) -> Void
+    let onAddChild: () -> Void
     let onClose: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -426,6 +448,7 @@ private struct ChildPicker: View {
                     }
                 )
             }
+            DhSecondaryButton(title: "parent.addChild", icon: "plus", identifier: "parent.addChild", action: onAddChild)
             Spacer(minLength: 0)
         }
         .padding(TeachHubTokens.Dimens.spacingPage)

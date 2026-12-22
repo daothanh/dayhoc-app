@@ -30,6 +30,8 @@ enum UITestLaunch {
         case parent
         /// Như `parent` nhưng đã đồng ý điều khoản; có một buổi ngày mai để báo vắng (#22).
         case parentConsented = "parent-consented"
+        /// Như `parentConsented` nhưng chưa có con tới khi nhập mã mời (`POST /invites/redeem-code`, #45).
+        case parentInvite = "parent-invite"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -80,7 +82,8 @@ extension AppEnvironment {
         let tokenStore = UITestTokenStore()
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
-             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented:
+             .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
+             .parentInvite:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -161,6 +164,8 @@ final class UITestBackend: @unchecked Sendable {
     private var parentConsented = false
     /// Mode `parent*`: báo vắng đang hiệu lực (JSON object).
     private var parentAbsences: [[String: Any]] = []
+    /// Mode `parentInvite`: đã nhận lời mời chưa (chưa thì danh sách con rỗng).
+    private var parentLinked = true
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -171,7 +176,8 @@ final class UITestBackend: @unchecked Sendable {
             classLocked = false
             recorded = [:]
             attendanceGets = 0
-            parentConsented = mode == .parentConsented
+            parentConsented = mode == .parentConsented || mode == .parentInvite
+            parentLinked = mode != .parentInvite
             parentAbsences = []
             switch mode {
             case .onboardingStudents:
@@ -195,7 +201,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
-        if mode == .parent || mode == .parentConsented, let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
+        if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -253,6 +259,11 @@ final class UITestBackend: @unchecked Sendable {
         case ("POST", "/v1/consents"):
             parentConsented = true
             return .created(#"{"id":"c1","role":"parent","termsVersion":"\#(terms)","acceptedAt":"2026-12-15T10:30:00+07:00"}"#)
+        case ("POST", "/v1/invites/redeem-code"):
+            parentLinked = true
+            return .ok(#"{"membershipId":"m2","studentId":"st1","studentName":"Nguyễn Nam"}"#)
+        case ("GET", "/v1/family/students") where !parentLinked:
+            return .ok(#"{"items":[]}"#)
         case ("GET", "/v1/family/students"):
             return .ok(#"{"items":[{"id":"st1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}"#)
         case ("GET", "/v1/family/absence-requests"):
@@ -524,7 +535,7 @@ final class UITestBackend: @unchecked Sendable {
 
     private func memberships(for mode: UITestLaunch.Mode) -> String {
         switch mode {
-        case .parent, .parentConsented:
+        case .parent, .parentConsented, .parentInvite:
             return #"{"items":[{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m2"}"#
         case .rolePicker:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh · Cô Lan"}],"lastMembershipId":null}"#

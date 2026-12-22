@@ -3,6 +3,8 @@ package vn.dayhoc.app.parent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -78,7 +80,7 @@ class ParentSpaceFlowTest {
         compose.onNode(isToggleable()).performClick()
         accept.assertIsEnabled().performClick()
 
-        compose.waitForText("Nguyễn Nam")
+        compose.waitForText("Nguyễn Nam ▾")
         compose.onNodeWithText("Toán 9A · Cô Minh Hạnh").assertExists()
         compose.waitForText("Tuần này")
         compose.waitForText("Có mặt 1/1")
@@ -139,6 +141,43 @@ class ParentSpaceFlowTest {
         // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
     }
+
+    /** #45: màn trống P05 → "Dán link hoặc nhập mã mời" → nhập mã → "Tiếp tục" → toast "Đã thêm …", tab Con có con mới. */
+    @Test
+    fun nhap_ma_moi_tu_man_trong_them_con() {
+        val api = FlowParentApi(consented = true, linked = false)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        compose.setContent {
+            TeachHubTheme {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    store = store,
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                    onReportAbsence = {},
+                )
+            }
+        }
+
+        compose.waitForText("Chưa kết nối với lớp nào")
+        compose.onNode(hasText("Dán link hoặc nhập mã mời") and hasClickAction()).performClick()
+        compose.waitForText("Nhập mã mời hoặc dán link")
+        val next = compose.onNode(hasText("Tiếp tục") and hasClickAction())
+        next.assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("7k3q-z9xm")
+        next.assertIsEnabled().performClick()
+
+        compose.waitForText("Đã thêm Nguyễn Nam")
+        compose.waitForText("Tuần này")
+        compose.onNodeWithText("Nguyễn Nam ▾").assertExists()
+        compose.runOnIdle { assertEquals("redeem:7K3QZ9XM", api.calls.first { it.startsWith("redeem") }) }
+    }
 }
 
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
@@ -148,7 +187,7 @@ private object AlwaysOnline : ConnectivityMonitor {
     override val online = MutableStateFlow(true)
 }
 
-private class FlowParentApi(private var consented: Boolean = false) : ParentApi {
+private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true) : ParentApi {
     val calls = mutableListOf<String>()
     private val reported = mutableListOf<AbsenceDto>()
 
@@ -182,8 +221,17 @@ private class FlowParentApi(private var consented: Boolean = false) : ParentApi 
         if (!consented) {
             throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403, JsonObject(mapOf("termsVersion" to JsonPrimitive("2026-12-01"))))
         }
+        if (!linked) return FamilyStudentListDto(emptyList())
         return FamilyStudentListDto(listOf(FamilyStudentDto("s1", "Nguyễn Nam", listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh")))))
     }
+
+    override suspend fun redeemCode(key: String, body: RedeemCodeRequest): InviteAcceptedDto {
+        calls += "redeem:${body.code}"
+        linked = true
+        return InviteAcceptedDto("m1", "s1", "Nguyễn Nam")
+    }
+
+    override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto = error("không dùng")
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {
         if (week != null) return FamilyWeekDto(studentId, week, week, FamilySummaryDto(), emptyList())

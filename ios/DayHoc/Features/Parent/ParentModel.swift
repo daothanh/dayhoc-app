@@ -26,6 +26,13 @@ final class ParentModel {
     private(set) var cancelling: String?
     /// Lỗi hủy báo vắng; màn báo một lần rồi gọi `noticeShown()`.
     private(set) var notice: AbsenceError?
+    /// P05a đang gửi mã/link mời ("Đang kiểm tra…").
+    private(set) var redeeming = false
+    private(set) var inviteError: InviteError?
+    /// 429 `INVITE_CODE_LOCKED` (B29): khóa nhập tới lúc này, màn đếm ngược.
+    private(set) var lockedUntil: Date?
+    /// Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi `addedShown()`.
+    private(set) var added: String?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -38,6 +45,9 @@ final class ParentModel {
     private let remember: (String?) -> Void
     /// `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng.
     private var consentKey: String?
+    /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server.
+    private var inviteKey: String?
+    private var lastInvite: InviteInput?
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
     /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
@@ -145,6 +155,49 @@ final class ParentModel {
     }
 
     func noticeShown() { notice = nil }
+
+    /// P05a "Tiếp tục": mã → `redeem-code`, link → `accept`. Thành công thì tải lại danh sách con và chọn con mới.
+    /// Membership phụ huynh đã có sẵn (đang ở không gian phụ huynh) nên không cần tải lại danh sách vai trò.
+    func redeem(_ raw: String) async {
+        guard !redeeming, (lockedUntil.map { $0 <= now() } ?? true) else { return }
+        guard let input = parseInviteInput(raw) else {
+            inviteError = .format
+            return
+        }
+        let key = lastInvite == input ? inviteKey ?? UUID().uuidString.lowercased() : UUID().uuidString.lowercased()
+        inviteKey = key
+        lastInvite = input
+        redeeming = true
+        inviteError = nil
+        lockedUntil = nil
+        do {
+            let accepted = try await source.redeemInvite(input, key: key)
+            inviteKey = nil
+            redeeming = false
+            remember(accepted.studentId)
+            added = accepted.studentName
+            await load()
+        } catch {
+            redeeming = false
+            let api = error as? APIError ?? APIError(kind: .invalidResponse)
+            if !api.retryable { inviteKey = nil }
+            if await toConsent(api) { return }
+            if api.status == 429, api.code == ParentAPI.inviteCodeLocked {
+                // Thiếu retryAfterSec thì khóa 15 phút như cửa sổ đếm sai của server.
+                lockedUntil = now().addingTimeInterval(TimeInterval(api.retryAfterSec ?? 900))
+                return
+            }
+            inviteError = if api.isOffline { .network }
+                else if api.status == 410 { .invalid }
+                else if api.status == 422, api.code == "VALIDATION_FAILED" { .format }
+                else { .generic }
+        }
+    }
+
+    /// Sửa ô nhập thì bỏ lỗi cũ.
+    func clearInviteError() { inviteError = nil }
+
+    func addedShown() { added = nil }
 
     /// P01a "Đồng ý & tiếp tục".
     func accept() async {
