@@ -195,16 +195,23 @@ private struct InvoiceHost: View {
     let timeZone: TimeZone
     let onClose: () -> Void
     @State private var model: InvoiceDetailModel
+    @State private var claim: PaymentClaimModel
 
     init(app: AppModel, route: InvoiceRoute, timeZone: TimeZone, onClose: @escaping () -> Void) {
         self.app = app
         self.timeZone = timeZone
         self.onClose = onClose
-        _model = State(initialValue: InvoiceDetailModel(source: ParentAPI(api: app.api), invoiceId: route.id))
+        let source = ParentAPI(api: app.api)
+        _model = State(initialValue: InvoiceDetailModel(source: source, invoiceId: route.id))
+        _claim = State(initialValue: PaymentClaimModel(
+            source: source, uploader: FileUploader(source: FilesAPI(api: app.api)), invoiceId: route.id, connectivity: app.connectivity
+        ))
     }
 
     var body: some View {
-        InvoiceDetailView(model: model, timeZone: timeZone, onCopied: { app.toast = $0 }, onClose: onClose)
+        InvoiceDetailView(
+            model: model, claim: claim, timeZone: timeZone, testReceipt: UITestLaunch.receipt, onToast: { app.toast = $0 }, onClose: onClose
+        )
     }
 }
 

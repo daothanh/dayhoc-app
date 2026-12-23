@@ -53,3 +53,24 @@ func formatVnd(_ amount: Int) -> String {
     }
     return out + " đ"
 }
+
+/// Chữ số trơn → "1.200.000" (ô số tiền khi gõ).
+func thousands(_ digits: String) -> String {
+    String(digits.reversed().chunked(3).joined(separator: ".").reversed())
+}
+
+private extension Sequence where Element == Character {
+    func chunked(_ n: Int) -> [String] {
+        var out: [String] = []
+        var cur = ""
+        for c in self {
+            cur.append(c)
+            if cur.count == n {
+                out.append(cur)
+                cur = ""
+            }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+}

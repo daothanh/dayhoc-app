@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Hook tối thiểu cho UI test hermetic: đọc launch argument `-uiTestMode <mode>` để app khởi động
 /// với máy chủ giả chạy trong tiến trình và token trong bộ nhớ, không gọi backend thật, không chạm Keychain.
@@ -45,6 +46,17 @@ enum UITestLaunch {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-uiTestMode"), index + 1 < args.count else { return nil }
         return Mode(rawValue: args[index + 1])
+    }
+
+    /// Ảnh biên lai giả thay PhotosPicker khi chạy UI test (#46b); `nil` ở app thật.
+    @MainActor static var receipt: PickedFile? {
+        #if DEBUG
+        guard mode != nil else { return nil }
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).jpegData(withCompressionQuality: 0.8) { _ in }
+        return PickedFile(data: jpeg, mimeType: "image/jpeg", fileName: "IMG_0612.jpg")
+        #else
+        return nil
+        #endif
     }
 
     /// Xóa trạng thái đã lưu trên máy (vai trò đang mở, học phí Trọn khóa đang chờ) để mỗi bài UI test
@@ -166,6 +178,8 @@ final class UITestBackend: @unchecked Sendable {
     private var parentAbsences: [[String: Any]] = []
     /// Mode `parentInvite`: đã nhận lời mời chưa (chưa thì danh sách con rỗng).
     private var parentLinked = true
+    /// Mode `parent*`: đã báo chuyển khoản hóa đơn inv1 chưa (#46b; rồi thì hóa đơn chờ xác nhận).
+    private var parentClaimed = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -179,6 +193,7 @@ final class UITestBackend: @unchecked Sendable {
             parentConsented = mode == .parentConsented || mode == .parentInvite
             parentLinked = mode != .parentInvite
             parentAbsences = []
+            parentClaimed = false
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -311,8 +326,19 @@ final class UITestBackend: @unchecked Sendable {
         // P03 (#46a): một hóa đơn chưa trả có VietQR.
         case ("GET", "/v1/family/invoices"):
             return .ok(#"{"items":[{"id":"inv1","code":"TH-25K7Q9","status":"issued","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00"}],"nextCursor":null}"#)
+        // #46b: tải biên lai (PUT lên "kho" không được kèm token) rồi báo chuyển khoản.
+        case ("POST", "/v1/files/upload-urls"):
+            return .created(#"{"fileId":"f1","uploadUrl":"https://s3.uitest.invalid/receipts/f1?X-Amz-Signature=x","method":"PUT","headers":{"Content-Type":"image/jpeg"},"expiresAt":"2027-01-05T09:22:00+07:00"}"#)
+        case ("PUT", "/receipts/f1"):
+            return request.value(forHTTPHeaderField: "Authorization") == nil ? .ok("") : UITestStub(status: 403)
+        case ("POST", "/v1/files/f1/complete"):
+            return .ok(#"{"id":"f1","purpose":"receipt","entityId":"inv1","fileName":"IMG_0612.jpg","mimeType":"image/jpeg","sizeBytes":1,"status":"ready","createdAt":"2027-01-05T09:12:00+07:00"}"#)
+        case ("POST", "/v1/family/invoices/inv1/payment-claims"):
+            guard Self.body(of: request)["receiptFileId"] as? String == "f1" else { return .error(422, "VALIDATION_FAILED") }
+            parentClaimed = true
+            return .created(#"{"id":"pc1","invoiceId":"inv1","status":"pending","amount":2500000}"#)
         case ("GET", "/v1/family/invoices/inv1"):
-            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"issued","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B","payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#)
+            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(parentClaimed ? "pending_confirmation" : "issued")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B","payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#)
         default:
             return nil
         }

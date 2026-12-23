@@ -50,6 +50,7 @@ import vn.dayhoc.app.parent.AbsenceViewModel
 import vn.dayhoc.app.parent.InvoiceDetailScreen
 import vn.dayhoc.app.parent.InvoiceDetailViewModel
 import vn.dayhoc.app.parent.InvoicesViewModel
+import vn.dayhoc.app.parent.PaymentClaimViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.Clock
@@ -383,8 +384,9 @@ fun AppRoot(container: AppContainer) {
                 val parent = remember(entry) { nav.getBackStackEntry<ParentRoute>() }
                 val parentVm = viewModel(parent) { ParentViewModel(container.parentApi, container.parentSelectedChild) }
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
+                val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
-                InvoiceDetailScreen(vm, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()

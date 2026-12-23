@@ -40,6 +40,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
+import vn.dayhoc.app.core.files.FileRecordDto
+import vn.dayhoc.app.core.files.FileUploader
+import vn.dayhoc.app.core.files.FilesApi
+import vn.dayhoc.app.core.files.PickedFile
+import vn.dayhoc.app.core.files.UploadUrlDto
+import vn.dayhoc.app.core.files.UploadUrlRequest
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.notifications.MarkReadRequest
 import vn.dayhoc.app.core.notifications.MarkReadResult
@@ -275,7 +281,8 @@ class ParentSpaceFlowTest {
                     composable("invoice/{id}") { entry ->
                         val id = entry.arguments?.getString("id").orEmpty()
                         val vm = viewModel { InvoiceDetailViewModel(api, id) }
-                        InvoiceDetailScreen(vm, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = { nav.popBackStack() })
+                        val claim = viewModel { PaymentClaimViewModel(api, FileUploader(FlowFilesApi(), { _, _, _ -> }), id, AlwaysOnline) }
+                        InvoiceDetailScreen(vm, claim, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = { nav.popBackStack() })
                     }
                 }
             }
@@ -301,6 +308,64 @@ class ParentSpaceFlowTest {
         compose.waitForText("Hóa đơn T11/2026")
         compose.runOnIdle { assertEquals(listOf("i1", "i1"), opened) }
     }
+
+    /** #46b: P03 → "Tôi đã chuyển khoản" → chọn ảnh (nguồn ảnh giả) → Gửi → tải ảnh, báo, hóa đơn tải lại thành chờ xác nhận. */
+    @Test
+    fun bao_da_chuyen_khoan_kem_anh_bien_lai() {
+        val api = FlowParentApi(consented = true)
+        val files = FlowFilesApi()
+        val puts = mutableListOf<Map<String, String>>()
+        val receipt = PickedFile(tinyJpeg(), "image/jpeg", "IMG_0612.jpg")
+        compose.setContent {
+            TeachHubTheme {
+                val vm = viewModel { InvoiceDetailViewModel(api, "i1") }
+                val claim = viewModel { PaymentClaimViewModel(api, FileUploader(files, { _, headers, _ -> puts += headers }), "i1", AlwaysOnline) }
+                InvoiceDetailScreen(vm, claim, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = {}, pickReceipt = { onPicked -> { onPicked(receipt) } })
+            }
+        }
+
+        compose.waitForText("Hóa đơn T11/2026")
+        compose.onNode(hasText("Tôi đã chuyển khoản") and hasClickAction()).performClick()
+        compose.waitForText("Báo đã chuyển khoản")
+        val send = compose.onNode(hasText("Gửi báo chuyển khoản") and hasClickAction())
+        send.assertIsNotEnabled()
+        compose.onNodeWithText("2.500.000").assertExists()
+        compose.onNode(hasText("Chọn ảnh biên lai") and hasClickAction()).performClick()
+        compose.waitForText("Ảnh biên lai đã chọn")
+        compose.onNodeWithText("IMG_0612.jpg", substring = true).assertExists()
+        send.performScrollTo().assertIsEnabled().performClick()
+
+        compose.waitForText("Đã báo chuyển khoản cho giáo viên")
+        compose.waitForText("Chờ giáo viên xác nhận")
+        compose.onNodeWithTag("invoice.qr").assertDoesNotExist()
+        compose.onNode(hasText("Đã báo chuyển khoản") and hasClickAction()).assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(listOf("upload-url", "complete:f1"), files.calls)
+            assertEquals(listOf(mapOf("Content-Type" to "image/jpeg")), puts)
+            assertEquals(listOf("invoice:i1", "claim:i1:f1:2500000", "invoice:i1"), api.calls)
+        }
+    }
+}
+
+/** JPEG thật 8×8 để ô xem trước giải mã được. */
+private fun tinyJpeg(): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+    return out.toByteArray()
+}
+
+private class FlowFilesApi : FilesApi {
+    val calls = mutableListOf<String>()
+
+    override suspend fun uploadUrl(key: String, body: UploadUrlRequest): UploadUrlDto {
+        calls += "upload-url"
+        return UploadUrlDto("f1", "https://s3.example.invalid/f1", "PUT", mapOf("Content-Type" to body.mimeType), "2027-01-05T09:22:00+07:00")
+    }
+
+    override suspend fun complete(id: String): FileRecordDto {
+        calls += "complete:$id"
+        return FileRecordDto(id, "ready")
+    }
 }
 
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
@@ -312,6 +377,13 @@ private object AlwaysOnline : ConnectivityMonitor {
 
 private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true) : ParentApi {
     val calls = mutableListOf<String>()
+    private var claimed = false
+
+    override suspend fun paymentClaim(invoiceId: String, key: String, body: PaymentClaimBody): PaymentClaimDto {
+        calls += "claim:$invoiceId:${body.receiptFileId}:${body.amount}"
+        claimed = true
+        return PaymentClaimDto("pc1", invoiceId, "pending", body.amount ?: 0)
+    }
     private val reported = mutableListOf<AbsenceDto>()
 
     /** Buổi sắp tới (ngày mai) để báo vắng; ngoài lưới tuần cố định cũng không sao. */
@@ -367,7 +439,7 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
     override suspend fun invoice(id: String): FamilyInvoiceDto {
         calls += "invoice:$id"
         return FamilyInvoiceDto(
-            id = id, code = "TH-25K7Q9", status = "issued", studentId = "s1", studentName = "Nguyễn Nam", teacherName = "Cô Minh Hạnh",
+            id = id, code = "TH-25K7Q9", status = if (claimed) "pending_confirmation" else "issued", studentId = "s1", studentName = "Nguyễn Nam", teacherName = "Cô Minh Hạnh",
             periodMonth = "2026-11-01", totalAmount = 2_500_000, remainingAmount = 2_500_000, dueDate = "2026-12-05",
             lines = listOf(FamilyInvoiceLineDto("session", "Toán 9A", "12 buổi × 200.000 đ", 2_500_000)),
             transferNote = "TH 25K7Q9",

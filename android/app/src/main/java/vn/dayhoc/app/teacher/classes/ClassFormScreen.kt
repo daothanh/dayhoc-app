@@ -44,17 +44,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -270,23 +267,6 @@ internal fun SelectInput(
             )
             Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.size(20.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant)
         }
-    }
-}
-
-/** Số tiền hiện "200.000" khi gõ; giá trị vẫn là chữ số trơn. */
-private object ThousandsTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        val out = raw.reversed().chunked(3).joinToString(".").reversed()
-        // Số dấu chấm đứng trước vị trí i của chuỗi gốc = số nhóm 3 đã trọn bên trái.
-        val dotsBefore = { i: Int -> if (raw.isEmpty()) 0 else (raw.length - 1) / 3 - (raw.length - i) / 3 }
-        return TransformedText(
-            AnnotatedString(out),
-            object : OffsetMapping {
-                override fun originalToTransformed(offset: Int) = offset + dotsBefore(offset).coerceAtLeast(0)
-                override fun transformedToOriginal(offset: Int) = out.take(offset).count { it != '.' }
-            },
-        )
     }
 }
 
