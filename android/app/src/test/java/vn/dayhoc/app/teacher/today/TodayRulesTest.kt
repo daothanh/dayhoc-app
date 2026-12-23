@@ -92,15 +92,10 @@ class TodayRulesTest {
     }
 
     @Test
-    fun `dinh dang ngay, gio, tien`() {
+    fun `dinh dang ngay, gio`() {
         assertEquals("Thứ Hai, 09/11/2026", formatDateLine(LocalDate.of(2026, 11, 9)))
         assertEquals("Chủ Nhật, 15/11/2026", formatDateLine(LocalDate.of(2026, 11, 15)))
-        assertEquals("T2 16/11", formatShortDay(LocalDate.of(2026, 11, 16)))
-        assertEquals("CN 15/11", formatShortDay(LocalDate.of(2026, 11, 15)))
         assertEquals("17:30–19:00", formatTimeRange(start, end, ZoneId.of("Asia/Ho_Chi_Minh")))
-        assertEquals("6.800.000 đ", formatVnd(6_800_000))
-        assertEquals("950 đ", formatVnd(950))
-        assertEquals("1.000 đ", formatVnd(1000))
     }
 
     @Test

@@ -36,7 +36,8 @@ private func reasonLabel(_ reason: String?) -> String? {
     }
 }
 
-/// Dựng chữ cho một thông báo của giáo viên. Loại lạ hoặc thiếu trường bắt buộc → `nil` (bỏ qua, không báo lỗi).
+/// Dựng chữ cho một thông báo của vai trò đang mở (server chỉ trả loại của vai trò đó nên mọi vai trò dùng chung).
+/// Loại lạ hoặc thiếu trường bắt buộc → `nil` (bỏ qua, không báo lỗi).
 func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> NotificationItem? {
     guard let created = parseInstant(dto.createdAt) else { return nil }
     let p = dto.payload
@@ -81,10 +82,78 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     case "schedule_changed":
         guard let cls = p.string("className") else { return nil }
         title = String(localized: "notifications.scheduleChanged \(cls)")
+        // Loại đổi lạ hoặc thiếu giờ buổi: chỉ hiện tiêu đề chung.
+        if let at = p.string("sessionStartsAt").flatMap(parseInstant) {
+            let when = "\(formatShortDay(at, tz)) \(formatTime(at, tz))"
+            switch p.string("change") {
+            case "cancelled": subtitle = String(localized: "notifications.scheduleCancelled \(when)")
+            case "rescheduled": subtitle = String(localized: "notifications.scheduleRescheduled \(when)")
+            case "makeup": subtitle = String(localized: "notifications.scheduleMakeup \(when)")
+            default: break
+            }
+        }
+    case "schedule_rules_changed":
+        guard let cls = p.string("className"), let from = p.string("firstAffectedOn").flatMap(dayMonth) else { return nil }
+        title = String(localized: "notifications.scheduleRulesChanged \(cls) \(from)")
+    case "invoice_issued":
+        guard p.string("invoiceId") != nil, let name = p.string("studentName"), let month = p.string("periodMonth").flatMap(monthOf),
+              let total = p.int("totalAmount"), let due = p.string("dueDate").flatMap(dayMonth) else { return nil }
+        student = name
+        title = String(localized: "notifications.invoiceIssued \(month) \(name)")
+        subtitle = String(localized: "notifications.dueSub \(formatVnd(total)) \(due)")
+    case "payment_recorded":
+        guard p.string("invoiceId") != nil, let name = p.string("studentName"), let amount = p.int("amount") else { return nil }
+        student = name
+        title = String(localized: "notifications.paymentRecorded \(formatVnd(amount)) \(name)")
+        // Thu đủ: "Đã thanh toán đủ"; thu một phần: số còn lại.
+        switch p.string("status") {
+        case "paid":
+            subtitle = String(localized: "notifications.paymentPaid \(time)")
+        case "partially_paid":
+            guard let remaining = p.int("remainingAmount") else { return nil }
+            subtitle = String(localized: "notifications.paymentRemaining \(formatVnd(remaining)) \(time)")
+        default:
+            return nil
+        }
+    case "payment_reminder":
+        guard p.string("invoiceId") != nil, let name = p.string("studentName"), let remaining = p.int("remainingAmount"),
+              let due = p.string("dueDate").flatMap(dayMonth) else { return nil }
+        student = name
+        title = String(localized: "notifications.paymentReminder \(name)")
+        subtitle = String(localized: "notifications.remainingDueSub \(formatVnd(remaining)) \(due)")
+    case "payment_claim_rejected":
+        guard p.string("claimId") != nil, p.string("invoiceId") != nil else { return nil }
+        title = String(localized: "notifications.claimRejected")
+        // Lý do giáo viên nhập (chuỗi tự do), hiện nguyên văn.
+        if let reason = p.string("reason") { subtitle = String(localized: "notifications.reason \(reason) \(time)") }
     default:
         return nil
     }
     return NotificationItem(id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil)
+}
+
+/// "2026-11-20" → "20/11"; sai định dạng hoặc ngày không có thật (2026-02-30) → `nil`, như `LocalDate.parse` bên Android.
+private func dayMonth(_ date: String) -> String? {
+    let parts = date.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+    let valid = DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate
+    return valid ? "\(parts[2])/\(parts[1])" : nil
+}
+
+private let teacherTypes: Set = [
+    "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
+]
+private let parentTypes: Set = [
+    "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",
+    "invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected",
+]
+
+/// Vai trò nhận loại thông báo (`Roles.*`); loại lạ hoặc thiếu → `nil` (không đoán).
+func notificationRole(_ type: String?) -> String? {
+    guard let type else { return nil }
+    if teacherTypes.contains(type) { return Roles.teacher }
+    return parentTypes.contains(type) ? Roles.parent : nil
 }
 
 /// "2026-11-01" → 11.

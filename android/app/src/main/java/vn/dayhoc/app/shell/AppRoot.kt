@@ -71,8 +71,8 @@ import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
-import vn.dayhoc.app.teacher.notifications.NotificationsScreen
-import vn.dayhoc.app.teacher.notifications.NotificationsViewModel
+import vn.dayhoc.app.core.notifications.NotificationsScreen
+import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
@@ -353,13 +353,18 @@ fun AppRoot(container: AppContainer) {
                 OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
             }
             composable<ParentRoute> {
+                val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
                 ParentSpace(
-                    vm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) },
+                    vm = parentVm,
                     store = container.membershipStore,
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                     onLogout = logout,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
+                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError) },
+                    openNotifications = container.push.openNotifications,
+                    openNotificationsType = container.push.openNotificationsType,
+                    bellRefresh = container.push.bellRefresh,
                 )
             }
             composable<AbsenceRoute> { entry ->

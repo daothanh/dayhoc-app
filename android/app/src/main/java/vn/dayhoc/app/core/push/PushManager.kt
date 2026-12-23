@@ -38,6 +38,9 @@ class PushManager(
     /** Chạm thông báo khi đã đăng nhập: gốc điều hướng mở màn Thông báo rồi đặt lại `false`. */
     val openNotifications = MutableStateFlow(false)
 
+    /** `type` của push vừa chạm (đặt trước [openNotifications]); `null` = không rõ. */
+    val openNotificationsType = MutableStateFlow<String?>(null)
+
     private var loggedSkip = false
 
     private val registrar = PushRegistrar(api, userId, ::fetchToken, ::deleteToken) { Log.w(TAG, it) }

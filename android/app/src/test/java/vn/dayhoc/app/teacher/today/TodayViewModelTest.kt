@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep

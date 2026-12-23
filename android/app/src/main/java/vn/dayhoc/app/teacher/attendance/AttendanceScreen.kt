@@ -54,9 +54,9 @@ import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
-import vn.dayhoc.app.teacher.today.formatShortDay
-import vn.dayhoc.app.teacher.today.formatTime
-import vn.dayhoc.app.teacher.today.toInstantOrNull
+import vn.dayhoc.app.core.format.formatShortDay
+import vn.dayhoc.app.core.format.formatTime
+import vn.dayhoc.app.core.format.toInstantOrNull
 
 private val SEGMENTS = listOf(AttStatus.Present, AttStatus.Late, AttStatus.Excused, AttStatus.Unexcused)
 private val STAMP = DateTimeFormatter.ofPattern("HH:mm dd/MM")
