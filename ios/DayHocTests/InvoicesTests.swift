@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import DayHoc
 
-let sampleQr = "00020101021238570010A000000727012700069704360113007100012345602080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B"
+let sampleQr = "00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B"
 
 func invoiceSummary(_ id: String, status: String = "issued", studentId: String = "a") -> FamilyInvoiceSummaryDTO {
     FamilyInvoiceSummaryDTO(
@@ -25,7 +25,7 @@ func invoiceDetail(
         ],
         payments: payments, transferNote: "TH 25K7Q9",
         qrPayload: qrPayload ?? (status == "void" ? nil : sampleQr),
-        payout: status == "void" ? nil : PayoutDTO(bankBin: "970436", bankName: "Vietcombank", accountNo: "0071000123456", accountName: "NGUYEN THI LAN"),
+        payout: status == "void" ? nil : PayoutDTO(bankBin: "970436", bankName: "Vietcombank", accountNo: "0000000000001", accountName: "NGUYEN VAN A"),
         voidedAt: status == "void" ? "2026-12-02T03:00:00Z" : nil
     )
 }
@@ -95,7 +95,7 @@ struct InvoicesTests {
         let partial = invoiceDetail("i", status: "partially_paid", paid: 500_000)
         #expect(copyValue(partial, .amount) == "2000000")
         #expect(copyValue(partial, .note) == "TH 25K7Q9")
-        #expect(copyValue(partial, .account) == "0071000123456")
+        #expect(copyValue(partial, .account) == "0000000000001")
         #expect(copyValue(invoiceDetail("i", status: "void"), .account) == nil)
     }
 
@@ -124,7 +124,7 @@ struct InvoicesTests {
         "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
         "lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi","amount":1300000},{"kind":"future_kind","className":null,"description":"Giảm","amount":-100000}],
         "payments":[{"id":"p1","amount":500000,"method":"bank_transfer","paidOn":"2027-01-05","recordedAt":"2027-01-05T09:12:00+07:00","voidedAt":null}],
-        "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0071","accountName":"NGUYEN THI LAN"},"voidedAt":null}
+        "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}
         """#.utf8))
         #expect(inv.totalAmount == 100_000_000_000)
         #expect(inv.lines[1].amount == -100_000)

@@ -132,7 +132,7 @@ fun invoiceSummary(id: String, status: String = "issued", studentId: String = "a
     id, "TH-25K7Q9", status, studentId, "Nguyễn Nam", "Cô Lan", "2026-11-01", 2_500_000, 0, 0, if (status == "void") 0 else 2_500_000, dueDate,
 )
 
-const val SAMPLE_QR = "00020101021238570010A000000727012700069704360113007100012345602080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B"
+const val SAMPLE_QR = "00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B"
 
 fun invoiceDetail(
     id: String,
@@ -146,6 +146,6 @@ fun invoiceDetail(
     remainingAmount = if (status == "void" || status == "paid") 0 else 2_500_000 - paid, dueDate = "2026-12-05",
     lines = listOf(FamilyInvoiceLineDto("session", "Toán 9A", "12 buổi × 200.000 đ", 2_400_000), FamilyInvoiceLineDto("discount", null, "Giảm trừ anh chị em", -100_000)),
     payments = payments, transferNote = "TH 25K7Q9", qrPayload = qrPayload,
-    payout = if (status == "void") null else PayoutDto("970436", "Vietcombank", "0071000123456", "NGUYEN THI LAN"),
+    payout = if (status == "void") null else PayoutDto("970436", "Vietcombank", "0000000000001", "NGUYEN VAN A"),
     voidedAt = if (status == "void") "2026-12-02T03:00:00Z" else null,
 )

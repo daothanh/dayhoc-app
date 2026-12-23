@@ -181,7 +181,7 @@ class ParentApiTest {
               "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
               "lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi","amount":1300000},{"kind":"future_kind","className":null,"description":"Giảm","amount":-100000}],
               "payments":[{"id":"p1","amount":500000,"method":"bank_transfer","paidOn":"2027-01-05","recordedAt":"2027-01-05T09:12:00+07:00","voidedAt":null}],
-              "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0071","accountName":"NGUYEN THI LAN"},"voidedAt":null}""",
+              "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}""",
         )
         val inv = api.invoice("i1")
         assertEquals(100_000_000_000L, inv.totalAmount)

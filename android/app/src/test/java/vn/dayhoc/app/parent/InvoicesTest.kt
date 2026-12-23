@@ -93,7 +93,7 @@ class InvoicesTest {
         val partial = invoiceDetail("i", "partially_paid", paid = 500_000)
         assertEquals("2000000", copyValue(partial, CopyField.Amount))
         assertEquals("TH 25K7Q9", copyValue(partial, CopyField.Note))
-        assertEquals("0071000123456", copyValue(partial, CopyField.Account))
+        assertEquals("0000000000001", copyValue(partial, CopyField.Account))
         assertNull(copyValue(invoiceDetail("i", "void"), CopyField.Account))
     }
 
