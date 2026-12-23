@@ -308,6 +308,11 @@ final class UITestBackend: @unchecked Sendable {
                 "studentId": "st1", "weekStart": dayString(monday, tz), "weekEnd": dayString(monday.addingTimeInterval(6 * 86400), tz),
                 "summary": summary, "sessions": [session, upcoming],
             ]))
+        // P03 (#46a): một hóa đơn chưa trả có VietQR.
+        case ("GET", "/v1/family/invoices"):
+            return .ok(#"{"items":[{"id":"inv1","code":"TH-25K7Q9","status":"issued","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00"}],"nextCursor":null}"#)
+        case ("GET", "/v1/family/invoices/inv1"):
+            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"issued","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113007100012345602080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B","payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0071000123456","accountName":"NGUYEN THI MINH HANH"},"voidedAt":null}"#)
         default:
             return nil
         }

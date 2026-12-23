@@ -152,4 +152,53 @@ class ParentApiTest {
         assertEquals(ParentApi.INVITE_CODE_LOCKED, e.code)
         assertEquals(840, e.retryAfterSec)
     }
+
+    /** #46: ví dụ contract của familyInvoices_list và familyInvoices_get (tiền Long, `qrPayload`/`payout` null khi hủy). */
+    @Test
+    fun `hoa don giai ma vi du contract`() = runBlocking {
+        enqueue(
+            200,
+            """{"items":[{"id":"019c0a10-0001-7b30-8c01-000000000001","code":"TH-25K7Q9","status":"issued","studentId":"s1","studentName":"Nguyễn Minh Anh",
+              "teacherName":"Cô Lan","periodMonth":"2026-12-01","totalAmount":1200000,"paidAmount":0,"carriedAmount":0,"remainingAmount":1200000,
+              "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00"}],"nextCursor":"c2"}""",
+        )
+        val page = api.invoices("s1", "c1")
+        assertEquals(1_200_000L, page.items.single().totalAmount)
+        assertEquals("c2", page.nextCursor)
+        val req = server.takeRequest()
+        assertEquals("/v1/family/invoices", req.url.encodedPath)
+        assertEquals("s1", req.url.queryParameter("studentId"))
+        assertEquals("c1", req.url.queryParameter("cursor"))
+
+        enqueue(200, """{"items":[],"nextCursor":null}""")
+        assertNull(api.invoices().nextCursor)
+        assertNull(server.takeRequest().url.queryParameter("studentId"))
+
+        enqueue(
+            200,
+            """{"id":"i1","code":"TH-25K7Q9","status":"partially_paid","studentId":"s1","studentName":"An","teacherName":"Cô Lan",
+              "periodMonth":"2026-12-01","totalAmount":100000000000,"paidAmount":500000,"carriedAmount":0,"remainingAmount":700000,
+              "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
+              "lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi","amount":1300000},{"kind":"future_kind","className":null,"description":"Giảm","amount":-100000}],
+              "payments":[{"id":"p1","amount":500000,"method":"bank_transfer","paidOn":"2027-01-05","recordedAt":"2027-01-05T09:12:00+07:00","voidedAt":null}],
+              "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0071","accountName":"NGUYEN THI LAN"},"voidedAt":null}""",
+        )
+        val inv = api.invoice("i1")
+        assertEquals(100_000_000_000L, inv.totalAmount)
+        assertEquals(-100_000L, inv.lines[1].amount)
+        assertNull(inv.lines[1].className)
+        assertEquals("970436", bankLabel(inv.payout!!))
+        assertEquals("/v1/family/invoices/i1", server.takeRequest().url.encodedPath)
+
+        enqueue(
+            200,
+            """{"id":"i2","code":"TH-25K7Q9","status":"void","studentId":"s1","studentName":"An","teacherName":"Cô Lan","periodMonth":"2026-12-01",
+              "totalAmount":1200000,"paidAmount":0,"carriedAmount":0,"remainingAmount":0,"dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
+              "lines":[],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":null,"payout":null,"voidedAt":"2027-01-03T09:00:00+07:00"}""",
+        )
+        val void = api.invoice("i2")
+        assertNull(void.qrPayload)
+        assertNull(void.payout)
+        assertNull(qrToShow(void))
+    }
 }

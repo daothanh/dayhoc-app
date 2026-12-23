@@ -69,6 +69,17 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         lock.withLock { _inviteKeys.append(key) }
         return try redeem(input)
     }
+    /// (studentId, cursor) → trang hóa đơn.
+    var invoicePage: @Sendable (String?, String?) throws -> FamilyInvoiceListDTO = { _, _ in FamilyInvoiceListDTO(items: [], nextCursor: nil) }
+    var invoiceFor: @Sendable (String) throws -> FamilyInvoiceDTO = { invoiceDetail($0) }
+    func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO {
+        log("invoices:\(studentId ?? "nil"):\(cursor ?? "nil")")
+        return try invoicePage(studentId, cursor)
+    }
+    func invoice(id: String) async throws -> FamilyInvoiceDTO {
+        log("invoice:\(id)")
+        return try invoiceFor(id)
+    }
 }
 
 func absenceDTO(_ sessionId: String, id: String? = nil, reason: String = "sick", startsAt: String = "2026-12-18T11:00:00Z") -> AbsenceDTO {

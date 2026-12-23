@@ -87,8 +87,8 @@ import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
 
 /**
- * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con và Thông báo chạy; Lịch, Học phí
- * `Disabled` như P05 tới khi có màn (#46, #47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+ * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con, Học phí (P03) và Thông báo chạy; Lịch
+ * `Disabled` như P05 tới khi có màn (#47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
  * Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
  */
 @Composable
@@ -107,6 +107,10 @@ fun ParentSpace(
     openNotificationsType: StateFlow<String?> = MutableStateFlow(null),
     /** `PushManager.bellRefresh`: có push lúc app đang mở thì tải lại cho huy hiệu. */
     bellRefresh: Flow<Unit> = emptyFlow(),
+    /** Tab Học phí (P03). */
+    invoices: InvoicesViewModel,
+    /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí, chạm thông báo về hóa đơn. */
+    onOpenInvoice: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notif by notifications.state.collectAsStateWithLifecycle()
@@ -117,10 +121,13 @@ fun ParentSpace(
     val canLoad = state.phase == ParentPhase.Ready || state.phase == ParentPhase.Failed
     LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
     LaunchedEffect(canLoad) { if (canLoad) bellRefresh.collect { notifications.refresh() } }
+    // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
+    LaunchedEffect(canLoad, tab) { if (canLoad && tab == TAB_FEES) invoices.refresh() }
     // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED) hoặc từ nền: tải lại báo vắng và số chưa đọc.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.refreshAbsences()
         if (canLoad) notifications.refresh()
+        if (canLoad && tab == TAB_FEES) invoices.refresh()
     }
     val snackbar = remember { SnackbarHostState() }
     val noticeText = state.notice?.let { stringResource(if (it == AbsenceError.Generic || it == AbsenceError.Network) R.string.absence_cancel_failed else errorRes(it)) }
@@ -153,7 +160,7 @@ fun ParentSpace(
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
         DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
-        DhNavItem(stringResource(R.string.nav_fees), R.drawable.ic_nav_wallet, R.drawable.ic_nav_wallet_bold, enabled = false),
+        DhNavItem(stringResource(R.string.nav_fees), R.drawable.ic_nav_wallet, R.drawable.ic_nav_wallet_bold),
         DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, badge = notif.unreadCount),
     )
     val consent = state.phase == ParentPhase.Consent
@@ -179,7 +186,14 @@ fun ParentSpace(
                     Modifier.weight(1f),
                     bottomPadding = DhBottomNavHeight,
                     emptyBody = stringResource(R.string.notif_parent_empty_body),
+                    onOpen = { n -> n.invoiceId?.let(onOpenInvoice) },
                 )
+            }
+        } else if (tab == TAB_FEES) {
+            val fees by invoices.state.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxSize()) {
+                if (state.offline || fees.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+                InvoicesList(invoices, state.children, vm.zone, onOpenInvoice, Modifier.weight(1f), bottomPadding = DhBottomNavHeight)
             }
         } else Column(Modifier.fillMaxSize()) {
             if (state.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
@@ -205,6 +219,7 @@ fun ParentSpace(
 }
 
 internal const val TAB_CHILD = 0
+internal const val TAB_FEES = 2
 internal const val TAB_NOTIFICATIONS = 3
 
 /**

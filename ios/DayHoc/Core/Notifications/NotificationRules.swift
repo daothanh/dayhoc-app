@@ -9,6 +9,8 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     let studentName: String?
     let createdAt: Date
     var read: Bool
+    /// Hóa đơn liên quan (invoice_issued, payment_recorded, payment_reminder, payment_claim_rejected): chạm dòng mở P03.
+    var invoiceId: String?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -129,7 +131,12 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     default:
         return nil
     }
-    return NotificationItem(id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil)
+    // `payment_claim_created` (giáo viên) cũng có `invoiceId` nhưng chưa có màn đích.
+    let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
+    return NotificationItem(
+        id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil
+    )
 }
 
 /// "2026-11-20" → "20/11"; sai định dạng hoặc ngày không có thật (2026-02-30) → `nil`, như `LocalDate.parse` bên Android.

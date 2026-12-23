@@ -11,6 +11,8 @@ enum DhIllustrationType {
     case notebook
     /// Mũ tốt nghiệp (SF Symbol `graduationcap`) cho P05 Phụ huynh chưa kết nối lớp.
     case student
+    /// Ví (glyph `nav.wallet` của Bottom Nav) cho P03 Chưa có hóa đơn.
+    case wallet
 
     fileprivate var glyph: String { "ill_calendar_blank" }
     fileprivate var glyphShift: CGFloat { self == .calendarPlus ? -4 : 0 }
@@ -31,6 +33,8 @@ struct DhIllustration: View {
             Image(systemName: "book.closed").resizable().scaledToFit()
         } else if type == .student {
             Image(systemName: "graduationcap").resizable().scaledToFit()
+        } else if type == .wallet {
+            Image("nav.wallet").renderingMode(.template).resizable().scaledToFit()
         } else {
             Image(type.glyph).renderingMode(.template).resizable()
         }

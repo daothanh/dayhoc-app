@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con và Thông báo chạy; Lịch, Học phí
-/// `Disabled` như P05 tới khi có màn (#46, #47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
+/// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con, Học phí (P03) và Thông báo chạy; Lịch
+/// `Disabled` như P05 tới khi có màn (#47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
 /// Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
 struct ParentSpaceView: View {
     let app: AppModel
@@ -12,6 +12,9 @@ struct ParentSpaceView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// P04 đang mở (màn đẩy).
     @State private var absence: AbsenceRoute?
+    @State private var invoices: InvoicesModel
+    /// P03 chi tiết hóa đơn đang mở (màn đẩy từ tab Học phí hoặc thông báo).
+    @State private var invoice: InvoiceRoute?
 
     init(app: AppModel) {
         self.app = app
@@ -24,13 +27,16 @@ struct ParentSpaceView: View {
         let n = NotificationsModel(source: NotificationsAPI(api: app.api))
         n.onError = { [weak parent] in await parent?.handleAPIError($0) }
         _notifications = State(initialValue: n)
+        let fees = InvoicesModel(source: ParentAPI(api: app.api))
+        fees.onError = { [weak parent] in await parent?.handleAPIError($0) }
+        _invoices = State(initialValue: fees)
     }
 
     private var items: [DhNavItem] {
         [
             DhNavItem(id: 0, label: "nav.child", icon: "person", systemIcon: true),
             DhNavItem(id: 1, label: "nav.schedule", icon: "calendar", enabled: false),
-            DhNavItem(id: 2, label: "nav.fees", icon: "wallet", enabled: false),
+            DhNavItem(id: parentFeesTab, label: "nav.fees", icon: "wallet"),
             DhNavItem(id: parentNotificationsTab, label: "nav.notifications", icon: "bell", systemIcon: true, badge: notifications.unreadCount),
         ]
     }
@@ -40,7 +46,7 @@ struct ParentSpaceView: View {
 
     var body: some View {
         let consent = model.phase == .consent
-        RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : "nav.child"), trailing: {
+        RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : tab == parentFeesTab ? "nav.fees" : "nav.child"), trailing: {
             // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
             if !consent && tab == parentNotificationsTab { NotificationsReadAllButton(model: notifications) }
         }) {
@@ -53,9 +59,22 @@ struct ParentSpaceView: View {
                         if model.offline || notifications.offline {
                             DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body")
                         }
-                        NotificationsList(model: notifications, emptyBody: "notifications.parentEmpty.body") {
+                        NotificationsList(
+                            model: notifications,
+                            emptyBody: "notifications.parentEmpty.body",
+                            onOpen: { item in if let id = item.invoiceId { invoice = InvoiceRoute(id: id) } }
+                        ) {
                             app.toast = String(localized: "notifications.refreshFailed")
                         }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
+                } else if tab == parentFeesTab {
+                    VStack(spacing: 0) {
+                        if model.offline || invoices.offline {
+                            DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body")
+                        }
+                        InvoicesList(model: invoices, children: model.children, timeZone: model.timeZone) { invoice = InvoiceRoute(id: $0) }
                     }
                     .frame(maxHeight: .infinity, alignment: .top)
                     .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
@@ -87,6 +106,10 @@ struct ParentSpaceView: View {
                 guard canLoadNotifications, tab == parentNotificationsTab || notLoaded else { return }
                 await notifications.refresh()
             }
+            // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
+            .task(id: "fees-\(canLoadNotifications)-\(tab)") {
+                if canLoadNotifications, tab == parentFeesTab { await invoices.refresh() }
+            }
             // Chạm vào push (kể cả lúc app khởi động nguội) → tab Thông báo, tiêu thụ một lần.
             .onChange(of: app.push.openNotificationsRequested, initial: true) {
                 tab = parentTab(afterPush: app.push, current: tab)
@@ -95,9 +118,21 @@ struct ParentSpaceView: View {
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
+                if phase == .active, canLoadNotifications, tab == parentFeesTab { Task { await invoices.refresh() } }
             }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }
+            }
+            .navigationDestination(item: $invoice) { route in
+                InvoiceHost(app: app, route: route, timeZone: model.timeZone) { invoice = nil }
+            }
+            // Quay lại từ P03 (kể cả đóng vì CONSENT_REQUIRED): tải lại để mở P01a nếu cần và cập nhật trạng thái hóa đơn.
+            .onChange(of: invoice) { _, now in
+                guard now == nil else { return }
+                Task {
+                    await model.refreshAbsences()
+                    if tab == parentFeesTab { await invoices.refresh() }
+                }
             }
             // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED): tải lại danh sách báo vắng.
             .onChange(of: absence) { _, now in if now == nil { Task { await model.refreshAbsences() } } }
@@ -124,6 +159,7 @@ struct ParentSpaceView: View {
     }
 }
 
+let parentFeesTab = 2
 let parentNotificationsTab = 3
 
 /// Có lần chạm push đang chờ thì tiêu thụ và trả tab Thông báo; không thì giữ `current`.
@@ -150,6 +186,25 @@ private struct AbsenceHost: View {
 
     var body: some View {
         AbsenceView(model: model, studentName: route.studentName, onClose: onClose)
+    }
+}
+
+/// Giữ `InvoiceDetailModel` suốt đời màn P03.
+private struct InvoiceHost: View {
+    let app: AppModel
+    let timeZone: TimeZone
+    let onClose: () -> Void
+    @State private var model: InvoiceDetailModel
+
+    init(app: AppModel, route: InvoiceRoute, timeZone: TimeZone, onClose: @escaping () -> Void) {
+        self.app = app
+        self.timeZone = timeZone
+        self.onClose = onClose
+        _model = State(initialValue: InvoiceDetailModel(source: ParentAPI(api: app.api), invoiceId: route.id))
+    }
+
+    var body: some View {
+        InvoiceDetailView(model: model, timeZone: timeZone, onCopied: { app.toast = $0 }, onClose: onClose)
     }
 }
 

@@ -47,6 +47,9 @@ import vn.dayhoc.app.core.session.isVersionBelow
 import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
+import vn.dayhoc.app.parent.InvoiceDetailScreen
+import vn.dayhoc.app.parent.InvoiceDetailViewModel
+import vn.dayhoc.app.parent.InvoicesViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.Clock
@@ -136,6 +139,10 @@ data object StudentRoute
 /** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
+
+/** [P03] Chi tiết hóa đơn của phụ huynh. */
+@Serializable
+data class InvoiceRoute(val invoiceId: String)
 
 internal fun spaceRoute(role: String): Any = when (role) {
     Roles.TEACHER -> TeacherRoute
@@ -365,7 +372,15 @@ fun AppRoot(container: AppContainer) {
                     openNotifications = container.push.openNotifications,
                     openNotificationsType = container.push.openNotificationsType,
                     bellRefresh = container.push.bellRefresh,
+                    invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
+                    onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) { launchSingleTop = true } },
                 )
+            }
+            composable<InvoiceRoute> { entry ->
+                val id = entry.toRoute<InvoiceRoute>().invoiceId
+                val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id) }
+                // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
+                InvoiceDetailScreen(vm, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()

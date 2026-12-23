@@ -9,7 +9,8 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance).
+// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
+// familyInvoices_list, familyInvoices_get).
 // Mọi các API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
 interface ParentApi {
@@ -46,6 +47,14 @@ interface ParentApi {
     /** Nhận lời mời bằng token lấy từ link `https://dayhoc.app/i#t=<token>`. */
     @POST("invites/accept")
     suspend fun acceptInvite(@Header("Idempotency-Key") key: String, @Body body: InviteTokenRequest): InviteAcceptedDto
+
+    /** Hóa đơn đã phát hành (hoặc đã hủy) của các con, mới phát hành trước. [studentId] `null` = mọi con. */
+    @GET("family/invoices")
+    suspend fun invoices(@Query("studentId") studentId: String? = null, @Query("cursor") cursor: String? = null): FamilyInvoiceListDto
+
+    /** 404 `NOT_FOUND` khi không phải hóa đơn của con đã liên kết (hoặc nháp, không tồn tại). */
+    @GET("family/invoices/{id}")
+    suspend fun invoice(@Path("id") id: String): FamilyInvoiceDto
 
     companion object {
         const val ROLE = "parent"
@@ -147,3 +156,59 @@ data class InviteTokenRequest(val token: String)
 
 @Serializable
 data class InviteAcceptedDto(val membershipId: String, val studentId: String, val studentName: String)
+
+@Serializable
+data class FamilyInvoiceListDto(val items: List<FamilyInvoiceSummaryDto>, val nextCursor: String? = null)
+
+/** Tiền là số nguyên VND. [periodMonth], [dueDate] là ngày (`YYYY-MM-DD`), không có giờ. */
+@Serializable
+data class FamilyInvoiceSummaryDto(
+    val id: String,
+    val code: String,
+    /** issued | pending_confirmation | partially_paid | paid | void */
+    val status: String,
+    val studentId: String,
+    val studentName: String,
+    val teacherName: String,
+    val periodMonth: String,
+    val totalAmount: Long,
+    val paidAmount: Long = 0,
+    val carriedAmount: Long = 0,
+    val remainingAmount: Long,
+    val dueDate: String,
+)
+
+/** P03. [qrPayload], [payout] `null` khi đã hủy; khi đã thu đủ app ẩn QR dù vẫn có. */
+@Serializable
+data class FamilyInvoiceDto(
+    val id: String,
+    val code: String,
+    val status: String,
+    val studentId: String,
+    val studentName: String,
+    val teacherName: String,
+    val periodMonth: String,
+    val totalAmount: Long,
+    val paidAmount: Long = 0,
+    val carriedAmount: Long = 0,
+    val remainingAmount: Long,
+    val dueDate: String,
+    val lines: List<FamilyInvoiceLineDto> = emptyList(),
+    val payments: List<FamilyPaymentDto> = emptyList(),
+    val transferNote: String,
+    val qrPayload: String? = null,
+    val payout: PayoutDto? = null,
+    val voidedAt: String? = null,
+)
+
+/** [amount] có dấu (giảm trừ âm). [kind] lạ coi như dòng thường. */
+@Serializable
+data class FamilyInvoiceLineDto(val kind: String, val className: String? = null, val description: String, val amount: Long)
+
+/** [method] bank_transfer | cash; [voidedAt] khác `null` = giáo viên đã hủy thanh toán này. */
+@Serializable
+data class FamilyPaymentDto(val id: String, val amount: Long, val method: String, val paidOn: String, val recordedAt: String, val voidedAt: String? = null)
+
+/** [bankName] `null` khi BIN không có trong bảng của server: hiện BIN. */
+@Serializable
+data class PayoutDto(val bankBin: String, val bankName: String? = null, val accountNo: String, val accountName: String)

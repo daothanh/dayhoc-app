@@ -38,6 +38,8 @@ data class NotificationItem(
     val time: String,
     val day: LocalDate,
     val unread: Boolean,
+    /** Hóa đơn liên quan (invoice_issued, payment_recorded, payment_reminder, payment_claim_rejected): chạm dòng mở P03. */
+    val invoiceId: String? = null,
 )
 
 data class NotificationGroup(val day: LocalDate, val items: List<NotificationItem>)
@@ -64,7 +66,7 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
     val time = formatTime(at.toInstant(), zone)
     val p = dto.payload
     fun item(kind: NotificationKind, title: List<String> = emptyList(), sub: List<String> = emptyList(), reason: String? = null, name: String? = null) =
-        NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null)
+        NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null, p.str("invoiceId").takeIf { kind in INVOICE_KINDS })
 
     fun sessionDay() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()?.let(::formatShortDay)
 
@@ -153,6 +155,9 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
         else -> null
     }
 }
+
+/** Loại của phụ huynh trỏ tới một hóa đơn; `payment_claim_created` (giáo viên) cũng có `invoiceId` nhưng chưa có màn đích. */
+private val INVOICE_KINDS = setOf(NotificationKind.InvoiceIssued, NotificationKind.PaymentRecorded, NotificationKind.PaymentReminder, NotificationKind.PaymentClaimRejected)
 
 private val SCHEDULE_CHANGES = setOf("rescheduled", "cancelled", "makeup")
 
