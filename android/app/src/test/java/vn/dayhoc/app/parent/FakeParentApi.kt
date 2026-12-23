@@ -78,6 +78,20 @@ class FakeParentApi : ParentApi {
         return redeem(InviteInput.Token(body.token))
     }
 
+    /** (studentId, cursor) → trang hóa đơn. */
+    var invoicePage: (String?, String?) -> FamilyInvoiceListDto = { _, _ -> FamilyInvoiceListDto(emptyList(), null) }
+    var invoiceFor: (String) -> FamilyInvoiceDto = { invoiceDetail(it) }
+
+    override suspend fun invoices(studentId: String?, cursor: String?): FamilyInvoiceListDto {
+        calls += "invoices:$studentId:$cursor"
+        return invoicePage(studentId, cursor)
+    }
+
+    override suspend fun invoice(id: String): FamilyInvoiceDto {
+        calls += "invoice:$id"
+        return invoiceFor(id)
+    }
+
     /** Lời gọi bỏ phần báo vắng (để các test cũ của tab Con không phụ thuộc vào nó). */
     val familyCalls get() = calls.filterNot { it.startsWith("absences:") }
 }
@@ -113,3 +127,25 @@ fun absence(sessionId: String, id: String = "ab-$sessionId", reason: String = "s
 class FakeOnline(online: Boolean = true) : vn.dayhoc.app.core.network.ConnectivityMonitor {
     override val online = kotlinx.coroutines.flow.MutableStateFlow(online)
 }
+
+fun invoiceSummary(id: String, status: String = "issued", studentId: String = "a", dueDate: String = "2026-12-10") = FamilyInvoiceSummaryDto(
+    id, "TH-25K7Q9", status, studentId, "Nguyễn Nam", "Cô Lan", "2026-11-01", 2_500_000, 0, 0, if (status == "void") 0 else 2_500_000, dueDate,
+)
+
+const val SAMPLE_QR = "00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B"
+
+fun invoiceDetail(
+    id: String,
+    status: String = "issued",
+    qrPayload: String? = if (status == "void") null else SAMPLE_QR,
+    payments: List<FamilyPaymentDto> = emptyList(),
+    paid: Long = 0,
+) = FamilyInvoiceDto(
+    id = id, code = "TH-25K7Q9", status = status, studentId = "a", studentName = "Nguyễn Nam", teacherName = "Cô Lan",
+    periodMonth = "2026-11-01", totalAmount = 2_500_000, paidAmount = paid, carriedAmount = 0,
+    remainingAmount = if (status == "void" || status == "paid") 0 else 2_500_000 - paid, dueDate = "2026-12-05",
+    lines = listOf(FamilyInvoiceLineDto("session", "Toán 9A", "12 buổi × 200.000 đ", 2_400_000), FamilyInvoiceLineDto("discount", null, "Giảm trừ anh chị em", -100_000)),
+    payments = payments, transferNote = "TH 25K7Q9", qrPayload = qrPayload,
+    payout = if (status == "void") null else PayoutDto("970436", "Vietcombank", "0000000000001", "NGUYEN VAN A"),
+    voidedAt = if (status == "void") "2026-12-02T03:00:00Z" else null,
+)

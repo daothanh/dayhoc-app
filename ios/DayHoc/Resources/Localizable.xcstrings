@@ -7821,6 +7821,567 @@
           }
         }
       }
+    },
+    "invoices.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có hóa đơn"
+          }
+        }
+      }
+    },
+    "invoices.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi giáo viên gửi hóa đơn học phí, bạn sẽ thấy ở đây."
+          }
+        }
+      }
+    },
+    "invoices.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được hóa đơn."
+          }
+        }
+      }
+    },
+    "invoices.filter.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả"
+          }
+        }
+      }
+    },
+    "invoice.period %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí T%@"
+          }
+        }
+      }
+    },
+    "invoice.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn T%@"
+          }
+        }
+      }
+    },
+    "invoice.remainingShort %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn lại %@"
+          }
+        }
+      }
+    },
+    "invoice.badge.due %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa trả · hạn %@"
+          }
+        }
+      }
+    },
+    "invoice.badge.partial %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn nợ · hạn %@"
+          }
+        }
+      }
+    },
+    "invoice.badge.overdue %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quá hạn %@"
+          }
+        }
+      }
+    },
+    "invoice.badge.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chờ giáo viên xác nhận"
+          }
+        }
+      }
+    },
+    "invoice.badge.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thanh toán"
+          }
+        }
+      }
+    },
+    "invoice.badge.paidOn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thanh toán %@"
+          }
+        }
+      }
+    },
+    "invoice.badge.void": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy"
+          }
+        }
+      }
+    },
+    "invoice.section.pay": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quét để chuyển khoản"
+          }
+        }
+      }
+    },
+    "invoice.qr.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở app ngân hàng, chọn Quét QR rồi quét mã này. Hoặc chuyển khoản theo thông tin bên dưới."
+          }
+        }
+      }
+    },
+    "invoice.qr.desc %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã VietQR chuyển khoản %@"
+          }
+        }
+      }
+    },
+    "invoice.qr.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tạo được mã VietQR"
+          }
+        }
+      }
+    },
+    "invoice.qr.failed.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn vẫn chuyển khoản được bằng thông tin bên dưới."
+          }
+        }
+      }
+    },
+    "invoice.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tài khoản"
+          }
+        }
+      }
+    },
+    "invoice.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền"
+          }
+        }
+      }
+    },
+    "invoice.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nội dung"
+          }
+        }
+      }
+    },
+    "invoice.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép"
+          }
+        }
+      }
+    },
+    "invoice.copied.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép số tài khoản"
+          }
+        }
+      }
+    },
+    "invoice.copied.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép số tiền"
+          }
+        }
+      }
+    },
+    "invoice.copied.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép nội dung chuyển khoản"
+          }
+        }
+      }
+    },
+    "invoice.section.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiết"
+          }
+        }
+      }
+    },
+    "invoice.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng"
+          }
+        }
+      }
+    },
+    "invoice.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả"
+          }
+        }
+      }
+    },
+    "invoice.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển sang kỳ sau"
+          }
+        }
+      }
+    },
+    "invoice.remaining": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn lại"
+          }
+        }
+      }
+    },
+    "invoice.due": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn thanh toán"
+          }
+        }
+      }
+    },
+    "invoice.section.payments": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thanh toán"
+          }
+        }
+      }
+    },
+    "invoice.method.transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển khoản"
+          }
+        }
+      }
+    },
+    "invoice.method.cash": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiền mặt"
+          }
+        }
+      }
+    },
+    "invoice.payment.voided": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy"
+          }
+        }
+      }
+    },
+    "invoice.pending.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã báo chuyển khoản"
+          }
+        }
+      }
+    },
+    "invoice.paid.title %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ đã xác nhận %2$@"
+          }
+        }
+      }
+    },
+    "invoice.paid.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã thanh toán đủ."
+          }
+        }
+      }
+    },
+    "invoice.void.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã hủy"
+          }
+        }
+      }
+    },
+    "invoice.void.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên đã hủy hóa đơn này. Bạn không cần thanh toán."
+          }
+        }
+      }
+    },
+    "invoice.void.bodyAt %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giáo viên đã hủy hóa đơn này lúc %@. Bạn không cần thanh toán."
+          }
+        }
+      }
+    },
+    "invoice.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy hóa đơn"
+          }
+        }
+      }
+    },
+    "invoice.notFound.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn không còn hoặc không thuộc con của bạn."
+          }
+        }
+      }
+    },
+    "invoice.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem hóa đơn mới nhất."
+          }
+        }
+      }
+    },
+    "invoice.pending.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã báo chuyển khoản, chờ giáo viên xác nhận."
+          }
+        }
+      }
+    },
+    "invoice.badge.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển sang kỳ sau"
+          }
+        }
+      }
+    },
+    "invoice.partial.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả một phần"
+          }
+        }
+      }
+    },
+    "invoice.partial.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới."
+          }
+        }
+      }
+    },
+    "invoice.carried.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển sang kỳ sau"
+          }
+        }
+      }
+    },
+    "invoice.carried.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số còn nợ %@ đã chuyển sang hóa đơn kỳ sau."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

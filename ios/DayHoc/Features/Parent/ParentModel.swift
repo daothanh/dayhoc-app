@@ -288,6 +288,6 @@ final class ParentModel {
     }
 }
 
-private extension APIError {
+extension APIError {
     var isOffline: Bool { kind == .offline || kind == .timeout }
 }

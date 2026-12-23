@@ -32,6 +32,9 @@ enum class DhIllustrationType(@DrawableRes val glyph: Int, val glyphShift: Dp = 
     /** P05 Phụ huynh chưa kết nối lớp. */
     Student(R.drawable.ic_person),
 
+    /** P03 Chưa có hóa đơn. */
+    Wallet(R.drawable.ic_nav_wallet),
+
     /** Glyph lệch 4 lên trái nhường chỗ cho badge dấu cộng ở góc dưới phải. */
     CalendarPlus(R.drawable.ic_calendar_blank, glyphShift = (-4).dp, badge = true),
 }

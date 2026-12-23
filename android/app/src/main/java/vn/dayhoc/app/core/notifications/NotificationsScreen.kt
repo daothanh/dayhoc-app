@@ -81,6 +81,8 @@ fun NotificationsList(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     emptyBody: String = stringResource(R.string.notif_empty_body),
+    /** Chạm dòng (sau khi đánh dấu đã đọc): mở màn đích theo loại, ví dụ hóa đơn của phụ huynh. */
+    onOpen: (NotificationItem) -> Unit = {},
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val today = remember(zone) { LocalDate.now(zone) }
@@ -123,7 +125,10 @@ fun NotificationsList(
                     }
                     groups.forEach { g ->
                         item(key = "h-${g.day}") { SectionHeader(g.day, today) }
-                        itemsIndexed(g.items, key = { _, it -> it.id }) { _, n -> NotificationRow(n) { viewModel.markRead(n.id) } }
+                        itemsIndexed(g.items, key = { _, it -> it.id }) { _, n -> NotificationRow(n) {
+                            viewModel.markRead(n.id)
+                            onOpen(n)
+                        } }
                     }
                 }
             }

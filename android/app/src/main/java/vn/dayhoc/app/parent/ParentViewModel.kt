@@ -291,4 +291,4 @@ class ParentViewModel(
     }
 }
 
-private fun ApiError.isOffline() = this == ApiError.Network || this == ApiError.Timeout
+internal fun ApiError.isOffline() = this == ApiError.Network || this == ApiError.Timeout

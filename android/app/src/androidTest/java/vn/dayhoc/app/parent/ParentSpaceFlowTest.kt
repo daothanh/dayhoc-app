@@ -1,5 +1,7 @@
 package vn.dayhoc.app.parent
 
+import android.content.ClipboardManager
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -10,6 +12,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.datastore.core.DataStore
@@ -79,6 +84,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = MutableStateFlow(false),
+                    invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
         }
@@ -122,6 +128,7 @@ class ParentSpaceFlowTest {
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             openNotifications = MutableStateFlow(false),
+                            invoices = viewModel { InvoicesViewModel(api) },
                         )
                     }
                     composable("absence") {
@@ -176,6 +183,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
+                    invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
         }
@@ -213,6 +221,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
+                    invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
         }
@@ -229,6 +238,68 @@ class ParentSpaceFlowTest {
         compose.waitForText("Tuần này")
         compose.onNodeWithText("Nguyễn Nam ▾").assertExists()
         compose.runOnIdle { assertEquals("redeem:7K3QZ9XM", api.calls.first { it.startsWith("redeem") }) }
+    }
+
+    /** #46a: tab Học phí → thẻ hóa đơn → P03 có mã VietQR → "Sao chép" nội dung → clipboard và toast. Chạm thông báo hóa đơn cũng mở P03. */
+    @Test
+    fun hoc_phi_mo_hoa_don_thay_QR_sao_chep_noi_dung() {
+        val api = FlowParentApi(consented = true)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            TeachHubTheme {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = "space") {
+                    composable("space") {
+                        ParentSpace(
+                            vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                            store = store,
+                            onSwitched = {},
+                            onAddRole = {},
+                            onLogout = {},
+                            onReportAbsence = {},
+                            notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                            openNotifications = MutableStateFlow(false),
+                            invoices = viewModel { InvoicesViewModel(api) },
+                            onOpenInvoice = { id ->
+                                opened += id
+                                nav.navigate("invoice/$id")
+                            },
+                        )
+                    }
+                    composable("invoice/{id}") { entry ->
+                        val id = entry.arguments?.getString("id").orEmpty()
+                        val vm = viewModel { InvoiceDetailViewModel(api, id) }
+                        InvoiceDetailScreen(vm, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = { nav.popBackStack() })
+                    }
+                }
+            }
+        }
+
+        compose.waitForText("Tuần này")
+        compose.onNode(hasText("Học phí") and hasClickAction()).assertIsEnabled().performClick()
+        compose.waitForText("Học phí T11/2026")
+        compose.onNodeWithText("Học phí T11/2026").performClick()
+        compose.waitForText("Hóa đơn T11/2026")
+        compose.onNodeWithTag("invoice.qr").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Sao chép nội dung")).performScrollTo().performClick()
+        compose.waitForText("Đã sao chép nội dung chuyển khoản")
+        val clip = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)
+        compose.runOnIdle { assertEquals("TH 25K7Q9", clip.primaryClip?.getItemAt(0)?.text?.toString()) }
+
+        // Quay lại tab Học phí rồi mở thông báo "Học phí tháng 11" → cùng hóa đơn.
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        compose.waitForText("Học phí T11/2026")
+        compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
+        compose.waitForText("Học phí tháng 11 của Nguyễn Nam")
+        compose.onNodeWithText("Học phí tháng 11 của Nguyễn Nam").performClick()
+        compose.waitForText("Hóa đơn T11/2026")
+        compose.runOnIdle { assertEquals(listOf("i1", "i1"), opened) }
     }
 }
 
@@ -284,6 +355,26 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
     }
 
     override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto = error("không dùng")
+
+    override suspend fun invoices(studentId: String?, cursor: String?): FamilyInvoiceListDto {
+        calls += "invoices"
+        return FamilyInvoiceListDto(
+            listOf(FamilyInvoiceSummaryDto("i1", "TH-25K7Q9", "issued", "s1", "Nguyễn Nam", "Cô Minh Hạnh", "2026-11-01", 2_500_000, 0, 0, 2_500_000, "2026-12-05")),
+            null,
+        )
+    }
+
+    override suspend fun invoice(id: String): FamilyInvoiceDto {
+        calls += "invoice:$id"
+        return FamilyInvoiceDto(
+            id = id, code = "TH-25K7Q9", status = "issued", studentId = "s1", studentName = "Nguyễn Nam", teacherName = "Cô Minh Hạnh",
+            periodMonth = "2026-11-01", totalAmount = 2_500_000, remainingAmount = 2_500_000, dueDate = "2026-12-05",
+            lines = listOf(FamilyInvoiceLineDto("session", "Toán 9A", "12 buổi × 200.000 đ", 2_500_000)),
+            transferNote = "TH 25K7Q9",
+            qrPayload = "00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B",
+            payout = PayoutDto("970436", "Vietcombank", "0000000000001", "TRAN THI B"),
+        )
+    }
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {
         if (week != null) return FamilyWeekDto(studentId, week, week, FamilySummaryDto(), emptyList())

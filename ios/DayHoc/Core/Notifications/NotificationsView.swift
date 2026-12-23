@@ -50,6 +50,8 @@ struct NotificationsReadAllButton: View {
 struct NotificationsList: View {
     let model: NotificationsModel
     var emptyBody: LocalizedStringResource = "notifications.empty.body"
+    /// Chạm dòng (sau khi đánh dấu đã đọc): mở màn đích theo loại, ví dụ hóa đơn của phụ huynh.
+    var onOpen: (NotificationItem) -> Void = { _ in }
     let onError: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -99,8 +101,9 @@ struct NotificationsList: View {
                         .foregroundStyle(colors.onSurfaceVariant)
                     ForEach(day.items) { item in
                         NotificationRow(item: item) {
-                            // shortcut: chỉ đánh dấu đã đọc, chưa mở màn chi tiết theo `deepLink`; làm khi các màn đích có.
+                            // shortcut: màn đích mới có hóa đơn của phụ huynh (`onOpen`); kỳ học phí, buổi học làm khi có màn.
                             Task { await model.markRead(item.id) }
+                            onOpen(item)
                         }
                         .task { await model.loadMoreIfLast(item.id) }
                     }

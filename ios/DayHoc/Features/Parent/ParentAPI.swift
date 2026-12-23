@@ -1,6 +1,7 @@
 import Foundation
 
-// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance).
+// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
+// familyInvoices_list, familyInvoices_get).
 // Mọi API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
 struct ConsentStatusDTO: Decodable, Equatable, Sendable {
@@ -112,6 +113,76 @@ struct InviteAcceptedDTO: Decodable, Equatable, Sendable {
     let studentName: String
 }
 
+/// Hóa đơn ở danh sách P03. Tiền là số nguyên VND; `periodMonth`, `dueDate` là ngày (`YYYY-MM-DD`), không có giờ.
+struct FamilyInvoiceSummaryDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let code: String
+    /// issued | pending_confirmation | partially_paid | paid | void
+    let status: String
+    let studentId: String
+    let studentName: String
+    let teacherName: String
+    let periodMonth: String
+    let totalAmount: Int
+    var paidAmount = 0
+    var carriedAmount = 0
+    let remainingAmount: Int
+    let dueDate: String
+}
+
+struct FamilyInvoiceListDTO: Decodable, Sendable {
+    let items: [FamilyInvoiceSummaryDTO]
+    var nextCursor: String?
+}
+
+/// Dòng hóa đơn; `amount` có dấu (giảm trừ âm), `kind` lạ coi như dòng thường.
+struct FamilyInvoiceLineDTO: Decodable, Equatable, Sendable {
+    let kind: String
+    var className: String?
+    let description: String
+    let amount: Int
+}
+
+/// `method` bank_transfer | cash; `voidedAt` khác `nil` = giáo viên đã hủy thanh toán này.
+struct FamilyPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let amount: Int
+    let method: String
+    let paidOn: String
+    let recordedAt: String
+    var voidedAt: String?
+}
+
+/// `bankName` `nil` khi BIN không có trong bảng của server: hiện BIN.
+struct PayoutDTO: Decodable, Equatable, Sendable {
+    let bankBin: String
+    var bankName: String?
+    let accountNo: String
+    let accountName: String
+}
+
+/// P03. `qrPayload`, `payout` `nil` khi đã hủy; khi đã thu đủ app ẩn QR dù vẫn có.
+struct FamilyInvoiceDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let code: String
+    let status: String
+    let studentId: String
+    let studentName: String
+    let teacherName: String
+    let periodMonth: String
+    let totalAmount: Int
+    var paidAmount = 0
+    var carriedAmount = 0
+    let remainingAmount: Int
+    let dueDate: String
+    var lines: [FamilyInvoiceLineDTO] = []
+    var payments: [FamilyPaymentDTO] = []
+    let transferNote: String
+    var qrPayload: String?
+    var payout: PayoutDTO?
+    var voidedAt: String?
+}
+
 /// Nguồn dữ liệu của không gian phụ huynh; test thay bằng bản giả.
 protocol ParentDataSource: Sendable {
     func consentStatus() async throws -> ConsentStatusDTO
@@ -128,6 +199,10 @@ protocol ParentDataSource: Sendable {
     func cancelAbsence(id: String) async throws
     /// Nhận lời mời: mã ngắn → `invites/redeem-code`, token của link → `invites/accept`. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
     func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO
+    /// Hóa đơn đã phát hành (hoặc đã hủy) của các con, mới phát hành trước. `studentId` `nil` = mọi con.
+    func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO
+    /// 404 `NOT_FOUND` khi không phải hóa đơn của con đã liên kết (hoặc nháp, không tồn tại).
+    func invoice(id: String) async throws -> FamilyInvoiceDTO
 }
 
 struct ParentAPI: ParentDataSource {
@@ -173,6 +248,15 @@ struct ParentAPI: ParentDataSource {
         case .code(let code): return try await api.request("POST", "invites/redeem-code", body: ["code": code], headers: headers)
         case .token(let token): return try await api.request("POST", "invites/accept", body: ["token": token], headers: headers)
         }
+    }
+
+    func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO {
+        let query = [studentId.map { URLQueryItem(name: "studentId", value: $0) }, cursor.map { URLQueryItem(name: "cursor", value: $0) }]
+        return try await api.request("GET", "family/invoices", query: query.compactMap { $0 })
+    }
+
+    func invoice(id: String) async throws -> FamilyInvoiceDTO {
+        try await api.request("GET", "family/invoices/\(id)")
     }
 }
 

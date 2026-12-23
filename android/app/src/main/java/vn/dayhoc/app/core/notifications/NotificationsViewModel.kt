@@ -104,7 +104,7 @@ class NotificationsViewModel(
 
     /**
      * Chạm dòng: đánh dấu đã đọc ngay (lạc quan); server lỗi thì trả dòng về chưa đọc, không báo gì.
-     * shortcut: chưa mở màn chi tiết theo loại, làm khi có màn đích (hóa đơn, kỳ học phí, buổi học).
+     * Màn đích theo loại do nơi gọi mở (`NotificationsList.onOpen`): hóa đơn của phụ huynh đã có; shortcut: kỳ học phí, buổi học chưa có màn đích.
      */
     fun markRead(id: String) {
         if (_state.value.items.none { it.id == id && it.unread }) return
