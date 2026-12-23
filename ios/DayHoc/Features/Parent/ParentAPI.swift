@@ -105,6 +105,13 @@ struct AbsenceListDTO: Decodable, Sendable {
     let items: [AbsenceDTO]
 }
 
+/// Kết quả `redeem-code` / `accept` (`InviteAccepted`).
+struct InviteAcceptedDTO: Decodable, Equatable, Sendable {
+    let membershipId: String
+    let studentId: String
+    let studentName: String
+}
+
 /// Nguồn dữ liệu của không gian phụ huynh; test thay bằng bản giả.
 protocol ParentDataSource: Sendable {
     func consentStatus() async throws -> ConsentStatusDTO
@@ -119,11 +126,14 @@ protocol ParentDataSource: Sendable {
     func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO
     /// 204, gọi lại trên báo vắng đã hủy vẫn 204.
     func cancelAbsence(id: String) async throws
+    /// Nhận lời mời: mã ngắn → `invites/redeem-code`, token của link → `invites/accept`. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
+    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO
 }
 
 struct ParentAPI: ParentDataSource {
     static let role = "parent"
     static let consentRequired = "CONSENT_REQUIRED"
+    static let inviteCodeLocked = "INVITE_CODE_LOCKED"
 
     let api: APIClient
 
@@ -155,6 +165,14 @@ struct ParentAPI: ParentDataSource {
 
     func cancelAbsence(id: String) async throws {
         try await api.send("DELETE", "family/absence-requests/\(id)")
+    }
+
+    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO {
+        let headers = ["Idempotency-Key": key]
+        switch input {
+        case .code(let code): return try await api.request("POST", "invites/redeem-code", body: ["code": code], headers: headers)
+        case .token(let token): return try await api.request("POST", "invites/accept", body: ["token": token], headers: headers)
+        }
     }
 }
 

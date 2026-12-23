@@ -17,6 +17,11 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var absenceList: @Sendable (String) throws -> [AbsenceDTO] = { _ in [] }
     var report: @Sendable (AbsenceBody) throws -> AbsenceDTO = { absenceDTO($0.sessionId, reason: $0.reason) }
     var cancel: @Sendable (String) throws -> Void = { _ in }
+    var redeem: @Sendable (InviteInput) throws -> InviteAcceptedDTO = { _ in
+        InviteAcceptedDTO(membershipId: "m1", studentId: "new", studentName: "Nguyễn Minh")
+    }
+    private var _inviteKeys: [String] = []
+    var inviteKeys: [String] { lock.withLock { _inviteKeys } }
     /// Gán thì `absences()` chờ hàm này xong (giả lập mạng chậm).
     var absenceGate: (@Sendable (String) async -> Void)?
     private var _absenceCalls: [String] = []
@@ -55,6 +60,14 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     func cancelAbsence(id: String) async throws {
         lock.withLock { _absenceCalls.append("cancel:\(id)") }
         try cancel(id)
+    }
+    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO {
+        switch input {
+        case .code(let c): log("redeem:\(c)")
+        case .token(let t): log("acceptInvite:\(t)")
+        }
+        lock.withLock { _inviteKeys.append(key) }
+        return try redeem(input)
     }
 }
 
@@ -546,5 +559,219 @@ struct IsoDateTests {
         #expect(isoDate("2026-12-13T23:00:00.000Z") == plain)
         #expect(isoDate("2026-12-14T06:00:00+07:00") == plain)
         #expect(isoDate("không phải ngày") == nil)
+    }
+}
+
+/// #45: đọc ô "Dán link hoặc nhập mã mời", cùng ca với `InviteRulesTest` bên Android.
+struct InviteRulesTests {
+    @Test func codeNormalizesSpacesDashesCase() {
+        #expect(parseInviteInput("7K3QZ9XM") == .code("7K3QZ9XM"))
+        #expect(parseInviteInput("  7k3q-z9xm \n") == .code("7K3QZ9XM"))
+        #expect(parseInviteInput("7K3Q Z9XM") == .code("7K3QZ9XM"))
+        // I, L, O hợp lệ: server tự đổi theo Crockford.
+        #expect(parseInviteInput("ilo12345") == .code("ILO12345"))
+    }
+
+    @Test func linkTakesTokenFromFragment() {
+        #expect(parseInviteInput(" https://dayhoc.app/i#t=q3Zp8mT1xV0k ") == .token("q3Zp8mT1xV0k"))
+        #expect(parseInviteInput("https://dayhoc.app/i#x=1&t=abc") == .token("abc"))
+        #expect(parseInviteInput("https://dayhoc.app/i") == nil)
+        #expect(parseInviteInput("https://dayhoc.app/i?t=abc") == nil)
+        #expect(parseInviteInput("https://dayhoc.app/i#t=") == nil)
+    }
+
+    @Test func pastedTeacherShareMessage() {
+        let share = "Mời anh/chị theo dõi việc học của Nguyễn Minh Anh trên DayHoc: https://dayhoc.app/i#t=q3Zp8mT1_x-V0k\n"
+            + "Hoặc nhập mã 7K3QZ9XM trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày)."
+        // Có link thì link thắng, token dừng ở hết ký tự base64url.
+        #expect(parseInviteInput(share) == .token("q3Zp8mT1_x-V0k"))
+        #expect(parseInviteInput("Hoặc nhập mã 7k3qz9xm trong ứng dụng (mã dùng trong 48 giờ).") == .code("7K3QZ9XM"))
+        // Hai mã trong câu: không đoán.
+        #expect(parseInviteInput("mã 7K3QZ9XM hoặc AAAABBBB") == nil)
+    }
+
+    @Test func garbageIsRejected() {
+        for raw in ["", "7K3QZ9X", "7K3QZ9XMA", "7K3QZ9XU", "xin chào cô"] {
+            #expect(parseInviteInput(raw) == nil, "\(raw)")
+        }
+    }
+
+    @Test func countdown() {
+        #expect(formatCountdown(845) == "14:05")
+        #expect(formatCountdown(-3) == "00:00")
+    }
+}
+
+/// #45: P05a trên ParentModel, cùng ca với `InviteViewModelTest` bên Android.
+@MainActor
+struct ParentInviteTests {
+    private let start = try! Date("2026-12-16T12:00:00Z", strategy: .iso8601)
+
+    private func model(_ source: FakeParentSource, clock: OSAllocatedUnfairLock<Date>, remembered: OSAllocatedUnfairLock<String?> = .init(initialState: nil)) -> ParentModel {
+        ParentModel(source: source, remembered: { remembered.withLock { $0 } }, remember: { v in remembered.withLock { $0 = v } },
+                    now: { clock.withLock { $0 } }, timeZone: vnZone)
+    }
+
+    @Test func successReloadsSelectsNewChildAndAnnounces() async {
+        let source = FakeParentSource()
+        let linked = OSAllocatedUnfairLock(initialState: false)
+        source.students = { linked.withLock { $0 } ? [child("a"), FamilyStudentDTO(id: "new", fullName: "Nguyễn Minh")] : [child("a")] }
+        source.redeem = { _ in
+            linked.withLock { $0 = true }
+            return InviteAcceptedDTO(membershipId: "m1", studentId: "new", studentName: "Nguyễn Minh")
+        }
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let m = model(source, clock: .init(initialState: start), remembered: remembered)
+        await m.load()
+        #expect(m.selectedId == "a")
+        await m.redeem(" 7k3q-z9xm ")
+        #expect(!m.redeeming)
+        #expect(m.selectedId == "new")
+        #expect(remembered.withLock { $0 } == "new")
+        #expect(m.added == "Nguyễn Minh")
+        #expect(source.calls == ["students", "attendance:a", "redeem:7K3QZ9XM", "students", "attendance:new"])
+        m.addedShown()
+        #expect(m.added == nil)
+    }
+
+    @Test func linkCallsAcceptWithToken() async {
+        let source = FakeParentSource()
+        let m = model(source, clock: .init(initialState: start))
+        await m.load()
+        await m.redeem("https://dayhoc.app/i#t=tok123")
+        #expect(source.calls.filter { $0.hasPrefix("acceptInvite") } == ["acceptInvite:tok123"])
+    }
+
+    @Test func badFormatDoesNotCallServer() async {
+        let source = FakeParentSource()
+        let m = model(source, clock: .init(initialState: start))
+        await m.load()
+        await m.redeem("abc")
+        #expect(m.inviteError == .format)
+        #expect(source.inviteKeys.isEmpty)
+        m.clearInviteError()
+        #expect(m.inviteError == nil)
+    }
+
+    @Test func gone410IsInvalidSameInputKeepsKeyChangedInputNewKey() async {
+        let source = FakeParentSource()
+        source.redeem = { _ in throw APIError(status: 410, body: Data(#"{"code":"INVITE_INVALID","message":"","requestId":"t"}"#.utf8), retryAfterHeader: nil) }
+        let m = model(source, clock: .init(initialState: start))
+        await m.load()
+        await m.redeem("7K3QZ9XM")
+        #expect(m.inviteError == .invalid)
+        #expect(!m.redeeming)
+        // Cùng khóa: server phát lại 410 đã lưu, không tính thêm một lần sai.
+        await m.redeem("7K3QZ9XM")
+        #expect(source.inviteKeys[0] == source.inviteKeys[1])
+        await m.redeem("AAAABBBB")
+        #expect(source.inviteKeys[0] != source.inviteKeys[2])
+    }
+
+    /// Nhận lời mời lúc lần tải đầu còn chờ: lần đó tải lại thêm một lượt, con mới vẫn hiện và được chọn.
+    @Test func redeemDuringInitialLoadStillSelectsNewChild() async {
+        let source = FakeParentSource()
+        let linked = OSAllocatedUnfairLock(initialState: false)
+        source.students = { linked.withLock { $0 } ? [child("a"), child("new")] : [child("a")] }
+        source.redeem = { _ in
+            linked.withLock { $0 = true }
+            return InviteAcceptedDTO(membershipId: "m1", studentId: "new", studentName: "Con new")
+        }
+        let gate = TestGate()
+        source.absenceGate = { id in if id == "a" { await gate.wait() } }
+        let m = model(source, clock: .init(initialState: start))
+        let loading = Task { await m.load() }
+        for _ in 0..<500 where !source.absenceCalls.contains("absences:a") { try? await Task.sleep(for: .milliseconds(2)) }
+        await m.redeem("7K3QZ9XM")
+        gate.open()
+        await loading.value
+        #expect(m.children.map(\.id) == ["a", "new"])
+        #expect(m.selectedId == "new")
+    }
+
+    @Test func locked429CountsDownFromRetryAfterAndBlocksUntilExpiry() async {
+        let source = FakeParentSource()
+        source.redeem = { _ in
+            throw APIError(status: 429, body: Data(#"{"code":"INVITE_CODE_LOCKED","message":"","requestId":"t","details":{"retryAfterSec":840}}"#.utf8), retryAfterHeader: "840")
+        }
+        let clock = OSAllocatedUnfairLock(initialState: start)
+        let m = model(source, clock: clock)
+        await m.load()
+        await m.redeem("7K3QZ9XM")
+        #expect(m.lockedUntil == start.addingTimeInterval(840))
+        #expect(m.inviteError == nil)
+        await m.redeem("7K3QZ9XM")
+        #expect(source.inviteKeys.count == 1)
+        clock.withLock { $0 = start.addingTimeInterval(841) }
+        await m.redeem("7K3QZ9XM")
+        #expect(source.inviteKeys.count == 2)
+    }
+
+    @Test func consentRequiredGoesToConsent() async {
+        let source = FakeParentSource()
+        source.redeem = { _ in throw consentRequired("2026-12-20") }
+        let m = model(source, clock: .init(initialState: start))
+        await m.load()
+        await m.redeem("7K3QZ9XM")
+        #expect(m.phase == .consent)
+        #expect(m.termsVersion == "2026-12-20")
+        #expect(!m.redeeming)
+    }
+
+    @Test func offlineRetryKeepsKeyChangedCodeNewKey() async {
+        let source = FakeParentSource()
+        source.redeem = { _ in throw APIError(kind: .offline) }
+        let m = model(source, clock: .init(initialState: start))
+        await m.load()
+        await m.redeem("7K3QZ9XM")
+        #expect(m.inviteError == .network)
+        await m.redeem("7k3q z9xm")
+        #expect(source.inviteKeys[0] == source.inviteKeys[1])
+
+        source.redeem = { _ in throw APIError(status: 503, body: Data(), retryAfterHeader: nil) }
+        await m.redeem("7K3QZ9XM")
+        #expect(m.inviteError == .generic)
+        #expect(source.inviteKeys[0] == source.inviteKeys[2])
+
+        await m.redeem("AAAABBBB")
+        #expect(source.inviteKeys[0] != source.inviteKeys[3])
+    }
+}
+
+/// Body và header của `invites/redeem-code`, `invites/accept` (cùng ca với `ParentApiTest` bên Android).
+struct ParentInviteAPITests {
+    private let store = InMemoryTokenStore(Tokens(accessToken: "a", refreshToken: "r"))
+
+    @Test func redeemCodeAndAcceptSendBodyAndKey() async throws {
+        let server = MockServer { _ in
+            Stub(status: 200, json: #"{"membershipId":"019a8f3e-9b21-7f66-9d2e-3c4d5e6f7a81","studentId":"st1","studentName":"Nguyễn Minh Anh"}"#)
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        let r = try await api.redeemInvite(.code("7K3QZ9XM"), key: "k-4")
+        #expect(r.studentName == "Nguyễn Minh Anh")
+        let req = try #require(server.requests(to: "invites/redeem-code").first)
+        #expect(req.httpMethod == "POST")
+        #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "k-4")
+        #expect(req.jsonBody == ["code": "7K3QZ9XM"])
+
+        _ = try await api.redeemInvite(.token("q3Zp8mT1"), key: "k-5")
+        let accept = try #require(server.requests(to: "invites/accept").first)
+        #expect(accept.jsonBody == ["token": "q3Zp8mT1"])
+    }
+
+    @Test func lockedErrorReadsRetryAfter() async {
+        let server = MockServer { _ in
+            Stub(status: 429, json: #"{"code":"INVITE_CODE_LOCKED","message":"x","details":{"retryAfterSec":840},"requestId":"r"}"#)
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        do {
+            _ = try await api.redeemInvite(.code("7K3QZ9XM"), key: "k-6")
+            Issue.record("phải ném lỗi")
+        } catch let e as APIError {
+            #expect(e.code == ParentAPI.inviteCodeLocked)
+            #expect(e.retryAfterSec == 840)
+        } catch {
+            Issue.record("lỗi lạ \(error)")
+        }
     }
 }

@@ -21,7 +21,7 @@ final class ParentSpaceUITests: XCTestCase {
         XCTAssertTrue(accept.isEnabled)
         accept.tap()
 
-        XCTAssertTrue(app.staticTexts["Nguyễn Nam"].waitForExistence(timeout: 10), "Đồng ý xong phải vào tab Con")
+        XCTAssertTrue(app.staticTexts["Nguyễn Nam ▾"].waitForExistence(timeout: 10), "Đồng ý xong phải vào tab Con")
         XCTAssertTrue(app.staticTexts["Toán 9A · Cô Minh Hạnh"].exists)
         XCTAssertTrue(app.staticTexts["Tuần này"].exists)
         XCTAssertTrue(app.staticTexts["Có mặt 1/1"].waitForExistence(timeout: 10))

@@ -125,4 +125,31 @@ class ParentApiTest {
         api.attendance("st1", "2026-12-21")
         assertEquals("2026-12-21", server.takeRequest().url.queryParameter("week"))
     }
+
+    @Test
+    fun `nhan loi moi bang ma va link gui dung body, 429 doc retryAfterSec`() = runBlocking {
+        val ok = """{"membershipId":"019a8f3e-9b21-7f66-9d2e-3c4d5e6f7a81","studentId":"st1","studentName":"Nguyễn Minh Anh"}"""
+        enqueue(200, ok)
+        assertEquals("Nguyễn Minh Anh", api.redeemCode("k-4", RedeemCodeRequest("7K3QZ9XM")).studentName)
+        var req = server.takeRequest()
+        assertEquals("/v1/invites/redeem-code", req.url.encodedPath)
+        assertEquals("k-4", req.headers["Idempotency-Key"])
+        assertEquals("""{"code":"7K3QZ9XM"}""", req.body!!.utf8())
+
+        enqueue(200, ok)
+        assertEquals("st1", api.acceptInvite("k-5", InviteTokenRequest("q3Zp8mT1")).studentId)
+        req = server.takeRequest()
+        assertEquals("/v1/invites/accept", req.url.encodedPath)
+        assertEquals("""{"token":"q3Zp8mT1"}""", req.body!!.utf8())
+
+        enqueue(429, """{"code":"INVITE_CODE_LOCKED","message":"x","details":{"retryAfterSec":840},"requestId":"r"}""")
+        val e = try {
+            apiCall { api.redeemCode("k-6", RedeemCodeRequest("7K3QZ9XM")) }
+            null
+        } catch (e: ApiError.Http) {
+            e
+        }!!
+        assertEquals(ParentApi.INVITE_CODE_LOCKED, e.code)
+        assertEquals(840, e.retryAfterSec)
+    }
 }

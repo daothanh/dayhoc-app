@@ -20,6 +20,8 @@ class FakeParentApi : ParentApi {
     var absenceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var report: (AbsenceRequestBody) -> AbsenceDto = { absence(it.sessionId, reason = it.reason) }
     var cancel: (String) -> Unit = {}
+    var redeem: (InviteInput) -> InviteAcceptedDto = { InviteAcceptedDto("m1", "new", "Nguyễn Minh") }
+    val inviteKeys = mutableListOf<String>()
     val calls = mutableListOf<String>()
     val consentKeys = mutableListOf<String>()
     val reportKeys = mutableListOf<String>()
@@ -62,6 +64,18 @@ class FakeParentApi : ParentApi {
     override suspend fun cancelAbsence(id: String) {
         calls += "cancel:$id"
         cancel(id)
+    }
+
+    override suspend fun redeemCode(key: String, body: RedeemCodeRequest): InviteAcceptedDto {
+        calls += "redeem:${body.code}"
+        inviteKeys += key
+        return redeem(InviteInput.Code(body.code))
+    }
+
+    override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto {
+        calls += "acceptInvite:${body.token}"
+        inviteKeys += key
+        return redeem(InviteInput.Token(body.token))
     }
 
     /** Lời gọi bỏ phần báo vắng (để các test cũ của tab Con không phụ thuộc vào nó). */
