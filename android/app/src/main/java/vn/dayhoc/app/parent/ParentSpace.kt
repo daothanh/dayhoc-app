@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -130,6 +131,13 @@ fun ParentSpace(
         snackbar.showSnackbar(noticeText)
         vm.noticeShown()
     }
+    val addedText = state.added?.let { stringResource(R.string.parent_invite_added, it) }
+    LaunchedEffect(state.added) {
+        if (addedText == null) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(addedText)
+        vm.addedShown()
+    }
     val scope = rememberCoroutineScope()
     var loggingOut by remember { mutableStateOf(false) }
     val logout: () -> Unit = {
@@ -186,7 +194,9 @@ fun ParentSpace(
                     )
                     LogoutButton(logout)
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, logout)
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, logout) { onDismiss ->
+                    InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
+                }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
@@ -301,35 +311,47 @@ private fun ChildContent(
     onReportAbsence: (FamilyStudentDto) -> Unit,
     onCancelAbsence: (String) -> Unit,
     onLogout: () -> Unit,
+    /** P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18. */
+    inviteSheet: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
     val child = state.selected
     var picker by remember { mutableStateOf(false) }
+    var invite by remember { mutableStateOf(false) }
+    LaunchedEffect(state.added) { if (state.added != null) invite = false }
     var confirmCancel by remember { mutableStateOf<AbsenceDto?>(null) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
         if (child == null) {
-            // P05 (Figma B16) chỉ phần chữ: nhập mã mời làm ở #45.
+            // P05 (Figma B16): ẩn quét QR và nhắn giáo viên, chỉ còn nhập mã/dán link.
             DhEmptyState(
                 title = stringResource(R.string.parent_empty_title),
                 description = stringResource(R.string.parent_empty_body),
-                actionText = null,
-                onAction = {},
+                actionText = stringResource(R.string.parent_invite_open),
+                onAction = { invite = true },
                 illustration = DhIllustrationType.Student,
             )
         } else {
-            ChildHeader(child, canPick = state.children.size > 1) { picker = true }
+            // Luôn mở được C18 để tới "Kết nối thêm con", kể cả khi mới có một con.
+            ChildHeader(child, canPick = true) { picker = true }
             // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
             WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
         }
         LogoutButton(onLogout)
     }
-    if (picker) ChildPickerSheet(state, onDismiss = { picker = false }) {
-        picker = false
-        onSelect(it)
+    if (picker) {
+        val addChild = {
+            picker = false
+            invite = true
+        }
+        ChildPickerSheet(state, onDismiss = { picker = false }, onAddChild = addChild) {
+            picker = false
+            onSelect(it)
+        }
     }
+    if (invite) inviteSheet { invite = false }
     confirmCancel?.let { a ->
         DhConfirmDialog(
             title = stringResource(R.string.absence_cancel_title),
@@ -459,10 +481,10 @@ private fun DayCell(day: WeekDay, today: Boolean, modifier: Modifier) {
     }
 }
 
-/** [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem". "Kết nối thêm con" làm ở #45. */
+/** [C18] Sheet chọn con: con đang xem nổi bật kèm chip "Đang xem", cuối sheet "Kết nối thêm con" mở P05a. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
+private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddChild: () -> Unit, onSelect: (String) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
@@ -480,6 +502,7 @@ private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onSele
                     trailing = { if (current) DhChip(stringResource(R.string.parent_viewing), style = DhChipStyle.Filled) else DhChevron() },
                 )
             }
+            DhSecondaryButton(stringResource(R.string.parent_add_child), onAddChild, icon = painterResource(R.drawable.ic_plus))
         }
     }
 }

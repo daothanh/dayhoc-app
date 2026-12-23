@@ -39,6 +39,13 @@ data class ParentUiState(
     val cancelling: String? = null,
     /** Lỗi hủy báo vắng; màn báo một lần rồi gọi [ParentViewModel.noticeShown]. */
     val notice: AbsenceError? = null,
+    /** P05a đang gửi mã/link mời ("Đang kiểm tra…"). */
+    val redeeming: Boolean = false,
+    val inviteError: InviteError? = null,
+    /** 429 `INVITE_CODE_LOCKED` (B29): khóa nhập tới lúc này, màn đếm ngược. */
+    val lockedUntil: Instant? = null,
+    /** Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi [ParentViewModel.addedShown]. */
+    val added: String? = null,
 ) {
     val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
 }
@@ -64,6 +71,10 @@ class ParentViewModel(
 
     /** `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng. */
     private var consentKey: String? = null
+
+    /** `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server. */
+    private var inviteKey: String? = null
+    private var lastInvite: InviteInput? = null
 
     init {
         load()
@@ -145,6 +156,64 @@ class ParentViewModel(
     }
 
     fun noticeShown() = _state.update { it.copy(notice = null) }
+
+    /**
+     * P05a "Tiếp tục": mã → `redeem-code`, link → `accept`. Thành công thì tải lại danh sách con và chọn con mới.
+     * Membership phụ huynh đã có sẵn (đang ở không gian phụ huynh) nên không cần tải lại danh sách vai trò.
+     */
+    fun redeem(raw: String) {
+        val s = _state.value
+        if (s.redeeming || s.lockedUntil?.isAfter(now()) == true) return
+        val input = parseInviteInput(raw)
+        if (input == null) {
+            _state.update { it.copy(inviteError = InviteError.Format) }
+            return
+        }
+        val key = inviteKey?.takeIf { input == lastInvite } ?: UUID.randomUUID().toString()
+        inviteKey = key
+        lastInvite = input
+        _state.update { it.copy(redeeming = true, inviteError = null, lockedUntil = null) }
+        viewModelScope.launch {
+            try {
+                val accepted = apiCall {
+                    when (input) {
+                        is InviteInput.Code -> api.redeemCode(key, RedeemCodeRequest(input.code))
+                        is InviteInput.Token -> api.acceptInvite(key, InviteTokenRequest(input.token))
+                    }
+                }
+                inviteKey = null
+                selectedChild.value = accepted.studentId
+                _state.update { it.copy(redeeming = false, added = accepted.studentName) }
+                job?.cancel()
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                val http = e as? ApiError.Http
+                // 410 giữ khóa: gửi lại y hệt thì server phát lại 410 đã lưu, không tính thêm một lần sai.
+                if (!e.retryable && http?.httpStatus != 410) inviteKey = null
+                _state.update { it.copy(redeeming = false) }
+                if (toConsent(e)) return@launch
+                if (http?.httpStatus == 429 && http.code == ParentApi.INVITE_CODE_LOCKED) {
+                    // Thiếu retryAfterSec thì khóa 15 phút như cửa sổ đếm sai của server.
+                    _state.update { it.copy(lockedUntil = now().plusSeconds((http.retryAfterSec ?: 900).toLong())) }
+                    return@launch
+                }
+                val error = when {
+                    e.isOffline() -> InviteError.Network
+                    http?.httpStatus == 410 -> InviteError.Invalid
+                    http?.httpStatus == 422 && http.code == ApiError.VALIDATION_FAILED -> InviteError.Format
+                    else -> InviteError.Generic
+                }
+                _state.update { it.copy(inviteError = error) }
+            }
+        }
+    }
+
+    /** Sửa ô nhập thì bỏ lỗi cũ. */
+    fun clearInviteError() = _state.update { it.copy(inviteError = null) }
+
+    fun addedShown() = _state.update { it.copy(added = null) }
 
     /** P01a "Đồng ý & tiếp tục". */
     fun accept() {

@@ -7678,6 +7678,149 @@
           }
         }
       }
+    },
+    "parent.addChild": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết nối thêm con"
+          }
+        }
+      }
+    },
+    "parent.invite.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dán link hoặc nhập mã mời"
+          }
+        }
+      }
+    },
+    "parent.invite.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã mời hoặc dán link"
+          }
+        }
+      }
+    },
+    "parent.invite.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã mời hoặc link"
+          }
+        }
+      }
+    },
+    "parent.invite.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã 8 ký tự trong tin nhắn giáo viên gửi."
+          }
+        }
+      }
+    },
+    "parent.invite.continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục"
+          }
+        }
+      }
+    },
+    "parent.invite.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kiểm tra…"
+          }
+        }
+      }
+    },
+    "parent.invite.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã không đúng hoặc đã hết hạn."
+          }
+        }
+      }
+    },
+    "parent.invite.format": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã 8 ký tự hoặc dán nguyên link giáo viên gửi."
+          }
+        }
+      }
+    },
+    "parent.invite.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa kiểm tra được mã. Thử lại sau."
+          }
+        }
+      }
+    },
+    "parent.invite.lockedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm khóa nhập mã"
+          }
+        }
+      }
+    },
+    "parent.invite.lockedBody %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập sai nhiều lần. Thử lại sau %@ hoặc nhờ giáo viên gửi link mới."
+          }
+        }
+      }
+    },
+    "parent.invite.added %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thêm %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

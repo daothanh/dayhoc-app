@@ -26,6 +26,13 @@ final class ParentModel {
     private(set) var cancelling: String?
     /// Lỗi hủy báo vắng; màn báo một lần rồi gọi `noticeShown()`.
     private(set) var notice: AbsenceError?
+    /// P05a đang gửi mã/link mời ("Đang kiểm tra…").
+    private(set) var redeeming = false
+    private(set) var inviteError: InviteError?
+    /// 429 `INVITE_CODE_LOCKED` (B29): khóa nhập tới lúc này, màn đếm ngược.
+    private(set) var lockedUntil: Date?
+    /// Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi `addedShown()`.
+    private(set) var added: String?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -38,6 +45,11 @@ final class ParentModel {
     private let remember: (String?) -> Void
     /// `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng.
     private var consentKey: String?
+    /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server.
+    private var inviteKey: String?
+    private var lastInvite: InviteInput?
+    /// Danh sách con đã cũ (vừa nhận lời mời) trong lúc một lần `load()` còn chạy.
+    private var reloadPending = false
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
     /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
@@ -57,11 +69,19 @@ final class ParentModel {
         self.now = now
     }
 
-    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản.
+    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời.
+    /// Đang tải mà có `reloadPending` (vừa thêm con) thì lần đang chạy tải lại thêm một lượt khi xong.
     func load() async {
         guard !loadingChildren else { return }
         loadingChildren = true
         defer { loadingChildren = false }
+        repeat {
+            reloadPending = false
+            await loadOnce()
+        } while reloadPending && !Task.isCancelled
+    }
+
+    private func loadOnce() async {
         phase = .loading
         do {
             let list = try await source.students()
@@ -145,6 +165,51 @@ final class ParentModel {
     }
 
     func noticeShown() { notice = nil }
+
+    /// P05a "Tiếp tục": mã → `redeem-code`, link → `accept`. Thành công thì tải lại danh sách con và chọn con mới.
+    /// Membership phụ huynh đã có sẵn (đang ở không gian phụ huynh) nên không cần tải lại danh sách vai trò.
+    func redeem(_ raw: String) async {
+        guard !redeeming, (lockedUntil.map { $0 <= now() } ?? true) else { return }
+        guard let input = parseInviteInput(raw) else {
+            inviteError = .format
+            return
+        }
+        let key = lastInvite == input ? inviteKey ?? UUID().uuidString.lowercased() : UUID().uuidString.lowercased()
+        inviteKey = key
+        lastInvite = input
+        redeeming = true
+        inviteError = nil
+        lockedUntil = nil
+        do {
+            let accepted = try await source.redeemInvite(input, key: key)
+            inviteKey = nil
+            redeeming = false
+            remember(accepted.studentId)
+            added = accepted.studentName
+            reloadPending = true
+            await load()
+        } catch {
+            redeeming = false
+            let api = error as? APIError ?? APIError(kind: .invalidResponse)
+            // 410 giữ khóa: gửi lại y hệt thì server phát lại 410 đã lưu, không tính thêm một lần sai.
+            if !api.retryable, api.status != 410 { inviteKey = nil }
+            if await toConsent(api) { return }
+            if api.status == 429, api.code == ParentAPI.inviteCodeLocked {
+                // Thiếu retryAfterSec thì khóa 15 phút như cửa sổ đếm sai của server.
+                lockedUntil = now().addingTimeInterval(TimeInterval(api.retryAfterSec ?? 900))
+                return
+            }
+            inviteError = if api.isOffline { .network }
+                else if api.status == 410 { .invalid }
+                else if api.status == 422, api.code == "VALIDATION_FAILED" { .format }
+                else { .generic }
+        }
+    }
+
+    /// Sửa ô nhập thì bỏ lỗi cũ.
+    func clearInviteError() { inviteError = nil }
+
+    func addedShown() { added = nil }
 
     /// P01a "Đồng ý & tiếp tục".
     func accept() async {

@@ -39,9 +39,19 @@ interface ParentApi {
     @DELETE("family/absence-requests/{id}")
     suspend fun cancelAbsence(@Path("id") id: String)
 
+    /** Nhận lời mời bằng mã ngắn 8 ký tự. [key] giữ nguyên khi thử lại cùng mã sau lỗi mạng/5xx. */
+    @POST("invites/redeem-code")
+    suspend fun redeemCode(@Header("Idempotency-Key") key: String, @Body body: RedeemCodeRequest): InviteAcceptedDto
+
+    /** Nhận lời mời bằng token lấy từ link `https://dayhoc.app/i#t=<token>`. */
+    @POST("invites/accept")
+    suspend fun acceptInvite(@Header("Idempotency-Key") key: String, @Body body: InviteTokenRequest): InviteAcceptedDto
+
     companion object {
         const val ROLE = "parent"
         const val CONSENT_REQUIRED = "CONSENT_REQUIRED"
+        const val INVITE_INVALID = "INVITE_INVALID"
+        const val INVITE_CODE_LOCKED = "INVITE_CODE_LOCKED"
     }
 }
 
@@ -128,3 +138,12 @@ data class AbsenceDto(
     val note: String? = null,
     val reportedAt: String,
 )
+
+@Serializable
+data class RedeemCodeRequest(val code: String)
+
+@Serializable
+data class InviteTokenRequest(val token: String)
+
+@Serializable
+data class InviteAcceptedDto(val membershipId: String, val studentId: String, val studentName: String)
