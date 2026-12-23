@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -71,11 +75,28 @@ import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
 import vn.dayhoc.app.core.designsystem.DhSkeletonText
 import vn.dayhoc.app.core.designsystem.DhSpinner
+import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatVnd
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
+
+/**
+ * Ngày hôm nay theo [zone], tự đổi qua nửa đêm khi màn còn mở (chip "Quá hạn").
+ * shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant; đổi sang múi giờ lớp khi API trả.
+ */
+@Composable
+private fun rememberToday(zone: ZoneId): LocalDate {
+    val today by produceState(LocalDate.now(zone), zone) {
+        while (true) {
+            val next = value.plusDays(1).atStartOfDay(zone)
+            delay(Duration.between(ZonedDateTime.now(zone), next).toMillis().coerceAtLeast(1_000))
+            value = LocalDate.now(zone)
+        }
+    }
+    return today
+}
 
 private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: date
 
@@ -93,7 +114,7 @@ fun InvoicesList(
     bottomPadding: Dp = 0.dp,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
-    val today = remember(zone) { LocalDate.now(zone) }
+    val today = rememberToday(zone)
     val listState = rememberLazyListState()
     val nearEnd by remember { derivedStateOf { listState.isNearEnd() } }
     LaunchedEffect(nearEnd, s.items.size) { if (nearEnd) vm.loadMore() }
@@ -128,6 +149,7 @@ fun InvoicesList(
             ) {
                 items(s.items, key = { it.id }) { InvoiceCard(it, today) { onOpen(it.id) } }
                 if (s.loadingMore) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhSpinner() } }
+                if (s.loadMoreFailed) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhTextButton(stringResource(R.string.retry), vm::loadMore) } }
             }
         }
     }
@@ -184,7 +206,7 @@ private fun InvoiceCard(inv: FamilyInvoiceSummaryDto, today: LocalDate, onClick:
         }
         Text(formatVnd(inv.totalAmount), style = TeachHubText.h2, color = colors.onSurface)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            invoiceBadge(status, inv.dueDate, today)?.let { BadgeChip(it, inv.dueDate, paidOn = null) }
+            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { BadgeChip(it, inv.dueDate, paidOn = null) }
             if (status == InvoiceStatus.PartiallyPaid) {
                 Text(stringResource(R.string.invoice_remaining_short, formatVnd(inv.remainingAmount)), style = TeachHubText.caption, color = colors.onSurfaceVariant)
             }
@@ -201,6 +223,7 @@ private fun BadgeChip(badge: InvoiceBadge, dueDate: String, paidOn: LocalDate?) 
         InvoiceBadge.Overdue -> stringResource(R.string.invoice_badge_overdue, due) to DhChipStyle.DangerFilled
         InvoiceBadge.Pending -> stringResource(R.string.invoice_badge_pending) to DhChipStyle.Filled
         InvoiceBadge.Paid -> (paidOn?.let { stringResource(R.string.invoice_badge_paid_on, DM.format(it)) } ?: stringResource(R.string.invoice_badge_paid)) to DhChipStyle.Success
+        InvoiceBadge.Carried -> stringResource(R.string.invoice_badge_carried) to DhChipStyle.Outline
         InvoiceBadge.Void -> stringResource(R.string.invoice_badge_void) to DhChipStyle.Outline
     }
     DhChip(text, style = style)
@@ -274,7 +297,7 @@ fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> 
 private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Unit, onCopy: (CopyField) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val status = InvoiceStatus.fromWire(inv.status)
-    val today = remember(zone) { LocalDate.now(zone) }
+    val today = rememberToday(zone)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
@@ -282,11 +305,11 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
         DhCard {
             Text(stringResource(R.string.invoice_who, inv.studentName, inv.teacherName), style = TeachHubText.caption, color = colors.onSurfaceVariant)
             Text(formatVnd(inv.totalAmount), style = TeachHubText.h1, color = colors.onSurface)
-            invoiceBadge(status, inv.dueDate, today)?.let { BadgeChip(it, inv.dueDate, lastPaidOn(inv)) }
+            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { BadgeChip(it, inv.dueDate, lastPaidOn(inv)) }
         }
         when (status) {
             InvoiceStatus.PendingConfirmation ->
-                DhInfoBanner(stringResource(R.string.invoice_pending_title), stringResource(R.string.invoice_pending_body, inv.teacherName))
+                DhInfoBanner(stringResource(R.string.invoice_pending_title), stringResource(R.string.invoice_pending_body))
             InvoiceStatus.Paid ->
                 DhInfoBanner(stringResource(R.string.invoice_paid_title, inv.teacherName, formatVnd(inv.paidAmount)), stringResource(R.string.invoice_paid_body))
             InvoiceStatus.Void -> {
@@ -296,9 +319,15 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
                     if (at != null) stringResource(R.string.invoice_void_body_at, at) else stringResource(R.string.invoice_void_body),
                 )
             }
-            else -> Unit
+            else -> when {
+                // Còn nợ 0 mà chưa `paid`: phần nợ đã chuyển sang hóa đơn kỳ sau, không còn gì để trả ở hóa đơn này.
+                inv.remainingAmount <= 0 && inv.carriedAmount > 0 ->
+                    DhInfoBanner(stringResource(R.string.invoice_carried_title), stringResource(R.string.invoice_carried_body, formatVnd(inv.carriedAmount)))
+                inv.remainingAmount in 1 until inv.totalAmount ->
+                    DhInfoBanner(stringResource(R.string.invoice_partial_title), stringResource(R.string.invoice_partial_body))
+            }
         }
-        if (isPayable(status)) PaySection(inv, onRetryQr, onCopy)
+        if (showPaySection(inv)) PaySection(inv, onRetryQr, onCopy)
         Section(stringResource(R.string.invoice_section_details))
         DhListGroup {
             inv.lines.forEach { line ->
@@ -340,10 +369,13 @@ private fun PaySection(inv: FamilyInvoiceDto, onRetryQr: () -> Unit, onCopy: (Co
     val qr = qrToShow(inv)
     val matrix = remember(qr) { qr?.let(::vietQrMatrix) }
     Section(stringResource(R.string.invoice_section_pay))
-    if (matrix != null) {
+    if (qr == null) {
+        // Đã trả một phần, chờ xác nhận: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
+    } else if (matrix != null) {
         DhCard {
             val desc = stringResource(R.string.invoice_qr_desc, inv.transferNote)
-            // Nền trắng, mô-đun đen ở mọi theme: app ngân hàng cần độ tương phản cao; rộng ≤ 280 dp (≥ 5 dp/mô-đun với VietQR thường gặp).
+            // Màu cố định, không lấy token: nền trắng, mô-đun đen ở cả theme tối vì app ngân hàng cần tương phản tối đa để quét.
+            // Rộng ≤ 280 dp (≥ 5 dp/mô-đun với VietQR thường gặp).
             Canvas(
                 Modifier
                     .align(Alignment.CenterHorizontally)

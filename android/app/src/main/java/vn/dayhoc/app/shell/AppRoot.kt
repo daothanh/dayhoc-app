@@ -373,12 +373,16 @@ fun AppRoot(container: AppContainer) {
                     openNotificationsType = container.push.openNotificationsType,
                     bellRefresh = container.push.bellRefresh,
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
-                    onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) { launchSingleTop = true } },
+                    // Không launchSingleTop: so theo đích chứ không theo id, mở hóa đơn khác sẽ bị nuốt.
+                    onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) },
                 )
             }
             composable<InvoiceRoute> { entry ->
                 val id = entry.toRoute<InvoiceRoute>().invoiceId
-                val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id) }
+                // ViewModel của không gian phụ huynh nằm dưới trong back stack: 403 CONSENT_REQUIRED → P01a khi quay lại.
+                val parent = remember(entry) { nav.getBackStackEntry<ParentRoute>() }
+                val parentVm = viewModel(parent) { ParentViewModel(container.parentApi, container.parentSelectedChild) }
+                val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
                 InvoiceDetailScreen(vm, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
             }

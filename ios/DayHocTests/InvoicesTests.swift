@@ -37,28 +37,47 @@ struct InvoicesTests {
 
     // MARK: Luật
 
-    @Test func badgeByStatusAndDueDate() {
-        #expect(invoiceBadge(.issued, dueDate: "2026-12-10", today: today) == .due)
-        #expect(invoiceBadge(.issued, dueDate: "2026-12-09", today: today) == .overdue)
-        #expect(invoiceBadge(.partiallyPaid, dueDate: "2026-12-31", today: today) == .partial)
-        #expect(invoiceBadge(.partiallyPaid, dueDate: "2026-12-01", today: today) == .overdue)
+    @Test func badgeByStatusDueDateAndRemaining() {
+        #expect(invoiceBadge(.issued, dueDate: "2026-12-10", remaining: 100, today: today) == .due)
+        #expect(invoiceBadge(.issued, dueDate: "2026-12-09", remaining: 100, today: today) == .overdue)
+        #expect(invoiceBadge(.partiallyPaid, dueDate: "2026-12-31", remaining: 100, today: today) == .partial)
+        #expect(invoiceBadge(.partiallyPaid, dueDate: "2026-12-01", remaining: 100, today: today) == .overdue)
+        // Nợ đã chuyển hết sang kỳ sau: không "Quá hạn".
+        #expect(invoiceBadge(.partiallyPaid, dueDate: "2026-12-01", remaining: 0, today: today) == .carried)
+        #expect(!isOverdue(.issued, dueDate: "2026-12-01", remaining: 0, today: today))
         // Chờ xác nhận, đã trả, đã hủy không bao giờ quá hạn.
-        #expect(invoiceBadge(.pendingConfirmation, dueDate: "2026-12-01", today: today) == .pending)
-        #expect(invoiceBadge(.paid, dueDate: "2026-12-01", today: today) == .paid)
-        #expect(invoiceBadge(.void, dueDate: "2026-12-01", today: today) == .void)
-        #expect(invoiceBadge(InvoiceStatus(rawValue: "draft"), dueDate: "2026-12-01", today: today) == nil)
-        #expect(!isOverdue(.issued, dueDate: "sai", today: today))
+        #expect(invoiceBadge(.pendingConfirmation, dueDate: "2026-12-01", remaining: 100, today: today) == .pending)
+        #expect(invoiceBadge(.paid, dueDate: "2026-12-01", remaining: 0, today: today) == .paid)
+        #expect(invoiceBadge(.void, dueDate: "2026-12-01", remaining: 0, today: today) == .void)
+        #expect(invoiceBadge(InvoiceStatus(rawValue: "draft"), dueDate: "2026-12-01", remaining: 100, today: today) == nil)
+        #expect(!isOverdue(.issued, dueDate: "sai", remaining: 100, today: today))
     }
 
-    @Test func qrHiddenWhenVoidOrPaid() {
+    @Test func qrOnlyWhenNothingPaidPaySectionWhileOwing() {
         #expect(qrToShow(invoiceDetail("i")) == sampleQr)
-        #expect(qrToShow(invoiceDetail("i", status: "partially_paid", paid: 500_000)) == sampleQr)
-        #expect(qrToShow(invoiceDetail("i", status: "pending_confirmation")) == sampleQr)
+        // QR ghi tổng tiền lúc phát hành: trả một phần thì ẩn (teachhub-backend#236), vẫn chép được số còn lại.
+        let partial = invoiceDetail("i", status: "partially_paid", paid: 500_000)
+        #expect(qrToShow(partial) == nil)
+        #expect(showPaySection(partial))
+        // Chờ xác nhận: ẩn QR, giữ dòng sao chép.
+        let pending = invoiceDetail("i", status: "pending_confirmation")
+        #expect(qrToShow(pending) == nil)
+        #expect(showPaySection(pending))
+        // Nợ đã chuyển sang kỳ sau: không còn gì để trả.
+        var carried = invoiceDetail("i", status: "partially_paid", paid: 500_000)
+        carried = FamilyInvoiceDTO(
+            id: carried.id, code: carried.code, status: carried.status, studentId: carried.studentId, studentName: carried.studentName,
+            teacherName: carried.teacherName, periodMonth: carried.periodMonth, totalAmount: carried.totalAmount, paidAmount: 500_000,
+            carriedAmount: 2_000_000, remainingAmount: 0, dueDate: carried.dueDate, lines: carried.lines, payments: [],
+            transferNote: carried.transferNote, qrPayload: carried.qrPayload, payout: carried.payout, voidedAt: nil
+        )
+        #expect(qrToShow(carried) == nil)
+        #expect(!showPaySection(carried))
         #expect(qrToShow(invoiceDetail("i", status: "void")) == nil)
+        #expect(!showPaySection(invoiceDetail("i", status: "void")))
         #expect(qrToShow(invoiceDetail("i", status: "paid", qrPayload: .some(sampleQr))) == nil)
+        #expect(!showPaySection(invoiceDetail("i", status: "paid", paid: 2_500_000)))
         #expect(qrToShow(invoiceDetail("i", qrPayload: .some(""))) == nil)
-        #expect(!isPayable(.void))
-        #expect(!isPayable(.paid))
     }
 
     @Test func amountsPeriodPaidOnAndCopyValues() {
@@ -206,7 +225,7 @@ struct InvoicesTests {
             let inv = try #require(m.invoice)
             #expect(inv.status == status)
             #expect(!m.loading)
-            #expect((qrToShow(inv) != nil) == (status == "issued" || status == "pending_confirmation"))
+            #expect((qrToShow(inv) != nil) == (status == "issued"))
             #expect((inv.payout != nil) == (status != "void"))
         }
     }

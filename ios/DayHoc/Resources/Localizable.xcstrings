@@ -8229,17 +8229,6 @@
         }
       }
     },
-    "invoice.pending.body %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ sẽ xác nhận sớm. Bạn không cần chuyển lại."
-          }
-        }
-      }
-    },
     "invoice.paid.title %@ %@": {
       "extractionState": "manual",
       "localizations": {
@@ -8324,6 +8313,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cần có mạng để xem hóa đơn mới nhất."
+          }
+        }
+      }
+    },
+    "invoice.pending.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã báo chuyển khoản, chờ giáo viên xác nhận."
+          }
+        }
+      }
+    },
+    "invoice.badge.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển sang kỳ sau"
+          }
+        }
+      }
+    },
+    "invoice.partial.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả một phần"
+          }
+        }
+      }
+    },
+    "invoice.partial.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới."
+          }
+        }
+      }
+    },
+    "invoice.carried.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển sang kỳ sau"
+          }
+        }
+      }
+    },
+    "invoice.carried.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số còn nợ %@ đã chuyển sang hóa đơn kỳ sau."
           }
         }
       }

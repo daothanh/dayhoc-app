@@ -37,29 +37,42 @@ class InvoicesTest {
     // Luật
 
     @Test
-    fun `chip trang thai theo status va han`() {
-        assertEquals(InvoiceBadge.Due, invoiceBadge(InvoiceStatus.Issued, "2026-12-10", today))
-        assertEquals(InvoiceBadge.Overdue, invoiceBadge(InvoiceStatus.Issued, "2026-12-09", today))
-        assertEquals(InvoiceBadge.Partial, invoiceBadge(InvoiceStatus.PartiallyPaid, "2026-12-31", today))
-        assertEquals(InvoiceBadge.Overdue, invoiceBadge(InvoiceStatus.PartiallyPaid, "2026-12-01", today))
+    fun `chip trang thai theo status, han va so con no`() {
+        assertEquals(InvoiceBadge.Due, invoiceBadge(InvoiceStatus.Issued, "2026-12-10", 100, today))
+        assertEquals(InvoiceBadge.Overdue, invoiceBadge(InvoiceStatus.Issued, "2026-12-09", 100, today))
+        assertEquals(InvoiceBadge.Partial, invoiceBadge(InvoiceStatus.PartiallyPaid, "2026-12-31", 100, today))
+        assertEquals(InvoiceBadge.Overdue, invoiceBadge(InvoiceStatus.PartiallyPaid, "2026-12-01", 100, today))
+        // Nợ đã chuyển hết sang kỳ sau: không "Quá hạn".
+        assertEquals(InvoiceBadge.Carried, invoiceBadge(InvoiceStatus.PartiallyPaid, "2026-12-01", 0, today))
+        assertFalse(isOverdue(InvoiceStatus.Issued, "2026-12-01", 0, today))
         // Chờ xác nhận, đã trả, đã hủy không bao giờ quá hạn.
-        assertEquals(InvoiceBadge.Pending, invoiceBadge(InvoiceStatus.PendingConfirmation, "2026-12-01", today))
-        assertEquals(InvoiceBadge.Paid, invoiceBadge(InvoiceStatus.Paid, "2026-12-01", today))
-        assertEquals(InvoiceBadge.Void, invoiceBadge(InvoiceStatus.Void, "2026-12-01", today))
-        assertNull(invoiceBadge(InvoiceStatus.fromWire("draft"), "2026-12-01", today))
-        assertFalse(isOverdue(InvoiceStatus.Issued, "sai", today))
+        assertEquals(InvoiceBadge.Pending, invoiceBadge(InvoiceStatus.PendingConfirmation, "2026-12-01", 100, today))
+        assertEquals(InvoiceBadge.Paid, invoiceBadge(InvoiceStatus.Paid, "2026-12-01", 0, today))
+        assertEquals(InvoiceBadge.Void, invoiceBadge(InvoiceStatus.Void, "2026-12-01", 0, today))
+        assertNull(invoiceBadge(InvoiceStatus.fromWire("draft"), "2026-12-01", 100, today))
+        assertFalse(isOverdue(InvoiceStatus.Issued, "sai", 100, today))
     }
 
     @Test
-    fun `QR an khi huy hoac da thu du, hien khi con phai tra`() {
+    fun `QR chi khi chua tra dong nao, khoi chuyen khoan khi con no`() {
         assertEquals(SAMPLE_QR, qrToShow(invoiceDetail("i", "issued")))
-        assertEquals(SAMPLE_QR, qrToShow(invoiceDetail("i", "partially_paid", paid = 500_000)))
-        assertEquals(SAMPLE_QR, qrToShow(invoiceDetail("i", "pending_confirmation")))
+        // QR ghi tổng tiền lúc phát hành: trả một phần thì ẩn (teachhub-backend#236), vẫn chép được số còn lại.
+        val partial = invoiceDetail("i", "partially_paid", paid = 500_000)
+        assertNull(qrToShow(partial))
+        assertTrue(showPaySection(partial))
+        // Chờ xác nhận: ẩn QR, giữ dòng sao chép.
+        val pending = invoiceDetail("i", "pending_confirmation")
+        assertNull(qrToShow(pending))
+        assertTrue(showPaySection(pending))
+        // Nợ đã chuyển sang kỳ sau: không còn gì để trả.
+        val carried = invoiceDetail("i", "partially_paid", paid = 500_000).copy(remainingAmount = 0, carriedAmount = 2_000_000)
+        assertNull(qrToShow(carried))
+        assertFalse(showPaySection(carried))
         assertNull(qrToShow(invoiceDetail("i", "void")))
+        assertFalse(showPaySection(invoiceDetail("i", "void")))
         assertNull(qrToShow(invoiceDetail("i", "paid", qrPayload = SAMPLE_QR)))
+        assertFalse(showPaySection(invoiceDetail("i", "paid", paid = 2_500_000)))
         assertNull(qrToShow(invoiceDetail("i", "issued", qrPayload = "")))
-        assertFalse(isPayable(InvoiceStatus.Void))
-        assertFalse(isPayable(InvoiceStatus.Paid))
     }
 
     @Test
@@ -112,6 +125,53 @@ class InvoicesTest {
         assertNull(vm.state.value.nextCursor)
         vm.loadMore(); advanceUntilIdle()
         assertEquals(listOf("invoices:null:null", "invoices:null:c2"), api.calls)
+    }
+
+    @Test
+    fun `tai trang ke loi thi bao, thu lai duoc`() = runTest {
+        var fail = true
+        api.invoicePage = { _, cursor ->
+            when {
+                cursor == null -> FamilyInvoiceListDto(listOf(invoiceSummary("1")), "c2")
+                fail -> throw ApiError.Network
+                else -> FamilyInvoiceListDto(listOf(invoiceSummary("2")), null)
+            }
+        }
+        val vm = InvoicesViewModel(api)
+        vm.refresh(); advanceUntilIdle()
+        vm.loadMore(); advanceUntilIdle()
+        assertTrue(vm.state.value.loadMoreFailed)
+        assertEquals("c2", vm.state.value.nextCursor)
+        fail = false
+        vm.loadMore(); advanceUntilIdle()
+        assertFalse(vm.state.value.loadMoreFailed)
+        assertEquals(listOf("1", "2"), vm.state.value.items.map { it.id })
+    }
+
+    @Test
+    fun `lam moi huy trang ke dang tai`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.invoicePage = { _, _ -> FamilyInvoiceListDto(listOf(invoiceSummary("1")), "c2") }
+        // Trang kế treo tới khi mở cổng.
+        val slowApi = object : ParentApi by api {
+            override suspend fun invoices(studentId: String?, cursor: String?): FamilyInvoiceListDto {
+                if (cursor != null) {
+                    gate.await()
+                    return FamilyInvoiceListDto(listOf(invoiceSummary("old")), null)
+                }
+                return api.invoices(studentId, cursor)
+            }
+        }
+        val vm = InvoicesViewModel(slowApi)
+        vm.refresh(); advanceUntilIdle()
+        vm.loadMore(); advanceUntilIdle()
+        assertTrue(vm.state.value.loadingMore)
+        // Làm mới không bị bỏ qua: hủy trang kế, tải lại trang đầu.
+        vm.refresh(); advanceUntilIdle()
+        gate.complete(Unit); advanceUntilIdle()
+        assertFalse(vm.state.value.loadingMore)
+        assertEquals(listOf("1"), vm.state.value.items.map { it.id })
+        assertEquals(2, api.calls.count { it == "invoices:null:null" })
     }
 
     @Test
@@ -181,7 +241,7 @@ class InvoicesTest {
             val inv = vm.state.value.invoice!!
             assertEquals(status, inv.status)
             assertFalse(vm.state.value.loading)
-            assertEquals(status == "issued" || status == "pending_confirmation", qrToShow(inv) != null)
+            assertEquals(status == "issued", qrToShow(inv) != null)
             assertEquals(status != "void", inv.payout != null)
         }
     }
@@ -204,9 +264,12 @@ class InvoicesTest {
         assertFalse(vm.state.value.failed)
 
         api.invoiceFor = { throw consentRequired() }
-        val consent = InvoiceDetailViewModel(api, "i")
+        val errors = mutableListOf<ApiError>()
+        val consent = InvoiceDetailViewModel(api, "i", errors::add)
         advanceUntilIdle()
         assertTrue(consent.state.value.consentRequired)
+        // Báo cho không gian phụ huynh để mở P01a.
+        assertEquals(ParentApi.CONSENT_REQUIRED, (errors.single() as ApiError.Http).code)
     }
 
     @Test

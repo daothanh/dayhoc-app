@@ -787,6 +787,11 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invoice_badge_paid">Đã thanh toán</string>
     <string name="invoice_badge_paid_on">Đã thanh toán %1$s</string>
     <string name="invoice_badge_void">Đã hủy</string>
+    <string name="invoice_badge_carried">Đã chuyển sang kỳ sau</string>
+    <string name="invoice_partial_title">Đã trả một phần</string>
+    <string name="invoice_partial_body">Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới.</string>
+    <string name="invoice_carried_title">Đã chuyển sang kỳ sau</string>
+    <string name="invoice_carried_body">Số còn nợ %1$s đã chuyển sang hóa đơn kỳ sau.</string>
     <string name="invoice_section_pay">Quét để chuyển khoản</string>
     <string name="invoice_qr_hint">Mở app ngân hàng, chọn Quét QR rồi quét mã này. Hoặc chuyển khoản theo thông tin bên dưới.</string>
     <string name="invoice_qr_desc">Mã VietQR chuyển khoản %1$s</string>
@@ -811,7 +816,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invoice_method_cash">Tiền mặt</string>
     <string name="invoice_payment_voided">Đã hủy</string>
     <string name="invoice_pending_title">Đã báo chuyển khoản</string>
-    <string name="invoice_pending_body">%1$s sẽ xác nhận sớm. Bạn không cần chuyển lại.</string>
+    <string name="invoice_pending_body">Bạn đã báo chuyển khoản, chờ giáo viên xác nhận.</string>
     <string name="invoice_paid_title">%1$s đã xác nhận %2$s</string>
     <string name="invoice_paid_body">Hóa đơn đã thanh toán đủ.</string>
     <string name="invoice_void_title">Hóa đơn đã hủy</string>

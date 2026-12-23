@@ -21,6 +21,8 @@ data class InvoicesUiState(
     val loading: Boolean = true,
     val loaded: Boolean = false,
     val loadingMore: Boolean = false,
+    /** Lần tải trang kế gần nhất lỗi: màn hiện dòng "Thử lại". */
+    val loadMoreFailed: Boolean = false,
     /** Lần tải đầu lỗi: trạng thái lỗi + Thử lại. Làm mới lỗi khi đã có dữ liệu thì giữ dữ liệu cũ. */
     val failed: Boolean = false,
     val offline: Boolean = false,
@@ -35,12 +37,14 @@ class InvoicesViewModel(private val api: ParentApi, private val onError: (ApiErr
     val state: StateFlow<InvoicesUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var moreJob: Job? = null
 
-    /** Trang đầu của bộ lọc hiện tại: mở tab, quay lại từ chi tiết, Thử lại. Đang tải thì bỏ qua. */
+    /** Trang đầu của bộ lọc hiện tại: mở tab, quay lại từ chi tiết, Thử lại. Đang tải trang đầu thì bỏ qua; đang tải trang kế thì hủy (trang đầu thay cả danh sách). */
     fun refresh() {
         if (job?.isActive == true) return
+        moreJob?.cancel()
         val filter = _state.value.studentId
-        _state.update { it.copy(loading = !it.loaded, failed = false) }
+        _state.update { it.copy(loading = !it.loaded, failed = false, loadingMore = false, loadMoreFailed = false) }
         job = viewModelScope.launch {
             try {
                 val page = apiCall { api.invoices(filter) }
@@ -58,17 +62,18 @@ class InvoicesViewModel(private val api: ParentApi, private val onError: (ApiErr
     fun select(studentId: String?) {
         if (studentId == _state.value.studentId) return
         job?.cancel()
+        moreJob?.cancel()
         _state.value = InvoicesUiState(studentId = studentId)
         refresh()
     }
 
-    /** Cuộn gần cuối: trang kế bằng `nextCursor`. Lỗi thì giữ con trỏ, cuộn tiếp sẽ thử lại. */
+    /** Cuộn gần cuối hoặc "Thử lại" ở cuối danh sách: trang kế bằng `nextCursor`. Lỗi thì giữ con trỏ và bật [InvoicesUiState.loadMoreFailed]. */
     fun loadMore() {
         val s = _state.value
         val cursor = s.nextCursor
-        if (cursor == null || !s.loaded || s.loadingMore || job?.isActive == true) return
-        _state.update { it.copy(loadingMore = true) }
-        job = viewModelScope.launch {
+        if (cursor == null || !s.loaded || job?.isActive == true || moreJob?.isActive == true) return
+        _state.update { it.copy(loadingMore = true, loadMoreFailed = false) }
+        moreJob = viewModelScope.launch {
             try {
                 val page = apiCall { api.invoices(s.studentId, cursor) }
                 _state.update { cur ->
@@ -78,7 +83,7 @@ class InvoicesViewModel(private val api: ParentApi, private val onError: (ApiErr
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
-                _state.update { it.copy(loadingMore = false) }
+                _state.update { it.copy(loadingMore = false, loadMoreFailed = true) }
                 onError(e)
             }
         }
@@ -98,8 +103,15 @@ data class InvoiceDetailUiState(
     val copied: CopyField? = null,
 )
 
-/** [P03] Chi tiết hóa đơn kèm VietQR (Figma C07, C09, C10, C23). */
-class InvoiceDetailViewModel(private val api: ParentApi, private val invoiceId: String) : ViewModel() {
+/**
+ * [P03] Chi tiết hóa đơn kèm VietQR (Figma C07, C09, C10, C23).
+ * [onError] nhận 403 `CONSENT_REQUIRED` để không gian phụ huynh mở P01a ([ParentViewModel.onApiError]); màn tự đóng.
+ */
+class InvoiceDetailViewModel(
+    private val api: ParentApi,
+    private val invoiceId: String,
+    private val onError: (ApiError) -> Unit = {},
+) : ViewModel() {
     private val _state = MutableStateFlow(InvoiceDetailUiState())
     val state: StateFlow<InvoiceDetailUiState> = _state.asStateFlow()
 
@@ -121,6 +133,7 @@ class InvoiceDetailViewModel(private val api: ParentApi, private val invoiceId: 
                 throw e
             } catch (e: ApiError) {
                 val http = e as? ApiError.Http
+                if (http?.httpStatus == 403 && http.code == ParentApi.CONSENT_REQUIRED) onError(e)
                 _state.update {
                     when {
                         http?.httpStatus == 403 && http.code == ParentApi.CONSENT_REQUIRED -> it.copy(loading = false, consentRequired = true)

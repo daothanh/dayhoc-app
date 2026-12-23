@@ -6,7 +6,7 @@ enum InvoiceStatus: String {
 }
 
 /// Chip trạng thái của hóa đơn (Figma C07/C09/C10): màn chọn chuỗi và màu theo giá trị.
-enum InvoiceBadge: Equatable { case due, partial, overdue, pending, paid, void }
+enum InvoiceBadge: Equatable { case due, partial, overdue, carried, pending, paid, void }
 
 /// Ngày `YYYY-MM-DD` (lịch Gregory) → (năm, tháng, ngày); sai định dạng hoặc ngày không có thật → `nil`.
 func parseDay(_ s: String) -> DateComponents? {
@@ -35,30 +35,40 @@ func invoiceDayMonthYear(_ date: String) -> String {
     return "\(invoiceDayMonth(date))/\(y)"
 }
 
-/// Còn phải trả (chưa trả hoặc trả một phần) và đã qua hạn theo ngày máy (`today` = `dayString(now, tz)`). Chờ xác nhận thì không tính quá hạn.
-func isOverdue(_ status: InvoiceStatus?, dueDate: String, today: String) -> Bool {
+/// Còn nợ (chưa trả hoặc trả một phần, `remaining` > 0) và đã qua hạn theo ngày máy (`today` = `dayString(now, tz)`).
+/// Chờ xác nhận, đã chuyển hết sang kỳ sau thì không.
+func isOverdue(_ status: InvoiceStatus?, dueDate: String, remaining: Int, today: String) -> Bool {
     guard parseDay(dueDate) != nil else { return false }
-    return (status == .issued || status == .partiallyPaid) && today > dueDate
+    return (status == .issued || status == .partiallyPaid) && remaining > 0 && today > dueDate
 }
 
-/// `nil` khi trạng thái lạ: không hiện chip.
-func invoiceBadge(_ status: InvoiceStatus?, dueDate: String, today: String) -> InvoiceBadge? {
+/// `nil` khi trạng thái lạ: không hiện chip. Còn nợ 0 mà chưa `paid` (nợ đã chuyển sang kỳ sau) → `.carried`.
+func invoiceBadge(_ status: InvoiceStatus?, dueDate: String, remaining: Int, today: String) -> InvoiceBadge? {
     switch status {
-    case .issued: isOverdue(status, dueDate: dueDate, today: today) ? .overdue : .due
-    case .partiallyPaid: isOverdue(status, dueDate: dueDate, today: today) ? .overdue : .partial
-    case .pendingConfirmation: .pending
-    case .paid: .paid
-    case .void: .void
-    case nil: nil
+    case .issued, .partiallyPaid:
+        if remaining <= 0 { return .carried }
+        if isOverdue(status, dueDate: dueDate, remaining: remaining, today: today) { return .overdue }
+        return status == .issued ? .due : .partial
+    case .pendingConfirmation: return .pending
+    case .paid: return .paid
+    case .void: return .void
+    case nil: return nil
     }
 }
 
-/// Còn chuyển khoản được: hiện khối VietQR và tài khoản nhận (chờ xác nhận vẫn hiện như Figma C09).
+/// Trạng thái còn chuyển khoản được (chờ xác nhận vẫn giữ thông tin chuyển khoản, Figma C09).
 func isPayable(_ status: InvoiceStatus?) -> Bool { status == .issued || status == .partiallyPaid || status == .pendingConfirmation }
 
-/// Chuỗi VietQR để vẽ; `nil` khi đã hủy (server không gửi), đã thu đủ (contract: client ẩn) hoặc rỗng.
+/// Hiện khối chuyển khoản (tài khoản, số tiền, nội dung): trạng thái còn trả được và còn nợ.
+func showPaySection(_ invoice: FamilyInvoiceDTO) -> Bool { isPayable(InvoiceStatus(rawValue: invoice.status)) && invoice.remainingAmount > 0 }
+
+/// Chuỗi VietQR để vẽ. Chỉ khi chưa trả đồng nào (còn nợ = tổng) và chưa báo chuyển khoản: mã ghi tổng tiền lúc phát hành.
+/// `nil` khi đã trả một phần, chờ xác nhận, đã thu đủ (contract: client ẩn), đã hủy (server không gửi) hoặc rỗng.
+/// shortcut: QR theo tổng tiền nên ẩn khi trả một phần; hiện lại khi backend dựng VietQR theo số còn nợ (daothanh/teachhub-backend#236).
 func qrToShow(_ invoice: FamilyInvoiceDTO) -> String? {
-    guard let qr = invoice.qrPayload, !qr.isEmpty, isPayable(InvoiceStatus(rawValue: invoice.status)) else { return nil }
+    let status = InvoiceStatus(rawValue: invoice.status)
+    let unpaid = invoice.remainingAmount > 0 && invoice.remainingAmount == invoice.totalAmount
+    guard let qr = invoice.qrPayload, !qr.isEmpty, unpaid, status == .issued || status == .partiallyPaid else { return nil }
     return qr
 }
 

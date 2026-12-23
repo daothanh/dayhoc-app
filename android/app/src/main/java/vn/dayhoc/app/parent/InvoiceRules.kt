@@ -13,7 +13,7 @@ enum class InvoiceStatus(val wire: String) {
 }
 
 /** Chip trạng thái của hóa đơn (P03, Figma C07/C09/C10): màn chọn chuỗi và màu theo giá trị. */
-enum class InvoiceBadge { Due, Partial, Overdue, Pending, Paid, Void }
+enum class InvoiceBadge { Due, Partial, Overdue, Carried, Pending, Paid, Void }
 
 /** Ngày `YYYY-MM-DD`; sai định dạng thì `null`. */
 fun parseDay(s: String?): LocalDate? = try {
@@ -25,29 +25,43 @@ fun parseDay(s: String?): LocalDate? = try {
 /** "2026-11-01" → "11/2026". */
 fun periodLabel(periodMonth: String): String = parseDay(periodMonth)?.let { "%02d/%d".format(it.monthValue, it.year) } ?: periodMonth
 
-/** Còn phải trả (chưa trả hoặc trả một phần) và đã qua hạn theo ngày máy. Chờ xác nhận thì không tính quá hạn. */
-fun isOverdue(status: InvoiceStatus?, dueDate: String, today: LocalDate): Boolean {
+/** Còn nợ (chưa trả hoặc trả một phần, [remaining] > 0) và đã qua hạn theo ngày máy. Chờ xác nhận, đã chuyển hết sang kỳ sau thì không. */
+fun isOverdue(status: InvoiceStatus?, dueDate: String, remaining: Long, today: LocalDate): Boolean {
     val due = parseDay(dueDate) ?: return false
-    return (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) && today.isAfter(due)
+    return (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) && remaining > 0 && today.isAfter(due)
 }
 
-/** `null` khi trạng thái lạ: không hiện chip. */
-fun invoiceBadge(status: InvoiceStatus?, dueDate: String, today: LocalDate): InvoiceBadge? = when (status) {
-    InvoiceStatus.Issued -> if (isOverdue(status, dueDate, today)) InvoiceBadge.Overdue else InvoiceBadge.Due
-    InvoiceStatus.PartiallyPaid -> if (isOverdue(status, dueDate, today)) InvoiceBadge.Overdue else InvoiceBadge.Partial
+/** `null` khi trạng thái lạ: không hiện chip. Còn nợ 0 mà chưa `paid` (nợ đã chuyển sang kỳ sau) → [InvoiceBadge.Carried]. */
+fun invoiceBadge(status: InvoiceStatus?, dueDate: String, remaining: Long, today: LocalDate): InvoiceBadge? = when (status) {
+    InvoiceStatus.Issued, InvoiceStatus.PartiallyPaid -> when {
+        remaining <= 0 -> InvoiceBadge.Carried
+        isOverdue(status, dueDate, remaining, today) -> InvoiceBadge.Overdue
+        status == InvoiceStatus.Issued -> InvoiceBadge.Due
+        else -> InvoiceBadge.Partial
+    }
     InvoiceStatus.PendingConfirmation -> InvoiceBadge.Pending
     InvoiceStatus.Paid -> InvoiceBadge.Paid
     InvoiceStatus.Void -> InvoiceBadge.Void
     null -> null
 }
 
-/** Còn chuyển khoản được: hiện khối VietQR và tài khoản nhận (chờ xác nhận vẫn hiện như Figma C09). */
+/** Trạng thái còn chuyển khoản được (chờ xác nhận vẫn giữ thông tin chuyển khoản, Figma C09). */
 fun isPayable(status: InvoiceStatus?) =
     status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid || status == InvoiceStatus.PendingConfirmation
 
-/** Chuỗi VietQR để vẽ; `null` khi đã hủy (server không gửi), đã thu đủ (contract: client ẩn) hoặc rỗng. */
-fun qrToShow(invoice: FamilyInvoiceDto): String? =
-    invoice.qrPayload?.takeIf { it.isNotBlank() && isPayable(InvoiceStatus.fromWire(invoice.status)) }
+/** Hiện khối chuyển khoản (tài khoản, số tiền, nội dung): trạng thái còn trả được và còn nợ. */
+fun showPaySection(invoice: FamilyInvoiceDto): Boolean = isPayable(InvoiceStatus.fromWire(invoice.status)) && invoice.remainingAmount > 0
+
+/**
+ * Chuỗi VietQR để vẽ. Chỉ khi chưa trả đồng nào (còn nợ = tổng) và chưa báo chuyển khoản: mã ghi tổng tiền lúc phát hành.
+ * `null` khi đã trả một phần, chờ xác nhận, đã thu đủ (contract: client ẩn), đã hủy (server không gửi) hoặc rỗng.
+ * shortcut: QR theo tổng tiền nên ẩn khi trả một phần; hiện lại khi backend dựng VietQR theo số còn nợ (daothanh/teachhub-backend#236).
+ */
+fun qrToShow(invoice: FamilyInvoiceDto): String? {
+    val status = InvoiceStatus.fromWire(invoice.status)
+    val unpaid = invoice.remainingAmount > 0 && invoice.remainingAmount == invoice.totalAmount
+    return invoice.qrPayload?.takeIf { it.isNotBlank() && unpaid && (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) }
+}
 
 /** Ngày thu của biên nhận chưa hủy mới nhất (chip "Đã thanh toán dd/MM"). */
 fun lastPaidOn(invoice: FamilyInvoiceDto): LocalDate? = invoice.payments.filter { it.voidedAt == null }.mapNotNull { parseDay(it.paidOn) }.maxOrNull()

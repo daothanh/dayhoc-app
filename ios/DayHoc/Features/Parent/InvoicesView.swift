@@ -93,7 +93,7 @@ private struct InvoiceCard: View {
             }
             Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h2).foregroundStyle(colors.onSurface)
             HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-                if let badge = invoiceBadge(status, dueDate: invoice.dueDate, today: today) {
+                if let badge = invoiceBadge(status, dueDate: invoice.dueDate, remaining: invoice.remainingAmount, today: today) {
                     InvoiceBadgeChip(badge: badge, dueDate: invoice.dueDate, paidOn: nil)
                 }
                 if status == .partiallyPaid {
@@ -118,6 +118,7 @@ private struct InvoiceBadgeChip: View {
         case .overdue: (String(localized: "invoice.badge.overdue \(due)"), .dangerFilled)
         case .pending: (String(localized: "invoice.badge.pending"), .filled)
         case .paid: (paidOn.map { String(localized: "invoice.badge.paidOn \(invoiceDayMonth($0))") } ?? String(localized: "invoice.badge.paid"), .success)
+        case .carried: (String(localized: "invoice.badge.carried"), .outline)
         case .void: (String(localized: "invoice.badge.void"), .outline)
         }
         DhChip(text: text, style: style)
@@ -197,13 +198,14 @@ private struct InvoiceBody: View {
                     Text(verbatim: "\(invoice.studentName) · \(invoice.teacherName)")
                         .dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                     Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
-                    if let badge = invoiceBadge(status, dueDate: invoice.dueDate, today: dayString(Date(), timeZone)) {
+                    // shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant; ngày tính lại mỗi lần vẽ.
+                    if let badge = invoiceBadge(status, dueDate: invoice.dueDate, remaining: invoice.remainingAmount, today: dayString(Date(), timeZone)) {
                         InvoiceBadgeChip(badge: badge, dueDate: invoice.dueDate, paidOn: lastPaidOn(invoice))
                     }
                 }
                 switch status {
                 case .pendingConfirmation:
-                    DhInfoBanner(title: "invoice.pending.title", description: String(localized: "invoice.pending.body \(invoice.teacherName)"))
+                    DhInfoBanner(title: "invoice.pending.title", description: String(localized: "invoice.pending.body"))
                 case .paid:
                     DhInfoBanner(
                         title: "invoice.paid.title \(invoice.teacherName) \(formatVnd(invoice.paidAmount))",
@@ -216,9 +218,14 @@ private struct InvoiceBody: View {
                         description: at.map { String(localized: "invoice.void.bodyAt \($0)") } ?? String(localized: "invoice.void.body")
                     )
                 default:
-                    EmptyView()
+                    // Còn nợ 0 mà chưa `paid`: phần nợ đã chuyển sang hóa đơn kỳ sau, không còn gì để trả ở hóa đơn này.
+                    if invoice.remainingAmount <= 0, invoice.carriedAmount > 0 {
+                        DhInfoBanner(title: "invoice.carried.title", description: String(localized: "invoice.carried.body \(formatVnd(invoice.carriedAmount))"))
+                    } else if invoice.remainingAmount > 0, invoice.remainingAmount < invoice.totalAmount {
+                        DhInfoBanner(title: "invoice.partial.title", description: String(localized: "invoice.partial.body"))
+                    }
                 }
-                if isPayable(status) { PaySection(invoice: invoice, onRetryQr: onRetryQr, onCopy: onCopy) }
+                if showPaySection(invoice) { PaySection(invoice: invoice, onRetryQr: onRetryQr, onCopy: onCopy) }
                 section("invoice.section.details")
                 DhListGroup {
                     ForEach(Array(invoice.lines.enumerated()), id: \.offset) { _, line in
@@ -266,9 +273,12 @@ private struct PaySection: View {
 
     var body: some View {
         Text(String(localized: "invoice.section.pay").uppercased()).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
-        if let qr = qrToShow(invoice).flatMap(vietQrImage) {
+        let payload = qrToShow(invoice)
+        // Đã trả một phần, chờ xác nhận: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
+        if let qr = payload.flatMap(vietQrImage) {
             DhCard {
-                // Nền trắng, mô-đun đen ở mọi theme (app ngân hàng cần tương phản cao), vùng trắng 4 mô-đun; cạnh 256 pt (≥ 4 pt/mô-đun).
+                // Màu cố định, không lấy token: nền trắng, mô-đun đen ở cả theme tối vì app ngân hàng cần tương phản tối đa để quét.
+                // Vùng trắng 4 mô-đun; cạnh 256 pt (≥ 4 pt/mô-đun).
                 let side: CGFloat = 256
                 let code = side * CGFloat(qr.width) / CGFloat(qr.width + 8)
                 Image(decorative: qr, scale: 1)
@@ -283,7 +293,7 @@ private struct PaySection: View {
                     .accessibilityIdentifier("invoice.qr")
                 Text("invoice.qr.hint").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             }
-        } else {
+        } else if payload != nil {
             DhInfoBanner(
                 title: "invoice.qr.failed.title",
                 description: String(localized: "invoice.qr.failed.body"),
