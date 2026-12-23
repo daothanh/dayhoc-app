@@ -10,7 +10,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 // DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
-// familyInvoices_list, familyInvoices_get).
+// familyInvoices_list, familyInvoices_get, paymentClaims_create).
 // Mọi các API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
 interface ParentApi {
@@ -56,11 +56,19 @@ interface ParentApi {
     @GET("family/invoices/{id}")
     suspend fun invoice(@Path("id") id: String): FamilyInvoiceDto
 
+    /**
+     * "Tôi đã chuyển khoản" kèm biên lai đã tải ([PaymentClaimBody.receiptFileId]). 409 `INVOICE_NOT_PAYABLE` (đã hủy, đã thu đủ),
+     * 409 `CONFLICT_STALE` (đã có lần báo chờ xử lý), 422 biên lai không hợp lệ, 429. [key] giữ nguyên khi thử lại cùng body.
+     */
+    @POST("family/invoices/{id}/payment-claims")
+    suspend fun paymentClaim(@Path("id") invoiceId: String, @Header("Idempotency-Key") key: String, @Body body: PaymentClaimBody): PaymentClaimDto
+
     companion object {
         const val ROLE = "parent"
         const val CONSENT_REQUIRED = "CONSENT_REQUIRED"
         const val INVITE_INVALID = "INVITE_INVALID"
         const val INVITE_CODE_LOCKED = "INVITE_CODE_LOCKED"
+        const val INVOICE_NOT_PAYABLE = "INVOICE_NOT_PAYABLE"
     }
 }
 
@@ -212,3 +220,11 @@ data class FamilyPaymentDto(val id: String, val amount: Long, val method: String
 /** [bankName] `null` khi BIN không có trong bảng của server: hiện BIN. */
 @Serializable
 data class PayoutDto(val bankBin: String, val bankName: String? = null, val accountNo: String, val accountName: String)
+
+/** [amount] `null` = server lấy số còn nợ; [amount], [note] `null` thì bỏ khỏi body (contract không nhận `null`). */
+@Serializable
+data class PaymentClaimBody(val receiptFileId: String, val amount: Long? = null, val note: String? = null)
+
+/** [status] pending | confirmed | rejected. */
+@Serializable
+data class PaymentClaimDto(val id: String, val invoiceId: String, val status: String, val amount: Long)

@@ -18,6 +18,9 @@ import kotlinx.coroutines.sync.Mutex
 import vn.dayhoc.app.core.auth.AuthApi
 import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.KeystoreTokenStore
+import vn.dayhoc.app.core.files.FileUploader
+import vn.dayhoc.app.core.files.FilesApi
+import vn.dayhoc.app.core.files.OkHttpBlobPutter
 import vn.dayhoc.app.core.localdb.LocalStore
 import vn.dayhoc.app.core.network.AndroidConnectivityMonitor
 import vn.dayhoc.app.core.network.ApiError
@@ -95,6 +98,9 @@ class AppContainer(context: Context) {
     val classesApi: ClassesApi = network.retrofit.create(ClassesApi::class.java)
 
     val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
+
+    /** Tải tệp lên kho S3 (biên lai). PUT đi bằng OkHttpClient trơn, không gắn token của app. */
+    val fileUploader = FileUploader(network.retrofit.create(FilesApi::class.java), OkHttpBlobPutter())
 
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)

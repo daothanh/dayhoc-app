@@ -52,6 +52,22 @@ final class APIClient: Sendable {
         _ = try await perform(method, path, query: [], body: body, headers: headers, authorized: authorized)
     }
 
+    /// PUT tệp lên URL presigned của kho S3 (ngoài `baseURL`). Không gắn Bearer hay header của app: URL đã ký,
+    /// header lạ làm kho từ chối chữ ký. Trả mã HTTP; mất mạng → `APIError`.
+    func putBlob(url: URL, headers: [String: String], data: Data) async throws -> Int {
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        do {
+            let (_, response) = try await session.upload(for: request, from: data)
+            guard let http = response as? HTTPURLResponse else { throw APIError(kind: .invalidResponse) }
+            return http.statusCode
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw APIError(error)
+        }
+    }
+
     private func perform(
         _ method: String,
         _ path: String,

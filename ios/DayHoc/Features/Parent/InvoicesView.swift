@@ -126,11 +126,15 @@ private struct InvoiceBadgeChip: View {
 }
 
 /// [P03] Chi tiết hóa đơn (Figma C07 chưa trả, C09 chờ xác nhận, C10 đã thanh toán, C23 lỗi tạo QR; bản web chuyển sang màn native).
-/// Hủy: không có QR và tài khoản nhận. "Lưu ảnh QR" và "Tải biên nhận (PDF)" chưa làm.
+/// Hủy: không có QR và tài khoản nhận. Thanh dưới: "Tôi đã chuyển khoản" mở `PaymentClaimSheetView` (#46b); chờ xác nhận thì nút tắt.
+/// "Lưu ảnh QR" và "Tải biên nhận (PDF)" chưa làm.
 struct InvoiceDetailView: View {
     let model: InvoiceDetailModel
+    @Bindable var claim: PaymentClaimModel
     let timeZone: TimeZone
-    let onCopied: (String) -> Void
+    /// Ảnh biên lai giả cho UI test (thay PhotosPicker).
+    var testReceipt: PickedFile?
+    let onToast: (String) -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -145,7 +149,29 @@ struct InvoiceDetailView: View {
             .accessibilityAddTraits(.isHeader)
             if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "invoice.offline.body") }
             content.frame(maxHeight: .infinity, alignment: .top)
+            if let invoice = model.invoice, showPaySection(invoice) {
+                let pending = InvoiceStatus(rawValue: invoice.status) == .pendingConfirmation
+                DhBottomActionBar {
+                    DhPrimaryButton(title: pending ? "claim.alreadyButton" : "claim.open", identifier: "claim.open") {
+                        claim.open(remaining: invoice.remainingAmount)
+                    }
+                    .disabled(pending)
+                }
+            }
         }
+        .sheet(isPresented: $claim.isOpen) { PaymentClaimSheetView(model: claim, testReceipt: testReceipt) }
+        .onChange(of: claim.noticeCount) {
+            guard let notice = claim.notice else { return }
+            // Hóa đơn đổi trạng thái (chờ xác nhận, đã thu, đã hủy): tải lại; tab Học phí tự làm mới khi quay về.
+            Task { await model.load() }
+            let key: String.LocalizationValue = switch notice {
+            case .sent: "claim.sent"
+            case .alreadyClaimed: "claim.already"
+            case .notPayable: "claim.notPayable"
+            }
+            onToast(String(localized: key))
+        }
+        .onChange(of: claim.consentRequired) { if claim.consentRequired { onClose() } }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .dhScreen()
@@ -158,7 +184,7 @@ struct InvoiceDetailView: View {
             case .amount: "invoice.copied.amount"
             case .note: "invoice.copied.note"
             }
-            onCopied(String(localized: key))
+            onToast(String(localized: key))
         }
     }
 
@@ -248,7 +274,6 @@ private struct InvoiceBody: View {
                         }
                     }
                 }
-                // #46b: nút "Tôi đã chuyển khoản" (chọn ảnh biên lai, payment-claims) đặt ở thanh dưới màn này khi isPayable && status != .pendingConfirmation.
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }

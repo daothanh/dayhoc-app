@@ -1,7 +1,7 @@
 import Foundation
 
 // DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
-// familyInvoices_list, familyInvoices_get).
+// familyInvoices_list, familyInvoices_get, paymentClaims_create).
 // Mọi API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
 struct ConsentStatusDTO: Decodable, Equatable, Sendable {
@@ -183,6 +183,21 @@ struct FamilyInvoiceDTO: Decodable, Equatable, Sendable {
     var voidedAt: String?
 }
 
+/// `amount` `nil` = server lấy số còn nợ; `amount`, `note` `nil` thì bỏ khỏi JSON (contract không nhận `null`).
+struct PaymentClaimBody: Encodable, Equatable, Sendable {
+    let receiptFileId: String
+    var amount: Int?
+    var note: String?
+}
+
+/// `status` pending | confirmed | rejected.
+struct PaymentClaimDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let invoiceId: String
+    let status: String
+    let amount: Int
+}
+
 /// Nguồn dữ liệu của không gian phụ huynh; test thay bằng bản giả.
 protocol ParentDataSource: Sendable {
     func consentStatus() async throws -> ConsentStatusDTO
@@ -203,12 +218,16 @@ protocol ParentDataSource: Sendable {
     func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO
     /// 404 `NOT_FOUND` khi không phải hóa đơn của con đã liên kết (hoặc nháp, không tồn tại).
     func invoice(id: String) async throws -> FamilyInvoiceDTO
+    /// "Tôi đã chuyển khoản" kèm biên lai đã tải. 409 `INVOICE_NOT_PAYABLE` (đã hủy, đã thu đủ), 409 `CONFLICT_STALE`
+    /// (đã có lần báo chờ xử lý), 422 biên lai không hợp lệ, 429. `key` giữ nguyên khi thử lại cùng body.
+    func paymentClaim(invoiceId: String, _ body: PaymentClaimBody, key: String) async throws -> PaymentClaimDTO
 }
 
 struct ParentAPI: ParentDataSource {
     static let role = "parent"
     static let consentRequired = "CONSENT_REQUIRED"
     static let inviteCodeLocked = "INVITE_CODE_LOCKED"
+    static let invoiceNotPayable = "INVOICE_NOT_PAYABLE"
 
     let api: APIClient
 
@@ -257,6 +276,10 @@ struct ParentAPI: ParentDataSource {
 
     func invoice(id: String) async throws -> FamilyInvoiceDTO {
         try await api.request("GET", "family/invoices/\(id)")
+    }
+
+    func paymentClaim(invoiceId: String, _ body: PaymentClaimBody, key: String) async throws -> PaymentClaimDTO {
+        try await api.request("POST", "family/invoices/\(invoiceId)/payment-claims", body: body, headers: ["Idempotency-Key": key])
     }
 }
 

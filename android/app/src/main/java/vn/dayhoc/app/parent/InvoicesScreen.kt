@@ -35,6 +35,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,8 +60,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
+import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhChip
@@ -71,6 +74,7 @@ import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhListGroup
 import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhOfflineBanner
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
 import vn.dayhoc.app.core.designsystem.DhSkeletonText
@@ -78,6 +82,7 @@ import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.files.PickedFile
 import vn.dayhoc.app.core.format.formatVnd
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
@@ -231,14 +236,45 @@ private fun BadgeChip(badge: InvoiceBadge, dueDate: String, paidOn: LocalDate?) 
 
 /**
  * [P03] Chi tiết hóa đơn (Figma C07 chưa trả, C09 chờ xác nhận, C10 đã thanh toán, C23 lỗi tạo QR; bản web chuyển sang màn native).
- * Hủy: không có QR và tài khoản nhận. "Lưu ảnh QR" và "Tải biên nhận (PDF)" chưa làm.
+ * Hủy: không có QR và tài khoản nhận. Thanh dưới: "Tôi đã chuyển khoản" mở [PaymentClaimSheet] (#46b); chờ xác nhận thì nút tắt.
+ * "Lưu ảnh QR" và "Tải biên nhận (PDF)" chưa làm.
  */
 @Composable
-fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> Unit) {
+fun InvoiceDetailScreen(
+    vm: InvoiceDetailViewModel,
+    claim: PaymentClaimViewModel,
+    zone: ZoneId,
+    onBack: () -> Unit,
+    /** Mở bộ chọn ảnh biên lai; E2E thay bằng nguồn ảnh giả. */
+    pickReceipt: @Composable (onPicked: (PickedFile?) -> Unit) -> () -> Unit = { rememberPhotoPicker(it) },
+) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val c by claim.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(s.consentRequired) { if (s.consentRequired) onBack() }
+    val scope = rememberCoroutineScope()
+    val pickPhoto = pickReceipt(claim::pick)
+    LaunchedEffect(s.consentRequired, c.consentRequired) { if (s.consentRequired || c.consentRequired) onBack() }
+    val noticeText = c.notice?.let {
+        stringResource(
+            when (it) {
+                ClaimNotice.Sent -> R.string.claim_sent
+                ClaimNotice.AlreadyClaimed -> R.string.claim_already
+                ClaimNotice.NotPayable -> R.string.claim_not_payable
+            },
+        )
+    }
+    LaunchedEffect(c.notice) {
+        if (noticeText == null) return@LaunchedEffect
+        // Hóa đơn đổi trạng thái (chờ xác nhận, đã thu, đã hủy): tải lại; tab Học phí tự làm mới khi quay về.
+        vm.load()
+        // Snackbar chạy ở scope của màn: noticeShown() đổi khóa sẽ hủy effect này.
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(noticeText)
+        }
+        claim.noticeShown()
+    }
     val copiedText = s.copied?.let {
         stringResource(
             when (it) {
@@ -266,6 +302,18 @@ fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> 
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (inv != null && showPaySection(inv)) {
+                val pending = InvoiceStatus.fromWire(inv.status) == InvoiceStatus.PendingConfirmation
+                DhBottomActionBar {
+                    DhPrimaryButton(
+                        stringResource(if (pending) R.string.claim_already_button else R.string.claim_open),
+                        { claim.open(inv.remainingAmount) },
+                        enabled = !pending,
+                    )
+                }
+            }
+        },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (s.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.invoice_offline_body))
@@ -291,6 +339,7 @@ fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> 
             }
         }
     }
+    if (c.open) PaymentClaimSheet(claim, pickPhoto)
 }
 
 @Composable
@@ -354,7 +403,6 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
                 }
             }
         }
-        // #46b: nút "Tôi đã chuyển khoản" (chọn ảnh biên lai, payment-claims) đặt ở thanh dưới màn này khi isPayable && status != PendingConfirmation.
     }
 }
 

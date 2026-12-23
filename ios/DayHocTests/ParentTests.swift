@@ -80,6 +80,18 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         log("invoice:\(id)")
         return try invoiceFor(id)
     }
+    var claim: @Sendable (PaymentClaimBody) throws -> PaymentClaimDTO = {
+        PaymentClaimDTO(id: "pc1", invoiceId: "i1", status: "pending", amount: $0.amount ?? 0)
+    }
+    private var _claimKeys: [String] = []
+    private var _claimBodies: [PaymentClaimBody] = []
+    var claimKeys: [String] { lock.withLock { _claimKeys } }
+    var claimBodies: [PaymentClaimBody] { lock.withLock { _claimBodies } }
+    func paymentClaim(invoiceId: String, _ body: PaymentClaimBody, key: String) async throws -> PaymentClaimDTO {
+        log("claim:\(invoiceId)")
+        lock.withLock { _claimKeys.append(key); _claimBodies.append(body) }
+        return try claim(body)
+    }
 }
 
 func absenceDTO(_ sessionId: String, id: String? = nil, reason: String = "sick", startsAt: String = "2026-12-18T11:00:00Z") -> AbsenceDTO {

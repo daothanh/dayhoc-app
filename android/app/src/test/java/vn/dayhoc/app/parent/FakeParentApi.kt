@@ -92,6 +92,17 @@ class FakeParentApi : ParentApi {
         return invoiceFor(id)
     }
 
+    var claim: (PaymentClaimBody) -> PaymentClaimDto = { PaymentClaimDto("pc1", "i1", "pending", it.amount ?: 0) }
+    val claimKeys = mutableListOf<String>()
+    val claimBodies = mutableListOf<PaymentClaimBody>()
+
+    override suspend fun paymentClaim(invoiceId: String, key: String, body: PaymentClaimBody): PaymentClaimDto {
+        calls += "claim:$invoiceId"
+        claimKeys += key
+        claimBodies += body
+        return claim(body)
+    }
+
     /** Lời gọi bỏ phần báo vắng (để các test cũ của tab Con không phụ thuộc vào nó). */
     val familyCalls get() = calls.filterNot { it.startsWith("absences:") }
 }

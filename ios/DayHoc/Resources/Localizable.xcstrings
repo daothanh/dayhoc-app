@@ -8382,6 +8382,314 @@
           }
         }
       }
+    },
+    "claim.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tôi đã chuyển khoản"
+          }
+        }
+      }
+    },
+    "claim.alreadyButton": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã báo chuyển khoản"
+          }
+        }
+      }
+    },
+    "claim.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo đã chuyển khoản"
+          }
+        }
+      }
+    },
+    "claim.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để gửi báo chuyển khoản."
+          }
+        }
+      }
+    },
+    "claim.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh biên lai chỉ gửi cho giáo viên, không lưu vào thư viện ảnh. Nhắc nợ tạm dừng trong lúc chờ xác nhận."
+          }
+        }
+      }
+    },
+    "claim.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền đã chuyển"
+          }
+        }
+      }
+    },
+    "claim.amount.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0"
+          }
+        }
+      }
+    },
+    "claim.pick": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ảnh biên lai"
+          }
+        }
+      }
+    },
+    "claim.pick.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPG, PNG, HEIC · tối đa 10 MB"
+          }
+        }
+      }
+    },
+    "claim.picked": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh biên lai đã chọn"
+          }
+        }
+      }
+    },
+    "claim.change": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi ảnh"
+          }
+        }
+      }
+    },
+    "claim.photo.tooLarge %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh quá lớn (%@)"
+          }
+        }
+      }
+    },
+    "claim.photo.type": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh không được hỗ trợ"
+          }
+        }
+      }
+    },
+    "claim.photo.rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ảnh JPEG, PNG hoặc HEIC tối đa 10 MB"
+          }
+        }
+      }
+    },
+    "claim.pickOther": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ảnh khác"
+          }
+        }
+      }
+    },
+    "claim.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lời nhắn (không bắt buộc)"
+          }
+        }
+      }
+    },
+    "claim.note.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ví dụ: chuyển lúc 9h sáng, ngân hàng ACB"
+          }
+        }
+      }
+    },
+    "claim.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi báo chuyển khoản"
+          }
+        }
+      }
+    },
+    "claim.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi…"
+          }
+        }
+      }
+    },
+    "claim.error.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được. Ảnh và thông tin vẫn được giữ, thử lại nhé."
+          }
+        }
+      }
+    },
+    "claim.error.rateLimited": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn thao tác quá nhanh, vui lòng thử lại sau."
+          }
+        }
+      }
+    },
+    "claim.error.invalidPhoto": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh biên lai không hợp lệ. Chọn ảnh khác rồi gửi lại."
+          }
+        }
+      }
+    },
+    "claim.error.upload": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được ảnh lên. Thử lại nhé."
+          }
+        }
+      }
+    },
+    "claim.error.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "claim.sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã báo chuyển khoản cho giáo viên"
+          }
+        }
+      }
+    },
+    "claim.already": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã báo chuyển khoản hóa đơn này, đang chờ giáo viên xác nhận."
+          }
+        }
+      }
+    },
+    "claim.notPayable": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn này không còn cần thanh toán."
+          }
+        }
+      }
+    },
+    "claim.error.validation": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền hoặc lời nhắn chưa hợp lệ. Kiểm tra rồi gửi lại."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
