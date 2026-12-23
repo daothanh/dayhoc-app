@@ -3,13 +3,17 @@ package vn.dayhoc.app.core.files
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -58,17 +62,27 @@ class StorageRejected(val httpStatus: Int) : Exception()
 
 /** [client] là OkHttpClient trơn, không có interceptor gắn token của app. */
 class OkHttpBlobPutter(private val client: OkHttpClient = OkHttpClient()) : BlobPutter {
-    override suspend fun put(url: String, headers: Map<String, String>, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    override suspend fun put(url: String, headers: Map<String, String>, bytes: ByteArray) {
         val type = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
         val request = Request.Builder().url(url).put(bytes.toRequestBody(type?.toMediaTypeOrNull())).apply {
             headers.forEach { (k, v) -> header(k, v) }
         }.build()
-        try {
-            client.newCall(request).execute().use { if (!it.isSuccessful) throw StorageRejected(it.code) }
-        } catch (e: InterruptedIOException) {
-            throw ApiError.Timeout
-        } catch (e: IOException) {
-            throw ApiError.Network
+        val call = client.newCall(request)
+        // Hủy coroutine (đóng màn) thì hủy luôn lệnh PUT đang chạy.
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onResponse(call: Call, response: Response) {
+                        val code = response.use { it.code }
+                        if (code in 200..299) cont.resume(Unit) else cont.resumeWithException(StorageRejected(code))
+                    }
+
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(if (e is InterruptedIOException) ApiError.Timeout else ApiError.Network)
+                    }
+                },
+            )
         }
     }
 }

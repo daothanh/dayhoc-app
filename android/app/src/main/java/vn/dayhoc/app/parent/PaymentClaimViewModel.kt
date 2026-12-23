@@ -37,7 +37,7 @@ fun receiptProblem(mimeType: String, sizeBytes: Long): ReceiptProblem? = when {
 }
 
 /** Lỗi gửi hiện trong sheet; ảnh và số tiền giữ nguyên để thử lại. */
-enum class ClaimError { Network, RateLimited, InvalidPhoto, Upload, Generic }
+enum class ClaimError { Network, RateLimited, InvalidPhoto, Upload, Validation, Generic }
 
 /** Kết quả đóng sheet: màn báo một lần rồi tải lại hóa đơn. */
 enum class ClaimNotice { Sent, AlreadyClaimed, NotPayable }
@@ -115,34 +115,58 @@ class PaymentClaimViewModel(
         if (!s.canSend) return
         _state.update { it.copy(sending = true, error = null) }
         viewModelScope.launch {
+            val fileId = uploaded?.takeIf { it.first === photo }?.second ?: try {
+                uploader.upload(FilesApi.PURPOSE_RECEIPT, invoiceId, photo).also { uploaded = photo to it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: StorageRejected) {
+                return@launch failWith(ClaimError.Upload)
+            } catch (e: ApiError) {
+                return@launch failUpload(e)
+            }
+            val body = PaymentClaimBody(fileId, s.amount.toLongOrNull(), s.note.trim().ifEmpty { null })
+            val k = key?.takeIf { body == lastBody } ?: UUID.randomUUID().toString()
+            key = k
+            lastBody = body
             try {
-                val fileId = uploaded?.takeIf { it.first === photo }?.second
-                    ?: uploader.upload(FilesApi.PURPOSE_RECEIPT, invoiceId, photo).also { uploaded = photo to it }
-                val body = PaymentClaimBody(fileId, s.amount.toLongOrNull(), s.note.trim().ifEmpty { null })
-                val k = key?.takeIf { body == lastBody } ?: UUID.randomUUID().toString()
-                key = k
-                lastBody = body
                 apiCall { api.paymentClaim(invoiceId, k, body) }
                 key = null
                 _state.update { it.copy(sending = false, open = false, notice = ClaimNotice.Sent) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: StorageRejected) {
-                _state.update { it.copy(sending = false, error = ClaimError.Upload) }
             } catch (e: ApiError) {
                 if (!e.retryable) key = null
-                fail(e)
+                failClaim(e)
             }
         }
     }
 
-    private fun fail(e: ApiError) {
-        val http = e as? ApiError.Http
-        if (e.isConsentRequired()) {
-            onError(e)
-            _state.update { it.copy(sending = false, open = false, consentRequired = true) }
-            return
+    private fun failWith(error: ClaimError) = _state.update { it.copy(sending = false, error = error) }
+
+    /** Trả `true` khi đã xử lý (403 điều khoản, mạng, 429). */
+    private fun failCommon(e: ApiError): Boolean {
+        when {
+            e.isConsentRequired() -> {
+                onError(e)
+                _state.update { it.copy(sending = false, open = false, consentRequired = true) }
+            }
+            e == ApiError.Network || e == ApiError.Timeout -> failWith(ClaimError.Network)
+            (e as? ApiError.Http)?.httpStatus == 429 -> failWith(ClaimError.RateLimited)
+            else -> return false
         }
+        return true
+    }
+
+    /** Lỗi ở `upload-urls`/`complete`: 422 (loại, cỡ) là ảnh không hợp lệ; còn lại (kể cả 409 của `complete`) là lỗi tải ảnh. */
+    private fun failUpload(e: ApiError) {
+        if (failCommon(e)) return
+        failWith(if ((e as? ApiError.Http)?.httpStatus == 422) ClaimError.InvalidPhoto else ClaimError.Upload)
+    }
+
+    /** Lỗi ở `payment-claims`. */
+    private fun failClaim(e: ApiError) {
+        if (failCommon(e)) return
+        val http = e as? ApiError.Http
         val notice = when {
             http?.httpStatus == 409 && http.code == ParentApi.INVOICE_NOT_PAYABLE -> ClaimNotice.NotPayable
             http?.httpStatus == 409 && http.code == ApiError.CONFLICT_STALE -> ClaimNotice.AlreadyClaimed
@@ -152,17 +176,18 @@ class PaymentClaimViewModel(
             _state.update { it.copy(sending = false, open = false, notice = notice) }
             return
         }
-        val error = when {
-            e == ApiError.Network || e == ApiError.Timeout -> ClaimError.Network
-            http?.httpStatus == 429 -> ClaimError.RateLimited
-            // 422 ở upload-urls/complete (loại, cỡ) hoặc ở biên lai của lần báo: tải lại từ đầu, hoặc chọn ảnh khác.
-            http?.httpStatus == 422 -> ClaimError.InvalidPhoto.also { uploaded = null }
-            else -> ClaimError.Generic
-        }
-        _state.update { it.copy(sending = false, error = error) }
+        failWith(
+            when {
+                // Biên lai bị từ chối (đổi sau khi tải, đã dùng): bỏ tệp đã tải, lần sau tải lại hoặc chọn ảnh khác.
+                http?.httpStatus == 422 && RECEIPT_FIELD in http.errors -> ClaimError.InvalidPhoto.also { uploaded = null }
+                http?.httpStatus == 422 -> ClaimError.Validation
+                else -> ClaimError.Generic
+            },
+        )
     }
 
     companion object {
         const val NOTE_MAX = 300
+        private const val RECEIPT_FIELD = "receiptFileId"
     }
 }

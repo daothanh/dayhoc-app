@@ -7,6 +7,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +33,7 @@ class PaymentClaimTest {
     private val calls = mutableListOf<String>()
     private var putFails = 0
     private var uploadError: ApiError? = null
+    private var completeError: ApiError? = null
     private val files = object : FilesApi {
         var n = 0
         override suspend fun uploadUrl(key: String, body: UploadUrlRequest): UploadUrlDto {
@@ -42,6 +45,7 @@ class PaymentClaimTest {
 
         override suspend fun complete(id: String): FileRecordDto {
             calls += "complete:$id"
+            completeError?.let { throw it }
             return FileRecordDto(id, "ready")
         }
     }
@@ -65,6 +69,9 @@ class PaymentClaimTest {
     private fun vm() = PaymentClaimViewModel(api, FileUploader(files, putter), "i1", online) { errors += it }
 
     private fun http(status: Int, code: String) = ApiError.Http(code, status)
+
+    private val receiptFieldError = Json.parseToJsonElement("""{"receiptFileId":["Tệp biên lai đã thay đổi"]}""") as JsonObject
+    private val amountFieldError = Json.parseToJsonElement("""{"amount":["Phải ≥ 1"]}""") as JsonObject
 
     @Test
     fun `kiem anh theo loai va 10 MB`() {
@@ -236,7 +243,8 @@ class PaymentClaimTest {
 
         vm.open(1)
         vm.pick(jpeg)
-        api.claim = { throw http(422, ApiError.VALIDATION_FAILED) }
+        // 422 về biên lai: bỏ tệp đã tải, lần sau tải lại.
+        api.claim = { throw ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = receiptFieldError) }
         vm.send()
         advanceUntilIdle()
         assertEquals(ClaimError.InvalidPhoto, vm.state.value.error)
@@ -246,8 +254,41 @@ class PaymentClaimTest {
         advanceUntilIdle()
         assertEquals(uploads + 1, calls.count { it == "upload-url" })
         assertEquals(ClaimError.RateLimited, vm.state.value.error)
+        // 422 khác (số tiền, lời nhắn): giữ tệp đã tải.
+        api.claim = { throw ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = amountFieldError) }
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(ClaimError.Validation, vm.state.value.error)
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(uploads + 1, calls.count { it == "upload-url" })
         // Lỗi bị từ chối hẳn: lần gửi sau khóa mới.
         assertTrue(api.claimKeys.zipWithNext().all { (a, b) -> a != b })
+    }
+
+    @Test
+    fun `loi o buoc tai anh khong bao nham la da bao`() = runTest {
+        val vm = vm()
+        vm.open(1)
+        vm.pick(jpeg)
+        // `complete` báo CONFLICT_STALE hai lần (kho chưa có tệp): lỗi tải ảnh, không đóng sheet.
+        completeError = http(409, ApiError.CONFLICT_STALE)
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(ClaimError.Upload, vm.state.value.error)
+        assertNull(vm.state.value.notice)
+        assertTrue(vm.state.value.open)
+        completeError = null
+        uploadError = http(409, ParentApi.INVOICE_NOT_PAYABLE)
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(ClaimError.Upload, vm.state.value.error)
+        assertNull(vm.state.value.notice)
+        uploadError = http(422, "FILE_TYPE_NOT_ALLOWED")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(ClaimError.InvalidPhoto, vm.state.value.error)
+        assertTrue(api.claimBodies.isEmpty())
     }
 
     @Test

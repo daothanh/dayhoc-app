@@ -8679,6 +8679,17 @@
           }
         }
       }
+    },
+    "claim.error.validation": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền hoặc lời nhắn chưa hợp lệ. Kiểm tra rồi gửi lại."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

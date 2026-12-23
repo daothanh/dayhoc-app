@@ -1,6 +1,7 @@
 import Foundation
 import os
 import Testing
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 @testable import DayHoc
@@ -12,6 +13,7 @@ final class FakeFiles: FilesDataSource, @unchecked Sendable {
     private var n = 0
     var putFails = 0
     var uploadError: (any Error)?
+    var completeError: (any Error)?
     var calls: [String] { lock.withLock { _calls } }
 
     func uploadUrl(_ body: UploadUrlBody, key: String) async throws -> UploadUrlDTO {
@@ -26,7 +28,10 @@ final class FakeFiles: FilesDataSource, @unchecked Sendable {
     }
 
     func complete(fileId: String) async throws -> FileRecordDTO {
-        lock.withLock { _calls.append("complete:\(fileId)") }
+        try lock.withLock {
+            _calls.append("complete:\(fileId)")
+            if let completeError { throw completeError }
+        }
         return FileRecordDTO(id: fileId, status: "ready")
     }
 
@@ -55,6 +60,10 @@ struct PaymentClaimTests {
 
     private func http(_ status: Int, _ code: String) -> APIError { APIError(kind: .http, status: status, code: code) }
 
+    private nonisolated static func validation(field: String) -> APIError {
+        APIError(status: 422, body: Data(#"{"code":"VALIDATION_FAILED","message":"","requestId":"t","errors":{"\#(field)":["x"]}}"#.utf8), retryAfterHeader: nil)
+    }
+
     @Test func validatesTypeAndTenMegabytes() {
         #expect(receiptProblem(mimeType: "image/jpeg", size: 10_000_000) == nil)
         #expect(receiptProblem(mimeType: "image/png", size: 1) == nil)
@@ -65,15 +74,71 @@ struct PaymentClaimTests {
         #expect(formatMegabytes(14_200_000) == "14,2 MB")
     }
 
-    @Test func heicAndOversizedBecomeJpeg() throws {
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { _ in }
-        let png = try #require(image.pngData())
-        #expect(PaymentClaimSheetView.receipt(from: png, type: .png).mimeType == "image/png")
-        let heic = PaymentClaimSheetView.receipt(from: png, type: .heic)
-        #expect(heic.mimeType == "image/jpeg")
-        #expect(heic.fileName == "bien-lai.jpg")
-        #expect(receiptProblem(mimeType: heic.mimeType, size: heic.size) == nil)
-        #expect(PaymentClaimSheetView.receipt(from: Data([1, 2, 3]), type: .webP).size == 0)
+    @Test func receiptIsReencodedWithoutMetadataAndKeepsOrientation() throws {
+        // JPEG 40×20 có GPS, hãng máy, giờ chụp, xoay 90° (EXIF 6: hiển thị đứng 20×40).
+        let source = try #require(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: {
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
+        }()).image { _ in }.cgImage)
+        let data = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        let props: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 21.0, kCGImagePropertyGPSLatitudeRef: "N"],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "TestMaker"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:00:00"],
+        ]
+        CGImageDestinationAddImage(dest, source, props as CFDictionary)
+        #expect(CGImageDestinationFinalize(dest))
+        #expect(metadata(data as Data)[kCGImagePropertyGPSDictionary] != nil)
+
+        let out = receiptJpeg(from: data as Data)
+        #expect(out.mimeType == "image/jpeg")
+        #expect(out.fileName == "bien-lai.jpg")
+        let meta = metadata(out.data)
+        #expect(meta[kCGImagePropertyGPSDictionary] == nil)
+        #expect((meta[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFMake] == nil)
+        #expect((meta[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] == nil)
+        #expect(meta[kCGImagePropertyPixelWidth] as? Int == 20)
+        #expect(meta[kCGImagePropertyPixelHeight] as? Int == 40)
+        #expect(receiptJpeg(from: Data([1, 2, 3])).size == 0)
+    }
+
+    private func metadata(_ data: Data) -> [CFString: Any] {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return [:] }
+        return CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+    }
+
+    @Test func noteLimitCountsUtf16() {
+        let m = model()
+        m.setNote(String(repeating: "😀", count: 200))
+        #expect(m.note.utf16.count == 300)
+        #expect(m.note.count == 150)
+        m.setNote(String(repeating: "a", count: 299) + "😀")
+        #expect(m.note.utf16.count == 299)
+    }
+
+    @Test func uploadStageErrorsAreNotTakenAsClaimed() async {
+        let m = model()
+        m.open(remaining: 1)
+        m.pick(jpeg)
+        // `complete` báo CONFLICT_STALE hai lần (kho chưa có tệp): lỗi tải ảnh, không đóng sheet.
+        files.completeError = http(409, "CONFLICT_STALE")
+        await m.send()
+        #expect(m.error == .upload)
+        #expect(m.notice == nil)
+        #expect(m.isOpen)
+        files.completeError = nil
+        files.uploadError = http(409, ParentAPI.invoiceNotPayable)
+        await m.send()
+        #expect(m.error == .upload)
+        #expect(m.notice == nil)
+        files.uploadError = http(422, "FILE_TYPE_NOT_ALLOWED")
+        await m.send()
+        #expect(m.error == .invalidPhoto)
+        files.uploadError = CancellationError()
+        await m.send()
+        #expect(m.error == nil)
+        #expect(source.claimBodies.isEmpty)
     }
 
     @Test func openPrefillsRemainingAndSendNeedsValidPhoto() {
@@ -206,7 +271,8 @@ struct PaymentClaimTests {
 
         m.open(remaining: 1)
         m.pick(jpeg)
-        source.claim = { _ in throw APIError(kind: .http, status: 422, code: "VALIDATION_FAILED") }
+        // 422 về biên lai: bỏ tệp đã tải, lần sau tải lại.
+        source.claim = { _ in throw Self.validation(field: "receiptFileId") }
         await m.send()
         #expect(m.error == .invalidPhoto)
         let uploads = files.calls.filter { $0 == "upload-url" }.count
@@ -214,6 +280,12 @@ struct PaymentClaimTests {
         await m.send()
         #expect(files.calls.filter { $0 == "upload-url" }.count == uploads + 1)
         #expect(m.error == .rateLimited)
+        // 422 khác (số tiền, lời nhắn): giữ tệp đã tải.
+        source.claim = { _ in throw Self.validation(field: "amount") }
+        await m.send()
+        #expect(m.error == .validation)
+        await m.send()
+        #expect(files.calls.filter { $0 == "upload-url" }.count == uploads + 1)
         // Lỗi bị từ chối hẳn: lần gửi sau khóa mới.
         #expect(zip(source.claimKeys, source.claimKeys.dropFirst()).allSatisfy { $0 != $1 })
     }

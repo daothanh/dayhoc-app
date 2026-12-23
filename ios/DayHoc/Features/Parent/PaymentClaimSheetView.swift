@@ -1,6 +1,5 @@
 import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// [P03] Sheet "Báo đã chuyển khoản" (Figma C08 chưa chọn ảnh, H01 đã chọn, H02 ảnh không hợp lệ). Cùng màn với `PaymentClaimSheet` bên Android.
 /// Ảnh chọn bằng PhotosPicker (không cần quyền thư viện). `testReceipt` (UI test): chạm ô chọn ảnh thì lấy ảnh này, vì không điều khiển được PhotosPicker.
@@ -68,7 +67,7 @@ struct PaymentClaimSheetView: View {
             } else {
                 DhCard(style: .muted) {
                     HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                        thumbnail(photo)
+                        thumbnail()
                         VStack(alignment: .leading, spacing: 2) {
                             Text("claim.picked").dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
                             Text(verbatim: "\(photo.fileName) · \(formatMegabytes(photo.size))")
@@ -104,12 +103,12 @@ struct PaymentClaimSheetView: View {
         .buttonStyle(.plain)
     }
 
-    private func thumbnail(_ photo: PickedFile) -> some View {
+    private func thumbnail() -> some View {
         let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
         return ZStack {
             shape.fill(colors.surfaceContainerHighest)
-            if let image = UIImage(data: photo.data) {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let image = model.thumbnail {
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
             }
         }
         .frame(width: 56, height: 56)
@@ -130,33 +129,14 @@ struct PaymentClaimSheetView: View {
         case .rateLimited: "claim.error.rateLimited"
         case .invalidPhoto: "claim.error.invalidPhoto"
         case .upload: "claim.error.upload"
+        case .validation: "claim.error.validation"
         case .generic: "claim.error.generic"
         }
     }
 
-    /// Đọc ảnh đã chọn. JPEG/PNG ≤ 10 MB gửi nguyên; HEIC và ảnh khác, ảnh quá lớn: vẽ lại (xoay theo EXIF), thu nhỏ, nén JPEG.
-    /// Không đọc được: tệp rỗng để màn báo "Ảnh không được hỗ trợ" (H02).
+    /// Đọc ảnh đã chọn rồi nén lại JPEG không metadata (`receiptJpeg`).
     private static func load(_ item: PhotosPickerItem) async -> PickedFile? {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return PickedFile(data: Data(), mimeType: "", fileName: "") }
-        return receipt(from: data, type: item.supportedContentTypes.first)
-    }
-
-    /// Cạnh dài tối đa khi phải nén lại: đủ đọc chữ trên biên lai.
-    private static let maxEdge: CGFloat = 2560
-
-    static func receipt(from data: Data, type: UTType?) -> PickedFile {
-        if data.count <= receiptMaxBytes, let type {
-            if type.conforms(to: .jpeg) { return PickedFile(data: data, mimeType: "image/jpeg", fileName: "bien-lai.jpg") }
-            if type.conforms(to: .png) { return PickedFile(data: data, mimeType: "image/png", fileName: "bien-lai.png") }
-        }
-        guard let image = UIImage(data: data) else { return PickedFile(data: Data(), mimeType: "", fileName: "") }
-        let scale = min(1, maxEdge / max(image.size.width, image.size.height))
-        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return PickedFile(data: jpeg, mimeType: "image/jpeg", fileName: "bien-lai.jpg")
+        let data = try? await item.loadTransferable(type: Data.self)
+        return await Task.detached { receiptJpeg(from: data ?? Data()) }.value
     }
 }

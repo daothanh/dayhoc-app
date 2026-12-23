@@ -848,6 +848,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="claim_error_rate_limited">Bạn thao tác quá nhanh, vui lòng thử lại sau.</string>
     <string name="claim_error_invalid_photo">Ảnh biên lai không hợp lệ. Chọn ảnh khác rồi gửi lại.</string>
     <string name="claim_error_upload">Chưa tải được ảnh lên. Thử lại nhé.</string>
+    <string name="claim_error_validation">Số tiền hoặc lời nhắn chưa hợp lệ. Kiểm tra rồi gửi lại.</string>
     <string name="claim_error_generic">Chưa gửi được. Thử lại sau.</string>
     <string name="claim_sent">Đã báo chuyển khoản cho giáo viên</string>
     <string name="claim_already">Bạn đã báo chuyển khoản hóa đơn này, đang chờ giáo viên xác nhận.</string>

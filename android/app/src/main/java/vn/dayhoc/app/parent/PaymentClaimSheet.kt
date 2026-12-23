@@ -86,33 +86,25 @@ fun rememberPhotoPicker(onPicked: (PickedFile?) -> Unit): () -> Unit {
 private const val MAX_EDGE = 2560
 
 /**
- * Đọc ảnh đã chọn. JPEG/PNG/HEIC ≤ 10 MB gửi nguyên; còn lại (WebP, GIF, ảnh quá lớn) giải mã, thu nhỏ và nén JPEG.
- * Không giải mã được: trả tệp rỗng với MIME gốc để màn báo "Ảnh không hỗ trợ" (H02).
+ * Đọc ảnh đã chọn và luôn nén lại thành JPEG (xoay theo EXIF, cạnh dài ≤ [MAX_EDGE]): ảnh mới không mang EXIF
+ * (vị trí GPS, máy, giờ chụp) nên không lộ cho giáo viên; WebP/GIF/HEIF và ảnh quá lớn cũng thành JPEG gửi được.
+ * Không giải mã được: trả tệp rỗng để màn báo "Ảnh không được hỗ trợ" (H02).
  */
-private fun readReceipt(context: Context, uri: Uri): PickedFile? = try {
+internal fun readReceipt(context: Context, uri: Uri): PickedFile = try {
     val resolver = context.contentResolver
-    val mime = resolver.getType(uri)?.lowercase() ?: "application/octet-stream"
     var name = "bien-lai"
-    var size = -1L
-    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-        if (c.moveToFirst()) {
-            c.getString(0)?.let { name = it }
-            if (!c.isNull(1)) size = c.getLong(1)
-        }
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0)?.let { name = it }
     }
-    if (mime in RECEIPT_MIME_TYPES && size in 1..RECEIPT_MAX_BYTES) {
-        resolver.openInputStream(uri)?.use { PickedFile(it.readBytes(), mime, name) }
-    } else {
-        // ImageDecoder xoay theo EXIF, đọc được HEIF/WebP.
-        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
-            val scale = MAX_EDGE.toFloat() / max(info.size.width, info.size.height)
-            if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
-        PickedFile(out.toByteArray(), "image/jpeg", name.substringBeforeLast('.') + ".jpg")
+    // ImageDecoder áp hướng xoay EXIF vào điểm ảnh; Bitmap.compress không ghi lại EXIF nào.
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        val scale = MAX_EDGE.toFloat() / max(info.size.width, info.size.height)
+        if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
+    val out = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+    PickedFile(out.toByteArray(), "image/jpeg", name.substringBeforeLast('.') + ".jpg")
 } catch (e: Exception) {
     // shortcut: mọi lỗi đọc/giải mã coi như ảnh không hỗ trợ; tách "không đọc được tệp" khi có báo lỗi thực tế.
     PickedFile(ByteArray(0), "application/octet-stream", "bien-lai")
@@ -134,6 +126,7 @@ fun PaymentClaimSheet(vm: PaymentClaimViewModel, pickPhoto: () -> Unit) {
                 ClaimError.RateLimited -> R.string.claim_error_rate_limited
                 ClaimError.InvalidPhoto -> R.string.claim_error_invalid_photo
                 ClaimError.Upload -> R.string.claim_error_upload
+                ClaimError.Validation -> R.string.claim_error_validation
                 ClaimError.Generic -> R.string.claim_error_generic
             },
         )
