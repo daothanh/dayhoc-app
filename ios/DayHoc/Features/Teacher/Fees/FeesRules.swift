@@ -4,13 +4,14 @@ import Foundation
 
 /// Chip lọc danh sách hóa đơn của kỳ → tham số `status` của `GET billing-periods/{id}`.
 enum FeeChip: CaseIterable, Equatable {
-    case all, draft, unpaid, paid
+    case all, draft, unpaid, partiallyPaid, paid
 
     var status: InvoiceStatus? {
         switch self {
         case .all: nil
         case .draft: .draft
         case .unpaid: .issued
+        case .partiallyPaid: .partiallyPaid
         case .paid: .paid
         }
     }
@@ -21,11 +22,11 @@ func chipStatus(_ chip: FeeChip) -> String? { chip.status?.rawValue }
 /// Kỳ còn bản nháp có tiền chưa chốt.
 func isDrafting(_ p: BillingPeriodDTO) -> Bool { p.status == "drafting" }
 
-/// "Tổng phải thu" của thẻ kỳ: tổng bản nháp khi đang soạn, tổng đã phát hành khi đã chốt.
-func periodTotal(_ p: BillingPeriodDTO) -> Int { isDrafting(p) ? p.draftTotalAmount : p.issuedTotalAmount }
+/// "Tổng phải thu" của thẻ kỳ: đang soạn = bản nháp + đã phát hành (có thể đã chốt một phần), đã chốt = đã phát hành.
+func periodTotal(_ p: BillingPeriodDTO) -> Int { isDrafting(p) ? p.draftTotalAmount + p.issuedTotalAmount : p.issuedTotalAmount }
 
 /// Số "Hóa đơn" của thẻ kỳ, cùng cách chọn với `periodTotal`.
-func periodInvoiceCount(_ p: BillingPeriodDTO) -> Int { isDrafting(p) ? p.draftCount : p.issuedCount }
+func periodInvoiceCount(_ p: BillingPeriodDTO) -> Int { isDrafting(p) ? p.draftCount + p.issuedCount : p.issuedCount }
 
 /// N của nút "Chốt & gửi N hóa đơn"; 0 = nút không có số.
 func issueCount(_ p: BillingPeriodDTO?) -> Int {
@@ -39,7 +40,7 @@ func canIssue(_ p: BillingPeriodDTO?, sending: Bool) -> Bool { !sending && issue
 /// Trạng thái một dòng hóa đơn; giá trị lạ coi như đã phát hành (contract).
 func rowStatus(_ wire: String) -> InvoiceStatus { InvoiceStatus(rawValue: wire) ?? .issued }
 
-/// Lỗi "Chốt & gửi" → thông báo cho giáo viên.
+/// Lỗi "Chốt & gửi" → thông báo cho giáo viên. `.network`: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
 enum IssueError: Equatable { case network, payoutMissing, stale, inProgress, rateLimited, notFound, generic }
 
 func issueError(_ e: APIError) -> IssueError {
@@ -54,6 +55,7 @@ func issueError(_ e: APIError) -> IssueError {
     case ("IDEMPOTENCY_IN_PROGRESS", _): return .inProgress
     case ("RATE_LIMITED", _), (_, 429): return .rateLimited
     case (_, 404): return .notFound
+    case (_, let s?) where s >= 500: return .network
     default: return .generic
     }
 }

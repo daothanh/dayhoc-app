@@ -4,7 +4,7 @@ import Testing
 
 private func period(status: String = "drafting", draftCount: Int = 3, issuedCount: Int = 0) -> BillingPeriodDTO {
     BillingPeriodDTO(id: "p1", periodMonth: "2026-11-01", closeDate: "2026-11-30", dueDate: "2026-12-05", status: status,
-                     draftCount: draftCount, issuedCount: issuedCount, draftTotalAmount: 3_000_000, issuedTotalAmount: 1_000_000)
+                     draftCount: draftCount, issuedCount: issuedCount, draftTotalAmount: draftCount * 1_000_000, issuedTotalAmount: issuedCount * 1_000_000)
 }
 
 private func skip(_ id: String, _ name: String, _ reason: String) -> IssueSkippedDTO {
@@ -28,14 +28,18 @@ struct FeesRulesTests {
     @Test func totalsFollowPeriodState() {
         #expect(periodTotal(period()) == 3_000_000)
         #expect(periodInvoiceCount(period()) == 3)
-        #expect(periodTotal(period(status: "closed", issuedCount: 7)) == 1_000_000)
-        #expect(periodInvoiceCount(period(status: "closed", issuedCount: 7)) == 7)
+        // Đang soạn mà đã chốt một phần: cộng cả hóa đơn đã phát hành.
+        #expect(periodTotal(period(draftCount: 3, issuedCount: 2)) == 5_000_000)
+        #expect(periodInvoiceCount(period(draftCount: 3, issuedCount: 2)) == 5)
+        #expect(periodTotal(period(status: "closed", draftCount: 0, issuedCount: 7)) == 7_000_000)
+        #expect(periodInvoiceCount(period(status: "closed", draftCount: 0, issuedCount: 7)) == 7)
     }
 
     @Test func chipsMapToStatusAndUnknownStatusIsIssued() {
         #expect(chipStatus(.all) == nil)
         #expect(chipStatus(.draft) == "draft")
         #expect(chipStatus(.unpaid) == "issued")
+        #expect(chipStatus(.partiallyPaid) == "partially_paid")
         #expect(chipStatus(.paid) == "paid")
         #expect(rowStatus("draft") == .draft)
         #expect(rowStatus("paid") == .paid)
@@ -45,6 +49,7 @@ struct FeesRulesTests {
     @Test func issueErrors() {
         #expect(issueError(APIError(kind: .offline)) == .network)
         #expect(issueError(APIError(kind: .timeout)) == .network)
+        #expect(issueError(APIError(kind: .http, status: 503)) == .network)
         #expect(issueError(APIError(kind: .http, status: 422, code: "PAYOUT_ACCOUNT_MISSING")) == .payoutMissing)
         #expect(issueError(APIError(kind: .http, status: 409, code: "CONFLICT_STALE")) == .stale)
         #expect(issueError(APIError(kind: .http, status: 409, code: "IDEMPOTENCY_IN_PROGRESS")) == .inProgress)
@@ -69,6 +74,35 @@ struct FeesRulesTests {
     }
 }
 
+/// Giữ request "đang bay" tới khi `release()`.
+private final class FeesGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var open = false
+
+    var waiting: Int { lock.withLock { waiters.count } }
+
+    func wait() async {
+        await withCheckedContinuation { c in
+            let resume = lock.withLock { () -> Bool in
+                if open { return true }
+                waiters.append(c)
+                return false
+            }
+            if resume { c.resume() }
+        }
+    }
+
+    func release() {
+        let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            open = true
+            defer { waiters = [] }
+            return waiters
+        }
+        all.forEach { $0.resume() }
+    }
+}
+
 /// Dữ liệu giả rõ ràng (repo public): tên "Học viên N", số tiền tròn.
 private final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var periods: [BillingPeriodDTO] = [period()]
@@ -80,15 +114,21 @@ private final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var issueKeys: [String] = []
     var issueBodies: [IssueRequest] = []
     var failPeriods: APIError?
+    var failDetail: APIError?
+    var periodsGate: FeesGate?
+    var detailGate: FeesGate?
 
     func latestPeriod() async throws -> BillingPeriodDTO? {
         periodsCalls += 1
+        if let periodsGate { await periodsGate.wait() }
         if let failPeriods { throw failPeriods }
         return periods.first
     }
 
     func invoices(periodId: String, page: Int, status: String?) async throws -> InvoicePageDTO {
         detailCalls.append((page, status))
+        if let detailGate { await detailGate.wait() }
+        if let failDetail { throw failDetail }
         let from = (page - 1) * feesPageSize
         let items = (from..<min(from + feesPageSize, invoiceTotal)).map {
             InvoiceSummaryDTO(id: "i\($0)", status: status ?? "draft", studentId: "s\($0)", studentName: "Học viên \($0)", totalAmount: 1_000_000)
@@ -135,7 +175,7 @@ struct FeesModelTests {
         #expect(model.loaded)
         #expect(model.period == nil)
         #expect(source.detailCalls.isEmpty)
-        model.askIssue()
+        await model.askIssue()
         #expect(!model.confirming)
     }
 
@@ -155,7 +195,7 @@ struct FeesModelTests {
     @Test func issueSuccessNotifiesAndReloads() async {
         let source = FakeFeesSource()
         let model = await loaded(source)
-        model.askIssue()
+        await model.askIssue()
         #expect(model.confirming)
         await model.issue()
         #expect(!model.confirming)
@@ -163,7 +203,8 @@ struct FeesModelTests {
         #expect(model.notice == .sent(3))
         #expect(model.skipped == nil)
         #expect(source.issueBodies == [IssueRequest(invoiceIds: nil)])
-        #expect(source.periodsCalls == 2)
+        // askIssue tải lại kỳ một lần, chốt xong tải lại thêm một lần.
+        #expect(source.periodsCalls == 3)
     }
 
     @Test func skippedInvoicesShowBanner() async {
@@ -191,6 +232,8 @@ struct FeesModelTests {
         let model = await loaded(source)
         await model.issue()
         #expect(model.notice == .failed(.network))
+        // Chưa rõ đã gửi chưa: tải lại kỳ ngầm.
+        #expect(source.periodsCalls == 2)
         model.noticeShown()
         await model.issue()
         #expect(model.notice == .sent(3))
@@ -208,5 +251,122 @@ struct FeesModelTests {
         await model.issue()
         #expect(source.issueKeys.count == 2)
         #expect(source.issueKeys[0] != source.issueKeys[1])
+    }
+
+    @Test func idempotencyInProgressKeepsKey() async {
+        let source = FakeFeesSource()
+        source.issueQueue = [.failure(APIError(kind: .http, status: 409, code: "IDEMPOTENCY_IN_PROGRESS"))]
+        let model = await loaded(source)
+        await model.issue()
+        #expect(model.notice == .failed(.inProgress))
+        await model.issue()
+        #expect(source.issueKeys[0] == source.issueKeys[1])
+    }
+
+    @Test func draftingWithIssuedCountsBoth() async {
+        let source = FakeFeesSource()
+        source.periods = [period(draftCount: 2, issuedCount: 4)]
+        let model = await loaded(source)
+        let p = try! #require(model.period)
+        #expect(periodInvoiceCount(p) == 6)
+        #expect(periodTotal(p) == 6_000_000)
+        #expect(issueCount(p) == 2)
+    }
+
+    @Test func askIssueRefetchesAndUsesFreshCount() async {
+        let source = FakeFeesSource()
+        let model = await loaded(source)
+        source.periods = [period(draftCount: 5)]
+        await model.askIssue()
+        #expect(model.confirming)
+        #expect(issueCount(model.period) == 5)
+        #expect(model.period?.draftTotalAmount == 5_000_000)
+    }
+
+    @Test func askIssueWithNoDraftsLeftDoesNotOpen() async {
+        let source = FakeFeesSource()
+        let model = await loaded(source)
+        source.periods = [period(status: "closed", draftCount: 0, issuedCount: 3)]
+        await model.askIssue()
+        #expect(!model.confirming)
+        #expect(model.notice == .nothingToIssue)
+        #expect(issueCount(model.period) == 0)
+    }
+
+    @Test func buttonStaysOffUntilReloadAfterIssue() async {
+        let source = FakeFeesSource()
+        let model = await loaded(source)
+        let gate = FeesGate()
+        source.periodsGate = gate
+        let issuing = Task { await model.issue() }
+        while gate.waiting < 1 { await Task.yield() }
+        #expect(model.notice == .sent(3))
+        #expect(!canIssue(model.period, sending: model.sending))
+        gate.release()
+        await issuing.value
+    }
+
+    @Test func chipChangeWhileOldRequestInFlightKeepsNewChip() async {
+        let source = FakeFeesSource()
+        let model = await loaded(source)
+        let gate = FeesGate()
+        source.detailGate = gate
+        let first = Task { await model.select(.draft) }
+        while gate.waiting < 1 { await Task.yield() }
+        let second = Task { await model.select(.paid) }
+        while gate.waiting < 2 { await Task.yield() }
+        gate.release()
+        await first.value
+        await second.value
+        #expect(model.chip == .paid)
+        #expect(!model.invoices.isEmpty)
+        #expect(model.invoices.allSatisfy { $0.status == "paid" })
+        #expect(!model.listLoading)
+    }
+
+    @Test func loadMoreThenChipChangeDropsPendingPage() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 25
+        let model = await loaded(source)
+        let gate = FeesGate()
+        source.detailGate = gate
+        let more = Task { await model.loadMore() }
+        while gate.waiting < 1 { await Task.yield() }
+        let change = Task { await model.select(.draft) }
+        while gate.waiting < 2 { await Task.yield() }
+        gate.release()
+        await more.value
+        await change.value
+        #expect(model.page == 1)
+        #expect(model.invoices.count == 20)
+        #expect(!model.loadingMore)
+        #expect(source.detailCalls.last?.0 == 1)
+        #expect(source.detailCalls.last?.1 == "draft")
+    }
+
+    @Test func chipChangeErrorShowsListErrorNotEmpty() async {
+        let source = FakeFeesSource()
+        let model = await loaded(source)
+        source.failDetail = APIError(kind: .offline)
+        await model.select(.paid)
+        #expect(model.listFailed)
+        #expect(model.refreshFailures == 0)
+        source.failDetail = nil
+        await model.refresh()
+        #expect(!model.listFailed)
+        #expect(model.invoices.count == 3)
+    }
+
+    @Test func loadMoreErrorShowsRetry() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 25
+        let model = await loaded(source)
+        source.failDetail = APIError(kind: .offline)
+        await model.loadMore()
+        #expect(model.loadMoreFailed)
+        source.failDetail = nil
+        await model.loadMore()
+        #expect(!model.loadMoreFailed)
+        #expect(model.invoices.count == 25)
     }
 }

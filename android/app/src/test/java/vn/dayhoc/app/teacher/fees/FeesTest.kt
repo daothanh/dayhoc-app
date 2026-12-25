@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -38,8 +39,11 @@ class FeesRulesTest {
     fun `tong va so hoa don theo trang thai ky`() {
         assertEquals(3_000_000L, periodTotal(period()))
         assertEquals(3, periodInvoiceCount(period()))
-        assertEquals(1_000_000L, periodTotal(period(status = "closed", issuedCount = 7)))
-        assertEquals(7, periodInvoiceCount(period(status = "closed", issuedCount = 7)))
+        // Đang soạn mà đã chốt một phần: cộng cả hóa đơn đã phát hành.
+        assertEquals(5_000_000L, periodTotal(period(draftCount = 3, issuedCount = 2)))
+        assertEquals(5, periodInvoiceCount(period(draftCount = 3, issuedCount = 2)))
+        assertEquals(7_000_000L, periodTotal(period(status = "closed", draftCount = 0, issuedCount = 7)))
+        assertEquals(7, periodInvoiceCount(period(status = "closed", draftCount = 0, issuedCount = 7)))
     }
 
     @Test
@@ -47,6 +51,7 @@ class FeesRulesTest {
         assertNull(chipStatus(FeeChip.All))
         assertEquals("draft", chipStatus(FeeChip.Draft))
         assertEquals("issued", chipStatus(FeeChip.Unpaid))
+        assertEquals("partially_paid", chipStatus(FeeChip.PartiallyPaid))
         assertEquals("paid", chipStatus(FeeChip.Paid))
         assertEquals(InvoiceStatus.Draft, rowStatus("draft"))
         assertEquals(InvoiceStatus.Paid, rowStatus("paid"))
@@ -57,6 +62,7 @@ class FeesRulesTest {
     fun `loi chot va gui`() {
         assertEquals(IssueError.Network, issueError(ApiError.Network))
         assertEquals(IssueError.Network, issueError(ApiError.Timeout))
+        assertEquals(IssueError.Network, issueError(ApiError.Http("", 503)))
         assertEquals(IssueError.PayoutMissing, issueError(ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)))
         assertEquals(IssueError.Stale, issueError(ApiError.Http("CONFLICT_STALE", 409)))
         assertEquals(IssueError.InProgress, issueError(ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409)))
@@ -122,6 +128,7 @@ class FeesViewModelTest {
         assertNull(vm.state.value.period)
         assertTrue(api.detailCalls.isEmpty())
         vm.askIssue()
+        advanceUntilIdle()
         assertFalse(vm.state.value.confirming)
     }
 
@@ -145,6 +152,7 @@ class FeesViewModelTest {
         val vm = loaded()
         advanceUntilIdle()
         vm.askIssue()
+        advanceUntilIdle()
         assertTrue(vm.state.value.confirming)
         vm.issue()
         advanceUntilIdle()
@@ -154,7 +162,8 @@ class FeesViewModelTest {
         assertEquals(FeesNotice.Sent(3), s.notice)
         assertNull(s.skipped)
         assertEquals(listOf(IssueRequest(null)), api.issueBodies)
-        assertEquals(2, api.periodsCalls)
+        // askIssue tải lại kỳ một lần, chốt xong tải lại thêm một lần.
+        assertEquals(3, api.periodsCalls)
     }
 
     @Test
@@ -188,6 +197,8 @@ class FeesViewModelTest {
         vm.issue()
         advanceUntilIdle()
         assertEquals(FeesNotice.Failed(IssueError.Network), vm.state.value.notice)
+        // Chưa rõ đã gửi chưa: tải lại kỳ ngầm.
+        assertEquals(2, api.periodsCalls)
         vm.noticeShown()
         vm.issue()
         advanceUntilIdle()
@@ -209,5 +220,133 @@ class FeesViewModelTest {
         advanceUntilIdle()
         assertEquals(2, api.issueKeys.size)
         assertNotEquals(api.issueKeys[0], api.issueKeys[1])
+    }
+
+    @Test
+    fun `IDEMPOTENCY_IN_PROGRESS thi thu lai giu nguyen khoa`() = runTest {
+        api.issueQueue += ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409)
+        val vm = loaded()
+        advanceUntilIdle()
+        vm.issue()
+        advanceUntilIdle()
+        assertEquals(FeesNotice.Failed(IssueError.InProgress), vm.state.value.notice)
+        vm.issue()
+        advanceUntilIdle()
+        assertEquals(api.issueKeys[0], api.issueKeys[1])
+    }
+
+    @Test
+    fun `dang soan ma da chot mot phan thi the ky cong ca hoa don da gui`() = runTest {
+        api.periods = listOf(period(draftCount = 2, issuedCount = 4))
+        val vm = loaded()
+        advanceUntilIdle()
+        val p = vm.state.value.period!!
+        assertEquals(6, periodInvoiceCount(p))
+        assertEquals(6_000_000L, periodTotal(p))
+        assertEquals(2, issueCount(p))
+    }
+
+    @Test
+    fun `mo hop thoai thi tai lai ky va dung so N moi`() = runTest {
+        val vm = loaded()
+        advanceUntilIdle()
+        api.periods = listOf(period(draftCount = 5))
+        vm.askIssue()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+        assertEquals(5, issueCount(vm.state.value.period))
+        assertEquals(5_000_000L, vm.state.value.period?.draftTotalAmount)
+    }
+
+    @Test
+    fun `mo hop thoai ma het ban nhap thi bao va khong mo`() = runTest {
+        val vm = loaded()
+        advanceUntilIdle()
+        api.periods = listOf(period(status = "closed", draftCount = 0, issuedCount = 3))
+        vm.askIssue()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirming)
+        assertEquals(FeesNotice.NothingToIssue, vm.state.value.notice)
+        assertEquals(0, issueCount(vm.state.value.period))
+    }
+
+    @Test
+    fun `chot xong thi nut tat cho toi khi tai lai xong`() = runTest {
+        val vm = loaded()
+        advanceUntilIdle()
+        api.periodsGate = CompletableDeferred()
+        vm.issue()
+        advanceUntilIdle()
+        assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
+        assertFalse(canIssue(vm.state.value.period, vm.state.value.sending))
+        api.periodsGate!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `doi chip khi request cu dang bay thi chi giu ket qua chip moi`() = runTest {
+        val vm = loaded()
+        advanceUntilIdle()
+        api.detailGate = CompletableDeferred()
+        vm.select(FeeChip.Draft)
+        advanceUntilIdle()
+        vm.select(FeeChip.Paid)
+        api.detailGate!!.complete(Unit)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(FeeChip.Paid, s.chip)
+        assertTrue(s.invoices.isNotEmpty())
+        assertTrue(s.invoices.all { it.status == "paid" })
+        assertFalse(s.listLoading)
+    }
+
+    @Test
+    fun `tai them roi doi chip thi bo trang dang tai`() = runTest {
+        api.invoiceTotal = 25
+        val vm = loaded()
+        advanceUntilIdle()
+        api.detailGate = CompletableDeferred()
+        vm.loadMore()
+        advanceUntilIdle()
+        vm.select(FeeChip.Draft)
+        api.detailGate!!.complete(Unit)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(1, s.page)
+        assertEquals(20, s.invoices.size)
+        assertFalse(s.loadingMore)
+        assertEquals(1 to "draft", api.detailCalls.last())
+    }
+
+    @Test
+    fun `doi chip loi thi hien loi danh sach, khong phai rong`() = runTest {
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.select(FeeChip.Paid)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.listFailed)
+        assertFalse(vm.state.value.refreshError)
+        api.failDetail = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.listFailed)
+        assertEquals(3, vm.state.value.invoices.size)
+    }
+
+    @Test
+    fun `tai them loi thi hien Thu lai o cuoi danh sach`() = runTest {
+        api.invoiceTotal = 25
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.loadMore()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.loadMoreFailed)
+        api.failDetail = null
+        vm.loadMore()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.loadMoreFailed)
+        assertEquals(25, vm.state.value.invoices.size)
     }
 }

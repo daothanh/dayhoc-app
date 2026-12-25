@@ -21,7 +21,7 @@ struct BillingPeriodDTO: Decodable, Equatable, Sendable {
     let closeDate: String
     let dueDate: String
     let status: String
-    let draftCount: Int
+    var draftCount: Int
     let issuedCount: Int
     let draftTotalAmount: Int
     let issuedTotalAmount: Int

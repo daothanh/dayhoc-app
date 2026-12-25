@@ -68,6 +68,12 @@ private struct FeesPeriodTab: View {
                             chips
                             if model.listLoading {
                                 DhSpinner()
+                            } else if model.listFailed {
+                                HStack {
+                                    Text("fees.list.failed").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                                    Spacer()
+                                    DhTextButton(title: "retry") { Task { await model.refresh() } }
+                                }
                             } else if model.invoices.isEmpty {
                                 Text("fees.list.empty").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,6 +84,7 @@ private struct FeesPeriodTab: View {
                                     .task { await model.loadMoreIfLast(inv.id) }
                             }
                             if model.loadingMore { DhSpinner() }
+                            if model.loadMoreFailed { DhTextButton(title: "retry") { Task { await model.loadMore() } } }
                         } else {
                             DhEmptyState(
                                 title: "fees.empty.title \(currentMonth)",
@@ -115,6 +122,7 @@ private struct FeesPeriodTab: View {
         case .all: String(localized: "fees.chip.all")
         case .draft: String(localized: "fees.chip.draft")
         case .unpaid: String(localized: "fees.chip.unpaid")
+        case .partiallyPaid: String(localized: "fees.chip.partial")
         case .paid: String(localized: "fees.chip.paid")
         }
     }
@@ -122,14 +130,15 @@ private struct FeesPeriodTab: View {
     /// Nút "Chốt & gửi N hóa đơn" dính đáy, ngay trên Bottom Nav.
     private var issueBar: some View {
         let n = issueCount(model.period)
+        let title: LocalizedStringKey = n > 0 ? "fees.issue.cta \(n)" : "fees.issue.ctaNone"
         return DhBottomActionBar {
             DhPrimaryButton(
-                title: n > 0 ? "fees.issue.cta \(n)" : "fees.issue.ctaNone",
-                loadingTitle: "fees.issue.sending",
-                isLoading: model.sending,
+                title: title,
+                loadingTitle: model.sending ? "fees.issue.sending" : title,
+                isLoading: model.sending || model.checking,
                 identifier: "fees.issue"
-            ) { model.askIssue() }
-            .disabled(!canIssue(model.period, sending: model.sending))
+            ) { Task { await model.askIssue() } }
+            .disabled(!canIssue(model.period, sending: model.sending || model.checking))
         }
     }
 }
@@ -217,6 +226,7 @@ private struct SkippedBanner: View {
 func feesNoticeText(_ n: FeesNotice) -> String {
     switch n {
     case .sent(let count): String(localized: "fees.issue.sent \(count)")
+    case .nothingToIssue: String(localized: "fees.nothingToIssue")
     case .failed(let e):
         switch e {
         case .network: String(localized: "fees.error.network")

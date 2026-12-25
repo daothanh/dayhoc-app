@@ -141,7 +141,7 @@ private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInv
             repeat(4) { DhSkeletonRow() }
         }
         else -> Column(Modifier.fillMaxSize()) {
-            PullToRefreshBox(s.refreshing, vm::refresh, Modifier.weight(1f)) {
+            PullToRefreshBox(s.refreshing, vm::pull, Modifier.weight(1f)) {
                 val period = s.period
                 LazyColumn(
                     Modifier.fillMaxSize(),
@@ -165,6 +165,18 @@ private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInv
                         item { Chips(s.chip, vm::select) }
                         if (s.listLoading) {
                             item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhSpinner() } }
+                        } else if (s.listFailed) {
+                            item {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.fees_list_failed),
+                                        style = TeachHubText.caption,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DhTextButton(stringResource(R.string.retry), vm::refresh)
+                                }
+                            }
                         } else if (s.invoices.isEmpty()) {
                             item {
                                 Text(
@@ -227,6 +239,7 @@ private fun Chips(selected: FeeChip, onSelect: (FeeChip) -> Unit) {
                 FeeChip.All -> R.string.fees_chip_all
                 FeeChip.Draft -> R.string.fees_chip_draft
                 FeeChip.Unpaid -> R.string.fees_chip_unpaid
+                FeeChip.PartiallyPaid -> R.string.fees_chip_partial
                 FeeChip.Paid -> R.string.fees_chip_paid
             }
             DhFilterPill(stringResource(label), chip == selected) { onSelect(chip) }
@@ -277,12 +290,13 @@ private fun SkippedBanner(sum: SkippedSummary) {
 private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
     val n = issueCount(s.period)
     DhBottomActionBar {
+        val label = if (n > 0) stringResource(R.string.fees_issue_cta, n) else stringResource(R.string.fees_issue_cta_none)
         DhPrimaryButton(
-            text = if (n > 0) stringResource(R.string.fees_issue_cta, n) else stringResource(R.string.fees_issue_cta_none),
+            text = label,
             onClick = onIssue,
-            enabled = canIssue(s.period, s.sending),
-            loading = s.sending,
-            loadingText = stringResource(R.string.fees_issue_sending),
+            enabled = canIssue(s.period, s.sending || s.checking),
+            loading = s.sending || s.checking,
+            loadingText = if (s.sending) stringResource(R.string.fees_issue_sending) else label,
         )
         Spacer(Modifier.height(DhBottomNavHeight))
     }
@@ -291,6 +305,7 @@ private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
 /** Chuỗi báo kết quả "Chốt & gửi" cho snackbar: (chuỗi, số hóa đơn nếu có). */
 private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?> = when (n) {
     is FeesNotice.Sent -> R.string.fees_issue_sent to n.count
+    FeesNotice.NothingToIssue -> R.string.fees_nothing_to_issue to null
     is FeesNotice.Failed -> when (n.error) {
         IssueError.Network -> R.string.fees_error_network
         IssueError.PayoutMissing -> R.string.fees_error_payout

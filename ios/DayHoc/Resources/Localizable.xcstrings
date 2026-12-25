@@ -9027,7 +9027,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chưa gửi được vì mất mạng. Thử lại sẽ không gửi trùng."
+            "value": "Chưa rõ đã gửi chưa do lỗi kết nối. Kiểm tra lại danh sách rồi thử lại."
           }
         }
       }
@@ -9160,6 +9160,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "chưa có khoản thu hoặc đã gửi trước đó"
+          }
+        }
+      }
+    },
+    "fees.chip.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trả một phần"
+          }
+        }
+      }
+    },
+    "fees.nothingToIssue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn bản nháp nào cần gửi. Đã tải lại kỳ."
+          }
+        }
+      }
+    },
+    "fees.list.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được danh sách hóa đơn."
+          }
+        }
+      }
+    },
+    "a11y.tab %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab %1$lld trên %2$lld"
           }
         }
       }

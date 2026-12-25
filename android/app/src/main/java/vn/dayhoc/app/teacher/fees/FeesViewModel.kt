@@ -17,6 +17,9 @@ import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 sealed interface FeesNotice {
     data class Sent(val count: Int) : FeesNotice
     data class Failed(val error: IssueError) : FeesNotice
+
+    /** Kiểm lại trước khi mở T10b thì không còn bản nháp nào để gửi. */
+    data object NothingToIssue : FeesNotice
 }
 
 data class FeesUiState(
@@ -34,12 +37,16 @@ data class FeesUiState(
     val refreshing: Boolean = false,
     /** Đổi chip: thẻ kỳ giữ nguyên, danh sách đang tải. */
     val listLoading: Boolean = false,
+    /** Đổi chip mà tải danh sách lỗi: dòng lỗi + Thử lại thay cho "Không có hóa đơn". */
+    val listFailed: Boolean = false,
     /** Lần tải đầu lỗi: trạng thái lỗi + Thử lại. */
     val failed: Boolean = false,
     /** Làm mới lỗi khi đã có dữ liệu: giữ dữ liệu cũ, màn báo một lần rồi gọi [FeesViewModel.refreshErrorShown]. */
     val refreshError: Boolean = false,
     val loadingMore: Boolean = false,
     val loadMoreFailed: Boolean = false,
+    /** Đang tải lại kỳ trước khi mở T10b (số N, tổng tiền phải là số hiện tại). */
+    val checking: Boolean = false,
     /** Hộp thoại T10b đang mở. */
     val confirming: Boolean = false,
     val sending: Boolean = false,
@@ -60,8 +67,11 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private var job: Job? = null
     private var moreJob: Job? = null
 
-    /** Mở tab, kéo làm mới, Thử lại. Đang tải thì bỏ qua. */
-    fun refresh() = load(force = false, pull = true)
+    /** Mở tab, Thử lại. Đang tải thì bỏ qua. */
+    fun refresh() = load(force = false)
+
+    /** Người dùng kéo để làm mới: hiện vòng xoay của PullToRefresh. */
+    fun pull() = load(force = false, pull = true)
 
     private fun load(force: Boolean, pull: Boolean = false) {
         if (job?.isActive == true) {
@@ -70,7 +80,9 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
         moreJob?.cancel()
         val chip = _state.value.chip
-        _state.update { it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, loadingMore = false, loadMoreFailed = false) }
+        _state.update {
+            it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
+        }
         job = viewModelScope.launch {
             try {
                 val period = apiCall { api.periods() }.items.firstOrNull()
@@ -95,7 +107,13 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 throw e
             } catch (e: ApiError) {
                 _state.update {
-                    if (it.loaded) it.copy(listLoading = false, refreshing = false, refreshError = true) else it.copy(loading = false, failed = true)
+                    when {
+                        it.chip != chip -> it
+                        // Đổi chip lỗi: danh sách rỗng không có nghĩa là "không có hóa đơn".
+                        it.listLoading -> it.copy(listLoading = false, listFailed = true)
+                        it.loaded -> it.copy(refreshing = false, refreshError = true)
+                        else -> it.copy(loading = false, failed = true)
+                    }
                 }
             }
         }
@@ -136,9 +154,26 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
     }
 
-    /** Chạm "Chốt & gửi N hóa đơn": mở T10b. */
+    /**
+     * Chạm "Chốt & gửi N hóa đơn": tải lại kỳ rồi mới mở T10b, vì `invoiceIds: null` chốt mọi bản nháp đang có lúc gửi.
+     * Không còn bản nháp thì báo và tải lại; lỗi tải thì báo làm mới lỗi, không mở hộp thoại.
+     */
     fun askIssue() {
-        if (canIssue(_state.value.period, _state.value.sending)) _state.update { it.copy(confirming = true) }
+        val s = _state.value
+        if (!canIssue(s.period, s.sending || s.checking)) return
+        _state.update { it.copy(checking = true) }
+        viewModelScope.launch {
+            try {
+                val fresh = apiCall { api.periods() }.items.firstOrNull()
+                val ok = issueCount(fresh) > 0
+                _state.update { it.copy(checking = false, period = fresh, confirming = ok, notice = if (ok) it.notice else FeesNotice.NothingToIssue) }
+                if (!ok || fresh?.id != s.period?.id) load(force = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                _state.update { it.copy(checking = false, refreshError = true) }
+            }
+        }
     }
 
     fun dismissIssue() = _state.update { it.copy(confirming = false) }
@@ -155,6 +190,8 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 val result = keys.run("issue:${period.id}", body) { key -> apiCall { api.issue(period.id, key, body) } }
                 _state.update {
                     it.copy(
+                        // Hết bản nháp ngay trên máy: nút tắt cho tới khi tải lại xong.
+                        period = it.period?.copy(draftCount = 0),
                         sending = false,
                         notice = if (result.issuedCount > 0) FeesNotice.Sent(result.issuedCount) else null,
                         skipped = skippedSummary(result.skipped),
@@ -164,8 +201,8 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
             } catch (e: ApiError) {
                 val error = issueError(e)
                 _state.update { it.copy(sending = false, notice = FeesNotice.Failed(error)) }
-                // Kỳ đã đổi hoặc không còn: tải lại cho đúng số liệu.
-                if (error == IssueError.Stale || error == IssueError.NotFound) load(force = true)
+                // Kỳ đã đổi, không còn, hoặc chưa rõ đã gửi chưa (lỗi kết nối, giữ khóa): tải lại cho đúng số liệu.
+                if (error == IssueError.Stale || error == IssueError.NotFound || error == IssueError.Network) load(force = true)
             }
         }
     }

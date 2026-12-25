@@ -19,13 +19,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
-/** Tab gạch chân (Figma D07 C, T10): cao 44, mục chọn đậm + gạch 2. Nền màn để dính lên đầu khi cuộn. */
+/**
+ * Tab gạch chân (Figma D07 C, T10): mục chọn đậm + gạch 2. Nền màn để dính lên đầu khi cuộn.
+ * Cao tối thiểu 48 (vùng chạm Material; token `touchTarget` = 44 là mức của iOS). Đệm chữ 10, gạch 2: DS chưa có token.
+ */
 @Composable
 fun DhTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -34,7 +38,7 @@ fun DhTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
             labels.forEachIndexed { i, label ->
                 val on = i == selected
                 Column(
-                    Modifier.weight(1f).heightIn(min = 44.dp).selectable(on, role = Role.Tab) { onSelect(i) },
+                    Modifier.weight(1f).heightIn(min = 48.dp).selectable(on, role = Role.Tab) { onSelect(i) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
@@ -52,7 +56,10 @@ fun DhTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
     }
 }
 
-/** Chip lọc (Figma D07 E, T10): chọn = nền primary; không chọn = nền surface viền mảnh. */
+/**
+ * Chip lọc (Figma D07 E, T10): chọn = nền primary; không chọn = nền surface viền mảnh 1.5 (DS chưa có token độ dày viền).
+ * Surface chọn được của Material tự nới vùng chạm lên 48 mà không đổi hình; đọc là nút có trạng thái đã chọn.
+ */
 @Composable
 fun DhFilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -61,7 +68,9 @@ fun DhFilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
         shape = shape,
         color = if (selected) colors.primary else colors.surface,
         border = if (selected) null else BorderStroke(1.5.dp, colors.outlineVariant),
-        modifier = Modifier.clip(shape).selectable(selected, role = Role.Tab, onClick = onClick),
+        modifier = Modifier.semantics { role = Role.Button },
+        selected = selected,
+        onClick = onClick,
     ) {
         Text(
             text,
