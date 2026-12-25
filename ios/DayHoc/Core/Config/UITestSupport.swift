@@ -33,6 +33,10 @@ enum UITestLaunch {
         case parentConsented = "parent-consented"
         /// Như `parentConsented` nhưng chưa có con tới khi nhập mã mời (`POST /invites/redeem-code`, #45).
         case parentInvite = "parent-invite"
+        /// Giáo viên đã xong onboarding; kỳ 11/2026 đang soạn ba bản nháp, "Chốt & gửi" thành công (T10, T10b).
+        case fees
+        /// Như `fees` nhưng chưa có kỳ học phí nào (A30).
+        case feesEmpty = "fees-empty"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -95,7 +99,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite:
+             .parentInvite, .fees, .feesEmpty:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -180,6 +184,8 @@ final class UITestBackend: @unchecked Sendable {
     private var parentLinked = true
     /// Mode `parent*`: đã báo chuyển khoản hóa đơn inv1 chưa (#46b; rồi thì hóa đơn chờ xác nhận).
     private var parentClaimed = false
+    /// Mode `fees`: đã "Chốt & gửi" chưa (rồi thì kỳ `closed`, hóa đơn `issued`).
+    private var feesIssued = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -194,6 +200,7 @@ final class UITestBackend: @unchecked Sendable {
             parentLinked = mode != .parentInvite
             parentAbsences = []
             parentClaimed = false
+            feesIssued = false
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -201,6 +208,9 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
+            case .fees, .feesEmpty:
+                onboardingCurrent = nil
+                classes = []
             case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
                 onboardingCurrent = nil
                 classes = []
@@ -217,6 +227,7 @@ final class UITestBackend: @unchecked Sendable {
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
+        if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -257,6 +268,29 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"items":[]}"#)
         default:
             return .ok("{}")
+        }
+    }
+
+    // MARK: - Học phí giáo viên (mode `fees`)
+
+    /// Kỳ 11/2026 với ba bản nháp tên giả; chốt xong thì kỳ `closed`, hóa đơn `issued`. `feesEmpty`: chưa có kỳ. Gọi trong `lock`.
+    private func feesRoute(_ method: String, _ path: String, _ mode: UITestLaunch.Mode) -> UITestStub? {
+        switch (method, path) {
+        case ("GET", "/v1/billing-periods"):
+            if mode == .feesEmpty { return .ok(#"{"items":[],"total":0,"page":1,"pageSize":1}"#) }
+            let (status, draft, issued, draftTotal, issuedTotal) = feesIssued ? ("closed", 0, 3, 0, 3_000_000) : ("drafting", 3, 0, 3_000_000, 0)
+            return .ok(#"{"items":[{"id":"p1","periodMonth":"2026-11-01","closeDate":"2026-11-30","dueDate":"2026-12-05","status":"\#(status)","draftCount":\#(draft),"issuedCount":\#(issued),"voidCount":0,"draftTotalAmount":\#(draftTotal),"issuedTotalAmount":\#(issuedTotal)}],"total":1,"page":1,"pageSize":1}"#)
+        case ("GET", "/v1/billing-periods/p1"):
+            let st = feesIssued ? "issued" : "draft"
+            let items = ["Học viên Một", "Học viên Hai", "Học viên Ba"].enumerated().map { i, name in
+                #"{"id":"i\#(i)","code":null,"status":"\#(st)","studentId":"s\#(i)","studentName":"\#(name)","totalAmount":1000000,"hasOverride":false}"#
+            }
+            return .ok(#"{"invoices":{"items":[\#(items.joined(separator: ","))],"total":3,"page":1,"pageSize":20}}"#)
+        case ("POST", "/v1/billing-periods/p1/issue"):
+            feesIssued = true
+            return .ok(#"{"issuedCount":3,"skipped":[],"totalAmount":3000000,"invoices":[]}"#)
+        default:
+            return nil
         }
     }
 

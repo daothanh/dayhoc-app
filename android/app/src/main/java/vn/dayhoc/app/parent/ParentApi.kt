@@ -8,6 +8,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.core.billing.PayoutDto
 
 // DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
 // familyInvoices_list, familyInvoices_get, paymentClaims_create).
@@ -216,10 +217,6 @@ data class FamilyInvoiceLineDto(val kind: String, val className: String? = null,
 /** [method] bank_transfer | cash; [voidedAt] khác `null` = giáo viên đã hủy thanh toán này. */
 @Serializable
 data class FamilyPaymentDto(val id: String, val amount: Long, val method: String, val paidOn: String, val recordedAt: String, val voidedAt: String? = null)
-
-/** [bankName] `null` khi BIN không có trong bảng của server: hiện BIN. */
-@Serializable
-data class PayoutDto(val bankBin: String, val bankName: String? = null, val accountNo: String, val accountName: String)
 
 /** [amount] `null` = server lấy số còn nợ; [amount], [note] `null` thì bỏ khỏi body (contract không nhận `null`). */
 @Serializable

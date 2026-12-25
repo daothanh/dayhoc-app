@@ -80,6 +80,7 @@ import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
+import vn.dayhoc.app.teacher.fees.FeesViewModel
 
 @Serializable
 data object SplashRoute
@@ -261,6 +262,7 @@ fun AppRoot(container: AppContainer) {
                     today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
                     schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
+                    fees = viewModel { FeesViewModel(container.feesApi) },
                     attendanceNotice = container.attendanceNotice,
                     syncEvents = container.syncEngine.events,
                     loadRepeat = { classId ->

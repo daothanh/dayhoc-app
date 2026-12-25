@@ -1,0 +1,318 @@
+package vn.dayhoc.app.teacher.fees
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.billing.InvoiceStatus
+import vn.dayhoc.app.core.billing.parseDay
+import vn.dayhoc.app.core.billing.periodLabel
+import vn.dayhoc.app.core.designsystem.DhAvatar
+import vn.dayhoc.app.core.designsystem.DhBottomActionBar
+import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
+import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhChip
+import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
+import vn.dayhoc.app.core.designsystem.DhEmptyState
+import vn.dayhoc.app.core.designsystem.DhFilterPill
+import vn.dayhoc.app.core.designsystem.DhIllustrationType
+import vn.dayhoc.app.core.designsystem.DhInfoBanner
+import vn.dayhoc.app.core.designsystem.DhListRow
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhSkeletonRow
+import vn.dayhoc.app.core.designsystem.DhSpinner
+import vn.dayhoc.app.core.designsystem.DhTabs
+import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.format.formatVnd
+
+private val DM = DateTimeFormatter.ofPattern("dd/MM")
+
+private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: date
+
+/**
+ * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
+ * Nơi gọi tự gọi `refresh()` khi mở tab; kết quả "Chốt & gửi" và lỗi làm mới báo qua [snackbar] của không gian giáo viên.
+ * [onOpenInvoice] `null`: dòng hóa đơn chưa chạm được (chi tiết hóa đơn làm ở PR B).
+ */
+@Composable
+fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, onOpenInvoice: ((String) -> Unit)? = null) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val notice = s.notice
+    val noticeText = notice?.let { n -> feesNoticeText(n).let { (res, count) -> if (count != null) stringResource(res, count) else stringResource(res) } }
+    LaunchedEffect(notice) {
+        if (noticeText == null) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(noticeText)
+        vm.noticeShown()
+    }
+    val refreshFailed = stringResource(R.string.today_refresh_failed)
+    LaunchedEffect(s.refreshError) {
+        if (s.refreshError) {
+            snackbar.currentSnackbarData?.dismiss()
+            vm.refreshErrorShown()
+            snackbar.showSnackbar(refreshFailed)
+        }
+    }
+    var sub by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        DhTabs(
+            listOf(stringResource(R.string.fees_tab_period), stringResource(R.string.fees_tab_debts), stringResource(R.string.fees_tab_overview)),
+            sub,
+            { sub = it },
+        )
+        if (sub == 0) {
+            PeriodTab(s, vm, zone, onOpenInvoice)
+        } else {
+            DhEmptyState(
+                title = stringResource(R.string.coming_soon),
+                description = null,
+                actionText = null,
+                onAction = {},
+                illustration = DhIllustrationType.Wallet,
+            )
+        }
+    }
+    if (s.confirming) {
+        val p = s.period
+        DhConfirmDialog(
+            title = stringResource(R.string.fees_issue_title, issueCount(p)),
+            body = stringResource(R.string.fees_issue_body, formatVnd(p?.draftTotalAmount ?: 0)),
+            dismissText = stringResource(R.string.fees_issue_review),
+            onDismiss = vm::dismissIssue,
+            confirmText = stringResource(R.string.fees_issue_confirm),
+            onConfirm = vm::issue,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInvoice: ((String) -> Unit)?) {
+    val listState = rememberLazyListState()
+    val nearEnd by remember { derivedStateOf { listState.isNearEnd() } }
+    LaunchedEffect(nearEnd, s.invoices.size) { if (nearEnd) vm.loadMore() }
+    when {
+        s.failed -> DhEmptyState(
+            title = stringResource(R.string.invoices_load_failed),
+            description = null,
+            actionText = stringResource(R.string.retry),
+            onAction = vm::refresh,
+        )
+        s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+            DhSkeletonCard()
+            repeat(4) { DhSkeletonRow() }
+        }
+        else -> Column(Modifier.fillMaxSize()) {
+            PullToRefreshBox(s.refreshing, vm::pull, Modifier.weight(1f)) {
+                val period = s.period
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(Dimens.spacingPage),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+                ) {
+                    s.skipped?.let { item { SkippedBanner(it) } }
+                    if (period == null) {
+                        item {
+                            DhEmptyState(
+                                title = stringResource(R.string.fees_empty_title, LocalDate.now(zone).monthValue),
+                                description = stringResource(R.string.fees_empty_body),
+                                actionText = null,
+                                onAction = {},
+                                illustration = DhIllustrationType.Wallet,
+                            )
+                        }
+                    } else {
+                        item { PeriodCard(period) }
+                        item { Chips(s.chip, vm::select) }
+                        if (s.listLoading) {
+                            item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhSpinner() } }
+                        } else if (s.listFailed) {
+                            item {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.fees_list_failed),
+                                        style = TeachHubText.caption,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DhTextButton(stringResource(R.string.retry), vm::refresh)
+                                }
+                            }
+                        } else if (s.invoices.isEmpty()) {
+                            item {
+                                Text(
+                                    stringResource(R.string.fees_list_empty),
+                                    style = TeachHubText.caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = Dimens.spacingContent),
+                                )
+                            }
+                        }
+                        items(s.invoices, key = { it.id }) { InvoiceRow(it, onOpenInvoice) }
+                        if (s.loadingMore) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhSpinner() } }
+                        if (s.loadMoreFailed) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhTextButton(stringResource(R.string.retry), vm::loadMore) } }
+                    }
+                }
+            }
+            IssueBar(s, vm::askIssue)
+        }
+    }
+}
+
+private fun LazyListState.isNearEnd(): Boolean {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull()?.index ?: return false
+    return last >= info.totalItemsCount - 3
+}
+
+/** Thẻ kỳ (T10): tháng, chip Bản nháp / Đã gửi, ngày chốt và hạn, tổng phải thu, số hóa đơn. */
+@Composable
+private fun PeriodCard(p: BillingPeriodDto) {
+    val colors = MaterialTheme.colorScheme
+    DhCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.fees_period_title, periodLabel(p.periodMonth)), style = TeachHubText.h3, color = colors.onSurface, modifier = Modifier.weight(1f))
+            if (isDrafting(p)) {
+                DhChip(stringResource(R.string.fees_period_draft), style = DhChipStyle.Dashed)
+            } else {
+                DhChip(stringResource(R.string.fees_period_sent), style = DhChipStyle.Success)
+            }
+        }
+        Text(stringResource(R.string.fees_period_dates, dayMonth(p.closeDate), dayMonth(p.dueDate)), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.fees_period_total), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+                Text(formatVnd(periodTotal(p)), style = TeachHubText.h1, color = colors.onSurface)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.fees_period_count), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+                Text(periodInvoiceCount(p).toString(), style = TeachHubText.h1, color = colors.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chips(selected: FeeChip, onSelect: (FeeChip) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+        FeeChip.entries.forEach { chip ->
+            val label = when (chip) {
+                FeeChip.All -> R.string.fees_chip_all
+                FeeChip.Draft -> R.string.fees_chip_draft
+                FeeChip.Unpaid -> R.string.fees_chip_unpaid
+                FeeChip.PartiallyPaid -> R.string.fees_chip_partial
+                FeeChip.Paid -> R.string.fees_chip_paid
+            }
+            DhFilterPill(stringResource(label), chip == selected) { onSelect(chip) }
+        }
+    }
+}
+
+/** Dòng hóa đơn rút gọn theo `InvoiceSummary`: chữ tắt, tên học viên, trạng thái, số tiền. */
+@Composable
+private fun InvoiceRow(inv: InvoiceSummaryDto, onOpen: ((String) -> Unit)?) {
+    val status = stringResource(
+        when (rowStatus(inv.status)) {
+            InvoiceStatus.Draft -> R.string.fees_status_draft
+            InvoiceStatus.Issued -> R.string.fees_status_issued
+            InvoiceStatus.PendingConfirmation -> R.string.fees_status_pending
+            InvoiceStatus.PartiallyPaid -> R.string.fees_status_partial
+            InvoiceStatus.Paid -> R.string.fees_status_paid
+            InvoiceStatus.Void -> R.string.fees_status_void
+        },
+    )
+    DhListRow(
+        title = inv.studentName,
+        subtitle = status,
+        singleLine = true,
+        onClick = onOpen?.let { { it(inv.id) } },
+        leading = { DhAvatar(inv.studentName) },
+        trailing = { Text(formatVnd(inv.totalAmount), style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface) },
+    )
+}
+
+/** Banner sau khi chốt mà còn hóa đơn bị bỏ qua (Figma 42:5068, không có nút gửi lại vì server không gửi được các hóa đơn này). */
+@Composable
+private fun SkippedBanner(sum: SkippedSummary) {
+    val names = sum.names.joinToString(", ")
+    val who = if (sum.more > 0) stringResource(R.string.fees_skipped_more, names, sum.more) else names
+    val reason = stringResource(
+        when (sum.reason) {
+            SkipReason.ZeroAmount -> R.string.fees_skip_zero
+            SkipReason.NotDraft -> R.string.fees_skip_not_draft
+            SkipReason.Mixed -> R.string.fees_skip_mixed
+        },
+    )
+    DhInfoBanner(stringResource(R.string.fees_skipped_title, sum.count), stringResource(R.string.fees_skipped_body, who, reason), warning = true)
+}
+
+/** Nút "Chốt & gửi N hóa đơn" dính đáy, phía sau Bottom Nav nổi. */
+@Composable
+private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
+    val n = issueCount(s.period)
+    DhBottomActionBar {
+        val label = if (n > 0) stringResource(R.string.fees_issue_cta, n) else stringResource(R.string.fees_issue_cta_none)
+        DhPrimaryButton(
+            text = label,
+            onClick = onIssue,
+            enabled = canIssue(s.period, s.sending || s.checking),
+            loading = s.sending || s.checking,
+            loadingText = if (s.sending) stringResource(R.string.fees_issue_sending) else label,
+        )
+        Spacer(Modifier.height(DhBottomNavHeight))
+    }
+}
+
+/** Chuỗi báo kết quả "Chốt & gửi" cho snackbar: (chuỗi, số hóa đơn nếu có). */
+private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?> = when (n) {
+    is FeesNotice.Sent -> R.string.fees_issue_sent to n.count
+    FeesNotice.NothingToIssue -> R.string.fees_nothing_to_issue to null
+    is FeesNotice.Failed -> when (n.error) {
+        IssueError.Network -> R.string.fees_error_network
+        IssueError.PayoutMissing -> R.string.fees_error_payout
+        IssueError.Stale -> R.string.fees_error_stale
+        IssueError.InProgress -> R.string.fees_error_in_progress
+        IssueError.RateLimited -> R.string.fees_error_rate
+        IssueError.NotFound -> R.string.fees_error_not_found
+        IssueError.Generic -> R.string.fees_error_generic
+    } to null
+}

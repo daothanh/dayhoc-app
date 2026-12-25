@@ -134,7 +134,7 @@ private struct RoleAvatar: View {
 }
 
 /// Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
-/// Nội dung các tab làm ở NA-06, NA-08; tab Thêm có Đăng xuất.
+/// Nội dung các tab làm ở NA-06, NA-08; Học phí có mục Kỳ này (T10); tab Thêm có Đăng xuất.
 struct TeacherSpaceView: View {
     let app: AppModel
 
@@ -158,6 +158,8 @@ struct TeacherSpaceView: View {
     @State private var classes: ClassesModel
     /// [T05] Lịch tuần, giữ suốt đời không gian giáo viên.
     @State private var schedule: ScheduleModel
+    /// [T10] Học phí · Kỳ này, giữ suốt đời không gian giáo viên.
+    @State private var fees: FeesModel
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -165,6 +167,7 @@ struct TeacherSpaceView: View {
         self.app = app
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
         _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
+        _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
@@ -220,6 +223,8 @@ struct TeacherSpaceView: View {
                             onOpenArchived: comingSoon,
                             onCreate: { classForm = ClassFormRoute(classId: nil) }
                         )
+                    } else if tab == 3 {
+                        FeesView(model: fees, timeZone: today.timeZone)
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -237,6 +242,7 @@ struct TeacherSpaceView: View {
                     if tab == 0 { await today.refresh() }
                     if tab == 1 { await schedule.refresh() }
                     if tab == 2 { await classes.refresh() }
+                    if tab == 3 { await fees.refresh() }
                 }
                 .task { app.attendance.requestSync() }
                 // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.
@@ -356,6 +362,12 @@ struct TeacherSpaceView: View {
                 }
                 .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
+                .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
+                .onChange(of: fees.notice) { _, notice in
+                    guard let notice else { return }
+                    app.toast = feesNoticeText(notice)
+                    fees.noticeShown()
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     app.attendance.requestSync()

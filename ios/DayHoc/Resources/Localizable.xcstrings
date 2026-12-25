@@ -8690,6 +8690,523 @@
           }
         }
       }
+    },
+    "fees.tab.period": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kỳ này"
+          }
+        }
+      }
+    },
+    "fees.tab.debts": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Công nợ"
+          }
+        }
+      }
+    },
+    "fees.tab.overview": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng quan"
+          }
+        }
+      }
+    },
+    "fees.period.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kỳ tháng %@"
+          }
+        }
+      }
+    },
+    "fees.period.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản nháp"
+          }
+        }
+      }
+    },
+    "fees.period.sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi"
+          }
+        }
+      }
+    },
+    "fees.period.dates %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chốt %1$@ · Hạn thanh toán %2$@"
+          }
+        }
+      }
+    },
+    "fees.period.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng phải thu"
+          }
+        }
+      }
+    },
+    "fees.period.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.chip.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả"
+          }
+        }
+      }
+    },
+    "fees.chip.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản nháp"
+          }
+        }
+      }
+    },
+    "fees.chip.unpaid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa trả"
+          }
+        }
+      }
+    },
+    "fees.chip.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả"
+          }
+        }
+      }
+    },
+    "fees.status.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản nháp"
+          }
+        }
+      }
+    },
+    "fees.status.issued": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa trả"
+          }
+        }
+      }
+    },
+    "fees.status.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chờ xác nhận"
+          }
+        }
+      }
+    },
+    "fees.status.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trả một phần"
+          }
+        }
+      }
+    },
+    "fees.status.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả"
+          }
+        }
+      }
+    },
+    "fees.status.void": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy"
+          }
+        }
+      }
+    },
+    "fees.list.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có hóa đơn nào ở mục này."
+          }
+        }
+      }
+    },
+    "fees.empty.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có hóa đơn kỳ tháng %lld"
+          }
+        }
+      }
+    },
+    "fees.empty.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn tự tạo từ điểm danh. Điểm danh buổi đầu tiên để bắt đầu tính học phí."
+          }
+        }
+      }
+    },
+    "fees.issue.cta %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chốt & gửi %lld hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.issue.ctaNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chốt & gửi hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.issue.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi…"
+          }
+        }
+      }
+    },
+    "fees.issue.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chốt & gửi %lld hóa đơn?"
+          }
+        }
+      }
+    },
+    "fees.issue.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng %@, gửi kèm mã VietQR tới phụ huynh. Sau khi gửi, mọi chỉnh sửa sẽ tạo hóa đơn điều chỉnh."
+          }
+        }
+      }
+    },
+    "fees.issue.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại"
+          }
+        }
+      }
+    },
+    "fees.issue.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chốt & gửi"
+          }
+        }
+      }
+    },
+    "fees.issue.sent %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi %lld hóa đơn kèm VietQR"
+          }
+        }
+      }
+    },
+    "fees.error.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã gửi chưa do lỗi kết nối. Kiểm tra lại danh sách rồi thử lại."
+          }
+        }
+      }
+    },
+    "fees.error.payout": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có tài khoản nhận tiền nên chưa gửi hóa đơn nào. Thêm tài khoản nhận tiền rồi gửi lại."
+          }
+        }
+      }
+    },
+    "fees.error.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu kỳ đã thay đổi. Đã tải lại, kiểm tra rồi gửi lại."
+          }
+        }
+      }
+    },
+    "fees.error.inProgress": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yêu cầu đang được xử lý, thử lại sau giây lát."
+          }
+        }
+      }
+    },
+    "fees.error.rate": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn thao tác quá nhanh, thử lại sau."
+          }
+        }
+      }
+    },
+    "fees.error.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn kỳ học phí này. Đã tải lại."
+          }
+        }
+      }
+    },
+    "fees.error.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được hóa đơn. Thử lại sau."
+          }
+        }
+      }
+    },
+    "fees.skipped.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld hóa đơn chưa gửi"
+          }
+        }
+      }
+    },
+    "fees.skipped.body %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@."
+          }
+        }
+      }
+    },
+    "fees.skipped.more %@ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ và %2$lld bạn khác"
+          }
+        }
+      }
+    },
+    "fees.skip.zero": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chưa có khoản thu"
+          }
+        }
+      }
+    },
+    "fees.skip.notDraft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đã gửi hoặc đã hủy trước đó"
+          }
+        }
+      }
+    },
+    "fees.skip.mixed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chưa có khoản thu hoặc đã gửi trước đó"
+          }
+        }
+      }
+    },
+    "fees.chip.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trả một phần"
+          }
+        }
+      }
+    },
+    "fees.nothingToIssue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn bản nháp nào cần gửi. Đã tải lại kỳ."
+          }
+        }
+      }
+    },
+    "fees.list.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được danh sách hóa đơn."
+          }
+        }
+      }
+    },
+    "a11y.tab %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab %1$lld trên %2$lld"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

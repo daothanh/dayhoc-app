@@ -153,14 +153,6 @@ struct FamilyPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
     var voidedAt: String?
 }
 
-/// `bankName` `nil` khi BIN không có trong bảng của server: hiện BIN.
-struct PayoutDTO: Decodable, Equatable, Sendable {
-    let bankBin: String
-    var bankName: String?
-    let accountNo: String
-    let accountName: String
-}
-
 /// P03. `qrPayload`, `payout` `nil` khi đã hủy; khi đã thu đủ app ẩn QR dù vẫn có.
 struct FamilyInvoiceDTO: Decodable, Equatable, Sendable {
     let id: String
