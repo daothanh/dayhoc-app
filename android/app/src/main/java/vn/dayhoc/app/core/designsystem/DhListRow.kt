@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -29,6 +31,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 /**
  * C08 List Row: [leading] tuỳ ý (avatar), tiêu đề (1 dòng cắt "…" khi [singleLine]) + phụ đề, phần cuối tuỳ ý ([trailing]);
  * Pressed đổi nền sang Fill. [highlighted] (Figma "Highlighted"): nền primaryContainer, viền primary 2, bo 12, không kẻ chân.
+ * [state]: trạng thái TalkBack đọc cùng dòng; đặt ở phần chạm được, không phải khung ngoài.
  */
 @Composable
 fun DhListRow(
@@ -38,6 +41,7 @@ fun DhListRow(
     onClick: (() -> Unit)? = null,
     highlighted: Boolean = false,
     singleLine: Boolean = false,
+    state: String? = null,
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
@@ -56,6 +60,7 @@ fun DhListRow(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
                 .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+                .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
                 .padding(Dimens.spacingControl),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

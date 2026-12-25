@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import DayHoc
 
-private func period(status: String = "drafting", draftCount: Int = 3, issuedCount: Int = 0) -> BillingPeriodDTO {
+func period(status: String = "drafting", draftCount: Int = 3, issuedCount: Int = 0) -> BillingPeriodDTO {
     BillingPeriodDTO(id: "p1", periodMonth: "2026-11-01", closeDate: "2026-11-30", dueDate: "2026-12-05", status: status,
                      draftCount: draftCount, issuedCount: issuedCount, draftTotalAmount: draftCount * 1_000_000, issuedTotalAmount: issuedCount * 1_000_000)
 }
@@ -75,7 +75,7 @@ struct FeesRulesTests {
 }
 
 /// Giữ request "đang bay" tới khi `release()`.
-private final class FeesGate: @unchecked Sendable {
+final class FeesGate: @unchecked Sendable {
     private let lock = NSLock()
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var open = false
@@ -104,7 +104,7 @@ private final class FeesGate: @unchecked Sendable {
 }
 
 /// Dữ liệu giả rõ ràng (repo public): tên "Học viên N", số tiền tròn.
-private final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
+final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var periods: [BillingPeriodDTO] = [period()]
     var invoiceTotal = 3
     var periodsCalls = 0
@@ -134,6 +134,51 @@ private final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
             InvoiceSummaryDTO(id: "i\($0)", status: status ?? "draft", studentId: "s\($0)", studentName: "Học viên \($0)", totalAmount: 1_000_000)
         }
         return InvoicePageDTO(items: items, total: invoiceTotal, page: page)
+    }
+
+    var detail: TeacherInvoiceDTO = detailInvoice()
+    var invoiceCalls = 0
+    var failInvoice: APIError?
+    /// `invoice` chụp dữ liệu lúc gọi rồi chờ (GET cũ về muộn).
+    var invoiceGate: FeesGate?
+    /// `adjust` / `voidInvoice` chờ (request đang bay khi bấm đúp).
+    var writeGate: FeesGate?
+    /// Mỗi lần `adjust` / `voidInvoice` lấy phần tử đầu: lỗi để ném; rỗng = thành công mặc định.
+    var adjustQueue: [APIError] = []
+    var adjustKeys: [String] = []
+    var adjustBodies: [AdjustmentRequest] = []
+    var voidQueue: [APIError] = []
+    var voidKeys: [String] = []
+    var voidBodies: [VoidInvoiceRequest] = []
+
+    func invoice(id: String) async throws -> TeacherInvoiceDTO {
+        invoiceCalls += 1
+        let snapshot = detail
+        if let invoiceGate { await invoiceGate.wait() }
+        if let failInvoice { throw failInvoice }
+        return snapshot
+    }
+
+    func adjust(invoiceId: String, _ body: AdjustmentRequest, key: String) async throws -> TeacherInvoiceDTO {
+        adjustKeys.append(key)
+        adjustBodies.append(body)
+        if let writeGate { await writeGate.wait() }
+        if !adjustQueue.isEmpty { throw adjustQueue.removeFirst() }
+        detail.totalAmount += body.amount
+        detail.lines.append(line("a\(adjustBodies.count)", body.kind, body.amount, reason: body.adjustmentReason))
+        return detail
+    }
+
+    func voidInvoice(invoiceId: String, _ body: VoidInvoiceRequest, key: String) async throws -> VoidInvoiceResultDTO {
+        voidKeys.append(key)
+        voidBodies.append(body)
+        if let writeGate { await writeGate.wait() }
+        if !voidQueue.isEmpty { throw voidQueue.removeFirst() }
+        detail.status = "void"
+        detail.remainingAmount = 0
+        detail.voidedAt = "2026-12-02T09:00:00+07:00"
+        detail.voidReason = body.reason
+        return VoidInvoiceResultDTO(invoice: detail)
     }
 
     func issue(periodId: String, _ body: IssueRequest, key: String) async throws -> IssueResultDTO {

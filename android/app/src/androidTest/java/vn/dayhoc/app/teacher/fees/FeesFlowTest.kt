@@ -122,6 +122,12 @@ private class FlowFeesApi(var periods: List<BillingPeriodDto> = listOf(draftPeri
         return BillingPeriodDetailDto(InvoicePage(items, items.size, page))
     }
 
+    override suspend fun invoice(id: String): InvoiceDto = error("không dùng ở test này")
+
+    override suspend fun adjust(id: String, key: String, body: AdjustmentRequest): InvoiceDto = error("không dùng ở test này")
+
+    override suspend fun voidInvoice(id: String, key: String, body: VoidRequest): VoidResultDto = error("không dùng ở test này")
+
     override suspend fun issue(id: String, key: String, body: IssueRequest): IssueResultDto {
         issueKeys += key
         issueBodies += body

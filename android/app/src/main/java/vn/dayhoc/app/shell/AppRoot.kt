@@ -81,6 +81,8 @@ import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.fees.FeesViewModel
+import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
+import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
 
 @Serializable
 data object SplashRoute
@@ -141,6 +143,10 @@ data object StudentRoute
 /** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
+
+/** [T10a] Chi tiết hóa đơn của giáo viên. */
+@Serializable
+data class TeacherInvoiceRoute(val invoiceId: String)
 
 /** [P03] Chi tiết hóa đơn của phụ huynh. */
 @Serializable
@@ -263,6 +269,8 @@ fun AppRoot(container: AppContainer) {
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
                     schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                     fees = viewModel { FeesViewModel(container.feesApi) },
+                    invoiceChanged = container.invoiceChanged,
+                    onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
                     attendanceNotice = container.attendanceNotice,
                     syncEvents = container.syncEngine.events,
                     loadRepeat = { classId ->
@@ -302,6 +310,11 @@ fun AppRoot(container: AppContainer) {
                     )
                 }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
+            }
+            composable<TeacherInvoiceRoute> { entry ->
+                val id = entry.toRoute<TeacherInvoiceRoute>().invoiceId
+                val vm = viewModel { TeacherInvoiceViewModel(container.feesApi, id) { container.invoiceChanged.value = it } }
+                TeacherInvoiceScreen(vm, LocalTenantZone.current, onBack = { nav.popBackStack() })
             }
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current

@@ -84,7 +84,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.files.PickedFile
 import vn.dayhoc.app.core.format.formatVnd
-import vn.dayhoc.app.core.billing.InvoiceBadge
+import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.bankLabel
 import vn.dayhoc.app.core.billing.invoiceBadge
@@ -219,27 +219,12 @@ private fun InvoiceCard(inv: FamilyInvoiceSummaryDto, today: LocalDate, onClick:
         }
         Text(formatVnd(inv.totalAmount), style = TeachHubText.h2, color = colors.onSurface)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { BadgeChip(it, inv.dueDate, paidOn = null) }
+            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { InvoiceBadgeChip(it, inv.dueDate, paidOn = null) }
             if (status == InvoiceStatus.PartiallyPaid) {
                 Text(stringResource(R.string.invoice_remaining_short, formatVnd(inv.remainingAmount)), style = TeachHubText.caption, color = colors.onSurfaceVariant)
             }
         }
     }
-}
-
-@Composable
-private fun BadgeChip(badge: InvoiceBadge, dueDate: String, paidOn: LocalDate?) {
-    val due = dayMonth(dueDate)
-    val (text, style) = when (badge) {
-        InvoiceBadge.Due -> stringResource(R.string.invoice_badge_due, due) to DhChipStyle.WarningFilled
-        InvoiceBadge.Partial -> stringResource(R.string.invoice_badge_partial, due) to DhChipStyle.WarningFilled
-        InvoiceBadge.Overdue -> stringResource(R.string.invoice_badge_overdue, due) to DhChipStyle.DangerFilled
-        InvoiceBadge.Pending -> stringResource(R.string.invoice_badge_pending) to DhChipStyle.Filled
-        InvoiceBadge.Paid -> (paidOn?.let { stringResource(R.string.invoice_badge_paid_on, DM.format(it)) } ?: stringResource(R.string.invoice_badge_paid)) to DhChipStyle.Success
-        InvoiceBadge.Carried -> stringResource(R.string.invoice_badge_carried) to DhChipStyle.Outline
-        InvoiceBadge.Void -> stringResource(R.string.invoice_badge_void) to DhChipStyle.Outline
-    }
-    DhChip(text, style = style)
 }
 
 /**
@@ -362,7 +347,7 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
         DhCard {
             Text(stringResource(R.string.invoice_who, inv.studentName, inv.teacherName), style = TeachHubText.caption, color = colors.onSurfaceVariant)
             Text(formatVnd(inv.totalAmount), style = TeachHubText.h1, color = colors.onSurface)
-            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { BadgeChip(it, inv.dueDate, lastPaidOn(inv)) }
+            invoiceBadge(status, inv.dueDate, inv.remainingAmount, today)?.let { InvoiceBadgeChip(it, inv.dueDate, lastPaidOn(inv)) }
         }
         when (status) {
             InvoiceStatus.PendingConfirmation ->

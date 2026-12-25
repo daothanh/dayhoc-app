@@ -76,6 +76,9 @@ fun TeacherSpace(
     classes: ClassesViewModel,
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
+    /** T10a vừa sửa / hủy hóa đơn: tô dòng ở T10 và tải lại. */
+    invoiceChanged: MutableStateFlow<String?>,
+    onOpenInvoice: (invoiceId: String) -> Unit,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
@@ -129,6 +132,11 @@ fun TeacherSpace(
         if (tab == 1) schedule.refresh()
         if (tab == 2) classes.refresh()
         if (tab == 3) fees.refresh()
+    }
+    val changedInvoice by invoiceChanged.collectAsStateWithLifecycle()
+    LaunchedEffect(changedInvoice) {
+        changedInvoice?.let(fees::markChanged)
+        invoiceChanged.value = null
     }
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
@@ -248,7 +256,7 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar)
+            FeesContent(fees, zone, snackbar, onOpenInvoice)
         } else Column(
             Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

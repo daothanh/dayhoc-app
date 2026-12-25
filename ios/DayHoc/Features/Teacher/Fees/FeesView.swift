@@ -2,7 +2,7 @@ import SwiftUI
 
 /// [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
 /// Nơi gọi tự gọi `refresh()` khi mở tab và báo toast theo `notice`, `refreshFailures`.
-/// `onOpenInvoice` `nil`: dòng hóa đơn chưa chạm được (chi tiết hóa đơn làm ở PR B).
+/// `onOpenInvoice` mở T10a; `nil` = dòng không chạm được.
 struct FeesView: View {
     let model: FeesModel
     let timeZone: TimeZone
@@ -80,7 +80,7 @@ private struct FeesPeriodTab: View {
                                     .padding(.vertical, TeachHubTokens.Dimens.spacingContent)
                             }
                             ForEach(model.invoices) { inv in
-                                InvoiceRow(invoice: inv, onOpen: onOpenInvoice)
+                                InvoiceRow(invoice: inv, highlighted: inv.id == model.highlightId, onOpen: onOpenInvoice)
                                     .task { await model.loadMoreIfLast(inv.id) }
                             }
                             if model.loadingMore { DhSpinner() }
@@ -180,6 +180,7 @@ private struct PeriodCard: View {
 /// Dòng hóa đơn rút gọn theo `InvoiceSummary`: chữ tắt, tên học viên, trạng thái, số tiền.
 private struct InvoiceRow: View {
     let invoice: InvoiceSummaryDTO
+    let highlighted: Bool
     let onOpen: ((String) -> Void)?
 
     @Environment(\.dhColors) private var colors
@@ -189,9 +190,11 @@ private struct InvoiceRow: View {
             title: "\(invoice.studentName)",
             subtitle: statusText,
             onTap: onOpen.map { open in { open(invoice.id) } },
+            highlighted: highlighted,
             leading: { DhAvatar(name: invoice.studentName) },
             trailing: { Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface) }
         )
+        .accessibilityValue(highlighted ? Text("fees.row.updated") : Text(verbatim: ""))
     }
 
     private var statusText: String {

@@ -105,26 +105,6 @@ private struct InvoiceCard: View {
     }
 }
 
-private struct InvoiceBadgeChip: View {
-    let badge: InvoiceBadge
-    let dueDate: String
-    let paidOn: String?
-
-    var body: some View {
-        let due = invoiceDayMonth(dueDate)
-        let (text, style): (String, DhChipStyle) = switch badge {
-        case .due: (String(localized: "invoice.badge.due \(due)"), .warningFilled)
-        case .partial: (String(localized: "invoice.badge.partial \(due)"), .warningFilled)
-        case .overdue: (String(localized: "invoice.badge.overdue \(due)"), .dangerFilled)
-        case .pending: (String(localized: "invoice.badge.pending"), .filled)
-        case .paid: (paidOn.map { String(localized: "invoice.badge.paidOn \(invoiceDayMonth($0))") } ?? String(localized: "invoice.badge.paid"), .success)
-        case .carried: (String(localized: "invoice.badge.carried"), .outline)
-        case .void: (String(localized: "invoice.badge.void"), .outline)
-        }
-        DhChip(text: text, style: style)
-    }
-}
-
 /// [P03] Chi tiết hóa đơn (Figma C07 chưa trả, C09 chờ xác nhận, C10 đã thanh toán, C23 lỗi tạo QR; bản web chuyển sang màn native).
 /// Hủy: không có QR và tài khoản nhận. Thanh dưới: "Tôi đã chuyển khoản" mở `PaymentClaimSheetView` (#46b); chờ xác nhận thì nút tắt.
 /// "Lưu ảnh QR" và "Tải biên nhận (PDF)" chưa làm.

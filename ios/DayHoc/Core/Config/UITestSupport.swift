@@ -37,6 +37,8 @@ enum UITestLaunch {
         case fees
         /// Như `fees` nhưng chưa có kỳ học phí nào (A30).
         case feesEmpty = "fees-empty"
+        /// Chi tiết hóa đơn (T10a): "Học viên Một" bản nháp 7 buổi (giảm trừ được), "Học viên Hai" đã gửi chưa thu (hủy được).
+        case feesInvoice = "fees-invoice"
     }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -99,7 +101,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -186,6 +188,10 @@ final class UITestBackend: @unchecked Sendable {
     private var parentClaimed = false
     /// Mode `fees`: đã "Chốt & gửi" chưa (rồi thì kỳ `closed`, hóa đơn `issued`).
     private var feesIssued = false
+    /// Mode `feesInvoice`: hóa đơn theo id (JSON object), điều chỉnh / hủy đổi luôn danh sách.
+    private var feesInvoices: [String: [String: Any]] = [:]
+    /// Mode `feesInvoice`: giảm trừ 503 đ lần đầu trả 503, lần sau thành công (ca lỗi lưu trong sheet).
+    private var feesAdjustFailed = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -201,6 +207,8 @@ final class UITestBackend: @unchecked Sendable {
             parentAbsences = []
             parentClaimed = false
             feesIssued = false
+            feesInvoices = Self.seedInvoices()
+            feesAdjustFailed = false
             switch mode {
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
@@ -208,7 +216,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty:
+            case .fees, .feesEmpty, .feesInvoice:
                 onboardingCurrent = nil
                 classes = []
             case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
@@ -227,6 +235,7 @@ final class UITestBackend: @unchecked Sendable {
         let path = request.url?.path ?? ""
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
+        if mode == .feesInvoice, let stub = lock.withLock({ feesInvoiceRoute(method, path, request) }) { return stub }
         if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
@@ -289,6 +298,80 @@ final class UITestBackend: @unchecked Sendable {
         case ("POST", "/v1/billing-periods/p1/issue"):
             feesIssued = true
             return .ok(#"{"issuedCount":3,"skipped":[],"totalAmount":3000000,"invoices":[]}"#)
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Chi tiết hóa đơn giáo viên (mode `fees-invoice`)
+
+    private static func seedInvoices() -> [String: [String: Any]] {
+        func session(_ i: Int, _ cls: String) -> [String: Any] {
+            let charged = i != 2
+            return ["id": "s\(i)", "kind": "session", "description": "Buổi \(i)", "amount": charged ? 200_000 : 0, "charged": charged,
+                    "notChargedReason": charged ? NSNull() : "excused_not_charged", "sessionId": NSNull(), "sessionDate": "2026-11-0\(i)",
+                    "className": cls, "adjustmentReason": NSNull()]
+        }
+        func invoice(_ id: String, _ name: String, _ status: String, _ total: Int, _ lines: [[String: Any]]) -> [String: Any] {
+            ["id": id, "periodId": "p1", "periodMonth": "2026-11-01", "code": status == "draft" ? NSNull() : "TH-25K7Q9", "transferNote": NSNull(),
+             "qrPayload": NSNull(), "status": status, "studentId": "s-\(id)", "studentName": name, "totalAmount": total, "paidAmount": 0,
+             "carriedAmount": 0, "remainingAmount": status == "draft" ? 0 : total, "dueDate": "2026-12-05", "issuedAt": NSNull(), "payout": NSNull(),
+             "voidedAt": NSNull(), "voidReason": NSNull(), "replacesInvoiceId": NSNull(), "replacementInvoiceId": NSNull(), "lines": lines,
+             "installmentNo": NSNull(), "installmentCount": NSNull(), "clampedAmount": 0, "createdAt": "2026-11-30T19:00:00Z"]
+        }
+        return [
+            "i0": invoice("i0", "Học viên Một", "draft", 1_200_000, (1...7).map { session($0, "Toán 9A") }),
+            "i1": invoice("i1", "Học viên Hai", "issued", 600_000, (1...4).map { session($0, "Lý 8") }),
+        ]
+    }
+
+    /// Kỳ 11/2026 đang soạn với hai hóa đơn ở `feesInvoices`. Gọi trong `lock`.
+    private func feesInvoiceRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        let all = ["i0", "i1"].compactMap { feesInvoices[$0] }
+        func amount(_ inv: [String: Any]) -> Int { inv["totalAmount"] as? Int ?? 0 }
+        switch (method, path) {
+        case ("GET", "/v1/billing-periods"):
+            let drafts = all.filter { $0["status"] as? String == "draft" }
+            let issued = all.filter { ($0["status"] as? String).map { $0 != "draft" && $0 != "void" } ?? false }
+            return .ok(Self.json(["items": [[
+                "id": "p1", "periodMonth": "2026-11-01", "closeDate": "2026-11-30", "dueDate": "2026-12-05", "status": "drafting",
+                "draftCount": drafts.count, "issuedCount": issued.count, "voidCount": 0,
+                "draftTotalAmount": drafts.map(amount).reduce(0, +), "issuedTotalAmount": issued.map(amount).reduce(0, +),
+            ]], "total": 1, "page": 1, "pageSize": 1]))
+        case ("GET", "/v1/billing-periods/p1"):
+            let items = all.map { inv -> [String: Any] in
+                ["id": inv["id"]!, "code": inv["code"]!, "status": inv["status"]!, "studentId": inv["studentId"]!, "studentName": inv["studentName"]!,
+                 "totalAmount": inv["totalAmount"]!, "hasOverride": false]
+            }
+            return .ok(Self.json(["invoices": ["items": items, "total": items.count, "page": 1, "pageSize": 20]]))
+        case ("GET", let p) where p.hasPrefix("/v1/invoices/"):
+            return feesInvoices[String(p.dropFirst("/v1/invoices/".count))].map { .ok(Self.json($0)) } ?? .error(404, "NOT_FOUND")
+        case ("POST", let p) where p.hasPrefix("/v1/invoices/") && p.hasSuffix("/adjustments"):
+            let id = String(p.dropFirst("/v1/invoices/".count).dropLast("/adjustments".count))
+            guard var inv = feesInvoices[id] else { return .error(404, "NOT_FOUND") }
+            let body = Self.body(of: request)
+            let value = body["amount"] as? Int ?? 0
+            if value == -503, !feesAdjustFailed {
+                feesAdjustFailed = true
+                return .error(503, "UNAVAILABLE")
+            }
+            var lines = inv["lines"] as? [[String: Any]] ?? []
+            lines.append(["id": "a\(lines.count)", "kind": body["kind"] ?? "manual_adjustment", "description": body["description"] ?? "", "amount": value,
+                          "charged": true, "notChargedReason": NSNull(), "sessionId": NSNull(), "sessionDate": NSNull(), "className": NSNull(),
+                          "adjustmentReason": body["adjustmentReason"] ?? NSNull()])
+            inv["lines"] = lines
+            inv["totalAmount"] = amount(inv) + value
+            feesInvoices[id] = inv
+            return .created(Self.json(inv))
+        case ("POST", let p) where p.hasPrefix("/v1/invoices/") && p.hasSuffix("/void"):
+            let id = String(p.dropFirst("/v1/invoices/".count).dropLast("/void".count))
+            guard var inv = feesInvoices[id] else { return .error(404, "NOT_FOUND") }
+            inv["status"] = "void"
+            inv["remainingAmount"] = 0
+            inv["voidedAt"] = "2026-12-02T02:00:00Z"
+            inv["voidReason"] = Self.body(of: request)["reason"] ?? NSNull()
+            feesInvoices[id] = inv
+            return .ok(Self.json(["invoice": inv, "replacementInvoiceId": NSNull()]))
         default:
             return nil
         }

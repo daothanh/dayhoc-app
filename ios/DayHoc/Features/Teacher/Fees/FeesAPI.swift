@@ -1,6 +1,7 @@
 import Foundation
 
-// DTO viết tay theo teachhub-backend/contracts/openapi.json (billing_list, billing_get, billing_issue).
+// DTO viết tay theo teachhub-backend/contracts/openapi.json (billing_list, billing_get, billing_issue, billing_invoice,
+// billing_adjust, billing_voidInvoice).
 // Chỉ khai trường màn Học phí dùng; JSONDecoder bỏ qua trường lạ.
 
 /// Nguồn dữ liệu của tab Học phí giáo viên; test thay bằng bản giả. Lệnh ghi nhận `key` = `Idempotency-Key`.
@@ -10,6 +11,11 @@ protocol FeesDataSource: Sendable {
     /// `status`: một giá trị `InvoiceStatus`, `nil` = mọi trạng thái.
     func invoices(periodId: String, page: Int, status: String?) async throws -> InvoicePageDTO
     func issue(periodId: String, _ body: IssueRequest, key: String) async throws -> IssueResultDTO
+    func invoice(id: String) async throws -> TeacherInvoiceDTO
+    /// Chỉ bản nháp; trả hóa đơn đã tính lại.
+    func adjust(invoiceId: String, _ body: AdjustmentRequest, key: String) async throws -> TeacherInvoiceDTO
+    /// Chỉ hóa đơn `issued` chưa có khoản thu.
+    func voidInvoice(invoiceId: String, _ body: VoidInvoiceRequest, key: String) async throws -> VoidInvoiceResultDTO
 }
 
 let feesPageSize = 20
@@ -77,6 +83,55 @@ struct IssueSkippedDTO: Decodable, Equatable, Sendable {
     let reason: String
 }
 
+/// Hóa đơn của giáo viên (`Invoice`). `remainingAmount` 0 khi bản nháp hoặc đã hủy; `code` `nil` khi bản nháp.
+struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let periodMonth: String
+    var code: String?
+    var status: String
+    let studentName: String
+    var totalAmount: Int
+    var paidAmount = 0
+    var carriedAmount = 0
+    var remainingAmount = 0
+    let dueDate: String
+    var voidedAt: String?
+    var voidReason: String?
+    var installmentNo: Int?
+    var installmentCount: Int?
+    var lines: [InvoiceLineDTO] = []
+}
+
+/// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).
+struct InvoiceLineDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let kind: String
+    let description: String
+    let amount: Int
+    var charged = true
+    var notChargedReason: String?
+    var sessionDate: String?
+    var className: String?
+    var adjustmentReason: String?
+}
+
+/// `kind` luôn gửi: `manual_adjustment` (giảm trừ, số âm) hoặc `surcharge` (phụ thu, số dương).
+struct AdjustmentRequest: Encodable, Equatable, Sendable {
+    let amount: Int
+    let description: String
+    let adjustmentReason: String
+    let kind: String
+}
+
+/// Không gửi `createReplacementDraft` (mặc định `false`; `true` chưa hỗ trợ ở MVP).
+struct VoidInvoiceRequest: Encodable, Equatable, Sendable {
+    let reason: String
+}
+
+struct VoidInvoiceResultDTO: Decodable, Sendable {
+    let invoice: TeacherInvoiceDTO
+}
+
 struct FeesAPI: FeesDataSource {
     let api: APIClient
 
@@ -96,5 +151,17 @@ struct FeesAPI: FeesDataSource {
 
     func issue(periodId: String, _ body: IssueRequest, key: String) async throws -> IssueResultDTO {
         try await api.request("POST", "billing-periods/\(periodId)/issue", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func invoice(id: String) async throws -> TeacherInvoiceDTO {
+        try await api.request("GET", "invoices/\(id)")
+    }
+
+    func adjust(invoiceId: String, _ body: AdjustmentRequest, key: String) async throws -> TeacherInvoiceDTO {
+        try await api.request("POST", "invoices/\(invoiceId)/adjustments", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func voidInvoice(invoiceId: String, _ body: VoidInvoiceRequest, key: String) async throws -> VoidInvoiceResultDTO {
+        try await api.request("POST", "invoices/\(invoiceId)/void", body: body, headers: ["Idempotency-Key": key])
     }
 }

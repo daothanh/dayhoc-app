@@ -9197,6 +9197,732 @@
         }
       }
     },
+    "fees.adjust.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền *"
+          }
+        }
+      }
+    },
+    "fees.adjust.amountHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0"
+          }
+        }
+      }
+    },
+    "fees.adjust.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mô tả *"
+          }
+        }
+      }
+    },
+    "fees.adjust.descriptionHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ví dụ: Giảm học phí buổi học thử"
+          }
+        }
+      }
+    },
+    "fees.adjust.discount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giảm trừ"
+          }
+        }
+      }
+    },
+    "fees.adjust.limit %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đạt tối đa %lld điều chỉnh"
+          }
+        }
+      }
+    },
+    "fees.adjust.reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lý do *"
+          }
+        }
+      }
+    },
+    "fees.adjust.reasonHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn gợi ý hoặc tự nhập"
+          }
+        }
+      }
+    },
+    "fees.adjust.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu điều chỉnh"
+          }
+        }
+      }
+    },
+    "fees.adjust.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điều chỉnh"
+          }
+        }
+      }
+    },
+    "fees.adjust.saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang lưu…"
+          }
+        }
+      }
+    },
+    "fees.adjust.surcharge": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ thu"
+          }
+        }
+      }
+    },
+    "fees.adjust.titleDiscount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm giảm trừ"
+          }
+        }
+      }
+    },
+    "fees.adjust.titleSurcharge": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm phụ thu"
+          }
+        }
+      }
+    },
+    "fees.field.amountMax": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối đa 1.000.000.000 đ"
+          }
+        }
+      }
+    },
+    "fees.field.amountRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập số tiền lớn hơn 0"
+          }
+        }
+      }
+    },
+    "fees.field.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa hợp lệ, kiểm tra lại"
+          }
+        }
+      }
+    },
+    "fees.field.required": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bắt buộc nhập"
+          }
+        }
+      }
+    },
+    "fees.field.tooLong %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối đa %lld ký tự"
+          }
+        }
+      }
+    },
+    "fees.invoice.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển kỳ sau"
+          }
+        }
+      }
+    },
+    "fees.invoice.code %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã %@"
+          }
+        }
+      }
+    },
+    "fees.invoice.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản nháp"
+          }
+        }
+      }
+    },
+    "fees.invoice.due %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn thanh toán %@"
+          }
+        }
+      }
+    },
+    "fees.invoice.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thao tác khác"
+          }
+        }
+      }
+    },
+    "fees.invoice.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.invoice.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả"
+          }
+        }
+      }
+    },
+    "fees.invoice.remaining": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn nợ"
+          }
+        }
+      }
+    },
+    "fees.invoice.subtitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T%@"
+          }
+        }
+      }
+    },
+    "fees.invoice.subtitleClass %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "fees.invoice.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn · %@"
+          }
+        }
+      }
+    },
+    "fees.invoice.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng"
+          }
+        }
+      }
+    },
+    "fees.line.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi hủy"
+          }
+        }
+      }
+    },
+    "fees.line.excused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vắng có phép · Không tính"
+          }
+        }
+      }
+    },
+    "fees.line.installment %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đợt %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "fees.line.makeup": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi bù"
+          }
+        }
+      }
+    },
+    "fees.line.notMarked": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa điểm danh · Không tính"
+          }
+        }
+      }
+    },
+    "fees.line.prev": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điều chỉnh kỳ trước"
+          }
+        }
+      }
+    },
+    "fees.line.unexcused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vắng không phép · Không tính"
+          }
+        }
+      }
+    },
+    "fees.row.updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vừa cập nhật"
+          }
+        }
+      }
+    },
+    "fees.section.adjust": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điều chỉnh"
+          }
+        }
+      }
+    },
+    "fees.section.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khác"
+          }
+        }
+      }
+    },
+    "fees.section.sessions": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từng buổi"
+          }
+        }
+      }
+    },
+    "fees.sessions.more %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem %lld buổi khác"
+          }
+        }
+      }
+    },
+    "fees.suggest.exam": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phí thi thử"
+          }
+        }
+      }
+    },
+    "fees.suggest.extra": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học thêm buổi"
+          }
+        }
+      }
+    },
+    "fees.suggest.material": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ thu tài liệu"
+          }
+        }
+      }
+    },
+    "fees.suggest.scholarship": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học bổng"
+          }
+        }
+      }
+    },
+    "fees.suggest.siblings": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giảm trừ anh chị em"
+          }
+        }
+      }
+    },
+    "fees.suggest.trial": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buổi học thử"
+          }
+        }
+      }
+    },
+    "fees.void.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.void.bannerAt %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy lúc %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "fees.void.bannerReason %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lý do: %@"
+          }
+        }
+      }
+    },
+    "fees.void.bannerTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã hủy"
+          }
+        }
+      }
+    },
+    "fees.void.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không hoàn tác được. Phụ huynh sẽ thấy hóa đơn đã hủy và không cần thanh toán."
+          }
+        }
+      }
+    },
+    "fees.void.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.void.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.void.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ hóa đơn"
+          }
+        }
+      }
+    },
+    "fees.void.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã hủy chưa do lỗi kết nối. Giữ nguyên lý do rồi thử lại thì không bị hủy hai lần."
+          }
+        }
+      }
+    },
+    "fees.void.paymentsFirst": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy các khoản thu trước"
+          }
+        }
+      }
+    },
+    "fees.void.reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lý do hủy *"
+          }
+        }
+      }
+    },
+    "fees.void.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy hóa đơn này?"
+          }
+        }
+      }
+    },
+    "fees.write.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "fees.write.immutable": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã gửi, không sửa được nữa."
+          }
+        }
+      }
+    },
+    "fees.write.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã lưu chưa do lỗi kết nối. Giữ nguyên nội dung rồi lưu lại thì không bị ghi hai lần."
+          }
+        }
+      }
+    },
+    "fees.write.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn hóa đơn này."
+          }
+        }
+      }
+    },
+    "fees.write.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã thay đổi (có khoản thu hoặc đã chuyển kỳ). Kiểm tra rồi thử lại."
+          }
+        }
+      }
+    },
     "a11y.tab %lld %lld": {
       "extractionState": "manual",
       "localizations": {

@@ -109,6 +109,9 @@ class AppContainer(context: Context) {
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
+    /** T10a vừa lưu điều chỉnh hoặc hủy hóa đơn (id): T10 tô dòng và tải lại, rồi đặt lại `null`. */
+    val invoiceChanged = MutableStateFlow<String?>(null)
+
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)
 
