@@ -42,6 +42,7 @@ import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
+import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -105,6 +106,8 @@ class AppContainer(context: Context) {
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
+
+    val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)

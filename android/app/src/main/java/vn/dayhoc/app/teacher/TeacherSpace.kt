@@ -54,13 +54,15 @@ import vn.dayhoc.app.teacher.schedule.ScheduleContent
 import vn.dayhoc.app.teacher.schedule.ScheduleNotice
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.schedule.SessionChangeScreen
+import vn.dayhoc.app.teacher.fees.FeesContent
+import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
- * Hôm nay, Lịch, Lớp đã có nội dung; Học phí chờ làm; tab Thêm có Đăng xuất.
+ * Hôm nay, Lịch, Lớp, Học phí (mục Kỳ này) đã có nội dung; tab Thêm có Đăng xuất.
  * Thiết lập lớp học là bắt buộc nên còn bước dở thì tự mở lại.
  */
 @Composable
@@ -73,6 +75,7 @@ fun TeacherSpace(
     today: TodayViewModel,
     classes: ClassesViewModel,
     schedule: ScheduleViewModel,
+    fees: FeesViewModel,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
@@ -125,6 +128,7 @@ fun TeacherSpace(
         if (tab == 0) today.refresh()
         if (tab == 1) schedule.refresh()
         if (tab == 2) classes.refresh()
+        if (tab == 3) fees.refresh()
     }
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
@@ -243,6 +247,8 @@ fun TeacherSpace(
                 onOpenArchived = { showComingSoon() },
                 onCreate = { onOpenClassForm(null) },
             )
+        } else if (tab == 3) {
+            FeesContent(fees, zone, snackbar)
         } else Column(
             Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

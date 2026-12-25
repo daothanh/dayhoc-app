@@ -1,0 +1,231 @@
+import SwiftUI
+
+/// [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
+/// Nơi gọi tự gọi `refresh()` khi mở tab và báo toast theo `notice`, `refreshFailures`.
+/// `onOpenInvoice` `nil`: dòng hóa đơn chưa chạm được (chi tiết hóa đơn làm ở PR B).
+struct FeesView: View {
+    let model: FeesModel
+    let timeZone: TimeZone
+    var onOpenInvoice: ((String) -> Void)?
+
+    @State private var sub = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DhTabs(labels: ["fees.tab.period", "fees.tab.debts", "fees.tab.overview"], selected: sub) { sub = $0 }
+            if sub == 0 {
+                FeesPeriodTab(model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
+            } else {
+                ScrollView {
+                    DhEmptyState(title: "coming.soon", illustration: .wallet)
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .overlay {
+            if model.confirming {
+                DhDialog(onDismiss: { model.confirming = false }) {
+                    Text("fees.issue.title \(issueCount(model.period))").dhText(TeachHubTokens.Typo.h3)
+                    Text("fees.issue.body \(formatVnd(model.period?.draftTotalAmount ?? 0))").dhText(TeachHubTokens.Typo.body)
+                    HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                        DhSecondaryButton(title: "fees.issue.review") { model.confirming = false }
+                        DhPrimaryButton(title: "fees.issue.confirm", identifier: "fees.confirm") { Task { await model.issue() } }
+                    }
+                    .padding(.top, TeachHubTokens.Dimens.spacingInline)
+                }
+            }
+        }
+    }
+}
+
+private struct FeesPeriodTab: View {
+    let model: FeesModel
+    let timeZone: TimeZone
+    let onOpenInvoice: ((String) -> Void)?
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if model.failed {
+            ScrollView {
+                DhEmptyState(title: "invoices.loadFailed", actionTitle: "retry") { Task { await model.refresh() } }
+            }
+        } else if model.loading {
+            VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+                DhSkeletonCard()
+                ForEach(0..<4, id: \.self) { _ in DhSkeletonRow() }
+                Spacer(minLength: 0)
+            }
+            .padding(TeachHubTokens.Dimens.spacingPage)
+            .accessibilityHidden(true)
+        } else {
+            VStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                        if let skipped = model.skipped { SkippedBanner(summary: skipped) }
+                        if let period = model.period {
+                            PeriodCard(period: period)
+                            chips
+                            if model.listLoading {
+                                DhSpinner()
+                            } else if model.invoices.isEmpty {
+                                Text("fees.list.empty").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, TeachHubTokens.Dimens.spacingContent)
+                            }
+                            ForEach(model.invoices) { inv in
+                                InvoiceRow(invoice: inv, onOpen: onOpenInvoice)
+                                    .task { await model.loadMoreIfLast(inv.id) }
+                            }
+                            if model.loadingMore { DhSpinner() }
+                        } else {
+                            DhEmptyState(
+                                title: "fees.empty.title \(currentMonth)",
+                                description: String(localized: "fees.empty.body"),
+                                illustration: .wallet
+                            )
+                        }
+                    }
+                    .padding(TeachHubTokens.Dimens.spacingPage)
+                }
+                .refreshable { await model.refresh() }
+                issueBar
+            }
+        }
+    }
+
+    private var currentMonth: Int {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        return cal.component(.month, from: Date())
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                ForEach(FeeChip.allCases, id: \.self) { chip in
+                    DhFilterPill(text: chipLabel(chip), selected: chip == model.chip) { Task { await model.select(chip) } }
+                }
+            }
+        }
+    }
+
+    private func chipLabel(_ chip: FeeChip) -> String {
+        switch chip {
+        case .all: String(localized: "fees.chip.all")
+        case .draft: String(localized: "fees.chip.draft")
+        case .unpaid: String(localized: "fees.chip.unpaid")
+        case .paid: String(localized: "fees.chip.paid")
+        }
+    }
+
+    /// Nút "Chốt & gửi N hóa đơn" dính đáy, ngay trên Bottom Nav.
+    private var issueBar: some View {
+        let n = issueCount(model.period)
+        return DhBottomActionBar {
+            DhPrimaryButton(
+                title: n > 0 ? "fees.issue.cta \(n)" : "fees.issue.ctaNone",
+                loadingTitle: "fees.issue.sending",
+                isLoading: model.sending,
+                identifier: "fees.issue"
+            ) { model.askIssue() }
+            .disabled(!canIssue(model.period, sending: model.sending))
+        }
+    }
+}
+
+/// Thẻ kỳ (T10): tháng, chip Bản nháp / Đã gửi, ngày chốt và hạn, tổng phải thu, số hóa đơn.
+private struct PeriodCard: View {
+    let period: BillingPeriodDTO
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhCard {
+            HStack {
+                Text("fees.period.title \(invoicePeriod(period.periodMonth))").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                Spacer()
+                if isDrafting(period) {
+                    DhChip(text: String(localized: "fees.period.draft"), style: .dashed)
+                } else {
+                    DhChip(text: String(localized: "fees.period.sent"), style: .success)
+                }
+            }
+            Text("fees.period.dates \(invoiceDayMonth(period.closeDate)) \(invoiceDayMonth(period.dueDate))")
+                .dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading) {
+                    Text("fees.period.total").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    Text(verbatim: formatVnd(periodTotal(period))).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
+                }
+                Spacer()
+                VStack(alignment: .trailing) {
+                    Text("fees.period.count").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    Text(verbatim: String(periodInvoiceCount(period))).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/// Dòng hóa đơn rút gọn theo `InvoiceSummary`: chữ tắt, tên học viên, trạng thái, số tiền.
+private struct InvoiceRow: View {
+    let invoice: InvoiceSummaryDTO
+    let onOpen: ((String) -> Void)?
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhListRow(
+            title: "\(invoice.studentName)",
+            subtitle: statusText,
+            onTap: onOpen.map { open in { open(invoice.id) } },
+            leading: { DhAvatar(name: invoice.studentName) },
+            trailing: { Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface) }
+        )
+    }
+
+    private var statusText: String {
+        switch rowStatus(invoice.status) {
+        case .draft: String(localized: "fees.status.draft")
+        case .issued: String(localized: "fees.status.issued")
+        case .pendingConfirmation: String(localized: "fees.status.pending")
+        case .partiallyPaid: String(localized: "fees.status.partial")
+        case .paid: String(localized: "fees.status.paid")
+        case .void: String(localized: "fees.status.void")
+        }
+    }
+}
+
+/// Banner sau khi chốt mà còn hóa đơn bị bỏ qua (Figma 42:5068, không có nút gửi lại vì server không gửi được các hóa đơn này).
+private struct SkippedBanner: View {
+    let summary: SkippedSummary
+
+    var body: some View {
+        let names = summary.names.joined(separator: ", ")
+        let who = summary.more > 0 ? String(localized: "fees.skipped.more \(names) \(summary.more)") : names
+        let reason = switch summary.reason {
+        case .zeroAmount: String(localized: "fees.skip.zero")
+        case .notDraft: String(localized: "fees.skip.notDraft")
+        case .mixed: String(localized: "fees.skip.mixed")
+        }
+        DhInfoBanner(title: "fees.skipped.title \(summary.count)", description: String(localized: "fees.skipped.body \(who) \(reason)"), warning: true)
+    }
+}
+
+/// Chữ toast cho kết quả "Chốt & gửi".
+func feesNoticeText(_ n: FeesNotice) -> String {
+    switch n {
+    case .sent(let count): String(localized: "fees.issue.sent \(count)")
+    case .failed(let e):
+        switch e {
+        case .network: String(localized: "fees.error.network")
+        case .payoutMissing: String(localized: "fees.error.payout")
+        case .stale: String(localized: "fees.error.stale")
+        case .inProgress: String(localized: "fees.error.inProgress")
+        case .rateLimited: String(localized: "fees.error.rate")
+        case .notFound: String(localized: "fees.error.notFound")
+        case .generic: String(localized: "fees.error.generic")
+        }
+    }
+}

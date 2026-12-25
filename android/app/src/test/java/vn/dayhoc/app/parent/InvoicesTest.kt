@@ -21,6 +21,13 @@ import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.notifications.NotificationDto
 import vn.dayhoc.app.core.notifications.toNotificationItem
+import vn.dayhoc.app.core.billing.InvoiceBadge
+import vn.dayhoc.app.core.billing.InvoiceStatus
+import vn.dayhoc.app.core.billing.invoiceBadge
+import vn.dayhoc.app.core.billing.isOverdue
+import vn.dayhoc.app.core.billing.periodLabel
+import vn.dayhoc.app.core.billing.signedVnd
+import vn.dayhoc.app.core.billing.vietQrMatrix
 
 /** #46a: tab Học phí (P03) — luật trạng thái, danh sách, chi tiết, sao chép, mã QR, chạm thông báo về hóa đơn. */
 @OptIn(ExperimentalCoroutinesApi::class)
