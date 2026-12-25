@@ -4,3 +4,7 @@
 # Cấu hình Firebase theo môi trường: lấy từ Firebase console (docs trong README), không commit.
 android/app/src/*/google-services.json
 ios/Config/Firebase/
+
+# File làm việc của Claude Code: worktree và bản nghiệp vụ nháp.
+.claude/worktrees/
+.claude/specs/
