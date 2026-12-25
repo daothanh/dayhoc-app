@@ -307,10 +307,12 @@ class InvoiceDetailViewModelTest {
     }
 
     @Test
-    fun `mat mang thi giu khoa, giu sheet, tai lai, tu choi han thi khoa moi`() = runTest {
+    fun `mat mang thi giu sheet, tai lai, giu mot khoa qua moi loi chua ro ket qua`() = runTest {
         api.adjustQueue += ApiError.Network
         api.adjustQueue += ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409)
         api.adjustQueue += ApiError.Http("RATE_LIMITED", 429)
+        api.adjustQueue += ApiError.Http("UNAUTHENTICATED", 401)
+        api.adjustQueue += ApiError.InvalidResponse
         val vm = vm()
         advanceUntilIdle()
         vm.openAdjust(AdjustType.Discount)
@@ -329,14 +331,15 @@ class InvoiceDetailViewModelTest {
         vm.saveAdjust()
         advanceUntilIdle()
         assertEquals(InvoiceWriteError.RateLimited, vm.state.value.writeError)
-        vm.saveAdjust()
-        advanceUntilIdle()
+        repeat(3) {
+            vm.saveAdjust()
+            advanceUntilIdle()
+        }
         assertNull(vm.state.value.writeError)
         assertEquals(InvoiceNotice.Adjusted, vm.state.value.notice)
-        val k = api.adjustKeys
-        assertEquals(k[0], k[1])
-        assertEquals(k[1], k[2])
-        assertNotEquals(k[2], k[3])
+        // Lần đầu có thể đã ghi: khóa mới ở bất kỳ lần nào sau đó là giảm trừ hai lần.
+        assertEquals(6, api.adjustKeys.size)
+        assertEquals(1, api.adjustKeys.toSet().size)
         assertEquals(listOf("i0"), changed)
     }
 

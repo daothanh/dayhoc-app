@@ -5,7 +5,9 @@ import kotlinx.serialization.SerializationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import retrofit2.HttpException
@@ -38,6 +40,25 @@ class ApiCallTest {
         assertEquals("RATE_LIMITED", e.code)
         assertNull(e.retryAfterSec)
         assertNull(e.detailInt("retryAfterSec"))
+    }
+
+    @Test
+    fun chiLoiServerDaXuLyVaTuChoiMoiBoKhoa() {
+        listOf(
+            ApiError.Network,
+            ApiError.Timeout,
+            ApiError.InvalidResponse,
+            ApiError.Http("INTERNAL", 500),
+            ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409),
+            ApiError.Http("UNAUTHENTICATED", 401),
+            ApiError.Http("RATE_LIMITED", 429),
+        ).forEach { assertTrue("$it", it.retryable) }
+        listOf(
+            ApiError.Http("FORBIDDEN", 403),
+            ApiError.Http("NOT_FOUND", 404),
+            ApiError.Http("CONFLICT_STALE", 409),
+            ApiError.Http("VALIDATION_FAILED", 422),
+        ).forEach { assertFalse("$it", it.retryable) }
     }
 
     private suspend fun httpError(status: Int, body: String): ApiError.Http {

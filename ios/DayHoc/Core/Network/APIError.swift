@@ -39,13 +39,13 @@ struct APIError: Error, Equatable {
         self.retryAfterSec = retryAfterSec
     }
 
-    /// Lệnh ghi có thể đã tới server (mất mạng, hết giờ, 5xx, server đang xử lý cùng khóa):
-    /// thử lại phải giữ nguyên `Idempotency-Key`. Lỗi khác là server đã từ chối hẳn.
+    /// Lệnh ghi có thể đã tới server (mất mạng, hết giờ, 5xx, server đang xử lý cùng khóa, 2xx không giải mã được):
+    /// thử lại phải giữ nguyên `Idempotency-Key`. 401 và 429 bị chặn trước khi server tra khóa nên không nói gì về
+    /// lần gửi trước. Lỗi khác là server đã từ chối hẳn.
     var retryable: Bool {
         switch kind {
-        case .offline, .timeout: true
-        case .invalidResponse: false
-        case .http: (status ?? 0) >= 500 || code == "IDEMPOTENCY_IN_PROGRESS"
+        case .offline, .timeout, .invalidResponse: true
+        case .http: (status ?? 0) >= 500 || status == 401 || status == 429 || code == "IDEMPOTENCY_IN_PROGRESS"
         }
     }
 

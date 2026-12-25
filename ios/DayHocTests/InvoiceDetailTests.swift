@@ -278,6 +278,8 @@ struct TeacherInvoiceModelTests {
             APIError(kind: .offline),
             APIError(kind: .http, status: 409, code: "IDEMPOTENCY_IN_PROGRESS"),
             APIError(kind: .http, status: 429, code: "RATE_LIMITED"),
+            APIError(kind: .http, status: 401, code: "UNAUTHENTICATED"),
+            APIError(kind: .invalidResponse),
         ]
         let changed = Changed()
         let m = await loaded(source, changed)
@@ -293,13 +295,12 @@ struct TeacherInvoiceModelTests {
         #expect(m.writeError == .inProgress)
         await m.saveAdjust()
         #expect(m.writeError == .rateLimited)
-        await m.saveAdjust()
+        for _ in 0..<3 { await m.saveAdjust() }
         #expect(m.writeError == nil)
         #expect(m.notice == .adjusted)
-        let k = source.adjustKeys
-        #expect(k[0] == k[1])
-        #expect(k[1] == k[2])
-        #expect(k[2] != k[3])
+        // Lần đầu có thể đã ghi: khóa mới ở bất kỳ lần nào sau đó là giảm trừ hai lần.
+        #expect(source.adjustKeys.count == 6)
+        #expect(Set(source.adjustKeys).count == 1)
         #expect(changed.ids == ["i0"])
     }
 

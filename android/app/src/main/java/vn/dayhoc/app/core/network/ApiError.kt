@@ -43,14 +43,14 @@ sealed class ApiError : Exception() {
     data object InvalidResponse : ApiError()
 
     /**
-     * Lệnh ghi có thể đã tới server (mất mạng, hết giờ, 5xx, server đang xử lý cùng khóa):
-     * thử lại phải giữ nguyên `Idempotency-Key`. Lỗi khác là server đã từ chối hẳn.
+     * Lệnh ghi có thể đã tới server (mất mạng, hết giờ, 5xx, server đang xử lý cùng khóa, 2xx không giải mã được):
+     * thử lại phải giữ nguyên `Idempotency-Key`. 401 và 429 bị chặn trước khi server tra khóa nên không nói gì về
+     * lần gửi trước. Lỗi khác là server đã từ chối hẳn.
      */
     val retryable: Boolean
         get() = when (this) {
-            Network, Timeout -> true
-            InvalidResponse -> false
-            is Http -> httpStatus >= 500 || code == IDEMPOTENCY_IN_PROGRESS
+            Network, Timeout, InvalidResponse -> true
+            is Http -> httpStatus >= 500 || httpStatus == 401 || httpStatus == 429 || code == IDEMPOTENCY_IN_PROGRESS
         }
 
     companion object {

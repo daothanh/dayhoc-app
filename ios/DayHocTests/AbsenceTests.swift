@@ -234,6 +234,10 @@ struct AbsenceModelTests {
         s.report = { _ in throw APIError(kind: .http, status: 429, code: "RATE_LIMITED") }
         await m.submit()
         #expect(m.error == .rateLimited)
+        // 429 không cho biết lần trước đã ghi chưa: vẫn khóa cũ. 422 là từ chối hẳn: lần sau khóa mới.
+        s.report = { _ in throw APIError(kind: .http, status: 422, code: "VALIDATION_FAILED") }
+        await m.submit()
+        #expect(Set(s.reportKeys).count == 1)
         s.report = { absenceDTO($0.sessionId) }
         await m.submit()
         #expect(Set(s.reportKeys).count == 2)

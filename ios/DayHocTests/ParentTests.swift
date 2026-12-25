@@ -234,6 +234,10 @@ struct ParentModelTests {
         source.accept = { throw APIError(kind: .http, status: 429, code: "RATE_LIMITED") }
         await m.accept()
         #expect(m.consentError == .generic)
+        // 429 không cho biết lần trước đã ghi chưa: vẫn khóa cũ. 422 là từ chối hẳn: lần sau khóa mới.
+        source.accept = { throw APIError(kind: .http, status: 422, code: "VALIDATION_FAILED") }
+        await m.accept()
+        #expect(Set(source.keys).count == 1)
         await m.accept()
         #expect(Set(source.keys).count == 2)
     }
