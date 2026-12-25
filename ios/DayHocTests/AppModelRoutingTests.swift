@@ -12,6 +12,8 @@ struct AppModelRoutingTests {
     private static let onboardingPending = #"{"steps":[{"step":"create_class","status":"pending"},{"step":"add_students","status":"pending"},{"step":"set_schedule","status":"pending"}],"currentStep":"create_class"}"#
 
     private func makeModel(_ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
+        // `AppModel` dùng `UserDefaults.standard`: bỏ vai trò mà lần chạy trước đã chọn.
+        UserDefaults.standard.removeObject(forKey: "active_membership_id")
         let server = MockServer(handler: handler)
         let api = server.makeClient(tokenStore: store)
         return AppModel(env: AppEnvironment(api: api, tokenStore: store))
