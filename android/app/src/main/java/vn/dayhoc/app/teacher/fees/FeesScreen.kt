@@ -110,7 +110,7 @@ fun FeesContent(
         }
     }
     val issueLabel = stringResource(R.string.fees_issue_confirm)
-    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
+    PayoutAddedEffect(payoutAdded, snackbar, stringResource(R.string.fees_payout_added, issueLabel))
     var sub by section
     Column(Modifier.fillMaxSize()) {
         DhTabs(
@@ -152,10 +152,9 @@ internal fun PayoutMissingDialog(action: String, onDismiss: () -> Unit, onAdd: (
 
 /** Về từ màn thêm tài khoản: nhắc bấm chốt lại, không tự chốt. */
 @Composable
-internal fun PayoutAddedEffect(added: MutableStateFlow<Boolean>, snackbar: SnackbarHostState, action: String) {
+internal fun PayoutAddedEffect(added: MutableStateFlow<Boolean>, snackbar: SnackbarHostState, text: String) {
     val show by added.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val text = stringResource(R.string.fees_payout_added, action)
     LaunchedEffect(show) {
         // Xóa cờ trước để màn khác không báo lại; snackbar chạy ở scope của màn nên không bị hủy theo effect.
         if (added.compareAndSet(expect = true, update = false)) {
@@ -414,7 +413,7 @@ private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?>? = when (n) {
     is FeesNotice.Failed -> issueErrorRes(n.error)?.let { it to null }
 }
 
-/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a). `null` = [PayoutMissingDialog]. */
+/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng một hóa đơn (T10a). `null` = [PayoutMissingDialog]. */
 internal fun issueErrorRes(e: IssueError): Int? = when (e) {
     IssueError.Network -> R.string.fees_error_network
     IssueError.PayoutMissing -> null

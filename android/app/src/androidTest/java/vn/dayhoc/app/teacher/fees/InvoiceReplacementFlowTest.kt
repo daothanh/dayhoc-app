@@ -107,7 +107,7 @@ class InvoiceReplacementFlowTest {
         compose.onNode(hasText("Chốt & gửi") and hasClickAction()).performClick()
         waitFor(hasText("Đã gửi hóa đơn thay thế kèm VietQR"))
         compose.onNode(hasText("Chốt & gửi hóa đơn này")).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(listOf("p1" to IssueRequest(listOf("b1"))), api.issues) }
+        compose.runOnIdle { assertEquals(listOf("p1" to IssueRequest(listOf("b1"), 700_000)), api.issues) }
 
         // Lùi một lần là về T10.
         back()
