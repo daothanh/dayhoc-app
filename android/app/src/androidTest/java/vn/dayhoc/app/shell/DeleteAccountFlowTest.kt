@@ -215,6 +215,25 @@ class DeleteAccountFlowTest {
         assertTrue(api.calls.isEmpty())
     }
 
+    /** Server lỗi tạm thời làm lô hết lượt thử: không mời bỏ, "Đồng bộ ngay" gửi lại rồi đi tiếp. */
+    @Test
+    fun lo_het_luot_thu_thi_dong_bo_lai_khong_moi_bo() {
+        left = OutboxSessions(pending = setOf("s1"), failed = setOf("s1"), stalled = setOf("s1"))
+        afterSync = left
+        launch(Roles.TEACHER)
+        openWarning()
+        tapBottom("Tiếp tục")
+        waitForText("Còn 1 buổi điểm danh chưa đồng bộ")
+        button("Đồng bộ ngay").scrollAndClick()
+        waitForText("Chưa đồng bộ được. Kiểm tra mạng rồi thử lại.")
+        compose.onNodeWithText("Bỏ điểm danh của 1 buổi?").assertDoesNotExist()
+
+        afterSync = OutboxSessions()
+        button("Đồng bộ ngay").scrollAndClick()
+        waitForText("Xác nhận xóa")
+        assertTrue(api.calls.isEmpty())
+    }
+
     @Test
     fun buoi_da_huy_thi_bao_ro_roi_moi_cho_di_tiep() {
         left = OutboxSessions(pending = setOf("s1"))
