@@ -107,6 +107,8 @@ class InviteLinkFlowTest {
     private fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MS) { shown(text) }
     private fun waitGone(text: String) = compose.waitUntil(TIMEOUT_MS) { !shown(text) }
     private fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
+    /** Bấm qua semantics vì bàn phím có thể đang đẩy bố cục. */
+    private fun press(text: String) = compose.onNode(hasText(text) and hasClickAction()).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
     private fun waitTeacher() = compose.waitUntil(TIMEOUT_MS) { teacherChip() }
     private fun teacherChip() = compose.onAllNodes(hasContentDescription("Vai trò Giáo viên")).fetchSemanticsNodes().isNotEmpty()
 
@@ -320,6 +322,47 @@ class InviteLinkFlowTest {
         waitForText("Hóa 10 nâng cao")
     }
 
+    /** M18: form thêm tài khoản mở từ lúc chốt bị chặn. Ở lại thì nhập tiếp và thêm xong vẫn về màn chốt. */
+    @Test
+    fun form_them_tai_khoan_tu_loi_tat_o_lai_thi_them_xong_ve_man_chot() {
+        launch()
+        waitTeacher()
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        waitForText("Chốt & gửi 1 hóa đơn")
+        press("Chốt & gửi 1 hóa đơn")
+        waitForText("Chốt & gửi 1 hóa đơn?")
+        press("Chốt & gửi")
+        waitForText("Chưa có tài khoản nhận tiền")
+        press("Thêm tài khoản")
+        waitForText("Đây sẽ là tài khoản nhận tiền chính.")
+        compose.onNode(hasContentDescription("Ngân hàng")).scrollAndClick()
+        waitForText("Vietcombank")
+        press("Vietcombank")
+        waitGone("Tìm theo tên ngân hàng")
+        compose.onNode(hasContentDescription("Số tài khoản")).performTextInput("0123456789")
+
+        openLink()
+        waitForText("ph@example.com")
+        tap("Kết nối")
+        waitForText("Bỏ nội dung đang nhập?")
+        tap("Ở lại")
+        waitGone("Lời mời từ")
+        assertEquals(0, api.accepts.size)
+        assertEquals("m1", container.membershipStore.state.value.active?.id)
+
+        compose.onNodeWithText("0123456789").assertExists()
+        compose.onNode(hasContentDescription("Tên chủ tài khoản")).performTextInput("Nguyen Thi Lan")
+        press("Xem lại")
+        waitForText("Đúng rồi, gửi mã")
+        press("Đúng rồi, gửi mã")
+        waitForText("Mã 6 số đã gửi tới")
+        compose.onNode(hasContentDescription("Mã 6 số")).performTextInput("123456")
+        press("Thêm tài khoản")
+        waitForText("Đã thêm tài khoản nhận tiền. Bấm Chốt & gửi để gửi hóa đơn.")
+        waitForText("Chốt & gửi 1 hóa đơn")
+        compose.runOnIdle { assertNull(UnsavedChanges.prompt) }
+    }
+
     /** Lỗi lúc mở app đã qua: có lời mời thì tự tải lại tài khoản. */
     @Test
     fun co_loi_moi_thi_tu_tai_lai_tai_khoan() {
@@ -415,6 +458,14 @@ private class InviteServer {
             // Hôm nay tải được để bên dưới thẻ không có nút "Thử lại" thứ hai.
             "sessions" -> json(200, """{"items":[]}""")
             "classes" -> json(200, """{"items":[],"total":0}""")
+            "billing-periods" -> json(200, """{"items":[$PERIOD],"total":1}""")
+            "billing-periods/p1" -> json(
+                200,
+                PERIOD.dropLast(1) + ""","invoices":{"items":[{"id":"i1","status":"draft","studentId":"s9","studentName":"Học viên Một","totalAmount":1000000}],"total":1,"page":1}}""",
+            )
+            "billing-periods/p1/issue" -> json(422, """{"code":"PAYOUT_ACCOUNT_MISSING"}""")
+            "banks" -> json(200, """{"items":[{"bin":"970436","shortName":"Vietcombank","name":"Ngân hàng giả","transferSupported":true}]}""")
+            "payout-accounts" -> if (r.method == "POST") json(201, "{}") else json(200, """{"items":[]}""")
             "invites/preview" -> {
                 previews += token(r)
                 when {
@@ -447,6 +498,8 @@ private class InviteServer {
     companion object {
         const val TEACHER = """{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"""
         const val PARENT = """{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"""
+        private const val PERIOD =
+            """{"id":"p1","periodMonth":"2099-12-01","closeDate":"2099-12-31","dueDate":"2099-12-31","status":"drafting","draftCount":1,"issuedCount":0,"draftTotalAmount":1000000,"issuedTotalAmount":0}"""
         private const val USER = """{"id":"u1","email":"ph@example.com","displayName":null,"permissions":[]}"""
 
         /** 17:30 ngày 16/11/2099 theo múi giờ của máy chạy test. */

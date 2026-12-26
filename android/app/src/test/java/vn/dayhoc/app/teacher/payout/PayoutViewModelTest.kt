@@ -155,6 +155,30 @@ class PayoutViewModelTest {
     }
 
     @Test
+    fun `mo thang man them, dang nhap va chua ro thi con, them xong cho dong man thi het`() = runTest {
+        api.items = { emptyList() }
+        val vm = launchVm(adding = true)
+        assertFalse(vm.hasUnsavedChanges())
+        fillAdd(vm)
+        assertTrue(vm.hasUnsavedChanges())
+        assertFalse(vm.resultUnknown())
+        api.gate = CompletableDeferred()
+        api.replies += lost
+        code(vm)
+        assertTrue(vm.sending())
+        api.gate!!.complete(Unit)
+        runCurrent()
+        assertFalse(vm.sending())
+        assertTrue(vm.resultUnknown())
+        api.replies += null
+        vm.submitCode()
+        runCurrent()
+        assertEquals(true, vm.s.closed)
+        assertFalse(vm.hasUnsavedChanges())
+        assertFalse("đã lưu xong, chỉ chờ đóng màn", vm.sending())
+    }
+
+    @Test
     fun `doi ten chua ro ket qua thi con toi khi luu lai duoc`() = runTest {
         val vm = launchVm()
         vm.openAccount(PRIMARY)

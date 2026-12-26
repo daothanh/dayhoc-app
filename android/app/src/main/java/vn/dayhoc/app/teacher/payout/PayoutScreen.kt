@@ -115,7 +115,7 @@ private fun PayoutUiState.bankOf(bin: String): String = bankTitle(bankShortName(
 fun PayoutScreen(vm: PayoutViewModel, onClose: (added: Boolean) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val otp by vm.otp.state.collectAsStateWithLifecycle()
-    UnsavedChanges.Report(vm.hasUnsavedChanges(), saving = state.submitting, if (vm.resultUnknown()) DiscardPrompt.Sent else DiscardPrompt.Payout)
+    UnsavedChanges.Report(vm.hasUnsavedChanges(), saving = vm.sending(), if (vm.resultUnknown()) DiscardPrompt.Sent else DiscardPrompt.Payout)
     val snackbar = remember { SnackbarHostState() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
