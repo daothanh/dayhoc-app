@@ -80,6 +80,7 @@ import vn.dayhoc.app.parent.PaymentClaimViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.Clock
+import java.time.LocalDate
 import vn.dayhoc.app.teacher.TAB_CLASSES
 import vn.dayhoc.app.teacher.TAB_FEES
 import vn.dayhoc.app.teacher.TAB_MORE
@@ -93,6 +94,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.repeatLabel
+import vn.dayhoc.app.teacher.classes.FeeOverrideScreen
+import vn.dayhoc.app.teacher.classes.FeeOverrideViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
 import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
 import vn.dayhoc.app.teacher.more.MoreViewModel
@@ -224,6 +227,10 @@ data class InviteAllRoute(val classId: String, val className: String)
 /** [T07f] Sửa hồ sơ, con của [StudentProfileRoute]: sửa đúng bản T07 vừa tải. */
 @Serializable
 data object StudentEditRoute
+
+/** [T07e] Học phí riêng ở một lớp, con của [StudentProfileRoute]. */
+@Serializable
+data class FeeOverrideRoute(val enrollmentId: String)
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa một khối [section] của lớp (J02, J03, J05). */
 @Serializable
@@ -692,12 +699,14 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
             composable<AddStudentRoute> { entry ->
                 val route = entry.toRoute<AddStudentRoute>()
-                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
+                val zone = LocalTenantZone.current
+                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) { LocalDate.now(zone) } }
                 AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
             }
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
-                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
+                val zone = LocalTenantZone.current
+                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) { LocalDate.now(zone) } }
                 OnboardingScreen(viewModel = vm, onEditClass = { nav.navigate(ClassFormRoute(it, ClassSection.Info)) { launchSingleTop = true } }, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
@@ -1059,8 +1068,10 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
             onOpenDebt = { name -> nav.navigate(StudentDebtRoute(sid, name)) { launchSingleTop = true } },
             // Tải xong mới mở: lúc đó có thể đã sang màn khác.
             onEdit = { if (nav.currentBackStackEntry?.id == entry.id) nav.navigate(StudentEditRoute) },
+            onOpenFee = { id -> nav.navigate(FeeOverrideRoute(id)) { launchSingleTop = true } },
         )
     }
+    feeOverride(nav, api, online)
     composable<StudentEditRoute> { entry ->
         val parent = remember(entry) { nav.getBackStackEntry<StudentProfileRoute>() }
         val sid = parent.toRoute<StudentProfileRoute>().studentId
@@ -1078,6 +1089,25 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
         }
         val vm = viewModel { StudentEditViewModel(api, profile) }
         StudentEditScreen(vm, online, onClose = close, onDone = {
+            result = it
+            close()
+        })
+    }
+}
+
+/** [T07e]. Luôn mở từ T07 nên trả kết quả thẳng cho ViewModel của T07. */
+private fun NavGraphBuilder.feeOverride(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>) {
+    composable<FeeOverrideRoute> { entry ->
+        val parent = remember(entry) { nav.getBackStackEntry<StudentProfileRoute>() }
+        val sid = parent.toRoute<StudentProfileRoute>().studentId
+        val profileVm = viewModel(parent) { StudentProfileViewModel(api, sid) }
+        val vm = viewModel { FeeOverrideViewModel(api, sid, entry.toRoute<FeeOverrideRoute>().enrollmentId) }
+        var result by remember { mutableStateOf<EditResult?>(null) }
+        val close = rememberWhenTop(nav, entry) {
+            result?.let(profileVm::edited)
+            nav.popBackStack()
+        }
+        FeeOverrideScreen(vm, online, onClose = close, onDone = {
             result = it
             close()
         })

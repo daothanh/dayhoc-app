@@ -113,6 +113,7 @@ class StudentProfileViewModel(
         val names = (result as? EditResult.Saved)?.reinvite.orEmpty()
         _state.value = StudentProfileUiState(
             snack = when {
+                result is EditResult.Done -> result.snack
                 result !is EditResult.Saved -> null
                 names.isEmpty() -> Snack(R.string.student_edit_done)
                 else -> Snack(R.string.student_edit_done_reinvite, args = listOf(names.joinToString(", ")))

@@ -31,6 +31,10 @@ private val TOTAL_CHANGED = ApiError.Http(
 private fun draft(vararg lines: InvoiceLineDto = arrayOf(line("s", "session", 1_600_000))) =
     replacementInvoice(*lines).copy(periodId = "p1", replacesInvoiceId = null)
 
+/** Khoản thu tháng 1 vừa đúng bằng 2 buổi tháng 12 sửa thành vắng có phép. */
+private fun adjustedToZero(issuable: Boolean?) =
+    draft(line("s", "session", 400_000), line("a", "prev_adjustment", -400_000)).copy(issuable = issuable)
+
 /** Chốt từng hóa đơn nháp (Đợt 2, mục G): luật. */
 class IssueInvoiceRulesTest {
     @Test
@@ -44,6 +48,35 @@ class IssueInvoiceRulesTest {
         assertFalse(showIssue(draft().copy(periodId = null)))
         // Hóa đơn thay thế giữ nút khóa kèm lý do.
         assertTrue(showIssue(replacementInvoice(line("s", "session", 0))))
+    }
+
+    @Test
+    fun `co issuable thi theo server, server cu thieu thi xet cac dong`() {
+        assertEquals(IssueMode.Settle, issueMode(adjustedToZero(true)))
+        assertTrue(showIssue(adjustedToZero(true)))
+        assertFalse(showIssue(adjustedToZero(true).copy(status = "paid")))
+        assertEquals(IssueMode.Blocked, issueMode(adjustedToZero(false)))
+        assertEquals(IssueMode.Blocked, issueMode(adjustedToZero(null)))
+        // Bù trừ hết nhưng còn nợ kỳ trước: vẫn phải thu.
+        val debt = draft(line("s", "session", 400_000), line("a", "prev_adjustment", -400_000), line("c", "carry_over", 300_000))
+        assertEquals(IssueMode.Send, issueMode(debt.copy(issuable = true)))
+        assertEquals(IssueMode.Blocked, issueMode(draft().copy(issuable = false)))
+        assertEquals(IssueMode.Send, issueMode(draft()))
+    }
+
+    @Test
+    fun `doc issuable o hoa don va danh sach ky, thieu thi null`() {
+        val json = Json { ignoreUnknownKeys = true }
+        fun invoice(extra: String) = json.decodeFromString(
+            InvoiceDto.serializer(),
+            """{"id":"i0","periodMonth":"2027-01-01","status":"draft","studentName":"Học viên Một","totalAmount":0,"dueDate":"2027-02-05"$extra}""",
+        ).issuable
+        fun summary(extra: String) = json.decodeFromString(
+            InvoiceSummaryDto.serializer(),
+            """{"id":"i0","status":"draft","studentId":"s0","studentName":"Học viên Một","totalAmount":0$extra}""",
+        ).issuable
+        assertEquals(listOf(true, false, null), listOf(""","issuable":true""", ""","issuable":false""", "").map(::invoice))
+        assertEquals(listOf(true, false, null), listOf(""","issuable":true""", ""","issuable":false""", "").map(::summary))
     }
 
     @Test
@@ -110,6 +143,27 @@ class IssueInvoiceViewModelTest {
         assertEquals(listOf(IssueRequest(listOf("i0"), 0)), api.issueBodies)
         assertEquals(InvoiceNotice.IssueSettled, vm.state.value.notice)
         assertEquals("paid", vm.state.value.invoice?.status)
+    }
+
+    @Test
+    fun `0 dong do dieu chinh ky truoc, server cho chot thi chot voi so 0`() = runTest {
+        val vm = open(adjustedToZero(true))
+        assertTrue(vm.state.value.canIssue)
+        confirm(vm, IssueResultDto(1, emptyList(), 0)) { api.detail = adjustedToZero(false).copy(status = "paid") }
+        assertEquals(listOf(IssueRequest(listOf("i0"), 0)), api.issueBodies)
+        assertEquals(InvoiceNotice.IssueSettled, vm.state.value.notice)
+        assertFalse(vm.state.value.canIssue)
+    }
+
+    @Test
+    fun `cham chot ma da chot o noi khac thi chi bao, khong coi la so vua doi`() = runTest {
+        val vm = open()
+        api.detail = draft(line("s", "session", 1_440_000)).copy(status = "issued", issuable = false)
+        vm.askIssue()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirmingIssue)
+        assertEquals(InvoiceNotice.IssueNotDraft, vm.state.value.notice)
+        assertNull(vm.state.value.changedFrom)
     }
 
     @Test

@@ -119,7 +119,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: () -> Unit, onE
         }
     }
     LaunchedEffect(state.finished) { if (state.finished) onFinished() }
-    val snackText = state.snack?.let { it.text ?: it.res?.let { res -> stringResource(res) } }
+    val snackText = state.snack?.let { it.text ?: it.res?.let { res -> stringResource(res, *it.args.toTypedArray()) } }
     LaunchedEffect(state.snack) {
         if (snackText != null) {
             snackbar.showSnackbar(snackText)
@@ -330,6 +330,7 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
     )
 
     form.duplicates?.let { candidates -> DuplicateDialog(candidates, vm.adder) }
+    form.blocked?.let { JoinBlockedDialog(it, vm.adder) }
 }
 
 /** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a]. */
@@ -465,6 +466,34 @@ internal fun DuplicateDialog(candidates: List<StudentCandidate>, adder: StudentA
         dismissButton = {
             DhTextButton(stringResource(R.string.students_duplicate_cancel), adder::dismissDuplicates)
         },
+    )
+}
+
+/** Tháng này đã gửi hóa đơn cho em: hỏi cho vào lớp từ tháng sau. Không có ngày đề nghị thì chỉ báo câu của server. */
+@Composable
+internal fun JoinBlockedDialog(block: EnrollBlock, adder: StudentAdder) {
+    val from = block.from
+    if (from == null) {
+        AlertDialog(
+            onDismissRequest = adder::dismissBlocked,
+            text = { Text(block.message) },
+            confirmButton = { DhTextButton(stringResource(R.string.class_form_close), adder::dismissBlocked) },
+        )
+        return
+    }
+    val day = DAY_MONTH.format(from)
+    val month = from.minusMonths(1).monthValue
+    AlertDialog(
+        onDismissRequest = adder::dismissBlocked,
+        title = { Text(stringResource(R.string.student_join_blocked_title, month)) },
+        text = {
+            Text(
+                stringResource(R.string.student_join_blocked_body, day, month, from.monthValue),
+                Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = { DhTextButton(stringResource(R.string.student_join_blocked_confirm, day), adder::joinLater) },
+        dismissButton = { DhTextButton(stringResource(R.string.student_join_blocked_later), adder::dismissBlocked) },
     )
 }
 

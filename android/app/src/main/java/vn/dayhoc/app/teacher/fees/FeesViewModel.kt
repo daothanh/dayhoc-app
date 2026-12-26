@@ -193,14 +193,14 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     }
 
     /**
-     * Hóa đơn thay thế chốt được của kỳ. Tổng > 0 thì chắc chắn chốt được; chỉ còn bản 0 đ thì đọc từng hóa đơn, bỏ qua bản không có
-     * phát sinh (mở nó thì banner không bao giờ hết).
+     * Hóa đơn thay thế chốt được của kỳ, theo `issuable`; bỏ qua bản không chốt được (mở nó thì banner không bao giờ hết).
+     * Server cũ không trả `issuable`: tổng > 0 thì chắc chắn chốt được, chỉ còn bản 0 đ thì đọc từng hóa đơn.
      * shortcut: chỉ đọc 100 bản nháp đầu của kỳ, thêm phân trang khi có kỳ cũ còn hơn 100 bản nháp.
      */
     private suspend fun findReplacement(periodId: String): InvoiceSummaryDto? {
         val drafts = apiCall { api.period(periodId, 1, InvoiceStatus.Draft.wire, FeesApi.MAX_PAGE_SIZE) }.invoices.items.filter { it.replacesInvoiceId != null }
-        return drafts.firstOrNull { it.totalAmount > 0 }
-            ?: drafts.firstOrNull { issueMode(apiCall { api.invoice(it.id) }) != IssueMode.Blocked }
+        return drafts.firstOrNull { it.issuable ?: (it.totalAmount > 0) }
+            ?: drafts.firstOrNull { it.issuable == null && issueMode(apiCall { api.invoice(it.id) }) != IssueMode.Blocked }
     }
 
     /** "Mở" ở banner: tải lại rồi trả id hóa đơn thay thế cần mở; `null` = đang tìm hoặc không mở được (đã báo qua `notice`). */

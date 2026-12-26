@@ -61,6 +61,13 @@ interface ClassesApi {
     @PUT("enrollments/{id}/dunning")
     suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
 
+    /**
+     * [T07e] Thay CẢ mức riêng của một ghi danh: trường thiếu là như lớp. Body có `dryRun: true` thì chỉ xem trước; [key] `null` = không
+     * gửi header (chỉ khi xem trước).
+     */
+    @PUT("enrollments/{id}/fee-override")
+    suspend fun putFeeOverride(@Path("id") enrollmentId: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): FeeOverrideResultDto
+
     /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
@@ -312,7 +319,33 @@ data class StudentProfileEnrollmentDto(
     val feeType: String? = null,
     val classFeeAmount: Long? = null,
     val feeOverrideAmount: Long? = null,
+    /** `null` = lớp chưa có học phí, hoặc server cũ chưa trả (khi đó [feeOverride] cũng thiếu). */
+    val classFeeRules: FeeRulesDto? = null,
+    /** Mức riêng đầy đủ; `null` = như lớp. */
+    val feeOverride: FeeOverrideDto? = null,
 )
+
+/** Mức riêng của một ghi danh; trường `null` = theo lớp. */
+@Serializable
+data class FeeOverrideDto(
+    val feeAmount: Long? = null,
+    val chargeExcused: Boolean? = null,
+    val chargeUnexcused: Boolean? = null,
+    val deductCancelled: Boolean? = null,
+    val installments: Int? = null,
+    val discounts: List<FeeDiscountDto> = emptyList(),
+)
+
+/** [kind] `percent` có [percent]; `amount` có [amount] (đồng, mỗi tháng hoặc mỗi đợt). */
+@Serializable
+data class FeeDiscountDto(val kind: String, val description: String, val percent: Int? = null, val amount: Long? = null)
+
+/**
+ * [refreshedPeriods]: các kỳ `YYYY-MM` có nháp vừa tính lại; [appliesFromMonth]: tháng sớm nhất chưa chốt mà mức mới áp vào, trống =
+ * server cũ.
+ */
+@Serializable
+data class FeeOverrideResultDto(val refreshedPeriods: List<String> = emptyList(), val appliesFromMonth: String = "")
 
 @Serializable
 data class StudentStatusChangeDto(val fromStatus: String, val toStatus: String, val changedAt: String)

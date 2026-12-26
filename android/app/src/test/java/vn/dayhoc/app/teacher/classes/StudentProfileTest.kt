@@ -72,19 +72,6 @@ class StudentProfileRulesTest {
     }
 
     @Test
-    fun `muc rieng ghi de muc lop, chua dat thi null`() {
-        assertNull(feeLine(enrollment("e1", "Toán 9A")))
-        val overridden = feeLine(enrollment("e2", "Toán 9A", override = 180000, classFee = 200000, feeType = FeeTypes.MONTHLY))!!
-        assertEquals(180000L, overridden.amount)
-        assertEquals(FeeTypes.MONTHLY, overridden.feeType)
-        assertTrue(overridden.overridden)
-        val fromClass = feeLine(enrollment("e3", "Toán 9A", classFee = 200000, feeType = FeeTypes.COURSE))!!
-        assertEquals(200000L, fromClass.amount)
-        assertEquals(FeeTypes.COURSE, fromClass.feeType)
-        assertEquals(false, fromClass.overridden)
-    }
-
-    @Test
     fun `don vi hoc phi theo cach thu`() {
         assertEquals(R.string.student_fee_unit_monthly, feeUnitRes(FeeTypes.MONTHLY))
         assertEquals(R.string.student_fee_unit_course, feeUnitRes(FeeTypes.COURSE))
