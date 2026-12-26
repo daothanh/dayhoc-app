@@ -266,6 +266,38 @@ class FeesViewModelTest {
     }
 
     @Test
+    fun `trang ke tai loi hoac dang tai do, roi man roi quay lai thi tai ca trang do`() = runTest {
+        api.invoiceTotal = 45
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.loadMore()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.loadMoreFailed)
+        // Quay lại khi vẫn mất mạng: còn nút Thử lại ở cuối danh sách.
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(20, vm.state.value.invoices.size)
+        assertTrue(vm.state.value.loadMoreFailed)
+        api.failDetail = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(40, vm.state.value.invoices.size)
+        assertEquals(2, vm.state.value.page)
+        assertFalse(vm.state.value.loadMoreFailed)
+
+        api.detailGate = CompletableDeferred()
+        vm.loadMore()
+        testScheduler.runCurrent()
+        assertTrue(vm.state.value.loadingMore)
+        vm.refresh()
+        api.detailGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(45, vm.state.value.invoices.size)
+        assertFalse(vm.state.value.loadingMore)
+    }
+
+    @Test
     fun `mat mang thi thu lai giu nguyen khoa`() = runTest {
         api.issueQueue += ApiError.Network
         val vm = loaded()

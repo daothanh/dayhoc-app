@@ -96,6 +96,8 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         nameJob?.cancel()
         val before = _state.value
         val chip = before.chip
+        // Trang kế tải lỗi hoặc đang tải dở: tải lại gồm cả trang đó, kẻo cuối danh sách không còn gì để tải tiếp.
+        val morePending = before.loadMoreFailed || before.loadingMore
         _state.update {
             it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, refreshError = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
         }
@@ -104,7 +106,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 val periods = apiCall { api.periods() }.items
                 val period = periods.firstOrNull()
                 val banner = replacementBanner(periods)
-                val page = period?.let { p -> loadPages(p.id, chip, if (p.id == before.period?.id) before.page else 1) }
+                val page = period?.let { p -> loadPages(p.id, chip, if (p.id == before.period?.id) before.page + (if (morePending) 1 else 0) else 1) }
                 _state.update {
                     if (it.chip != chip) {
                         it
@@ -132,7 +134,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                         it.chip != chip -> it
                         // Đổi chip lỗi: danh sách rỗng không có nghĩa là "không có hóa đơn".
                         it.listLoading -> it.copy(listLoading = false, listFailed = true)
-                        it.loaded -> it.copy(refreshing = false, refreshError = true)
+                        it.loaded -> it.copy(refreshing = false, refreshError = true, loadMoreFailed = morePending)
                         else -> it.copy(loading = false, failed = true)
                     }
                 }
