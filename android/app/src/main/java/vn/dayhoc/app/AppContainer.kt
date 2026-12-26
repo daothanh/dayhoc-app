@@ -129,8 +129,6 @@ class AppContainer(context: Context) {
     /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô; T03 lấy rồi đặt lại `null`. */
     val attendanceNotice = MutableStateFlow<AttendanceNotice?>(null)
 
-    val connectivity: ConnectivityMonitor = AndroidConnectivityMonitor(context) { requestSync() }
-
     /** Buổi có lô trong outbox của chủ hiện tại (chờ hoặc lỗi), đọc từ outbox nên không cần mạng. */
     val outboxSessions: Flow<OutboxSessions> = combine(localStore.batches, localStore.owner, ::outboxSessionsOf).distinctUntilChanged()
 
@@ -176,6 +174,9 @@ class AppContainer(context: Context) {
 
     /** Số lần gửi đang chạy hoặc đang chờ: nhiều yêu cầu dồn lại, tối đa một lần chạy và một lần chờ. */
     private val syncRequests = AtomicInteger(0)
+
+    // Callback mạng chạy ở luồng khác, có thể đến ngay khi đăng ký: phải đứng sau mọi thứ requestSync() dùng.
+    val connectivity: ConnectivityMonitor = AndroidConnectivityMonitor(context) { requestSync() }
 
     /** Khi mở app, quay lại màn, có mạng trở lại: gửi ngay; còn dở thì hẹn WorkManager. Đã có một lần đang chờ thì không xếp thêm. */
     fun requestSync() {

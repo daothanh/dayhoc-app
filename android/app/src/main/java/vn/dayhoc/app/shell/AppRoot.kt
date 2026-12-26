@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -80,6 +81,7 @@ import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
+import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
 import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
@@ -144,9 +146,9 @@ data object StudentRoute
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
 
-/** [T10a] Chi tiết hóa đơn của giáo viên. */
+/** [T10a] Chi tiết hóa đơn của giáo viên. [replaced] = hóa đơn thay thế vừa tạo, mở ngay sau khi hủy hóa đơn cũ. */
 @Serializable
-data class TeacherInvoiceRoute(val invoiceId: String)
+data class TeacherInvoiceRoute(val invoiceId: String, val replaced: Boolean = false)
 
 /** [P03] Chi tiết hóa đơn của phụ huynh. */
 @Serializable
@@ -311,11 +313,7 @@ fun AppRoot(container: AppContainer) {
                 }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
-            composable<TeacherInvoiceRoute> { entry ->
-                val id = entry.toRoute<TeacherInvoiceRoute>().invoiceId
-                val vm = viewModel { TeacherInvoiceViewModel(container.feesApi, id) { container.invoiceChanged.value = it } }
-                TeacherInvoiceScreen(vm, LocalTenantZone.current, onBack = { nav.popBackStack() })
-            }
+            teacherInvoice(nav, container.feesApi) { container.invoiceChanged.value = it }
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current
                 val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
@@ -460,6 +458,35 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
                 },
             )
         }
+    }
+}
+
+/**
+ * [T10a]. Không launchSingleTop khi đi giữa hóa đơn cũ và hóa đơn thay thế: cùng đích nên sẽ giữ ViewModel của hóa đơn đang mở.
+ * Hủy xong thì hóa đơn thay thế thế chỗ hóa đơn cũ; link sang hóa đơn nằm ngay dưới trong back stack thì quay về nó.
+ */
+internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, onChanged: (String) -> Unit) {
+    composable<TeacherInvoiceRoute> { entry ->
+        val route = entry.toRoute<TeacherInvoiceRoute>()
+        val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, onChanged) }
+        // Chạm đúp, hoặc kết quả về khi đã rời màn: bỏ qua.
+        val isTop = { nav.currentBackStackEntry?.id == entry.id }
+        TeacherInvoiceScreen(
+            vm,
+            LocalTenantZone.current,
+            onBack = { nav.popBackStack() },
+            onReplaced = { id ->
+                if (isTop()) nav.navigate(TeacherInvoiceRoute(id, replaced = true)) { popUpTo<TeacherInvoiceRoute> { inclusive = true } }
+            },
+            onOpenInvoice = { id ->
+                val below = nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<TeacherInvoiceRoute>() }
+                when {
+                    !isTop() -> Unit
+                    below?.toRoute<TeacherInvoiceRoute>()?.invoiceId == id -> nav.popBackStack()
+                    else -> nav.navigate(TeacherInvoiceRoute(id))
+                }
+            },
+        )
     }
 }
 

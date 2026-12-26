@@ -3,16 +3,21 @@ package vn.dayhoc.app.core.designsystem
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -22,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -71,12 +79,25 @@ fun DhSpinner(modifier: Modifier = Modifier, small: Boolean = false) {
     )
 }
 
-/** Hộp thoại của DS (Figma I13, I19, J07): nền surface, bo [Dimens.dialogRadius], nội dung xếp dọc cách [Dimens.spacingContent]. */
+/**
+ * Hộp thoại của DS (Figma I13, I19, J07): nền surface, bo [Dimens.dialogRadius], nội dung xếp dọc cách [Dimens.spacingContent].
+ * Không vừa màn thì [content] cuộn, [buttons] ghim đáy dưới một đường kẻ.
+ */
 @Composable
-fun DhDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun DhDialog(onDismiss: () -> Unit, buttons: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(Dimens.dialogRadius), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(Dimens.spacingPageLarge), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent), content = content)
+        Surface(Modifier.imePadding(), shape = RoundedCornerShape(Dimens.dialogRadius), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(Dimens.spacingPageLarge), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+                    content = content,
+                )
+                // Int.MAX_VALUE: chưa đo lần nào.
+                if (scroll.maxValue in 1 until Int.MAX_VALUE) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                buttons()
+            }
         }
     }
 }
@@ -91,19 +112,50 @@ fun DhConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
 ) {
-    DhDialog(onDismiss) {
+    DhDialog(onDismiss, buttons = { DhDialogButtons(dismissText, onDismiss, confirmText, onConfirm) }) {
         Text(title, style = TeachHubText.h3)
         Text(body, style = TeachHubText.body)
-        DhDialogButtons(dismissText, onDismiss, confirmText, onConfirm)
     }
 }
 
-/** Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang. */
+/** Từ cỡ chữ này hai nút hộp thoại xếp dọc. */
+private const val STACKED_BUTTONS_FONT_SCALE = 1.3f
+
+/**
+ * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang.
+ * Chữ lớn hoặc có nhãn không vừa một dòng trong nửa hàng thì xếp dọc, nút chính ở trên.
+ * [loading]: đang gửi, khóa cả hai và hiện [loadingText]; nhãn này cũng được đo từ đầu để bấm gửi không làm đổi bố cục.
+ */
 @Composable
-fun DhDialogButtons(dismissText: String, onDismiss: () -> Unit, confirmText: String, onConfirm: () -> Unit, confirmEnabled: Boolean = true) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent), modifier = Modifier.padding(top = Dimens.spacingInline)) {
-        DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f))
-        DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f), enabled = confirmEnabled)
+fun DhDialogButtons(
+    dismissText: String,
+    onDismiss: () -> Unit,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    loading: Boolean = false,
+    loadingText: String = confirmText,
+) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    fun width(text: String): Dp = with(density) { measurer.measure(text, TeachHubText.button, softWrap = false).size.width.toDp() }
+    // Lề và vòng xoay theo DhPrimaryButton, DhSecondaryButton.
+    val spinner = 20.dp + Dimens.spacingControl
+    val widest = maxOf(
+        width(dismissText) + Dimens.spacingPage * 2,
+        maxOf(width(confirmText), if (loadingText == confirmText) 0.dp else width(loadingText) + spinner) + 48.dp,
+    )
+    BoxWithConstraints(Modifier.padding(top = Dimens.spacingInline)) {
+        if (density.fontScale >= STACKED_BUTTONS_FONT_SCALE || widest > (maxWidth - Dimens.spacingContent) / 2) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+                DhPrimaryButton(confirmText, onConfirm, loading = loading, loadingText = loadingText)
+                DhSecondaryButton(dismissText, onDismiss, Modifier.fillMaxWidth(), enabled = !loading)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f), enabled = !loading)
+                DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f), loading = loading, loadingText = loadingText)
+            }
+        }
     }
 }
 

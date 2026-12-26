@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
@@ -56,8 +57,8 @@ class InvoiceDetailFlowTest {
                         FeesContent(fees, ZONE, snackbar) { open = it }
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding())
                     } else {
-                        val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, fees::markChanged) }
-                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null })
+                        val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = fees::markChanged) }
+                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it })
                     }
                 }
             }
@@ -76,10 +77,10 @@ class InvoiceDetailFlowTest {
         compose.onNode(hasText("T11/2026 · Toán 9A")).assertExists()
         compose.onNode(hasText("TỪNG BUỔI")).assertExists()
         compose.onNode(hasText("Vắng có phép · Không tính")).assertExists()
-        compose.onNode(hasText("Xem 2 buổi khác") and hasClickAction()).performClick()
+        compose.onNode(hasText("Xem 2 buổi khác") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("07/11 · Toán 9A")
 
-        compose.onNode(hasText("Giảm trừ") and hasClickAction()).performClick()
+        compose.onNode(hasText("Giảm trừ") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("Thêm giảm trừ")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("100000")
         compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).performScrollTo().performClick()
@@ -137,13 +138,15 @@ class InvoiceDetailFlowTest {
         compose.waitFor(hasText("Hủy hóa đơn") and hasClickAction())
         compose.onNode(hasText("Hủy hóa đơn") and hasClickAction()).performClick()
         compose.waitForText("Hủy hóa đơn này?")
-        compose.onNode(hasText("Chưa tạo lại được hóa đơn cho kỳ này", substring = true)).assertExists()
+        compose.onNode(hasText("Học viên Hai · 800.000 đ.", substring = true)).assertExists()
+        compose.onNode(hasText("Không tạo lại được hóa đơn kỳ này.") and isSelectable()).performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Sai số buổi học")
-        compose.onNode(hasText("Hủy hóa đơn") and hasClickAction()).performClick()
+        compose.onNode(hasText("Chỉ hủy") and hasClickAction() and !isSelectable()).performClick()
 
         compose.waitForText("Đã hủy hóa đơn")
         compose.waitForText("Hóa đơn đã hủy")
         compose.onNode(hasText("Lý do: Sai số buổi học", substring = true)).assertExists()
+        compose.onNode(hasText("Không có hóa đơn thay thế.", substring = true)).assertExists()
         compose.onNode(hasContentDescription("Thao tác khác")).assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(VoidRequest("Sai số buổi học")), api.voidBodies) }
 
