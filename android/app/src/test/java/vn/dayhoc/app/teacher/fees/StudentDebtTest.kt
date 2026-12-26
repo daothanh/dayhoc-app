@@ -72,6 +72,8 @@ class StudentDebtRulesTest {
         assertEquals(DueNote(DueNoteKind.Plain, date("2026-12-05")), dueNote(debt()))
         assertEquals(DueNote(DueNoteKind.Carried, date("2026-10-05")), dueNote(debt(oldest = "2026-10-05", days = 63)))
         assertEquals(DueNote(DueNoteKind.Original, date("2026-10-05")), dueNote(debt(ledger = 50_000, net = 50_000, invoices = listOf(paid), oldest = "2026-10-05")))
+        // Còn nợ ở sổ thì hạn gốc có thể là của khoản đó: không nói "đã chuyển vào hóa đơn sau".
+        assertEquals(DueNoteKind.Original, dueNote(debt(ledger = 50_000, oldest = "2026-10-05", days = 63))?.kind)
         // Một trong hai hóa đơn trùng hạn gốc.
         assertEquals(DueNoteKind.Plain, dueNote(debt(invoices = listOf(debtInvoice("i2", due = "2027-01-05"), debtInvoice("i1"))))?.kind)
         assertNull(dueNote(debt(net = 0, oldest = "2026-12-05")))

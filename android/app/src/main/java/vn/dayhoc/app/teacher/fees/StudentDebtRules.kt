@@ -54,6 +54,7 @@ fun dueNote(d: StudentReceivableHistoryDto): DueNote? {
         when {
             open.isEmpty() -> DueNoteKind.Original
             open.any { parseDay(it.dueDate) == date } -> DueNoteKind.Plain
+            d.ledgerBalanceAmount > 0 -> DueNoteKind.Original
             else -> DueNoteKind.Carried
         },
         date,
