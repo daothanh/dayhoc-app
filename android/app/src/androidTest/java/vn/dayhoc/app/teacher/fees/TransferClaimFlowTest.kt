@@ -248,7 +248,7 @@ private inline fun <reified T> unused(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, m, _ -> error("không dùng: ${m.name}") } as T
 
 /** Một học sinh, hóa đơn `i1` 1.200.000 đ đang chờ xác nhận và có thể thêm `i2` còn nợ [other]. Dữ liệu giả rõ ràng. */
-private class ClaimServer(claimed: Long, private val other: Long = 0) : TransferClaimApi {
+internal class ClaimServer(claimed: Long, private val other: Long = 0) : TransferClaimApi {
     private val total = 1_200_000L
     private val now = DateTimeFormatter.ISO_INSTANT.format(Instant.now())
     private val issuedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.now().minusSeconds(5 * 86_400))
@@ -267,6 +267,17 @@ private class ClaimServer(claimed: Long, private val other: Long = 0) : Transfer
 
     private val status get() = if (paid >= total) "paid" else if (claim.status == "pending") "pending_confirmation" else if (paid > 0) "partially_paid" else "issued"
     private val left get() = (total - paid - carried).coerceAtLeast(0)
+
+    /** Lần báo của học sinh khác, mới trước [claim]; [claimsFail] chỉ làm lỗi mục báo chuyển khoản. */
+    var others = emptyList<PendingClaimDto>()
+    @Volatile var claimsFail = false
+
+    override suspend fun pendingClaims(page: Int, status: String, pageSize: Int): PendingClaimPageDto {
+        online()
+        if (claimsFail) throw ApiError.Network
+        val mine = if (claim.status == "pending") listOf(PendingClaimDto("c1", "i1", claim.amount, claim.createdAt, "2026-11-01", "Học viên Một")) else emptyList()
+        return (others + mine).let { PendingClaimPageDto(it, it.size) }
+    }
 
     private fun online() {
         if (offline) throw ApiError.Network

@@ -30,6 +30,8 @@ data class NotificationsUiState(
     val loaded: Boolean = false,
     /** Lần làm mới gần nhất lỗi vì mất mạng: màn có thể hiện banner ngoại tuyến. */
     val offline: Boolean = false,
+    /** Tin của push vừa chạm, có màn đích: màn mở rồi gọi [NotificationsViewModel.opened]. */
+    val open: NotificationItem? = null,
 )
 
 /**
@@ -46,6 +48,18 @@ class NotificationsViewModel(
 
     private var job: Job? = null
 
+    /** Tin của push vừa chạm, chờ trang đầu tải xong. */
+    private var pushed: String? = null
+
+    /** Chạm push: tải lại trang đầu rồi mở tin [id]. Không thấy tin (của không gian khác, đã cũ) thì ở lại danh sách. */
+    fun openPushed(id: String) {
+        pushed = id
+        job?.cancel()
+        refresh()
+    }
+
+    fun opened() = _state.update { it.copy(open = null) }
+
     /** Trang đầu: lần đầu, kéo để làm mới, Thử lại. Đang tải thì bỏ qua. */
     fun refresh() {
         if (job?.isActive == true) return
@@ -54,9 +68,13 @@ class NotificationsViewModel(
         job = viewModelScope.launch {
             try {
                 val page = apiCall { api.list() }
+                val items = page.items.mapNotNull { d -> toNotificationItem(d, zone) }
+                val open = items.firstOrNull { it.id == pushed && it.claim != null }
+                pushed = null
                 _state.update {
                     NotificationsUiState(
-                        items = page.items.mapNotNull { d -> toNotificationItem(d, zone) },
+                        items = items,
+                        open = open,
                         hiddenUnreadIds = hiddenUnread(page),
                         nextCursor = page.nextCursor,
                         unreadCount = page.unreadCount,
@@ -64,6 +82,7 @@ class NotificationsViewModel(
                         loaded = true,
                     )
                 }
+                open?.let { markRead(it.id) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -104,7 +123,7 @@ class NotificationsViewModel(
 
     /**
      * Chạm dòng: đánh dấu đã đọc ngay (lạc quan); server lỗi thì trả dòng về chưa đọc, không báo gì.
-     * Màn đích theo loại do nơi gọi mở (`NotificationsList.onOpen`): hóa đơn của phụ huynh đã có; shortcut: kỳ học phí, buổi học chưa có màn đích.
+     * Màn đích theo loại do nơi gọi mở (`NotificationsList.onOpen`): hóa đơn của phụ huynh, lần báo chuyển khoản của giáo viên đã có; shortcut: kỳ học phí, buổi học chưa có màn đích.
      */
     fun markRead(id: String) {
         if (_state.value.items.none { it.id == id && it.unread }) return

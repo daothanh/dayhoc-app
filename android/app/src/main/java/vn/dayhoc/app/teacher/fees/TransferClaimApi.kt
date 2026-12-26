@@ -6,14 +6,19 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import vn.dayhoc.app.core.network.Network
 import vn.dayhoc.app.teacher.classes.PaymentActorDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
-// DTO viết tay theo dayhoc-backend/contracts/openapi.json (paymentClaims_list, paymentClaims_resolve, payments_list).
+// DTO viết tay theo dayhoc-backend/contracts/openapi.json (paymentClaims_listTenant, paymentClaims_list, paymentClaims_resolve, payments_list).
 
 interface TransferClaimApi {
+    /** Lần báo của cả tenant, mới trước. Đã loại hóa đơn đã hủy khỏi `pending`. */
+    @GET("payment-claims")
+    suspend fun pendingClaims(@Query("page") page: Int, @Query("status") status: String = "pending", @Query("pageSize") pageSize: Int = CLAIMS_PAGE_SIZE): PendingClaimPageDto
+
     /** Mọi lần báo của hóa đơn, mới trước. */
     @GET("invoices/{id}/payment-claims")
     suspend fun claims(@Path("id") invoiceId: String): ClaimListDto
@@ -40,6 +45,23 @@ fun transferClaimApi(network: Network): TransferClaimApi {
         override suspend fun resolve(claimId: String, key: String, body: ResolveClaimRequest) = noResend.resolve(claimId, key, body)
     }
 }
+
+/** Trần của server. */
+const val CLAIMS_PAGE_SIZE = 100
+
+@Serializable
+data class PendingClaimPageDto(val items: List<PendingClaimDto> = emptyList(), val total: Int = 0)
+
+/** Một dòng ở mục báo chuyển khoản của T11. [amount] là số phụ huynh khai. */
+@Serializable
+data class PendingClaimDto(
+    val id: String,
+    val invoiceId: String,
+    val amount: Long,
+    val createdAt: String,
+    val periodMonth: String,
+    val studentName: String,
+)
 
 @Serializable
 data class ClaimListDto(val items: List<ClaimDto> = emptyList())

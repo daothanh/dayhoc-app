@@ -51,7 +51,8 @@ class NotificationRulesTest {
 
     @Test
     fun `cac loai con lai`() {
-        assertEquals(NotificationKind.PaymentClaim, map(dto("payment_claim_created", """{"claimId":"c","invoiceId":"i"}"""))!!.kind)
+        val claim = map(dto("payment_claim_created", """{"claimId":"c","invoiceId":"i"}"""))!!
+        assertEquals(NotificationKind.PaymentClaim to ClaimTarget("c", "i"), claim.kind to claim.claim)
         val b = map(dto("billing_ready", """{"periodMonth":"2026-10-01","draftCount":12,"draftTotalAmount":2500000}"""))!!
         assertEquals(listOf("10"), b.titleArgs)
         assertEquals(listOf("12", "2.500.000 đ"), b.subtitleArgs)
@@ -138,6 +139,50 @@ class NotificationsViewModelTest {
         vm.markRead("2"); advanceUntilIdle()
         assertTrue(vm.state.value.items[1].unread)
         assertEquals(1, vm.state.value.unreadCount)
+    }
+
+    private val claim = """{"claimId":"c","invoiceId":"i"}"""
+
+    @Test
+    fun `cham push bao chuyen khoan thi mo tin o trang dau va danh dau da doc`() = runTest {
+        api.pages["first"] = NotificationPageDto(listOf(dto("subscription_activated", id = "1"), dto("payment_claim_created", claim, id = "2")), null, 2)
+        val vm = vm()
+        vm.refresh()
+        // Lượt tải của màn chạy trước không được nuốt lần chạm push.
+        vm.openPushed("2")
+        advanceUntilIdle()
+        assertEquals("c", vm.state.value.open?.claim?.claimId)
+        assertEquals(listOf(listOf("2")), api.read)
+        vm.opened()
+        vm.refresh(); advanceUntilIdle()
+        assertNull(vm.state.value.open)
+    }
+
+    @Test
+    fun `push khong thay tin hoac loai khac thi o lai danh sach`() = runTest {
+        api.pages["first"] = NotificationPageDto(listOf(dto("subscription_activated", id = "1")), null, 1)
+        val vm = vm()
+        for (id in listOf("1", "cua-khong-gian-khac")) {
+            vm.openPushed(id); advanceUntilIdle()
+            assertNull(vm.state.value.open)
+        }
+        // Tin tới trang đầu sau đó cũng không tự mở.
+        api.pages["first"] = NotificationPageDto(listOf(dto("payment_claim_created", claim, id = "cua-khong-gian-khac")), null, 1)
+        vm.refresh(); advanceUntilIdle()
+        assertNull(vm.state.value.open)
+        assertTrue(api.read.isEmpty())
+    }
+
+    @Test
+    fun `push luc mat mang thi Thu lai mo dung tin`() = runTest {
+        api.error = ApiError.Network
+        val vm = vm()
+        vm.openPushed("2"); advanceUntilIdle()
+        assertTrue(vm.state.value.failed)
+        api.error = null
+        api.pages["first"] = NotificationPageDto(listOf(dto("payment_claim_created", claim, id = "2")), null, 1)
+        vm.refresh(); advanceUntilIdle()
+        assertEquals("2", vm.state.value.open?.id)
     }
 
     @Test

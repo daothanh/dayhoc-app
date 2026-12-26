@@ -117,7 +117,7 @@ class ReceivablesFlowTest {
                             Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = DhBottomNavHeight)) }) { padding ->
                                 Box(Modifier.padding(padding)) {
                                     FeesContent(fees, ZONE, snackbar, section, {
-                                        ReceivablesContent(debts, ZONE, snackbar) { id, name -> nav.navigate(StudentDebtRoute(id, name)) }
+                                        ReceivablesContent(debts, viewModel { PendingClaimsViewModel(NoClaims) }, ZONE, snackbar, { id, name -> nav.navigate(StudentDebtRoute(id, name)) }) { _, _ -> }
                                     }) { nav.navigate(TeacherInvoiceRoute(it)) }
                                 }
                             }
@@ -220,6 +220,9 @@ class ReceivablesFlowTest {
                     schedule = viewModel { ScheduleViewModel(unused(), Clock.system(ZONE)) },
                     fees = viewModel { FeesViewModel(api) },
                     debts = viewModel { ReceivablesViewModel(api) },
+                    claims = viewModel { PendingClaimsViewModel(NoClaims) },
+                    onOpenClaim = { _, _ -> },
+                    claimDone = remember { MutableStateFlow(null) },
                     more = viewModel { MoreViewModel(unused(), ZONE) },
                     openClassesTab = remember { MutableStateFlow(false) },
                     onDeleteAccount = {},
@@ -525,6 +528,10 @@ class ReceivablesFlowTest {
 /** Phụ thuộc bắt buộc có nhưng test không gọi tới. */
 private inline fun <reified T> unused(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, m, _ -> error("không dùng: ${m.name}") } as T
+
+private object NoClaims : TransferClaimApi by unused() {
+    override suspend fun pendingClaims(page: Int, status: String, pageSize: Int) = PendingClaimPageDto()
+}
 
 private class FlowAttempts : PaymentAttemptStore {
     val rows = mutableListOf<PaymentAttempt>()

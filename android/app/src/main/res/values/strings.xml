@@ -1315,6 +1315,15 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="delete_sign_in_again">Đăng nhập lại</string>
     <string name="delete_done">Đã xóa tài khoản</string>
 
+    <!-- T11: mục báo chuyển khoản -->
+    <string name="claims_section">Phụ huynh báo đã chuyển</string>
+    <string name="claims_section_count">Phụ huynh báo đã chuyển (%1$d)</string>
+    <string name="claims_row">T%1$s · báo %2$s</string>
+    <string name="claims_row_description">%1$s, phụ huynh báo đã chuyển %2$s đồng, học phí tháng %3$s, báo lúc %4$s ngày %5$s</string>
+    <string name="claims_more">Xem thêm %1$d lần báo</string>
+    <string name="claims_load_failed">Chưa tải được báo chuyển khoản</string>
+    <string name="claims_load_failed_body">Công nợ bên dưới vẫn dùng được.</string>
+
     <!-- T11c, T11b: giáo viên xử lý báo chuyển khoản -->
     <string name="transfer_open">Xem báo chuyển khoản</string>
     <string name="transfer_title">Báo chuyển khoản</string>

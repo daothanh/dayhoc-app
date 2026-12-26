@@ -33,11 +33,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.billing.periodLabel
+import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
@@ -64,38 +67,45 @@ internal val DM = DateTimeFormatter.ofPattern("dd/MM")
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceivablesContent(vm: ReceivablesViewModel, zone: ZoneId, snackbar: SnackbarHostState, onOpenStudent: (id: String, name: String) -> Unit) {
+fun ReceivablesContent(
+    vm: ReceivablesViewModel,
+    claims: PendingClaimsViewModel,
+    zone: ZoneId,
+    snackbar: SnackbarHostState,
+    onOpenStudent: (id: String, name: String) -> Unit,
+    onOpenClaim: (invoiceId: String, claimId: String) -> Unit,
+) {
     val s by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
+    val c by claims.state.collectAsStateWithLifecycle()
+    val refresh = {
+        vm.refresh()
+        claims.refresh()
+    }
+    LaunchedEffect(Unit) { refresh() }
     val refreshFailed = stringResource(R.string.today_refresh_failed)
-    LaunchedEffect(s.refreshError) {
-        if (!s.refreshError) return@LaunchedEffect
+    val refreshError = s.refreshError || c.refreshError
+    LaunchedEffect(refreshError) {
+        if (!refreshError) return@LaunchedEffect
         snackbar.currentSnackbarData?.dismiss()
         // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
         snackbar.showSnackbar(refreshFailed)
         vm.refreshErrorShown()
+        claims.refreshErrorShown()
     }
     val summary = s.summary
-    if (s.failed) {
-        DhEmptyState(
-            title = stringResource(R.string.debts_load_failed),
-            description = stringResource(R.string.debts_check_network),
-            actionText = stringResource(R.string.retry),
-            onAction = vm::refresh,
-            illustration = DhIllustrationType.Wallet,
-        )
-        return
-    }
-    if (summary == null) {
-        Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-            DhSkeletonCard()
-            repeat(5) { DhSkeletonRow() }
-        }
-        return
-    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    PullToRefreshBox(s.refreshing, vm::pull, Modifier.fillMaxSize()) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val hasClaims = c.items?.isEmpty() != true
+    // Đổi chip, sắp xếp: về đầu danh sách nợ, không kéo mục báo chuyển khoản đang thấy ra khỏi màn.
+    val toDebtsTop: () -> Unit = {
+        val top = if (hasClaims) 1 else 0
+        if (listState.firstVisibleItemIndex > top) scope.launch { listState.scrollToItem(top) }
+    }
+    PullToRefreshBox(s.refreshing, {
+        vm.pull()
+        claims.refresh()
+    }, Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
@@ -104,6 +114,25 @@ fun ReceivablesContent(vm: ReceivablesViewModel, zone: ZoneId, snackbar: Snackba
             ),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
+            // Đứng trước mọi nhánh của công nợ: công nợ lỗi hoặc hết nợ vẫn thấy lần báo (D2, D3).
+            if (hasClaims) item { PendingClaims(c, debtsFailed = s.failed, expanded, zone, onExpand = { expanded = true }, claims::refresh, onOpenClaim) }
+            if (s.failed) {
+                item {
+                    DhEmptyState(
+                        title = stringResource(R.string.debts_load_failed),
+                        description = stringResource(R.string.debts_check_network),
+                        actionText = stringResource(R.string.retry),
+                        onAction = vm::refresh,
+                        illustration = DhIllustrationType.Wallet,
+                    )
+                }
+                return@LazyColumn
+            }
+            if (summary == null) {
+                item { DhSkeletonCard() }
+                items(5) { DhSkeletonRow() }
+                return@LazyColumn
+            }
             if (summary.totalAmount == 0L) {
                 item {
                     DhEmptyState(
@@ -120,7 +149,7 @@ fun ReceivablesContent(vm: ReceivablesViewModel, zone: ZoneId, snackbar: Snackba
             item {
                 Chips(s.chip) {
                     vm.select(it)
-                    scope.launch { listState.scrollToItem(0) }
+                    toDebtsTop()
                 }
             }
             val loaded = !s.listLoading && !s.listFailed
@@ -133,7 +162,7 @@ fun ReceivablesContent(vm: ReceivablesViewModel, zone: ZoneId, snackbar: Snackba
                     Section(stringResource(sectionRes(s.chip), debtorCount(summary, s.chip) ?: s.total), Modifier.weight(1f))
                     SortMenu(s.sort) {
                         vm.sortBy(it)
-                        scope.launch { listState.scrollToItem(0) }
+                        toDebtsTop()
                     }
                 }
             }
@@ -230,6 +259,58 @@ private fun SortMenu(selected: DebtSort, onSelect: (DebtSort) -> Unit) {
             }
         }
     }
+}
+
+/** Mục "Phụ huynh báo đã chuyển": đang tải, lỗi (thử lại tại chỗ) hoặc danh sách. */
+@Composable
+private fun PendingClaims(
+    c: PendingClaimsUiState,
+    debtsFailed: Boolean,
+    expanded: Boolean,
+    zone: ZoneId,
+    onExpand: () -> Unit,
+    onRetry: () -> Unit,
+    onOpen: (invoiceId: String, claimId: String) -> Unit,
+) = Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+    val items = c.items
+    Section(if (items == null) stringResource(R.string.claims_section) else stringResource(R.string.claims_section_count, items.size))
+    if (c.failed) {
+        DhInfoBanner(
+            stringResource(R.string.claims_load_failed),
+            if (debtsFailed) null else stringResource(R.string.claims_load_failed_body),
+            actionText = stringResource(R.string.retry),
+            onAction = onRetry,
+            warning = true,
+        )
+        return@Column
+    }
+    if (items == null) {
+        DhSkeletonRow()
+        return@Column
+    }
+    val today = LocalDate.now(zone)
+    val shown = visibleClaims(items, expanded)
+    // shortcut: mở hết thì dựng mọi dòng trong một item như danh sách nợ, tách ra khi có hàng trăm lần báo cùng chờ.
+    DhListGroup { shown.forEach { ClaimRow(it, today, zone) { onOpen(it.invoiceId, it.id) } } }
+    if (shown.size < items.size) DhTextButton(stringResource(R.string.claims_more, items.size - shown.size), onExpand)
+}
+
+@Composable
+private fun ClaimRow(claim: PendingClaimDto, today: LocalDate, zone: ZoneId, onClick: () -> Unit) {
+    val period = periodLabel(claim.periodMonth)
+    val at = claimedAt(claim.createdAt, today, zone).orEmpty()
+    val amount = formatVnd(claim.amount)
+    DhListRow(
+        title = claim.studentName,
+        subtitle = stringResource(R.string.claims_row, period, at),
+        description = stringResource(R.string.claims_row_description, claim.studentName, amount.removeSuffix(" đ"), period, at.substringBefore(' '), at.substringAfter(' ')),
+        onClick = onClick,
+        leading = { DhAvatar(claim.studentName) },
+        trailing = {
+            Amount(claim.amount)
+            DhChevron()
+        },
+    )
 }
 
 @Composable

@@ -32,6 +32,22 @@ class FakeTransferClaimApi(claimed: Long = 1_200_000, val total: Long = 1_200_00
     /** Như [gate], cho `studentDebt`. */
     var debtGate: CompletableDeferred<Unit>? = null
 
+    /** Lần báo chờ của cả tenant, mới trước. */
+    var pending = emptyList<PendingClaimDto>()
+    val pendingPages = mutableListOf<Int>()
+    /** Chạy sau khi trả mỗi trang: danh sách đổi giữa hai trang. */
+    var afterPage: (Int) -> Unit = {}
+
+    override suspend fun pendingClaims(page: Int, status: String, pageSize: Int): PendingClaimPageDto {
+        check(status == "pending")
+        pendingPages += page
+        val reply = PendingClaimPageDto(pending.drop((page - 1) * pageSize).take(pageSize), pending.size)
+        gate?.await()
+        fail?.let { throw it }
+        afterPage(page)
+        return reply
+    }
+
     val calls = mutableListOf<Triple<String, String, ResolveClaimRequest>>()
     /** Mỗi lần gửi lấy một phần tử để ném trước khi xử lý. */
     val errors = ArrayDeque<Exception>()

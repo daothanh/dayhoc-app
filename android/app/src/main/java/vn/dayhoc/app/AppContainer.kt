@@ -309,6 +309,7 @@ class AppContainer(context: Context) {
         claimDone.value = null
         attendanceNotice.value = null
         push.openNotifications.value = false
+        push.openNotificationId.value = null
         // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,12 +96,15 @@ import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.core.notifications.NotificationsScreen
+import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.fees.ClaimDone
+import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
+import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
@@ -297,6 +301,7 @@ fun AppRoot(container: AppContainer) {
             }
         }
     }
+    PushTapEffect(nav, container.push.openNotifications)
     CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
@@ -416,10 +421,13 @@ fun AppRoot(container: AppContainer) {
                     schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
+                    claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
                     more = viewModel { MoreViewModel(container.moreApi, zone) },
                     openClassesTab = container.openClassesTab,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
+                    onOpenClaim = { invoiceId, claimId -> nav.navigate(TransferClaimRoute(invoiceId, claimId)) { launchSingleTop = true } },
+                    claimDone = container.claimDone,
                     onOpenStudentDebt = { id, name -> nav.navigate(StudentDebtRoute(id, name)) { launchSingleTop = true } },
                     attendanceNotice = container.attendanceNotice,
                     syncEvents = container.syncEngine.events,
@@ -466,11 +474,7 @@ fun AppRoot(container: AppContainer) {
             teacherInvoice(nav, container.feesApi, container.claimDone, invoiceChanged)
             studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
-            composable<NotificationsRoute> {
-                val zone = LocalTenantZone.current
-                val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
-                NotificationsScreen(vm, zone, onBack = { nav.popBackStack() })
-            }
+            teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone)
             composable<ClassFormRoute> { entry ->
                 val route = entry.toRoute<ClassFormRoute>()
                 val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
@@ -679,6 +683,53 @@ internal fun NavGraphBuilder.transferClaim(
                 if (isTop()) nav.popBackStack()
             },
             onOpenDebt = { studentId, name -> if (isTop()) nav.openDebt(studentId, name) },
+        )
+    }
+}
+
+/**
+ * Chạm push khi đang ở một màn mở trên không gian giáo viên (hóa đơn, điểm danh…): mở màn Thông báo chồng lên.
+ * [TeacherRoute] tự xử lý khi nó ở trên cùng (phải gắn chủ dữ liệu trước). Ngoài không gian giáo viên thì để [open] chờ.
+ */
+@Composable
+internal fun PushTapEffect(nav: NavHostController, open: MutableStateFlow<Boolean>) {
+    val waiting by open.collectAsState()
+    val entry by nav.currentBackStackEntryAsState()
+    LaunchedEffect(waiting, entry) {
+        val top = entry?.destination
+        if (!waiting || top == null || top.hasRoute<TeacherRoute>()) return@LaunchedEffect
+        // Màn Xóa tài khoản dựa vào việc nó ở trên cùng để báo kết quả: chờ đóng rồi mở.
+        if (top.hasRoute<DeleteAccountRoute>() || runCatching { nav.getBackStackEntry<TeacherRoute>() }.isFailure) return@LaunchedEffect
+        open.value = false
+        nav.navigate(NotificationsRoute) { launchSingleTop = true }
+    }
+}
+
+/** [T03b] của giáo viên. [pushedId]: tin của push vừa chạm, tìm thấy ở trang đầu thì mở luôn màn đích. */
+internal fun NavGraphBuilder.teacherNotifications(
+    nav: NavHostController,
+    api: NotificationsApi,
+    pushedId: MutableStateFlow<String?>,
+    claimDone: MutableStateFlow<ClaimDone?>,
+) {
+    composable<NotificationsRoute> { entry ->
+        val zone = LocalTenantZone.current
+        val vm = viewModel { NotificationsViewModel(api, zone) }
+        val snackbar = remember { SnackbarHostState() }
+        ClaimDoneEffect(claimDone, snackbar)
+        val pushed by pushedId.collectAsState()
+        LaunchedEffect(pushed) {
+            pushed?.let(vm::openPushed)
+            pushedId.value = null
+        }
+        NotificationsScreen(
+            vm,
+            zone,
+            onBack = { nav.popBackStack() },
+            onOpen = { n ->
+                if (n.claim != null && nav.currentBackStackEntry?.id == entry.id) nav.navigate(TransferClaimRoute(n.claim.invoiceId, n.claim.claimId))
+            },
+            snackbar = snackbar,
         )
     }
 }
