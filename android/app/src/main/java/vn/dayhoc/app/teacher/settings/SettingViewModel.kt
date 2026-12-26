@@ -37,15 +37,19 @@ open class SettingViewModel<T : Any>(private val load: suspend () -> T, private 
         refresh()
     }
 
+    /**
+     * Mỗi lần màn hiện, và Thử lại. Đang sửa hoặc đang lưu thì giữ nguyên.
+     * shortcut: hai máy cùng sửa thì bản lưu sau thắng, cần `If-Match` ở server khi có báo nhầm.
+     */
     fun refresh() {
-        if (loadJob?.isActive == true || _state.value.saved != null) return
+        if (loadJob?.isActive == true || _state.value.run { dirty || saving }) return
         _state.update { it.copy(failed = false) }
         loadJob = viewModelScope.launch {
             try {
                 val value = load()
-                _state.update { it.copy(saved = value, draft = value) }
+                _state.update { if (it.dirty || it.saving) it else it.copy(saved = value, draft = value) }
             } catch (e: ApiError) {
-                _state.update { it.copy(failed = true) }
+                _state.update { it.copy(failed = it.saved == null) }
             }
         }
     }
@@ -58,6 +62,7 @@ open class SettingViewModel<T : Any>(private val load: suspend () -> T, private 
         val s = _state.value
         val draft = s.draft ?: return
         if (s.saving || !s.dirty) return
+        loadJob?.cancel()
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {

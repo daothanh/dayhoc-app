@@ -170,7 +170,6 @@ data object DeleteAccountRoute
 @Serializable
 data object TeacherRoute
 
-/** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
 /** T05d. */
 @Serializable
 data class AttendanceHistoryRoute(val sessionId: String, val subtitle: String, val pending: Boolean)
@@ -183,6 +182,7 @@ object DunningRoute
 @Serializable
 object QuietHoursRoute
 
+/** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
 @Serializable
 data class PayoutRoute(val adding: Boolean = false)
 
@@ -957,7 +957,7 @@ internal fun NavGraphBuilder.teacherNotifications(
     pushedId: MutableStateFlow<String?>,
     claimDone: MutableStateFlow<ClaimDone?>,
     landing: MutableStateFlow<TeacherLanding?>,
-    ready: suspend () -> Unit = {},
+    ready: suspend (pushed: Boolean) -> Unit = {},
 ) {
     composable<NotificationsRoute> { entry ->
         val zone = LocalTenantZone.current

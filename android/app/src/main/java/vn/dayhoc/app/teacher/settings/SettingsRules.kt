@@ -50,3 +50,6 @@ fun saveError(e: ApiError): SaveError = when {
     e.retryable -> SaveError.Unknown
     else -> SaveError.Failed
 }
+
+/** Server đang bật nhắc nợ? Lần lưu trước chưa rõ kết quả thì coi như server giữ bản ngược với bản đang sửa, để câu cảnh báo không hứa thừa. */
+fun enabledOnServer(s: SettingUiState<DunningSettingsDto>): Boolean = if (s.unsure) s.draft?.enabled == false else s.saved?.enabled == true

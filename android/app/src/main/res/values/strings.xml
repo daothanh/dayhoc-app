@@ -171,7 +171,7 @@
     <string name="notif_unknown_sub">Cập nhật app để xem đầy đủ</string>
     <string name="notif_invoice_gone">Hóa đơn này không còn xem được</string>
     <string name="notif_child_gone">Không còn xem được thông tin của %1$s</string>
-    <string name="notif_child_gone_unknown">Không còn xem được thông tin của em này</string>
+    <string name="notif_child_gone_unknown">Không còn xem được thông tin của con này</string>
     <string name="notif_session_gone">Buổi học này không còn xem được</string>
     <string name="push_switch_title">Chuyển sang vai trò %1$s?</string>
     <string name="push_switch_body">Thông báo vừa chạm dành cho vai trò %1$s. Nếu chuyển, những gì bạn vừa nhập sẽ không được lưu.</string>

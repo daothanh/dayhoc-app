@@ -124,6 +124,17 @@ class PushTapFlowTest : AppFlowHarness() {
         waitForText("Trần Bình ▾")
     }
 
+    /** Máy khác vừa đổi vai trò: server lọc tin theo vai trò kia tới khi app báo lại. */
+    @Test
+    fun D2_22_server_dang_giu_vai_tro_kia_van_mo_dung_man() {
+        launch()
+        waitTeacher()
+        serverRole = "m2"
+        push("t1", "session_reminder")
+        waitForText("Trần Bình")
+        waitRead("t1")
+    }
+
     @Test
     fun D2_23_push_vai_tro_khac_luc_dang_nhap_do_thi_hoi() {
         launch()

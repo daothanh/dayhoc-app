@@ -207,6 +207,32 @@ class NotificationsViewModelTest {
     }
 
     @Test
+    fun `dang tai push ma cham dong khac thi khong tu mo tin cua push`() = runTest {
+        api.pages["first"] = NotificationPageDto(listOf(dto("subscription_activated", id = "1", readAt = "2026-11-10T00:00:00Z"), dto("payment_claim_created", claim, id = "2")), null, 1)
+        val vm = vm()
+        vm.refresh(); advanceUntilIdle()
+        vm.openPushed("2")
+        vm.markRead("1")
+        advanceUntilIdle()
+        assertNull(vm.state.value.open)
+    }
+
+    @Test
+    fun `cham push luc dang tai them thi van tai them duoc sau do`() = runTest {
+        api.pages["first"] = NotificationPageDto(listOf(dto("subscription_activated", id = "1")), "c2", 2)
+        api.pages["c2"] = NotificationPageDto(listOf(dto("subscription_activated", id = "2")), null, 2)
+        val vm = vm()
+        vm.refresh(); advanceUntilIdle()
+        vm.loadMore()
+        api.error = ApiError.Network
+        vm.openPushed("1"); advanceUntilIdle()
+        assertFalse(vm.state.value.loadingMore)
+        api.error = null
+        vm.loadMore(); advanceUntilIdle()
+        assertEquals(listOf("1", "2"), vm.state.value.items.map { it.id })
+    }
+
+    @Test
     fun `cho server biet vai tro moi roi moi tai`() = runTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         api.pages["first"] = NotificationPageDto(emptyList(), null, 0)

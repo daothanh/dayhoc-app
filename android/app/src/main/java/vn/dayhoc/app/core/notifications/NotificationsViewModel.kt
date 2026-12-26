@@ -42,8 +42,8 @@ class NotificationsViewModel(
     private val api: NotificationsApi,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val onError: (ApiError) -> Unit = {},
-    /** Server trả tin theo vai trò nó biết là đang mở: vừa đổi vai trò thì chờ nó biết rồi mới tải ([MembershipStore.awaitReported]). */
-    private val ready: suspend () -> Unit = {},
+    /** Server trả tin theo vai trò nó biết là đang mở: chờ nó biết rồi mới tải; `true` = mở từ push ([MembershipStore.awaitReported]). */
+    private val ready: suspend (pushed: Boolean) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(NotificationsUiState())
     val state: StateFlow<NotificationsUiState> = _state.asStateFlow()
@@ -71,10 +71,10 @@ class NotificationsViewModel(
     fun refresh() {
         if (job?.isActive == true) return
         val first = !_state.value.loaded
-        _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
+        _state.update { it.copy(loading = first, refreshing = !first, loadingMore = false, failed = false) }
         job = viewModelScope.launch {
             try {
-                ready()
+                ready(pushed != null)
                 var page = apiCall { api.list() }
                 val unread = page.unreadCount
                 var dtos = page.items
@@ -139,10 +139,11 @@ class NotificationsViewModel(
     }
 
     /**
-     * Chạm dòng: đánh dấu đã đọc ngay (lạc quan); server lỗi thì trả dòng về chưa đọc, không báo gì.
+     * Chạm dòng: đánh dấu đã đọc ngay (lạc quan); server lỗi thì trả dòng về chưa đọc, không báo gì. Tin của push đang tải thì thôi tự mở.
      * Màn đích ([NotificationItem.target]) do nơi gọi mở (`NotificationsList.onOpen`).
      */
     fun markRead(id: String) {
+        forgetPushed()
         if (_state.value.items.none { it.id == id && it.unread }) return
         setRead(listOf(id), true)
         viewModelScope.launch {

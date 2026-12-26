@@ -118,8 +118,8 @@ fun DhConfirmDialog(
     }
 }
 
-/** Từ cỡ chữ này hai nút hộp thoại xếp dọc. */
-private const val STACKED_BUTTONS_FONT_SCALE = 1.3f
+/** Từ cỡ chữ này hai nút hộp thoại xếp dọc, nút của [DhInfoBanner] xuống dưới chữ. */
+internal const val STACKED_BUTTONS_FONT_SCALE = 1.3f
 
 /**
  * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang.

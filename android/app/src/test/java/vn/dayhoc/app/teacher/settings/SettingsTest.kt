@@ -134,6 +134,44 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `man hien lai thi tai lai khi chua sua`() = runTest {
+        val vm = QuietHoursViewModel(api)
+        advanceUntilIdle()
+        // Máy khác vừa đổi.
+        api.quiet = QuietHoursDto("20:00", "06:00")
+        vm.refresh()
+        assertEquals("vẫn hiện bản cũ lúc tải", "21:30", vm.state.value.draft!!.start)
+        advanceUntilIdle()
+        assertEquals(api.quiet, vm.state.value.draft)
+        assertFalse(vm.state.value.dirty)
+        // Lỗi thì giữ bản đang có.
+        api.error = ApiError.Network
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.failed)
+        assertEquals("20:00", vm.state.value.draft!!.start)
+        api.error = null
+        // Bắt đầu sửa trong lúc tải lại: bản về muộn không đè.
+        api.quiet = QuietHoursDto("19:00", "06:00")
+        vm.refresh()
+        vm.edit { it.copy(start = "23:00") }
+        advanceUntilIdle()
+        assertEquals("23:00", vm.state.value.draft!!.start)
+        assertTrue(vm.state.value.dirty)
+    }
+
+    @Test
+    fun `chua ro da luu chua thi cau canh bao theo truong hop server dang giu ban kia`() {
+        val on = DunningSettingsDto(true, listOf(3))
+        val off = on.copy(enabled = false)
+        assertTrue(enabledOnServer(SettingUiState(on, on)))
+        assertTrue(enabledOnServer(SettingUiState(on, off)))
+        assertFalse(enabledOnServer(SettingUiState(off, on)))
+        assertFalse("bật lại sau lần tắt chưa rõ", enabledOnServer(SettingUiState(on, on, unsure = true)))
+        assertTrue(enabledOnServer(SettingUiState(off, off, unsure = true)))
+    }
+
+    @Test
     fun `gio sai dang la loi tai`() = runTest {
         api.quiet = QuietHoursDto("9h", "07:00")
         val vm = QuietHoursViewModel(api)

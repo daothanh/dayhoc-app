@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import vn.dayhoc.app.R
@@ -103,6 +105,7 @@ private fun <T : Any> SettingScaffold(
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val isOnline by online.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     val prompt = if (s.unsure) DiscardPrompt.Sent else DiscardPrompt.Form
     UnsavedChanges.Report(s.dirty, saving = s.saving, prompt)
     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -206,7 +209,7 @@ fun DunningScreen(vm: DunningViewModel, online: StateFlow<Boolean>, onBack: () -
         doneText = { stringResource(if (it.enabled) R.string.dunning_saved else R.string.dunning_saved_off) },
         onBack = onBack,
         onSave = { if (s.saved?.enabled == true && s.draft?.enabled == false) confirmOff = true else vm.save() },
-    ) { draft, saved, enabled ->
+    ) { draft, _, enabled ->
         DhListGroup {
             DhListRow(
                 stringResource(R.string.debt_auto_dunning),
@@ -216,13 +219,14 @@ fun DunningScreen(vm: DunningViewModel, online: StateFlow<Boolean>, onBack: () -
             )
         }
         if (draft.enabled) Offsets(draft.offsetsDays, enabled, vm::openPreview, vm::remove) { adding = true }
+        val wasOn = enabledOnServer(s)
         val (title, body) = when {
-            draft.enabled && saved.enabled -> R.string.dunning_banner_title to R.string.dunning_banner_body
+            draft.enabled && wasOn -> R.string.dunning_banner_title to R.string.dunning_banner_body
             draft.enabled -> R.string.dunning_banner_on_title to R.string.dunning_banner_on_body
-            saved.enabled -> R.string.dunning_banner_off_title to R.string.dunning_banner_off_body
+            wasOn -> R.string.dunning_banner_off_title to R.string.dunning_banner_off_body
             else -> R.string.dunning_banner_still_off_title to R.string.dunning_banner_still_off_body
         }
-        DhInfoBanner(stringResource(title), stringResource(body), Polite, warning = !draft.enabled && saved.enabled)
+        DhInfoBanner(stringResource(title), stringResource(body), Polite, warning = !draft.enabled && wasOn)
     }
     if (adding) s.draft?.let { AddOffsetSheet(it.offsetsDays, onAdd = vm::add) { adding = false } }
     preview?.let { PreviewSheet(it, onRetry = { vm.openPreview(it.offset) }, onDismiss = vm::closePreview) }

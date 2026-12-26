@@ -55,12 +55,11 @@ class MembershipStoreTest {
     }
 
     @Test
-    fun `cho bao vai tro len server xong ke ca khi loi`() = runTest {
+    fun `cho bao vai tro len server xong`() = runTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val slow = object : SessionApi by api {
             override suspend fun setActive(body: ActiveMembershipRequest) {
                 gate.await()
-                throw ApiError.Network
             }
         }
         val store = MembershipStore(slow, prefs, backgroundScope)
@@ -73,6 +72,37 @@ class MembershipStoreTest {
         gate.complete(Unit)
         wait.join()
         assertTrue(done)
+    }
+
+    @Test
+    fun `lan bao vai tro truoc hong thi awaitReported gui lai`() = runTest {
+        val store = MembershipStore(api, prefs, backgroundScope)
+        api.activeError = ApiError.Network
+        store.select(MembershipDto("m2", Roles.PARENT, "Phụ huynh"))
+        runCurrent()
+        // Vẫn mất mạng: báo lỗi, không để tải tin của vai trò kia.
+        assertEquals(ApiError.Network, runCatching { store.awaitReported() }.exceptionOrNull())
+        api.activeError = null
+        store.awaitReported()
+        assertEquals(listOf("m2", "m2", "m2"), api.activeCalls)
+        store.awaitReported()
+        assertEquals("server biết rồi thì thôi", 3, api.activeCalls.size)
+        // Server từ chối hẳn: gửi lại cũng vậy, vẫn cho tải.
+        api.activeError = ApiError.Http("NOT_FOUND", 404)
+        store.select(MembershipDto("m1", Roles.TEACHER, "Giáo viên"))
+        store.awaitReported()
+    }
+
+    @Test
+    fun `server dang giu vai tro khac thi bao lai vai tro dang mo`() = runTest {
+        val teacher = MembershipDto("m1", Roles.TEACHER, "Giáo viên")
+        val parent = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
+        prefs.updateData { androidx.datastore.preferences.core.preferencesOf(ACTIVE_ID to "m2") }
+        api.memberships = MembershipsResponse(listOf(teacher, parent), lastMembershipId = "m1")
+        val store = MembershipStore(api, prefs, backgroundScope)
+        assertEquals("m2", store.load().active?.id)
+        store.awaitReported()
+        assertEquals(listOf("m2"), api.activeCalls)
     }
 
     @Test
@@ -205,11 +235,13 @@ internal class FakeSessionApi : SessionApi {
     val waitlistCalls = mutableListOf<Pair<String, CenterWaitlistRequest>>()
 
     var membershipsError: ApiError? = null
+    var activeError: ApiError? = null
 
     override suspend fun memberships() = membershipsError?.let { throw it } ?: memberships
 
     override suspend fun setActive(body: ActiveMembershipRequest) {
         activeCalls += body.membershipId
+        activeError?.let { throw it }
     }
 
     override suspend fun createWorkspace(key: String, body: JsonObject) {

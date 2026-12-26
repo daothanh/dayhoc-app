@@ -8,7 +8,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -26,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -150,6 +151,7 @@ class MembershipStore(
         if (turn <= publishedTurn) return false
         publishedTurn = turn
         val before = _state.getAndUpdate { stateOf(res, it.active?.id ?: saved) }
+        serverId = res.lastMembershipId
         before.active?.let { old -> if (res.items.none { it.id == old.id }) removed.value = old }
         true
     }
@@ -163,18 +165,33 @@ class MembershipStore(
         return stateOf(res, _state.value.active?.id ?: savedId()).copy(stale = true)
     }
 
-    private var reporting: Job? = null
+    /** Vai trò server đang giữ, theo lần tải hoặc lần báo gần nhất; `null` = chưa biết hoặc lần báo gần nhất hỏng. */
+    @Volatile private var serverId: String? = null
+    private val reporting = Mutex()
 
-    /** Chờ lần báo vai trò đang mở lên server xong (kể cả lỗi): `GET /notifications` lọc theo vai trò server biết. */
-    suspend fun awaitReported() {
-        reporting?.join()
+    /**
+     * `GET /notifications` lọc theo vai trò server giữ: chờ lần báo đang chạy, lần đó hỏng thì báo lại.
+     * [again]: báo lại dù đã báo, vì máy khác có thể vừa đổi. Chưa rõ server nhận chưa thì ném lỗi, kẻo tải tin của vai trò kia.
+     */
+    suspend fun awaitReported(again: Boolean = false) = try {
+        report(again)
+    } catch (e: ApiError) {
+        if (e.retryable) throw e else Unit
+    }
+
+    private suspend fun report(again: Boolean = false) = reporting.withLock {
+        val id = _state.value.active?.id ?: return@withLock
+        if (!again && serverId == id) return@withLock
+        serverId = null
+        apiCall { api.setActive(ActiveMembershipRequest(id)) }
+        serverId = id
     }
 
     suspend fun select(membership: MembershipDto) {
         _state.update { it.copy(active = membership) }
         orNull { prefs.edit { it[ACTIVE_ID] = membership.id } }
-        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn.
-        reporting = appScope.launch { orNull { apiCall { api.setActive(ActiveMembershipRequest(membership.id)) } } }
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, [awaitReported] báo lại.
+        appScope.launch { orNull { report(again = true) } }
     }
 
     /** Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`. */
@@ -232,6 +249,7 @@ class MembershipStore(
         synchronized(turns) {
             publishedTurn = turns.get()
             _state.value = State()
+            serverId = null
         }
         removed.value = null
         orNull { prefs.edit { it.remove(ACTIVE_ID) } }
