@@ -1,10 +1,10 @@
 import Foundation
 import os
 
-/// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh và bản chụp danh sách
-/// học sinh. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
+/// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh, bản chụp danh sách
+/// học sinh và dấu của lần ghi thu chưa rõ kết quả. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
 /// `wipe` dọn dữ liệu của một người khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
-actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
+actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore {
     private static let log = Logger(subsystem: "vn.dayhoc.app", category: "localdb")
     private let directory: URL
     private let key: DatabaseKey
@@ -55,17 +55,29 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
     }
 
     private func prepare() throws -> SQLiteDB {
-        let ready = try db ?? openChecked()
+        let ready = try db ?? withPaymentAttempts(openChecked())
         db = ready
         let left = pendingWipes
         if !left.isEmpty {
             for user in left {
                 try ready.run("DELETE FROM outbox_batches WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
+                try ready.run("DELETE FROM payment_attempts WHERE ownerUserId = ?", [.text(user)])
             }
             pendingWipes = []
         }
         return ready
+    }
+
+    /// Máy cài bản cũ chỉ có hai bảng đầu: thêm bảng này, dữ liệu cũ giữ nguyên.
+    private func withPaymentAttempts(_ opened: SQLiteDB) throws -> SQLiteDB {
+        try opened.run("""
+            CREATE TABLE IF NOT EXISTS payment_attempts(
+              ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, invoiceId TEXT NOT NULL, studentId TEXT NOT NULL,
+              invoiceCode TEXT, idempotencyKey TEXT NOT NULL, bodyJson TEXT NOT NULL, createdAt INTEGER NOT NULL,
+              PRIMARY KEY(ownerUserId, tenantId, invoiceId))
+            """)
+        return opened
     }
 
     private func openChecked() throws -> SQLiteDB {
@@ -106,7 +118,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
         for suffix in ["", "-wal", "-shm", "-journal"] { try? FileManager.default.removeItem(atPath: path + suffix) }
     }
 
-    /// Xóa dữ liệu của `userId` ở mọi tenant (đăng xuất, xóa tài khoản). Máy còn điểm danh của người khác thì giữ CSDL và
+    /// Xóa dữ liệu của `userId` ở mọi tenant (đăng xuất, xóa tài khoản). Máy còn điểm danh hoặc dấu ghi thu của người khác thì giữ CSDL và
     /// khóa cho họ, không thì xóa cả hai. Dọn lỗi thì cũng giữ, không ném: lần mở sau dọn bù trước khi cho dùng.
     /// Gọi sau khi đã hủy việc đồng bộ nền.
     func wipe(userId: String?) {
@@ -114,7 +126,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
         pendingWipes.insert(userId ?? "")
         if exists {
             do {
-                let left = try open().query("SELECT count(*) FROM outbox_batches") { $0.int(0) }.first ?? 0
+                let left = try open().query("SELECT (SELECT count(*) FROM outbox_batches) + (SELECT count(*) FROM payment_attempts)") { $0.int(0) }.first ?? 0
                 if left > 0 { return publishCurrent() }
             } catch {
                 Self.log.error("Chưa dọn được CSDL cục bộ, giữ tệp để dọn bù: \(error.localizedDescription, privacy: .public)")
@@ -224,6 +236,34 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
 
     func remove(sessionId: String) {
         try? open().run("DELETE FROM roster_cache WHERE sessionId = ?", [.text(sessionId)])
+    }
+
+    // MARK: Dấu ghi thu chưa rõ kết quả
+
+    func paymentAttempts(owner: OutboxOwner, studentId: String) throws -> [PaymentAttempt] {
+        try open().query("""
+            SELECT invoiceId, studentId, invoiceCode, idempotencyKey, bodyJson, createdAt FROM payment_attempts
+            WHERE ownerUserId = ? AND tenantId = ? AND studentId = ? ORDER BY createdAt, invoiceId
+            """, [.text(owner.userId), .text(owner.tenantId), .text(studentId)]) { r in
+            PaymentAttempt(invoiceId: r.text(0) ?? "", studentId: r.text(1) ?? "", invoiceCode: r.text(2),
+                           idempotencyKey: r.text(3) ?? "", bodyJson: r.text(4) ?? "", createdAt: r.int(5))
+        }
+    }
+
+    func addPaymentAttempt(owner: OutboxOwner, _ a: PaymentAttempt) throws {
+        try open().run("INSERT INTO payment_attempts VALUES(?,?,?,?,?,?,?,?)",
+                       [.text(owner.userId), .text(owner.tenantId), .text(a.invoiceId), .text(a.studentId),
+                        a.invoiceCode.map { .text($0) } ?? .null, .text(a.idempotencyKey), .text(a.bodyJson), .int(a.createdAt)])
+    }
+
+    func removePaymentAttempt(_ idempotencyKey: String) throws {
+        try open().run("DELETE FROM payment_attempts WHERE idempotencyKey = ?", [.text(idempotencyKey)])
+    }
+
+    /// Số dấu của người này ở mọi tenant (hỏi trước khi đăng xuất). Chưa có CSDL thì 0, không tạo tệp.
+    func paymentAttemptCount(userId: String) throws -> Int {
+        guard exists else { return 0 }
+        return try open().query("SELECT count(*) FROM payment_attempts WHERE ownerUserId = ?", [.text(userId)]) { Int($0.int(0)) }.first ?? 0
     }
 
     // MARK: Mã thiết bị

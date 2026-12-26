@@ -77,6 +77,12 @@ final class AttendanceServices: Sendable {
         return OutboxSessions(try await store.all().filter { $0.owner.userId == userId })
     }
 
+    /// Số lần ghi thu chưa rõ kết quả của người đang đăng nhập, ở mọi tenant: đăng xuất xóa hết.
+    func unsurePayments() async throws -> Int {
+        guard let userId else { return 0 }
+        return try await store.paymentAttemptCount(userId: userId)
+    }
+
     /// Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản);
     /// trả các buổi bị bỏ.
     func syncAllTenants() async throws -> Set<String> {
