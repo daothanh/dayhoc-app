@@ -1981,7 +1981,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="ov_refresh_failed">Chưa làm mới được. Đang hiện số đã tải trước đó.</string>
     <string name="ov_spoken_vnd">%1$s đồng</string>
     <string name="ov_spoken_minus">trừ %1$s đồng</string>
-    <string name="pay_title">Khoản thu tháng %1$s</string>
+    <string name="pay_title">Khoản thu %1$s</string>
+    <string name="pay_title_spoken">Khoản thu tháng %1$s</string>
     <string name="pay_total">Tổng đã thu trong tháng</string>
     <string name="pay_count">%1$d dòng, mới nhất trước</string>
     <string name="pay_reversal">Hủy khoản thu · %1$s</string>

@@ -8,6 +8,8 @@ class FakeReportsApi : ReportsApi {
     var now = "2031-05"
     /** Khác `null`: riêng `revenue-by-class` đã sang tháng này khi gọi không kèm tháng. */
     var classNow: String? = null
+    /** Khác `null`: trả nguyên thay cho lớp mẫu. */
+    var classes: List<ClassRevenueDto>? = null
     val calls = mutableListOf<String>()
     var fail: (String) -> ApiError? = { null }
     /** Lời gọi của tháng này (`null` = không kèm tháng) chờ tới khi hoàn tất. */
@@ -33,7 +35,7 @@ class FakeReportsApi : ReportsApi {
     override suspend fun revenueByClass(month: String?): RevenueByClassDto {
         call("class", month)
         val m = month ?: classNow ?: now
-        return RevenueByClassDto(m, listOf(ClassRevenueDto("c1", "Lớp $m", collectedAmount = collected(m), attendancePercent = 92.0)))
+        return RevenueByClassDto(m, classes ?: listOf(ClassRevenueDto("c1", "Lớp $m", collectedAmount = collected(m), attendancePercent = 92.0)))
     }
 
     override suspend fun revenue12m(): Revenue12mDto {

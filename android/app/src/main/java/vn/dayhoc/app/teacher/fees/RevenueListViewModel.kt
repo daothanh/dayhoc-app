@@ -37,7 +37,7 @@ class RevenueListViewModel(private val fetch: suspend (page: Int) -> RevenueEntr
     /** Mở màn, quay về từ hóa đơn, Thử lại: tải lại đủ số trang đang có để giữ chỗ đang đọc. */
     fun refresh() {
         job?.cancel()
-        _state.update { it.copy(error = null, loadingMore = false, moreFailed = false) }
+        _state.update { it.copy(error = null, refreshError = false, loadingMore = false, moreFailed = false) }
         job = viewModelScope.launch {
             try {
                 reload(_state.value.page.coerceAtLeast(1))
@@ -55,23 +55,28 @@ class RevenueListViewModel(private val fetch: suspend (page: Int) -> RevenueEntr
             try {
                 val next = apiCall { fetch(s.page + 1) }
                 // Có khoản vừa ghi hoặc vừa hủy: các trang đã lệch, tải lại từ đầu.
-                if (next.total != s.total || next.totalAmount != s.totalAmount) reload(s.page + 1) else show(s.entries + next.items, next, s.page + 1)
+                if (next.movedFrom(s.total, s.totalAmount)) reload(s.page + 1) else show(s.entries + next.items, next, s.page + 1)
             } catch (e: ApiError) {
                 _state.update { it.copy(loadingMore = false, moreFailed = true) }
             }
         }
     }
 
-    private suspend fun reload(pages: Int) {
+    /** Số đổi giữa hai trang thì đọc lại từ đầu, một lần thôi: số đổi liên tục vẫn phải dừng. */
+    private suspend fun reload(pages: Int, again: Boolean = true) {
         val entries = mutableListOf<RevenueEntryDto>()
         var page = 0
-        var last: RevenueEntryPage
+        var last: RevenueEntryPage? = null
         do {
-            last = apiCall { fetch(++page) }
+            val next = apiCall { fetch(++page) }
+            if (again && last != null && next.movedFrom(last.total, last.totalAmount)) return reload(pages, again = false)
+            last = next
             entries += last.items
         } while (page < pages && page * ReportsApi.PAGE_SIZE < last.total)
         show(entries, last, page)
     }
+
+    private fun RevenueEntryPage.movedFrom(oldTotal: Int, oldAmount: Long?) = total != oldTotal || totalAmount != oldAmount
 
     private fun show(entries: List<RevenueEntryDto>, last: RevenueEntryPage, page: Int) = _state.update {
         it.copy(totalAmount = last.totalAmount, total = last.total, entries = entries.distinctBy { e -> e.id }, page = page, loadingMore = false)

@@ -195,6 +195,7 @@ private fun IssueAllDialog(p: BillingPeriodDto, zone: ZoneId, vm: FeesViewModel)
         DhDialogButtons(stringResource(R.string.fees_issue_review), vm::dismissIssue, stringResource(R.string.fees_issue_confirm), vm::issue)
     }) {
         DialogTitle(stringResource(R.string.fees_issue_title, issueCount(p)))
+        Text(stringResource(R.string.fees_period_title, periodLabel(p.periodMonth)), style = TeachHubText.bodyBold)
         if (p.replacementDraftCount > 0) Text(stringResource(R.string.fees_issue_replacements, p.replacementDraftCount), style = TeachHubText.body)
         Text(stringResource(R.string.fees_issue_body, formatVnd(p.draftTotalAmount)), style = TeachHubText.body)
         if (duePassed(p.dueDate, LocalDate.now(zone))) {

@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -168,6 +169,18 @@ class FeesViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.state.value.failed)
         assertNull(vm.state.value.period)
+    }
+
+    @Test
+    fun `he thong tat app roi mo lai thi van dung ky dang xem`() = runTest {
+        api.olderPeriods = listOf(period().copy(id = "cu", periodMonth = "2025-03-01"))
+        val saved = SavedStateHandle()
+        FeesViewModel(api, saved).showPeriod("cu")
+        advanceUntilIdle()
+        val restored = FeesViewModel(api, saved).also { it.refresh() }
+        advanceUntilIdle()
+        assertEquals("cu", restored.state.value.period?.id)
+        assertTrue(restored.state.value.older)
     }
 
     @Test

@@ -16,7 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -82,6 +84,7 @@ class FeesFlowTest {
 
         compose.onNode(hasText("Chốt & gửi 3 hóa đơn") and hasClickAction()).assertIsEnabled().performClick()
         compose.waitForText("Chốt & gửi 3 hóa đơn?")
+        compose.onNode(hasText("Kỳ tháng 11/2026") and hasAnyAncestor(isDialog())).assertExists()
         compose.onNode(hasText("Tổng 3.000.000 đ", substring = true)).assertExists()
         compose.onNode(hasText("Chốt & gửi") and hasClickAction()).performClick()
 

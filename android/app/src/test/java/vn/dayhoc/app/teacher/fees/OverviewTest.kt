@@ -222,6 +222,25 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `AC-6b hasData false van hien lop 0 dong kem chuyen can`() = runTest {
+        val json = Json { ignoreUnknownKeys = true }
+        val report = json.decodeFromString<MonthOverviewDto>(
+            """{"month":"2031-05","billedAmount":0,"collectedAmount":0,"outstandingAmount":0,"activeStudentCount":3,"hasData":false}""",
+        )
+        val rows = json.decodeFromString<RevenueByClassDto>(
+            """{"month":"2031-05","collectedAmount":0,"items":[{"classId":"c1","className":"Lớp Mẫu","archived":false,"collectedAmount":0,"attendancePercent":90.5}]}""",
+        ).items
+        api.classes = rows
+        val vm = OverviewViewModel(object : ReportsApi by api {
+            override suspend fun monthOverview(month: String?) = report
+        })
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(rows, vm.s.classes.data)
+        assertEquals(MonthNumbers(Billed.None, 0), vm.s.numbers.data)
+    }
+
+    @Test
     fun `cho ca lenh lay ky roi moi hien Phai thu`() = runTest {
         val gate = CompletableDeferred<Unit>().also { api.periodGate = it }
         val vm = vm()
@@ -269,6 +288,24 @@ class OverviewViewModelTest {
     }
 
     @Test
+    fun `lam moi lai thi xoa bao loi cu, loi lan nua van bao`() = runTest {
+        val vm = vm()
+        api.fail = { ApiError.Network }
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.s.refreshError)
+        api.fail = { null }
+        vm.refresh()
+        assertFalse(vm.s.refreshError)
+        advanceUntilIdle()
+        assertFalse(vm.s.refreshError)
+        api.fail = { ApiError.Network }
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.s.refreshError)
+    }
+
+    @Test
     fun `doi thang luc mat mang chi mat hai o theo thang va Theo lop`() = runTest {
         val vm = vm()
         api.fail = { ApiError.Network }
@@ -304,6 +341,8 @@ class RevenueListViewModelTest {
     private var shift = 0
     private var fail: ApiError? = null
     private val pages = mutableListOf<Int>()
+    /** Chạy trước khi trả mỗi trang. */
+    private var onPage: () -> Unit = {}
 
     @Before
     fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -313,6 +352,7 @@ class RevenueListViewModelTest {
 
     private fun vm() = RevenueListViewModel { page ->
         pages += page
+        onPage()
         fail?.let { throw it }
         val from = (page - 1) * ReportsApi.PAGE_SIZE - shift
         RevenueEntryPage((from until minOf(from + ReportsApi.PAGE_SIZE, total)).filter { it >= -shift }.map { entry("e$it") }, total, page, amount)
@@ -388,6 +428,48 @@ class RevenueListViewModelTest {
         advanceUntilIdle()
         assertEquals(40, vm.s.entries.size)
         assertFalse(vm.s.moreFailed)
+    }
+
+    @Test
+    fun `lam moi lai thi xoa bao loi cu, loi lan nua van bao`() = runTest {
+        val vm = vm()
+        vm.refresh()
+        advanceUntilIdle()
+        repeat(2) {
+            fail = ApiError.Network
+            vm.refresh()
+            assertFalse(vm.s.refreshError)
+            advanceUntilIdle()
+            assertTrue(vm.s.refreshError)
+        }
+        fail = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.s.refreshError)
+    }
+
+    @Test
+    fun `dang tai lai nhieu trang ma so doi thi doc lai tu dau, toi da mot lan`() = runTest {
+        val vm = vm()
+        vm.refresh()
+        advanceUntilIdle()
+        vm.more()
+        advanceUntilIdle()
+        pages.clear()
+        onPage = { if (pages.size == 2) { shift = 1; amount += 1_000 } }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1, 2), pages)
+        assertEquals("e-1", vm.s.entries.first().id)
+        assertEquals(40, vm.s.entries.size)
+
+        // Số đổi liên tục thì vẫn dừng.
+        pages.clear()
+        onPage = { amount += 1_000 }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1, 2), pages)
+        assertEquals(amount, vm.s.totalAmount)
     }
 
     @Test
