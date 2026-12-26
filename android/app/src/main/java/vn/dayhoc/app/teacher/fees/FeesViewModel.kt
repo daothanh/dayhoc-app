@@ -80,9 +80,20 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private var job: Job? = null
     private var moreJob: Job? = null
     private var nameJob: Job? = null
+    private var keepOnReturn = false
 
     /** Mở tab, Thử lại. Đang tải thì bỏ qua. */
-    fun refresh() = load(force = false)
+    fun refresh() {
+        val keep = keepOnReturn
+        keepOnReturn = false
+        if (!keep || !_state.value.loaded) load(force = false)
+    }
+
+    /** "Thêm tài khoản" ở M18: lần hiện lại kế tiếp không tải lại, để giữ các trang đã tải và vị trí cuộn; [askIssue] tự tính lại số. */
+    fun leaveForPayout() {
+        keepOnReturn = true
+        noticeShown()
+    }
 
     /** Người dùng kéo để làm mới: hiện vòng xoay của PullToRefresh. */
     fun pull() = load(force = false, pull = true)

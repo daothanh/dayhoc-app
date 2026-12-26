@@ -199,6 +199,40 @@ class FeesViewModelTest {
     }
 
     @Test
+    fun `thieu tai khoan, di them roi quay lai thi giu danh sach da tai, chot lai dung khoa moi`() = runTest {
+        api.invoiceTotal = 25
+        api.issueQueue += ApiError.Network
+        api.issueQueue += ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)
+        val vm = loaded()
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        val periodsCalls = api.periodsCalls
+        vm.leaveForPayout()
+        assertNull(vm.state.value.notice)
+        // Màn Học phí hiện lại: không tải lại, không tự chốt.
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(25, vm.state.value.invoices.size)
+        assertEquals(periodsCalls, api.periodsCalls)
+        assertEquals(2, api.issueKeys.size)
+        // Chỉ bỏ qua đúng một lần.
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(periodsCalls + 1, api.periodsCalls)
+        confirmIssue(vm)
+        advanceUntilIdle()
+        assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
+        // Mất mạng giữ khóa; bị từ chối hẳn thì khóa mới.
+        assertEquals(api.issueKeys[0], api.issueKeys[1])
+        assertNotEquals(api.issueKeys[1], api.issueKeys[2])
+    }
+
+    @Test
     fun `mat mang thi thu lai giu nguyen khoa`() = runTest {
         api.issueQueue += ApiError.Network
         val vm = loaded()
