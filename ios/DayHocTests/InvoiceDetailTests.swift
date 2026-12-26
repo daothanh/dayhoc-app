@@ -168,7 +168,7 @@ struct InvoiceDetailRulesTests {
         #expect(invoiceWriteError(APIError(kind: .http, status: 429, code: "RATE_LIMITED")) == .rateLimited)
         #expect(invoiceWriteError(APIError(kind: .http, status: 404, code: "NOT_FOUND")) == .notFound)
         #expect(invoiceWriteError(APIError(kind: .http, status: 422, code: "IDEMPOTENCY_KEY_REUSED")) == .generic)
-        #expect(invoiceWriteError(APIError(kind: .invalidResponse)) == .generic)
+        #expect(invoiceWriteError(APIError(kind: .invalidResponse)) == .network)
     }
 
     @Test func fieldErrorsOf422() {
@@ -302,6 +302,76 @@ struct TeacherInvoiceModelTests {
         #expect(source.adjustKeys.count == 6)
         #expect(Set(source.adjustKeys).count == 1)
         #expect(changed.ids == ["i0"])
+    }
+
+    /// Lưu, hủy nhận 2xx không giải mã được: có thể đã ghi, nên giữ khóa và sheet, tải lại, lưu lại không sinh điều chỉnh thứ hai.
+    @Test func undecodableSuccessKeepsKeyAndReloads() async {
+        let source = FakeFeesSource()
+        source.adjustQueue = [APIError(kind: .invalidResponse)]
+        let m = await loaded(source)
+        m.openAdjust(.discount)
+        fill(m)
+        await m.saveAdjust()
+        #expect(m.writeError == .network)
+        #expect(m.adjusting == .discount)
+        #expect(source.invoiceCalls == 2)
+        await m.saveAdjust()
+        #expect(source.adjustKeys.count == 2)
+        #expect(Set(source.adjustKeys).count == 1)
+
+        source.detail = detailInvoice(status: "issued")
+        source.voidQueue = [.failure(APIError(kind: .invalidResponse))]
+        await m.load()
+        m.askVoid()
+        m.chooseVoid(.voidOnly)
+        m.setVoidReason("Sai số buổi")
+        await m.confirmVoid()
+        #expect(m.confirmingVoid)
+        #expect(m.writeError == .network)
+        #expect(source.invoiceCalls == 4)
+        await m.confirmVoid()
+        #expect(Set(source.voidKeys).count == 1)
+        #expect(m.notice == .voided)
+    }
+
+    @Test func reappearReloadsButNotWhileWriting() async {
+        let source = FakeFeesSource()
+        let m = await loaded(source)
+        await m.reload()
+        #expect(source.invoiceCalls == 2)
+        m.openAdjust(.discount)
+        fill(m)
+        let gate = FeesGate()
+        source.writeGate = gate
+        let saving = Task { await m.saveAdjust() }
+        await gate.reached()
+        await m.reload()
+        #expect(source.invoiceCalls == 2)
+        gate.release()
+        await saving.value
+        #expect(m.invoice?.totalAmount == 1_100_000)
+    }
+
+    /// Quay lại chi tiết hóa đơn mà tải lại lỗi: giữ hóa đơn cũ và báo.
+    @Test func reappearReloadFailureKeepsInvoiceAndNotifies() async {
+        let source = FakeFeesSource()
+        let m = await loaded(source)
+        source.failInvoice = APIError(kind: .offline)
+        await m.reload()
+        #expect(m.invoice?.id == "i0")
+        #expect(!m.failed)
+        #expect(m.notice == .refreshFailed)
+        m.noticeShown()
+        source.failInvoice = nil
+        await m.reload()
+        #expect(m.notice == nil)
+    }
+
+    @Test func debtRowHiddenForDraftOrMissingStudentId() {
+        let inv = with(detailInvoice()) { $0.studentId = "s1" }
+        #expect(debtStudentId(inv) == nil)
+        #expect(["issued", "void"].map { st in debtStudentId(with(inv) { $0.status = st }) } == ["s1", "s1"])
+        #expect(debtStudentId(with(inv) { $0.status = "issued"; $0.studentId = nil }) == nil)
     }
 
     @Test func networkThenReloadFailsKeepsInvoiceErrorInSheetReopenClears() async {

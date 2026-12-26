@@ -224,7 +224,7 @@ class DeleteAccountViewModel(
     /** `true` khi không còn điểm danh nào ngoài phần người dùng đã đồng ý bỏ; ngược lại hiện M06 hoặc M07. */
     private suspend fun attendanceSettled(flushed: Boolean): Boolean {
         val left = unsynced()
-        val refused = left.failed + left.awaitingUpgrade
+        val refused = left.refused
         if (left.waiting.isEmpty() && unsendable.isEmpty() && dropped.containsAll(refused)) return true
         val told = if (left.waiting.isEmpty()) unsendable else emptySet()
         _state.update {
@@ -233,7 +233,7 @@ class DeleteAccountViewModel(
                 unsendable = told.size,
                 syncFailed = flushed && left.waiting.isNotEmpty(),
                 // Chỉ hỏi bỏ khi mọi lô gửi được đã gửi xong và đã đọc buổi nào không gửi được.
-                drop = if (left.waiting.isEmpty() && told.isEmpty()) DropRequest(refused, awaitingUpgrade = left.failed.isEmpty()) else null,
+                drop = if (left.waiting.isEmpty() && told.isEmpty()) DropRequest(refused, awaitingUpgrade = refused == left.awaitingUpgrade) else null,
             )
         }
         return false
