@@ -27,6 +27,19 @@ fun issueCount(p: BillingPeriodDto?): Int = if (p != null && isDrafting(p)) p.dr
 /** Nút "Chốt & gửi" bật khi kỳ đang soạn, còn bản nháp và không đang gửi. */
 fun canIssue(p: BillingPeriodDto?, sending: Boolean): Boolean = !sending && issueCount(p) > 0
 
+/**
+ * Banner hóa đơn thay thế chưa chốt: [count] của mọi kỳ được xét; [periodId], [periodMonth] là kỳ cũ nhất, "Mở" vào kỳ này.
+ * [studentName] tải riêng, `null` khi chưa tải được.
+ */
+data class ReplacementBanner(val count: Int, val periodId: String, val periodMonth: String, val studentName: String? = null)
+
+/** [periods] mới nhất trước. Kỳ mới nhất đang soạn thì không xét: nút chốt tất cả đã gồm hóa đơn thay thế của kỳ đó. */
+fun replacementBanner(periods: List<BillingPeriodDto>): ReplacementBanner? {
+    val pending = periods.filterIndexed { i, p -> p.replacementDraftCount > 0 && (i > 0 || !isDrafting(p)) }
+    val oldest = pending.lastOrNull() ?: return null
+    return ReplacementBanner(pending.sumOf { it.replacementDraftCount }, oldest.id, oldest.periodMonth)
+}
+
 /** Trạng thái một dòng hóa đơn; giá trị lạ coi như đã phát hành (contract). */
 fun rowStatus(wire: String): InvoiceStatus = InvoiceStatus.fromWire(wire) ?: InvoiceStatus.Issued
 
@@ -49,6 +62,13 @@ enum class SkipReason { ZeroAmount, NotDraft, Mixed }
 
 /** Banner sau khi chốt mà có hóa đơn bị bỏ qua: [names] tối đa vài tên, [more] số tên còn lại. */
 data class SkippedSummary(val count: Int, val names: List<String>, val more: Int, val reason: SkipReason)
+
+/**
+ * [changed] vừa đổi ở T10a thì bỏ khỏi banner bị bỏ qua khi đã chốt hoặc hủy; còn nháp (vừa điều chỉnh) thì chỉ bỏ hóa đơn thay thế,
+ * vì banner hóa đơn thay thế nhắc nó rồi.
+ */
+fun dropSkipped(skipped: List<IssueSkippedDto>, changed: InvoiceDto): List<IssueSkippedDto> =
+    if (isDraft(changed) && changed.replacesInvoiceId == null) skipped else skipped.filter { it.invoiceId != changed.id }
 
 fun skippedSummary(skipped: List<IssueSkippedDto>, maxNames: Int = 3): SkippedSummary? {
     if (skipped.isEmpty()) return null

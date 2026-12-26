@@ -25,7 +25,34 @@ class FakeFeesApi : FeesApi {
         return BillingPeriodPage(periods, periods.size)
     }
 
+    /** Bản nháp của kỳ khi tìm hóa đơn thay thế (`pageSize` 100), theo id kỳ; lần gọi ghi ở [draftCalls]. */
+    val drafts = mutableMapOf<String, List<InvoiceSummaryDto>>()
+    val draftCalls = mutableListOf<Pair<String, String?>>()
+    var failDrafts: Exception? = null
+    var draftsGate: CompletableDeferred<Unit>? = null
+
+    /** Số tính lại của kỳ; `null` = như danh sách kỳ. */
+    var totals: BillingPeriodDto? = null
+    val totalsCalls = mutableListOf<String>()
+    var failTotals: Exception? = null
+    var totalsGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun periodTotals(id: String, pageSize: Int): BillingPeriodDto {
+        totalsCalls += id
+        val snapshot = totals ?: periods.first { it.id == id }
+        totalsGate?.await()
+        failTotals?.let { throw it }
+        return snapshot
+    }
+
     override suspend fun period(id: String, page: Int, status: String?, pageSize: Int): BillingPeriodDetailDto {
+        if (pageSize == FeesApi.MAX_PAGE_SIZE) {
+            draftCalls += id to status
+            val snapshot = drafts[id].orEmpty()
+            draftsGate?.await()
+            failDrafts?.let { throw it }
+            return BillingPeriodDetailDto(InvoicePage(snapshot, snapshot.size, page))
+        }
         detailCalls += page to status
         detailGate?.await()
         failDetail?.let { throw it }
@@ -49,12 +76,14 @@ class FakeFeesApi : FeesApi {
 
     /** Hóa đơn khác [detail] (hóa đơn đã hủy mà nó thay thế), theo id. */
     val others = mutableMapOf<String, InvoiceDto>()
+    val otherCalls = mutableListOf<String>()
     var failOther: Exception? = null
     var otherGate: CompletableDeferred<Unit>? = null
     val issuePeriods = mutableListOf<String>()
 
     override suspend fun invoice(id: String): InvoiceDto {
         others[id]?.let { other ->
+            otherCalls += id
             otherGate?.await()
             failOther?.let { throw it }
             return other

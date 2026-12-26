@@ -83,13 +83,13 @@ data class InvoiceDetailUiState(
 /**
  * [T10a] Chi tiết hóa đơn của giáo viên: các dòng, thêm giảm trừ / phụ thu (bản nháp), hủy hóa đơn (đã phát hành, chưa có khoản thu).
  * Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so, chốt riêng. [replaced] = vừa mở ra sau khi hủy hóa đơn cũ.
- * [onChanged] báo T10 sau khi lưu điều chỉnh, hủy, chốt, hoặc tải lại thấy trạng thái đã đổi: tô dòng và tải lại kỳ.
+ * [onChanged] báo T10 sau khi lưu điều chỉnh, hủy, chốt, hoặc tải lại thấy trạng thái hay các dòng đã đổi: tô dòng và tải lại kỳ.
  */
 class InvoiceDetailViewModel(
     private val api: FeesApi,
     private val invoiceId: String,
     private val replaced: Boolean = false,
-    private val onChanged: (String) -> Unit = {},
+    private val onChanged: (InvoiceDto) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(InvoiceDetailUiState())
     val state: StateFlow<InvoiceDetailUiState> = _state.asStateFlow()
@@ -124,9 +124,9 @@ class InvoiceDetailViewModel(
         }
     }
 
-    /** Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái đã đổi (vd. lệnh trước mất phản hồi). */
+    /** Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái hoặc các dòng đã đổi (vd. lệnh trước mất phản hồi). */
     private fun accept(invoice: InvoiceDto) {
-        val before = _state.value.invoice?.status
+        val before = _state.value.invoice
         _state.update {
             it.copy(
                 invoice = invoice,
@@ -136,7 +136,7 @@ class InvoiceDetailViewModel(
                 notice = if (replaced && before == null && isDraft(invoice)) InvoiceNotice.Replaced else it.notice,
             )
         }
-        if (before != null && before != invoice.status) onChanged(invoiceId)
+        if (before != null && (before.status != invoice.status || before.lines != invoice.lines)) onChanged(invoice)
         if (!_state.value.originalFailed) loadOriginal()
     }
 
@@ -205,7 +205,7 @@ class InvoiceDetailViewModel(
             try {
                 val invoice = keys.run("adjust:$invoiceId", body) { key -> apiCall { api.adjust(invoiceId, key, body) } }
                 _state.update { it.copy(invoice = invoice, saving = false, adjusting = null, notice = InvoiceNotice.Adjusted) }
-                onChanged(invoiceId)
+                onChanged(invoice)
             } catch (e: ApiError) {
                 val error = invoiceWriteError(e)
                 _state.update {
@@ -267,7 +267,7 @@ class InvoiceDetailViewModel(
                         notice = if (replacement == null) InvoiceNotice.Voided else null,
                     )
                 }
-                onChanged(invoiceId)
+                onChanged(result.invoice)
             } catch (e: ApiError) {
                 val error = voidError(e)
                 // 422 không phải do lý do: server cũ chưa nhận cờ tạo hóa đơn thay thế, hóa đơn chưa bị hủy, vẫn chọn "Chỉ hủy" được.
@@ -333,11 +333,11 @@ class InvoiceDetailViewModel(
                 // Khóa gắn với các khoản đang chốt: thêm phụ thu rồi chốt lại không được nhận kết quả cũ của khóa trước.
                 val result = keys.run("issue:$invoiceId", body to inv.lines.map { it.kind to it.amount }) { key -> apiCall { api.issue(periodId, key, body) } }
                 val outcome = issueOutcome(result)
-                val done = outcome == IssueOutcome.Sent || outcome == IssueOutcome.Settled
+                // Hết là bản nháp ngay trên máy, phòng khi tải lại lỗi.
+                val issued = if (outcome == IssueOutcome.Sent || outcome == IssueOutcome.Settled) issuedLocally(inv, result.totalAmount) else null
                 _state.update {
                     it.copy(
-                        // Hết là bản nháp ngay trên máy, phòng khi tải lại lỗi.
-                        invoice = if (done) issuedLocally(inv, result.totalAmount) else it.invoice,
+                        invoice = issued ?: it.invoice,
                         issuing = false,
                         notice = when (outcome) {
                             IssueOutcome.Sent -> InvoiceNotice.ReplacementSent
@@ -348,7 +348,7 @@ class InvoiceDetailViewModel(
                         },
                     )
                 }
-                if (done) onChanged(invoiceId)
+                issued?.let(onChanged)
                 load()
             } catch (e: ApiError) {
                 val error = replacementIssueError(e)

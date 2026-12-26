@@ -23,13 +23,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * Banner thông tin của DS (Figma B09): viền nét đứt màu mực, icon info, tiêu đề đậm, mô tả nhạt.
- * Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi. [actionText] thêm nút phụ nhỏ bên phải (Figma A01 F).
+ * Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi. [actionText] thêm nút phụ nhỏ bên phải (Figma A01 F);
+ * [actionDescription] là câu TalkBack đọc thay chữ nút khi chữ nút quá ngắn để hiểu.
  * [warning]: biến thể Warning (Figma I08) viền đứt và icon tông cảnh báo, nền giữ nguyên.
  */
 @Composable
@@ -40,6 +43,8 @@ fun DhInfoBanner(
     actionText: String? = null,
     onAction: () -> Unit = {},
     warning: Boolean = false,
+    actionDescription: String? = null,
+    actionEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val tone = if (warning) LocalWarningColor.current else colors.onSurface
@@ -72,7 +77,13 @@ fun DhInfoBanner(
         }
         if (actionText != null) {
             Spacer(Modifier.width(Dimens.spacingContent))
-            DhSecondaryButton(actionText, onAction, small = true)
+            DhSecondaryButton(
+                actionText,
+                onAction,
+                if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
+                enabled = actionEnabled,
+                small = true,
+            )
         }
     }
 }

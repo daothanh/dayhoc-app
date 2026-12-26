@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -102,6 +103,12 @@ class FeesViewModelTest {
 
     private fun loaded(): FeesViewModel = FeesViewModel(api).also { it.refresh() }
 
+    private fun TestScope.confirmIssue(vm: FeesViewModel) {
+        vm.askIssue()
+        advanceUntilIdle()
+        vm.issue()
+    }
+
     @Test
     fun `tai ky moi nhat va hoa don, phan trang`() = runTest {
         api.invoiceTotal = 25
@@ -160,10 +167,11 @@ class FeesViewModelTest {
         assertFalse(s.confirming)
         assertFalse(s.sending)
         assertEquals(FeesNotice.Sent(3), s.notice)
-        assertNull(s.skipped)
+        assertTrue(s.skipped.isEmpty())
         assertEquals(listOf(IssueRequest(null)), api.issueBodies)
-        // askIssue tải lại kỳ một lần, chốt xong tải lại thêm một lần.
-        assertEquals(3, api.periodsCalls)
+        // Hộp thoại đọc số tính lại của đúng kỳ, chốt xong tải lại danh sách kỳ.
+        assertEquals(listOf("p1"), api.totalsCalls)
+        assertEquals(2, api.periodsCalls)
     }
 
     @Test
@@ -171,10 +179,10 @@ class FeesViewModelTest {
         api.issueQueue += IssueResultDto(2, listOf(IssueSkippedDto("x", "Học viên X", "ZERO_AMOUNT")), 2_000_000)
         val vm = loaded()
         advanceUntilIdle()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Sent(2), vm.state.value.notice)
-        assertEquals(SkippedSummary(1, listOf("Học viên X"), 0, SkipReason.ZeroAmount), vm.state.value.skipped)
+        assertEquals(SkippedSummary(1, listOf("Học viên X"), 0, SkipReason.ZeroAmount), skippedSummary(vm.state.value.skipped))
     }
 
     @Test
@@ -182,7 +190,7 @@ class FeesViewModelTest {
         api.issueQueue += ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)
         val vm = loaded()
         advanceUntilIdle()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Failed(IssueError.PayoutMissing), vm.state.value.notice)
         assertFalse(vm.state.value.sending)
@@ -194,13 +202,13 @@ class FeesViewModelTest {
         api.issueQueue += ApiError.Network
         val vm = loaded()
         advanceUntilIdle()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Failed(IssueError.Network), vm.state.value.notice)
         // Chưa rõ đã gửi chưa: tải lại kỳ ngầm.
         assertEquals(2, api.periodsCalls)
         vm.noticeShown()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
         assertEquals(2, api.issueKeys.size)
@@ -212,11 +220,11 @@ class FeesViewModelTest {
         api.issueQueue += ApiError.Http("CONFLICT_STALE", 409)
         val vm = loaded()
         advanceUntilIdle()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Failed(IssueError.Stale), vm.state.value.notice)
         assertEquals(2, api.periodsCalls)
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(2, api.issueKeys.size)
         assertNotEquals(api.issueKeys[0], api.issueKeys[1])
@@ -227,10 +235,10 @@ class FeesViewModelTest {
         api.issueQueue += ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409)
         val vm = loaded()
         advanceUntilIdle()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Failed(IssueError.InProgress), vm.state.value.notice)
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(api.issueKeys[0], api.issueKeys[1])
     }
@@ -275,7 +283,7 @@ class FeesViewModelTest {
         val vm = loaded()
         advanceUntilIdle()
         api.periodsGate = CompletableDeferred()
-        vm.issue()
+        confirmIssue(vm)
         advanceUntilIdle()
         assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
         assertFalse(canIssue(vm.state.value.period, vm.state.value.sending))

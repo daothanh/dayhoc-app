@@ -13,9 +13,13 @@ import retrofit2.http.Query
 // Chỉ khai trường màn Học phí dùng; Json của app bỏ qua trường lạ.
 
 interface FeesApi {
-    /** Kỳ mới nhất trước. Kỳ do tác vụ nền tạo, app không tạo kỳ. */
+    /** Kỳ mới nhất trước. Kỳ do tác vụ nền tạo, app không tạo kỳ. Đủ [PERIODS] kỳ để tìm hóa đơn thay thế chưa chốt ở kỳ cũ. */
     @GET("billing-periods")
-    suspend fun periods(@Query("page") page: Int = 1, @Query("pageSize") pageSize: Int = 1): BillingPeriodPage
+    suspend fun periods(@Query("page") page: Int = 1, @Query("pageSize") pageSize: Int = PERIODS): BillingPeriodPage
+
+    /** Số đếm và tổng tiền tính lại lúc gọi; tổng bản nháp ở [periods] là số đã lưu, có thể cũ. Cùng endpoint với [period], bỏ qua `invoices`. */
+    @GET("billing-periods/{id}")
+    suspend fun periodTotals(@Path("id") id: String, @Query("pageSize") pageSize: Int = 1): BillingPeriodDto
 
     /** [status]: một giá trị `InvoiceStatus`, `null` = mọi trạng thái. */
     @GET("billing-periods/{id}")
@@ -42,6 +46,10 @@ interface FeesApi {
 
     companion object {
         const val PAGE_SIZE = 20
+        const val PERIODS = 12
+
+        /** Trần `pageSize` của server. */
+        const val MAX_PAGE_SIZE = 100
     }
 }
 
@@ -61,6 +69,8 @@ data class BillingPeriodDto(
     val voidCount: Int = 0,
     val draftTotalAmount: Long,
     val issuedTotalAmount: Long,
+    /** Hóa đơn thay thế còn nháp mà chốt được. Server cũ không trả: coi là 0. */
+    val replacementDraftCount: Int = 0,
 )
 
 /** Trường của kỳ lấy ở [FeesApi.periods]; ở đây chỉ đọc trang hóa đơn. */
@@ -80,6 +90,8 @@ data class InvoiceSummaryDto(
     val studentName: String,
     val totalAmount: Long,
     val hasOverride: Boolean = false,
+    /** Khác `null`: hóa đơn thay thế. */
+    val replacesInvoiceId: String? = null,
 )
 
 /** [invoiceIds] luôn có trong body (contract bắt buộc), `null` = chốt mọi bản nháp của kỳ. */
