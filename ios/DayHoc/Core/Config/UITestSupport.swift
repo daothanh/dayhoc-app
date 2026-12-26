@@ -51,7 +51,7 @@ enum UITestLaunch {
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
-    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03).
+    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03), `children-<n>` (n con).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -629,7 +629,11 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/family/students") where !parentLinked:
             return .ok(#"{"items":[]}"#)
         case ("GET", "/v1/family/students"):
-            return .ok(#"{"items":[{"id":"st1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}"#)
+            let count = UITestLaunch.scenario.flatMap { $0.hasPrefix("children-") ? Int($0.dropFirst("children-".count)) : nil } ?? 1
+            return .ok(Self.json(["items": (1...count).map { i -> [String: Any] in
+                ["id": "st\(i)", "fullName": i == 1 ? "Nguyễn Nam" : "Con \(i)",
+                 "classes": [["id": "c1", "name": "Toán 9A", "teacherName": "Cô Minh Hạnh"]]]
+            }]))
         case ("GET", "/v1/family/absence-requests"):
             return .ok(Self.json(["items": parentAbsences]))
         case ("POST", "/v1/family/absence-requests"):
