@@ -23,25 +23,35 @@ import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.attendance.OutboxBatch
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.OutboxState
+import vn.dayhoc.app.teacher.attendance.isResendable
 import vn.dayhoc.app.teacher.fees.OverdueDebtDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
 /**
- * Buổi có lô điểm danh trong outbox: [pending] = mọi lô (chờ và lỗi), [failed] = buổi có lô bị từ chối vĩnh viễn,
- * [awaitingUpgrade] = buổi mà mọi lô lỗi đều do lớp chỉ đọc vì vượt gói (không nằm trong [failed]).
+ * Buổi có lô điểm danh trong outbox: [pending] = mọi lô (chờ và lỗi), [failed] = buổi có lô ngừng tự gửi,
+ * [stalled] = phần của [failed] mà mọi lô lỗi đều gửi lại được ([isResendable]), [awaitingUpgrade] = buổi mà mọi lô lỗi đều do lớp chỉ đọc vì vượt gói (không nằm trong [failed]).
  */
 data class OutboxSessions(
     val pending: Set<String> = emptySet(),
     val failed: Set<String> = emptySet(),
     val awaitingUpgrade: Set<String> = emptySet(),
-)
+    val stalled: Set<String> = emptySet(),
+) {
+    /** Buổi server từ chối (lô lỗi chặn các lô sau của cùng buổi). */
+    val refused: Set<String> get() = failed - stalled + awaitingUpgrade
+
+    /** Buổi còn gửi được. */
+    val waiting: Set<String> get() = pending - refused
+}
 
 /** Phân loại lô của [owner] theo buổi cho chip ở T03/T05. */
-fun outboxSessionsOf(batches: List<OutboxBatch>, owner: OutboxOwner?): OutboxSessions {
-    val mine = batches.filter { it.owner == owner }
+fun outboxSessionsOf(batches: List<OutboxBatch>, owner: OutboxOwner?): OutboxSessions = outboxSessionsOf(batches.filter { it.owner == owner })
+
+/** Phân loại [mine] theo buổi, không xét chủ (xóa tài khoản, đăng xuất: lô của một người ở mọi tenant). */
+fun outboxSessionsOf(mine: List<OutboxBatch>): OutboxSessions {
     val failedBy = mine.filter { it.state == OutboxState.Failed }.groupBy({ it.sessionId }, { it.errorCode })
     val upgrade = failedBy.filterValues { codes -> codes.all { it == ApiError.READONLY_PLAN_LIMIT } }.keys
-    return OutboxSessions(mine.map { it.sessionId }.toSet(), failedBy.keys - upgrade, upgrade)
+    return OutboxSessions(mine.map { it.sessionId }.toSet(), failedBy.keys - upgrade, upgrade, failedBy.filterValues { it.all(::isResendable) }.keys)
 }
 
 /** Buổi gần nhất sau hôm nay, dùng cho mô tả Empty. */

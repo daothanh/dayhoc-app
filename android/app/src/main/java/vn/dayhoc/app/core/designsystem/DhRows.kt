@@ -20,12 +20,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -63,6 +66,12 @@ fun DhExpandableRow(
         }
         if (!expanded && !highlighted) HorizontalDivider(color = colors.surfaceContainerLow)
     }
+}
+
+/** Nhãn khối dòng (Figma DayHoc/Section), đứng trên [DhListGroup]. TalkBack coi là tiêu đề. */
+@Composable
+fun DhSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), modifier.semantics { heading() }, style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** C13 Bottom Action Bar (Figma Actions/Bottom Action Bar): nền surface, viền trên 1.5, chừa vùng điều hướng hệ thống. */

@@ -21,6 +21,8 @@ class AuthRepository(
 ) {
     suspend fun sendOtp(email: String) = apiCall { api.sendOtp(SendOtpRequest(email)) }
 
+    suspend fun sendDeleteAccountOtp(email: String) = apiCall { api.sendOtp(SendOtpRequest(email, "delete_account")) }
+
     suspend fun login(email: String, code: String): UserDto {
         val response = apiCall { api.login(LoginRequest(method = "email_otp", email = email, code = code)) }
         return saveSession(response)
@@ -53,6 +55,9 @@ class AuthRepository(
     }
 
     suspend fun me(): UserDto = apiCall { api.me() }
+
+    /** Bỏ phiên trên máy, không gọi server (tài khoản đã xóa, hoặc phiên không dùng được nữa). */
+    suspend fun forgetTokens() = sessionMutex.withLock { tokenStore.clear() }
 
     /** Thu hồi phiên trên server nếu được; token trên máy luôn bị xóa. */
     suspend fun logout() {

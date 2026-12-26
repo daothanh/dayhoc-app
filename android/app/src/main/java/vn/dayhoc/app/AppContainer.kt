@@ -2,9 +2,11 @@ package vn.dayhoc.app
 
 import android.content.Context
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.auth.AuthApi
 import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.KeystoreTokenStore
@@ -31,6 +34,9 @@ import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
 import vn.dayhoc.app.parent.ParentApi
+import vn.dayhoc.app.shell.AccountApi
+import vn.dayhoc.app.shell.AccountDeletion
+import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.attendance.AttendanceApi
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -52,6 +58,12 @@ import vn.dayhoc.app.teacher.today.TodayApi
 import vn.dayhoc.app.teacher.onboarding.PendingFeeStore
 
 private val Context.sessionDataStore by preferencesDataStore(name = "session")
+
+/** Gắn chủ xong thì gửi ngay điểm danh còn lại của người đó trên máy (từ lần đăng nhập trước). */
+internal suspend fun adoptThenSync(owner: OutboxOwner, adopt: suspend (OutboxOwner) -> Unit, requestSync: () -> Unit) {
+    adopt(owner)
+    requestSync()
+}
 
 /** DI thủ công: một instance cho cả app, tạo ở [DayHocApp]. */
 class AppContainer(context: Context) {
@@ -86,6 +98,16 @@ class AppContainer(context: Context) {
         network.retrofit.create(AuthApi::class.java), tokenStore, sessionMutex, onUser = localStore::rememberUser,
     )
 
+    /** Xóa tài khoản; sống theo phiên app để giữ khóa của lệnh chưa rõ kết quả. */
+    val accountDeletion = AccountDeletion(
+        api = network.manualRetrofit.create(AccountApi::class.java),
+        tokens = tokenStore,
+        refresh = network.authenticator::refresh,
+        scope = appScope,
+        userId = localStore::userId,
+        cleanUp = ::cleanUpDeletedAccount,
+    )
+
     val sessionApi: SessionApi = network.retrofit.create(SessionApi::class.java)
 
     private val sessionPrefs = context.applicationContext.sessionDataStore
@@ -112,6 +134,11 @@ class AppContainer(context: Context) {
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
     val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
+
+    val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
+
+    /** Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`. */
+    val openClassesTab = MutableStateFlow(false)
 
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
@@ -159,7 +186,7 @@ class AppContainer(context: Context) {
         } catch (e: ApiError) {
             null
         } ?: return
-        localStore.adopt(OutboxOwner(userId, tenantId))
+        adoptThenSync(OutboxOwner(userId, tenantId), localStore::adopt, ::requestSync)
     }
 
     /** Chủ hiện tại; chưa gắn thì thử gắn lại theo vai trò đang mở (nút "Thử lại" của T04). */
@@ -169,8 +196,18 @@ class AppContainer(context: Context) {
         return localStore.owner.value
     }
 
-    /** Số buổi còn điểm danh chưa đồng bộ (chờ hoặc lỗi): hộp thoại đăng xuất. */
-    suspend fun unsyncedSessionCount(): Int = localStore.unsyncedSessionCount()
+    /** Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết. */
+    suspend fun unsyncedSessions(): OutboxSessions =
+        outboxSessionsOf(localStore.userId()?.let { localStore.batchesOf(it) }.orEmpty())
+
+    /** Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản); trả các buổi bị bỏ. */
+    suspend fun syncAllTenants(): Set<String> {
+        val userId = localStore.userId() ?: return emptySet()
+        return syncEngine.flushAllOf(userId, localStore::userId)
+    }
+
+    /** Email để gửi mã; ghi luôn mã người dùng nếu máy chưa có, để tìm đúng điểm danh chưa gửi của họ. */
+    suspend fun accountEmail(): String = authRepository.me().also { if (localStore.userId() == null) localStore.rememberUser(it.id) }.email
 
     /** Gửi outbox nếu đã đăng nhập (worker chạy lúc app chưa mở nên tự nạp token). */
     suspend fun syncNow(): FlushResult =
@@ -212,14 +249,50 @@ class AppContainer(context: Context) {
      * Đăng xuất: thu hồi phiên (nếu được), xóa token và mọi trạng thái của phiên trên máy.
      */
     suspend fun logout() {
+        // forgetSession() quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
+        val userId = localStore.userId()
         // Trước khi thu hồi phiên (cần access token); best effort, không chặn đăng xuất.
         push.unregister()
         authRepository.logout()
         forgetSession()
-        // Xóa dữ liệu ngoại tuyến (CSDL mã hóa và khóa) sau khi đã hủy việc đồng bộ nền.
+        wipeUserData(userId)
+    }
+
+    /** Phiên không dùng được nữa mà chưa rõ đã xóa tài khoản chưa: bỏ phiên, giữ mọi dữ liệu trên máy (M09). */
+    suspend fun dropSession() {
+        authRepository.forgetTokens()
+        sessionExpired.value = false
+        forgetSession()
+    }
+
+    /**
+     * Tài khoản đã xóa trên server (server cũng đã gỡ thiết bị nhận push): dọn mọi dữ liệu của người này trên máy.
+     * Không gọi server vì phiên đã chết. Một bước lỗi không chặn bước sau.
+     */
+    private suspend fun cleanUpDeletedAccount(userId: String?) {
+        suspend fun step(what: String, block: suspend () -> Unit) = try {
+            block()
+        } catch (e: Exception) {
+            Log.w("DayHocApp", "Dọn sau khi xóa tài khoản, $what: ${e.javaClass.simpleName}")
+        }
+        withContext(NonCancellable) {
+            step("token") { authRepository.forgetTokens() }
+            sessionExpired.value = false
+            step("phiên") { forgetSession() }
+            step("dữ liệu ngoại tuyến") { wipeUserData(userId) }
+            step("thông báo") { NotificationManagerCompat.from(appContext).cancelAll() }
+        }
+    }
+
+    private suspend fun wipeUserData(userId: String?) {
+        invoiceChanged.value = emptyList()
+        classNotice.value = null
+        attendanceNotice.value = null
+        push.openNotifications.value = false
+        // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.
-        syncEngine.exclusive { localStore.wipe() }
+        syncEngine.exclusive { localStore.wipe(userId) }
     }
 
     /**
@@ -227,6 +300,7 @@ class AppContainer(context: Context) {
      * thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
      */
     suspend fun forgetSession() {
+        accountDeletion.reset()
         membershipStore.clear()
         parentSelectedChild.value = null
         push.forgetToken()

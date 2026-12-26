@@ -5,8 +5,9 @@ import kotlinx.serialization.Serializable
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (tag auth, me).
 
+/** [purpose]: mã chỉ dùng được cho đúng mục đích. Bỏ khỏi body khi là `login` (mặc định của server). */
 @Serializable
-data class SendOtpRequest(val email: String)
+data class SendOtpRequest(val email: String, val purpose: String = "login")
 
 @Serializable
 data class LoginRequest(val method: String, val email: String, val code: String)

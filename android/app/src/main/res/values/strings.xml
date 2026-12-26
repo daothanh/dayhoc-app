@@ -54,6 +54,14 @@
     <string name="otp_invalid_attempts">Mã không đúng. Còn %1$d lần thử.</string>
     <string name="otp_locked_title">Nhập sai 5 lần</string>
     <string name="otp_locked_body">Xác thực tạm khóa 15 phút để bảo vệ tài khoản.</string>
+    <string name="otp_field_label">Mã 6 số</string>
+    <!-- Nhập mã cho thao tác khi đã đăng nhập (T16, T17) -->
+    <string name="otp_locked_action_body">Tạm khóa 15 phút. Trong lúc này bạn cũng không đăng nhập bằng mã được.</string>
+    <string name="otp_expired">Mã đã hết hạn hoặc không còn dùng được. Hãy xin mã mới.</string>
+    <string name="otp_send_new">Gửi mã mới</string>
+    <string name="otp_too_many">Đã nhập sai quá nhiều lần. Thử lại sau 1 giờ.</string>
+    <string name="otp_send_limited">Chưa gửi được mã lúc này. Thử lại sau %1$d phút.</string>
+    <string name="otp_send_failed">Chưa gửi được mã. Kiểm tra mạng rồi thử lại.</string>
     <string name="otp_retry_in">Thử lại sau %1$s</string>
 
     <!-- [T00s] Splash · phiên bản tối thiểu -->
@@ -112,6 +120,8 @@
     <string name="nav_fees">Học phí</string>
     <string name="nav_more">Thêm</string>
     <string name="space_coming">Màn này đang được chuyển sang bản mới.</string>
+    <string name="account_section">Tài khoản</string>
+    <string name="account_signed_in_as">Đang đăng nhập: %1$s</string>
     <string name="space_no_invite">Chưa kết nối với lớp nào. Nhờ thầy cô gửi link mời.</string>
 
     <!-- [T03] Hôm nay (Figma A01, A23–A25) -->
@@ -343,6 +353,7 @@
     <string name="attendance_time_range">%1$s–%2$s</string>
     <string name="attendance_subtitle">%1$s · %2$s</string>
     <string name="logout_unsynced_title">Còn %1$d buổi chưa đồng bộ</string>
+    <string name="logout_unsynced_unknown_title">Có thể còn buổi chưa đồng bộ</string>
     <string name="logout_unsynced_body">Đăng xuất sẽ xóa điểm danh chưa gửi trên máy này.</string>
     <string name="logout_unsynced_stay">Ở lại</string>
     <string name="logout_unsynced_confirm">Vẫn đăng xuất</string>
@@ -1158,4 +1169,69 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="debt_remind_changed_void">Hóa đơn đã thay đổi: đã hủy.</string>
     <string name="debt_remind_changed_pending">Hóa đơn đã thay đổi: đang chờ xác nhận chuyển khoản.</string>
     <string name="debt_remind_other">Hóa đơn này hiện không nhắc được.</string>
+
+    <!-- [T15] Tab Thêm -->
+    <string name="more_plan_section">Gói hiện tại</string>
+    <string name="more_plan_free">Gói Miễn phí</string>
+    <string name="more_plan_pro">Gói Pro</string>
+    <string name="more_plan_trial">Gói Pro dùng thử</string>
+    <string name="more_plan_until">Hết hạn %1$s</string>
+    <string name="more_plan_days_left">Còn %1$d ngày</string>
+    <string name="more_plan_failed">Chưa tải được gói</string>
+    <string name="more_about_section">Về DayHoc</string>
+    <string name="more_version">Phiên bản</string>
+
+    <!-- [T16] Xóa tài khoản -->
+    <string name="delete_account">Xóa tài khoản</string>
+    <string name="delete_account_hint">Xóa ngay, không khôi phục được</string>
+    <string name="delete_title">Xóa tài khoản này?</string>
+    <string name="delete_lead">%1$s bị xóa ngay và không khôi phục được. Đăng nhập lại bằng email này là một tài khoản mới.</string>
+    <string name="delete_as_teacher">Với vai trò Giáo viên</string>
+    <string name="delete_teacher_records">Bạn không xem lại được sổ thu, hóa đơn, điểm danh, kể cả khi đăng nhập lại. Hãy ghi lại những gì cần giữ.</string>
+    <string name="delete_teacher_people">Học sinh và phụ huynh bị ẩn danh. Phụ huynh mất liên kết, không xem được hóa đơn cũ. DayHoc không báo cho họ.</string>
+    <string name="delete_teacher_payout">Tài khoản nhận tiền bị xóa. Link mời đang chờ hết hiệu lực.</string>
+    <string name="delete_teacher_kept">DayHoc giữ lại hóa đơn và khoản thu theo quy định của pháp luật.</string>
+    <string name="delete_as_parent">Với vai trò Phụ huynh</string>
+    <string name="delete_parent_links">Bạn mất liên kết với con, không xem được lịch học, điểm danh và hóa đơn của con.</string>
+    <string name="delete_parent_kept">Dữ liệu của con ở lớp không đổi.</string>
+    <string name="delete_as_student">Với vai trò Học sinh</string>
+    <string name="delete_student">Bạn không còn vai trò Học sinh trên DayHoc.</string>
+    <string name="delete_money_title">Còn tiền chưa thu?</string>
+    <string name="delete_money_body">Hóa đơn chưa thu, hóa đơn nháp, kỳ chưa chốt và báo chuyển khoản chưa duyệt sẽ không thu, không xử lý được nữa.</string>
+    <string name="delete_keep">Giữ tài khoản</string>
+    <string name="delete_checking">Đang kiểm tra…</string>
+    <string name="delete_needs_network">Cần có mạng để xóa tài khoản.</string>
+    <string name="delete_check_failed">Chưa kiểm tra được. Vui lòng thử lại.</string>
+    <string name="delete_classes_title">Còn %1$d lớp đang hoạt động</string>
+    <string name="delete_classes_title_unknown">Vẫn còn lớp đang hoạt động</string>
+    <string name="delete_classes_body">Lưu trữ hết lớp rồi quay lại đây để xóa tài khoản. Chưa có gì bị xóa.</string>
+    <string name="delete_open_classes">Mở danh sách lớp</string>
+    <string name="delete_open_teacher_space">Mở không gian Giáo viên</string>
+    <string name="delete_staff_title">Chưa xóa được tài khoản</string>
+    <string name="delete_staff_body">Không gian dạy của bạn còn nhân sự. Cần gỡ hết nhân sự trước. Chưa có gì bị xóa.</string>
+    <string name="delete_open_site">Mở dayhoc.app</string>
+    <string name="delete_unsynced_title">Còn %1$d buổi điểm danh chưa đồng bộ</string>
+    <string name="delete_unsynced_body">Cần gửi hết điểm danh trên máy này rồi mới xóa được tài khoản. Chưa có gì bị xóa.</string>
+    <string name="delete_sync_now">Đồng bộ ngay</string>
+    <string name="delete_syncing">Đang đồng bộ…</string>
+    <string name="delete_sync_failed">Chưa đồng bộ được. Kiểm tra mạng rồi thử lại.</string>
+    <string name="delete_unsendable">Điểm danh của %1$d buổi đã hủy hoặc quá hạn sửa nên không gửi được.</string>
+    <string name="delete_unsendable_recheck">Điểm danh của %1$d buổi đã hủy hoặc quá hạn sửa nên không gửi được. Bấm Kiểm tra lại để tiếp tục.</string>
+    <string name="delete_drop_title">Bỏ điểm danh của %1$d buổi?</string>
+    <string name="delete_drop_body">Máy chủ không nhận điểm danh của %1$d buổi. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo.</string>
+    <string name="delete_drop_body_upgrade">Điểm danh của %1$d buổi đang chờ nâng cấp Pro nên chưa gửi được. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo.</string>
+    <string name="delete_drop_keep">Giữ lại</string>
+    <string name="delete_drop_confirm">Bỏ %1$d buổi</string>
+    <string name="delete_confirm_title">Xác nhận xóa</string>
+    <string name="delete_code_heading">Nhập mã để xóa tài khoản</string>
+    <string name="delete_final_note">Bấm là xóa ngay, không hoàn tác được.</string>
+    <string name="delete_running">Đang xóa…</string>
+    <string name="delete_rejected">Chưa xóa được tài khoản. Vui lòng thử lại.</string>
+    <string name="delete_unknown_title">Chưa xác nhận được</string>
+    <string name="delete_unknown_body">Mất kết nối khi đang xóa, chưa rõ tài khoản đã xóa chưa. Bấm Kiểm tra lại khi có mạng.</string>
+    <string name="delete_unknown_expired_body">Mất kết nối khi đang xóa. Hãy đăng nhập lại để kiểm tra: nếu hiện màn “Bạn là…?” thì tài khoản cũ đã xóa. Dữ liệu trên máy vẫn còn nguyên.</string>
+    <string name="delete_unknown_expired_body_no_role">Mất kết nối khi đang xóa. Hãy đăng nhập lại để kiểm tra. Dữ liệu trên máy vẫn còn nguyên.</string>
+    <string name="delete_recheck">Kiểm tra lại</string>
+    <string name="delete_sign_in_again">Đăng nhập lại</string>
+    <string name="delete_done">Đã xóa tài khoản</string>
 </resources>

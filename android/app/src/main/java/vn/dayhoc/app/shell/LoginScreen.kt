@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -48,14 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -84,27 +78,30 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.BuildConfig
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.DayHocLinks
 import vn.dayhoc.app.core.designsystem.DhAppleButton
 import vn.dayhoc.app.core.designsystem.DhBrandLogo
 import vn.dayhoc.app.core.designsystem.DhDivider
 import vn.dayhoc.app.core.designsystem.DhGoogleButton
 import vn.dayhoc.app.core.designsystem.DhHeroClasses
-import vn.dayhoc.app.core.designsystem.DhOtpCell
-import vn.dayhoc.app.core.designsystem.DhOtpCellState
+import vn.dayhoc.app.core.designsystem.DhOtpField
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.format.mmss
 
 // Figma B01: khoảng 18 giữa hình minh họa và khối đăng nhập (không có token tương ứng).
 private val HeroActionGap = 18.dp
 
-// Trang pháp lý của DayHoc (teachhub-site). Xem Figma B01, dòng điều khoản.
-private const val TermsUrl = "https://dayhoc.app/terms"
-private const val PrivacyUrl = "https://dayhoc.app/privacy-policy"
-
 /** [T01] Chào & Đăng nhập · [T01a] Nhập mã OTP (Figma B01, B01a). */
 @Composable
-fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
+fun LoginScreen(
+    viewModel: LoginViewModel,
+    onLoggedIn: () -> Unit,
+    /** M10: vừa xóa tài khoản xong, báo một lần. */
+    accountDeleted: Boolean = false,
+    onAccountDeletedShown: () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -166,6 +163,14 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
 
     LaunchedEffect(state.loggedIn) { if (state.loggedIn) onLoggedIn() }
 
+    val deletedText = stringResource(R.string.delete_done)
+    LaunchedEffect(accountDeleted) {
+        if (!accountDeleted) return@LaunchedEffect
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(deletedText)
+        onAccountDeletedShown()
+    }
+
     val toastFailure = state.failure?.takeUnless { it is LoginFailure.OtpInvalid }
     val toastMessage = toastFailure?.let { failureText(it) }
     LaunchedEffect(toastFailure) {
@@ -180,9 +185,11 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
     if (state.sentTo == null) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
             Column(
+                // Báo đã chừa thanh điều hướng, nếu không imePadding chừa thêm lần nữa.
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(Dimens.spacingPage),
@@ -316,9 +323,9 @@ private fun TermsNotice() {
                 val offset = layout?.getOffsetForPosition(position) ?: return@detectTapGestures
                 when {
                     termsStart >= 0 && offset >= termsStart && offset < termsEnd ->
-                        uriHandler.openUri(TermsUrl)
+                        uriHandler.openUri(DayHocLinks.TERMS)
                     privacyStart >= 0 && offset >= privacyStart && offset < privacyEnd ->
-                        uriHandler.openUri(PrivacyUrl)
+                        uriHandler.openUri(DayHocLinks.PRIVACY)
                 }
             }
         },
@@ -388,8 +395,9 @@ private fun OtpStep(state: LoginUiState, viewModel: LoginViewModel, snackbar: Sn
                     )
                 }
             }
-            OtpCells(
+            DhOtpField(
                 code = state.code,
+                length = LoginViewModel.CODE_LENGTH,
                 locked = locked,
                 error = invalid != null,
                 enabled = enabled,
@@ -470,64 +478,6 @@ private fun OtpBottomBar(locked: Boolean, verifying: Boolean, ready: Boolean, on
     }
 }
 
-/**
- * Hàng 6 ô mã (Figma B02): một [BasicTextField] trong suốt phủ lên hàng ô để nhận gõ và dán mã,
- * còn các ô chỉ vẽ ký tự nên không cần ô nhập riêng.
- */
-@Composable
-private fun OtpCells(
-    code: String,
-    locked: Boolean,
-    error: Boolean,
-    enabled: Boolean,
-    onValueChange: (String) -> Unit,
-    onDone: () -> Unit,
-) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    var focused by remember { mutableStateOf(false) }
-    // Figma B02: ô đầu ở trạng thái Focus kèm con trỏ, nên xin focus và mở bàn phím ngay khi vào màn.
-    // Chờ hết khung hình đầu để cây focus sẵn sàng, nếu không yêu cầu focus sẽ bị bỏ qua.
-    LaunchedEffect(enabled) {
-        if (enabled) {
-            withFrameNanos { }
-            focusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            repeat(LoginViewModel.CODE_LENGTH) { index ->
-                val char = code.getOrNull(index)
-                val cellState = when {
-                    locked -> DhOtpCellState.Locked
-                    error -> DhOtpCellState.Error
-                    char != null -> DhOtpCellState.Filled
-                    focused && index == code.length -> DhOtpCellState.Focus
-                    else -> DhOtpCellState.Empty
-                }
-                DhOtpCell(char = char, state = cellState)
-            }
-        }
-        // Ô nhập trong suốt phủ lên hàng ô để nhận gõ và dán mã; bản thân nó không vẽ gì.
-        BasicTextField(
-            value = code,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            singleLine = true,
-            textStyle = TextStyle(color = Color.Transparent),
-            cursorBrush = SolidColor(Color.Transparent),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onDone() }),
-            modifier = Modifier
-                .matchParentSize()
-                .focusRequester(focusRequester)
-                .onFocusChanged { focused = it.isFocused },
-        )
-    }
-}
-
 /** Caption đếm ngược "Gửi lại mã sau 4:59"; hết giờ đổi thành Text button "Gửi lại mã". */
 @Composable
 private fun ResendNotice(state: LoginUiState, locked: Boolean, viewModel: LoginViewModel) {
@@ -590,5 +540,3 @@ private fun failureText(failure: LoginFailure): String = when (failure) {
     LoginFailure.AppleFailed -> stringResource(R.string.login_apple_failed)
     LoginFailure.AppleUnsupported -> stringResource(R.string.login_apple_soon)
 }
-
-private fun mmss(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

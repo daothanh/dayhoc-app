@@ -31,3 +31,6 @@ fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.form
 
 /** "6.800.000 đ". */
 fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"
+
+/** Đếm ngược "4:59". */
+fun mmss(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
