@@ -16,7 +16,6 @@ struct OtpView: View {
     let model: LoginModel
 
     @Environment(\.dhColors) private var colors
-    @FocusState private var codeFieldFocused: Bool
 
     var body: some View {
         // Vẽ lại mỗi giây cho hai bộ đếm ngược; model chỉ giữ mốc thời gian.
@@ -62,7 +61,7 @@ struct OtpView: View {
                     .font(.system(size: 20, weight: .semibold))
                     .kerning(-0.3)
                 sentToRow(locked: locked)
-                otpCells(locked: locked)
+                DhOtpField(code: codeBinding, length: otpCodeLength, locked: locked, error: codeInvalid, enabled: !locked && !model.isVerifying)
                 if locked {
                     lockedBanner
                 } else if let failure = model.failure, case .otpInvalid = failure {
@@ -101,41 +100,16 @@ struct OtpView: View {
         }
     }
 
-    /// Hàng 6 ô mã (Figma B02): 6 ô 44×52 căn giữa, phủ một ô nhập trong suốt để nhận gõ và dán mã.
-    /// Ô nhập ẩn mang định danh `otp.code` để UI test tìm và gõ mã.
-    private func otpCells(locked: Bool) -> some View {
-        HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-            ForEach(0..<otpCodeLength, id: \.self) { index in
-                DhOtpCell(char: char(at: index), state: cellState(at: index, locked: locked))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .background {
-            TextField("", text: codeBinding)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .focused($codeFieldFocused)
-                .foregroundStyle(.clear)
-                .tint(.clear)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .disabled(locked || model.isVerifying)
-                .opacity(0.02)
-                .accessibilityIdentifier("otp.code")
-        }
-        // Figma B02: ô đầu ở trạng thái Focus kèm con trỏ, nên xin focus và mở bàn phím ngay khi vào màn.
-        .onAppear { codeFieldFocused = !locked }
-    }
-
     /// Caption đếm ngược "Gửi lại mã sau 5:00"; hết giờ đổi thành nút "Gửi lại mã" (Figma B02).
     private func resendNotice(now: Date, locked: Bool) -> some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             if locked {
-                Text("otp.retryIn \(Self.mmss(model.secondsUntilUnlock(at: now)))")
+                Text("otp.retryIn \(mmss(model.secondsUntilUnlock(at: now)))")
                     .font(.footnote)
                     .foregroundStyle(colors.onSurfaceVariant)
             } else if model.secondsUntilResend(at: now) > 0 {
-                Text("otp.resendIn \(Self.mmss(model.secondsUntilResend(at: now)))")
+                Text("otp.resendIn \(mmss(model.secondsUntilResend(at: now)))")
                     .font(.footnote)
                     .foregroundStyle(colors.onSurfaceVariant)
             } else {
@@ -204,24 +178,11 @@ struct OtpView: View {
         )
     }
 
-    private func char(at index: Int) -> Character? {
-        let digits = Array(model.code)
-        return index < digits.count ? digits[index] : nil
-    }
-
-    private func cellState(at index: Int, locked: Bool) -> DhOtpCellState {
-        if locked { return .locked }
-        if let failure = model.failure, case .otpInvalid = failure { return .error }
-        if index < model.code.count { return .filled }
-        if codeFieldFocused, index == model.code.count { return .focus }
-        return .empty
+    private var codeInvalid: Bool {
+        if case .otpInvalid = model.failure { true } else { false }
     }
 
     private func verify() {
         Task { await model.verify() }
-    }
-
-    private static func mmss(_ seconds: Int) -> String {
-        Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
     }
 }

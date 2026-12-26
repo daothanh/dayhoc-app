@@ -396,6 +396,85 @@ extension AttendanceSyncEngineTests {
         #expect(await engine.neverAttempted("k1"))
         #expect(try await engine.cancelPending(idempotencyKey: "k1") != .alreadySent)
     }
+
+    // MARK: flushAllOf (xóa tài khoản)
+
+    @Test func flushAllOfSendsEveryTenantOfOneUserOnly() async throws {
+        let outbox = InMemoryOutbox([
+            makeBatch("k1", session: "s1"),
+            makeBatch("k2", session: "s2", owner: OutboxOwner(userId: "u1", tenantId: "t2")),
+            makeBatch("k3", session: "s3", owner: OutboxOwner(userId: "u2", tenantId: "t1")),
+        ])
+        service.setSync { _, req in FakeService.ok(req) }
+        _ = try await makeEngine(service, outbox, owner: nil).flushAllOf(userId: "u1") { "u1" }
+        #expect(service.syncCalls.map(\.key) == ["k1", "k2"])
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k3"])
+    }
+
+    @Test func flushAllOfReturnsSessionsDroppedAsCancelledOrTooLate() async throws {
+        let outbox = InMemoryOutbox([
+            makeBatch("k1", session: "s1"), makeBatch("k2", session: "s1"), makeBatch("k3", session: "s2"), makeBatch("k4", session: "s3"),
+        ])
+        service.setSync { _, req in
+            switch req.sessionId {
+            case "s1": throw httpError(409, "SESSION_CANCELLED")
+            case "s2": throw httpError(422, "VALIDATION_FAILED")
+            default: FakeService.ok(req)
+            }
+        }
+        #expect(try await makeEngine(service, outbox).flushAllOf(userId: "u1") { "u1" } == ["s1"])
+    }
+
+    @Test func flushAllOfResendsOutOfAttemptsWithSameKeyAndBodyButNotRefused() async throws {
+        let outbox = InMemoryOutbox([
+            makeBatch("k1", session: "s1", attempts: 9),
+            makeBatch("k2", session: "s2", state: .failed, errorCode: "HTTP_403"),
+            makeBatch("k3", session: "s3", state: .failed, errorCode: "FORBIDDEN"),
+            makeBatch("k4", session: "s4", owner: OutboxOwner(userId: "u2", tenantId: "t1"), state: .failed, errorCode: "MAX_ATTEMPTS"),
+        ])
+        let engine = makeEngine(service, outbox)
+        service.setSync { _, _ in throw httpError(500, "INTERNAL") }
+        _ = try await engine.flush()
+        #expect(await outbox.snapshot().first?.errorCode == "MAX_ATTEMPTS")
+
+        // Server vẫn lỗi: gửi thật một lần, lô về chờ gửi và đếm lại từ đầu, đúng thứ tự.
+        _ = try await engine.flushAllOf(userId: "u1") { "u1" }
+        #expect(service.syncCalls.map(\.key) == ["k1", "k1", "k2"])
+        let rearmed = await outbox.snapshot()
+        #expect(rearmed.map(\.idempotencyKey) == ["k1", "k2", "k3", "k4"])
+        for b in rearmed.prefix(2) {
+            #expect(b.state == .pending)
+            #expect(b.attempts == 1)
+        }
+
+        service.setSync { _, req in FakeService.ok(req) }
+        _ = try await engine.flushAllOf(userId: "u1") { "u1" }
+        let k1 = service.syncCalls.filter { $0.key == "k1" }.map(\.body)
+        #expect(k1.count == 3)
+        #expect(k1.allSatisfy { $0 == k1[0] })
+        let rest = await outbox.snapshot()
+        #expect(rest.map(\.idempotencyKey) == ["k3", "k4"])
+        #expect(rest.allSatisfy { $0.state == .failed })
+    }
+
+    @Test func flushAllOfAfterUserChangedTouchesNothing() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1", state: .failed, errorCode: "MAX_ATTEMPTS")])
+        _ = try await makeEngine(service, outbox).flushAllOf(userId: "u1") { "u2" }
+        #expect(service.syncCalls.isEmpty)
+        #expect(await outbox.snapshot().single?.state == .failed)
+    }
+
+    @Test func flushAllOfStopsWhenUserChangesMidway() async throws {
+        let outbox = InMemoryOutbox([makeBatch("k1", session: "s1"), makeBatch("k2", session: "s2")])
+        let changed = Flag()
+        service.setSync { _, req in
+            changed.on = true
+            return FakeService.ok(req)
+        }
+        _ = try await makeEngine(service, outbox).flushAllOf(userId: "u1") { changed.on ? "u2" : "u1" }
+        #expect(service.syncCalls.map(\.key) == ["k1"])
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k2"])
+    }
 }
 
 /// Cổng để giữ một lời gọi giả cho tới khi test mở.

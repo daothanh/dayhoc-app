@@ -51,8 +51,12 @@ struct RolePickerView: View {
     let model: RolePickerModel
     let api: APIClient
     var onBack: (() -> Void)?
+    var onLogout: () async -> Void = {}
+    var onDeleteAccount: () -> Void = {}
 
     @State private var waitlist = false
+    @State private var visibleHeight: CGFloat = 0
+    @Environment(\.accountEmail) private var email
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -74,9 +78,24 @@ struct RolePickerView: View {
                     RoleCard(title: "role.centerOwner", caption: "role.centerOwnerDesc", comingSoon: true, identifier: "role.centerOwner") {
                         waitlist = true
                     }
+                    // Lần đầu chưa vào không gian nào nên đây là chỗ duy nhất để đăng xuất, xóa tài khoản (M03).
+                    if onBack == nil && model.owned.isEmpty {
+                        Spacer(minLength: 0)
+                        VStack(spacing: 0) {
+                            if let email {
+                                Text("account.signedInAs \(email)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                                    .multilineTextAlignment(.center)
+                            }
+                            AccountTextButtons(onLogout: onLogout, onDelete: onDeleteAccount)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(TeachHubTokens.Dimens.spacingPage)
+                // Cao ít nhất bằng phần nhìn thấy để khối tài khoản nằm sát thanh đáy; chữ lớn thì cả khối cuộn.
+                .frame(minHeight: visibleHeight, alignment: .top)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
             .safeAreaInset(edge: .bottom) {
                 DhPrimaryButton(title: "role.continue", loadingTitle: "loading", isLoading: model.busy, identifier: "role.continue") {
                     Task { await model.proceed() }
@@ -121,8 +140,8 @@ private struct RoleCard: View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.bold())
-                    Text(caption).font(.footnote).foregroundStyle(colors.onSurfaceVariant)
+                    Text(title).dhText(TeachHubTokens.Typo.h3)
+                    Text(caption).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
                 Spacer()
                 if let tag {

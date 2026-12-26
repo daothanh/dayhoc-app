@@ -41,7 +41,7 @@ final class OnboardingUITests: XCTestCase {
         email.typeText("co.lan@example.com")
 
         let send = app.buttons["login.sendOtp"]
-        XCTAssertTrue(send.isEnabled, "Nút gửi mã phải bật khi email hợp lệ")
+        XCTAssertTrue(send.waitUntilEnabled(), "Nút gửi mã phải bật khi email hợp lệ")
         send.tap()
 
         XCTAssertTrue(

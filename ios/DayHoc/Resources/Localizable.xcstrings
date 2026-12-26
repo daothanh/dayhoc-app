@@ -12067,6 +12067,787 @@
           }
         }
       }
+    },
+    "otp.fieldLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã 6 số"
+          }
+        }
+      }
+    },
+    "otp.lockedActionBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm khóa 15 phút. Trong lúc này bạn cũng không đăng nhập bằng mã được."
+          }
+        }
+      }
+    },
+    "otp.expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã đã hết hạn hoặc không còn dùng được. Hãy xin mã mới."
+          }
+        }
+      }
+    },
+    "otp.sendNew": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi mã mới"
+          }
+        }
+      }
+    },
+    "otp.tooMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập sai quá nhiều lần. Thử lại sau 1 giờ."
+          }
+        }
+      }
+    },
+    "otp.sendLimited %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được mã lúc này. Thử lại sau %lld phút."
+          }
+        }
+      }
+    },
+    "otp.sendFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được mã. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "account.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản"
+          }
+        }
+      }
+    },
+    "account.signedInAs %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đăng nhập: %@"
+          }
+        }
+      }
+    },
+    "logout.pending.titleUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có thể còn buổi chưa đồng bộ"
+          }
+        }
+      }
+    },
+    "more.section.plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói hiện tại"
+          }
+        }
+      }
+    },
+    "more.plan.free": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Miễn phí"
+          }
+        }
+      }
+    },
+    "more.plan.pro": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Pro"
+          }
+        }
+      }
+    },
+    "more.plan.trial": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Pro dùng thử"
+          }
+        }
+      }
+    },
+    "more.plan.until %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết hạn %@"
+          }
+        }
+      }
+    },
+    "more.plan.daysLeft %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld ngày"
+          }
+        }
+      }
+    },
+    "more.plan.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được gói"
+          }
+        }
+      }
+    },
+    "more.section.about": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Về DayHoc"
+          }
+        }
+      }
+    },
+    "more.version": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản"
+          }
+        }
+      }
+    },
+    "deleteAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản"
+          }
+        }
+      }
+    },
+    "deleteAccount.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa ngay, không khôi phục được"
+          }
+        }
+      }
+    },
+    "delete.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản này?"
+          }
+        }
+      }
+    },
+    "delete.lead %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bị xóa ngay và không khôi phục được. Đăng nhập lại bằng email này là một tài khoản mới."
+          }
+        }
+      }
+    },
+    "delete.as.teacher": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Với vai trò Giáo viên"
+          }
+        }
+      }
+    },
+    "delete.teacher.records": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn không xem lại được sổ thu, hóa đơn, điểm danh, kể cả khi đăng nhập lại. Hãy ghi lại những gì cần giữ."
+          }
+        }
+      }
+    },
+    "delete.teacher.people": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh và phụ huynh bị ẩn danh. Phụ huynh mất liên kết, không xem được hóa đơn cũ. DayHoc không báo cho họ."
+          }
+        }
+      }
+    },
+    "delete.teacher.payout": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản nhận tiền bị xóa. Link mời đang chờ hết hiệu lực."
+          }
+        }
+      }
+    },
+    "delete.teacher.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc giữ lại hóa đơn và khoản thu theo quy định của pháp luật."
+          }
+        }
+      }
+    },
+    "delete.as.parent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Với vai trò Phụ huynh"
+          }
+        }
+      }
+    },
+    "delete.parent.links": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn mất liên kết với con, không xem được lịch học, điểm danh và hóa đơn của con."
+          }
+        }
+      }
+    },
+    "delete.parent.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu của con ở lớp không đổi."
+          }
+        }
+      }
+    },
+    "delete.as.student": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Với vai trò Học sinh"
+          }
+        }
+      }
+    },
+    "delete.student": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn không còn vai trò Học sinh trên DayHoc."
+          }
+        }
+      }
+    },
+    "delete.money.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn tiền chưa thu?"
+          }
+        }
+      }
+    },
+    "delete.money.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn chưa thu, hóa đơn nháp, kỳ chưa chốt và báo chuyển khoản chưa duyệt sẽ không thu, không xử lý được nữa."
+          }
+        }
+      }
+    },
+    "delete.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ tài khoản"
+          }
+        }
+      }
+    },
+    "delete.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kiểm tra…"
+          }
+        }
+      }
+    },
+    "delete.needsNetwork": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xóa tài khoản."
+          }
+        }
+      }
+    },
+    "delete.checkFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa kiểm tra được. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "delete.classes.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld lớp đang hoạt động"
+          }
+        }
+      }
+    },
+    "delete.classes.titleUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vẫn còn lớp đang hoạt động"
+          }
+        }
+      }
+    },
+    "delete.classes.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ hết lớp rồi quay lại đây để xóa tài khoản. Chưa có gì bị xóa."
+          }
+        }
+      }
+    },
+    "delete.openClasses": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở danh sách lớp"
+          }
+        }
+      }
+    },
+    "delete.openTeacherSpace": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở không gian Giáo viên"
+          }
+        }
+      }
+    },
+    "delete.staff.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa xóa được tài khoản"
+          }
+        }
+      }
+    },
+    "delete.staff.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không gian dạy của bạn còn nhân sự. Cần gỡ hết nhân sự trước. Chưa có gì bị xóa."
+          }
+        }
+      }
+    },
+    "delete.openSite": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở dayhoc.app"
+          }
+        }
+      }
+    },
+    "delete.unsynced.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld buổi điểm danh chưa đồng bộ"
+          }
+        }
+      }
+    },
+    "delete.unsynced.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần gửi hết điểm danh trên máy này rồi mới xóa được tài khoản. Chưa có gì bị xóa."
+          }
+        }
+      }
+    },
+    "delete.syncNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đồng bộ ngay"
+          }
+        }
+      }
+    },
+    "delete.syncing": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đồng bộ…"
+          }
+        }
+      }
+    },
+    "delete.syncFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đồng bộ được. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "delete.unsendable %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh của %lld buổi đã hủy hoặc quá hạn sửa nên không gửi được."
+          }
+        }
+      }
+    },
+    "delete.unsendableRecheck %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh của %lld buổi đã hủy hoặc quá hạn sửa nên không gửi được. Bấm Kiểm tra lại để tiếp tục."
+          }
+        }
+      }
+    },
+    "delete.drop.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ điểm danh của %lld buổi?"
+          }
+        }
+      }
+    },
+    "delete.drop.body %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ không nhận điểm danh của %lld buổi. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo."
+          }
+        }
+      }
+    },
+    "delete.drop.bodyUpgrade %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm danh của %lld buổi đang chờ nâng cấp Pro nên chưa gửi được. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo."
+          }
+        }
+      }
+    },
+    "delete.drop.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ lại"
+          }
+        }
+      }
+    },
+    "delete.drop.confirm %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ %lld buổi"
+          }
+        }
+      }
+    },
+    "delete.confirmTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận xóa"
+          }
+        }
+      }
+    },
+    "delete.codeHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã để xóa tài khoản"
+          }
+        }
+      }
+    },
+    "delete.finalNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bấm là xóa ngay, không hoàn tác được."
+          }
+        }
+      }
+    },
+    "delete.running": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang xóa…"
+          }
+        }
+      }
+    },
+    "delete.rejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa xóa được tài khoản. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "delete.unknown.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa xác nhận được"
+          }
+        }
+      }
+    },
+    "delete.unknown.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mất kết nối khi đang xóa, chưa rõ tài khoản đã xóa chưa. Bấm Kiểm tra lại khi có mạng."
+          }
+        }
+      }
+    },
+    "delete.unknown.expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mất kết nối khi đang xóa. Hãy đăng nhập lại để kiểm tra: nếu hiện màn “Bạn là…?” thì tài khoản cũ đã xóa. Dữ liệu trên máy vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "delete.unknown.expiredNoRole": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mất kết nối khi đang xóa. Hãy đăng nhập lại để kiểm tra. Dữ liệu trên máy vẫn còn nguyên."
+          }
+        }
+      }
+    },
+    "delete.recheck": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra lại"
+          }
+        }
+      }
+    },
+    "delete.signInAgain": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập lại"
+          }
+        }
+      }
+    },
+    "delete.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xóa tài khoản"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

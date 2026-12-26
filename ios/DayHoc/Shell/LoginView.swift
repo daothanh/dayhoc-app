@@ -4,10 +4,6 @@ import SwiftUI
 // Figma B01: khoảng 18 giữa hình minh họa và khối đăng nhập (chưa có token tương ứng).
 private let heroActionGap: CGFloat = 18
 
-// Trang pháp lý của DayHoc (teachhub-site). Xem Figma B01, dòng điều khoản.
-private let termsUrl = "https://dayhoc.app/terms"
-private let privacyUrl = "https://dayhoc.app/privacy-policy"
-
 /// [T01] Chào & Đăng nhập (Figma B01): logo, khẩu hiệu, hình minh họa, hai nút SSO, chia cách
 /// "hoặc dùng email", ô email, nút gửi mã và dòng điều khoản.
 struct LoginView: View {
@@ -94,17 +90,17 @@ struct LoginView: View {
         let terms = String(localized: "login.termsLinkTerms")
         let privacy = String(localized: "login.termsLinkPrivacy")
         var text = AttributedString(sentence)
-        link(&text, label: terms, url: termsUrl)
-        link(&text, label: privacy, url: privacyUrl)
+        link(&text, label: terms, url: DayHocLinks.terms)
+        link(&text, label: privacy, url: DayHocLinks.privacy)
         return Text(text)
             .font(.footnote)
             .foregroundStyle(colors.onSurfaceVariant)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func link(_ text: inout AttributedString, label: String, url: String) {
+    private func link(_ text: inout AttributedString, label: String, url: URL) {
         guard let range = text.range(of: label) else { return }
-        text[range].link = URL(string: url)
+        text[range].link = url
         text[range].underlineStyle = .single
         text[range].foregroundColor = colors.secondary
     }

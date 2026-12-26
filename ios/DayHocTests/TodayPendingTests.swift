@@ -37,6 +37,18 @@ struct TodayPendingTests {
         #expect(out.first?.pending == false)
     }
 
+    /// Lô hết lượt thử vẫn là chưa gửi, chỉ từ chối thật mới là không nhận; chip "Đồng bộ lỗi" giữ nguyên.
+    @Test func outOfAttemptsIsWaitingOnlyRealRejectionIsRefused() {
+        func f(_ key: String, _ session: String, _ code: String?) -> OutboxBatch { makeBatch(key, session: session, state: .failed, errorCode: code) }
+        let o = OutboxSessions([
+            f("k1", "5xx", "MAX_ATTEMPTS"), f("k2", "proxy", "HTTP_403"), f("k3", "no", "FORBIDDEN"), f("k4", "corrupt", "CORRUPT"),
+            f("k5", "mix", "MAX_ATTEMPTS"), f("k6", "mix", "FORBIDDEN"), f("k7", "old", nil), f("k8", "ro", readOnlyPlanLimit),
+        ])
+        #expect(o.waiting == ["5xx", "proxy"])
+        #expect(o.refused == ["no", "corrupt", "mix", "old", "ro"])
+        #expect(o.failed == ["5xx", "proxy", "no", "corrupt", "mix", "old"])
+    }
+
     @Test func readOnlyOnlyFailuresAwaitUpgradeMixedOrOtherAreSyncFailed() {
         let c = classifyFailed([
             makeBatch("k1", session: "ro", state: .failed, errorCode: readOnlyPlanLimit),

@@ -178,6 +178,41 @@ struct StudentDebtActionsTests {
         #expect(m.voiding == nil)
     }
 
+    /// Tải lại xong giữa lúc đang gửi lại: kết quả của lần gửi quyết định, không đóng hộp sớm rồi báo hai lần.
+    @Test(.timeLimit(.minutes(1))) func reloadSeesVoidWhileResendingWaitsForTheReply() async throws {
+        let m = await loaded()
+        api.loseReply = true
+        api.fail = APIError(kind: .offline)
+        try await askVoid(m)
+        await m.confirmVoid()
+        #expect(m.writeError == .network)
+        api.fail = nil
+        let gate = FeesGate()
+        api.writeGate = gate
+        let send = Task { await m.confirmVoid() }
+        await gate.reached()
+        await m.refresh()
+        #expect(try payment(m).voidedAt != nil)
+        #expect(m.voiding?.id == "p1")
+        #expect(m.notice == nil)
+        gate.release()
+        await send.value
+        #expect(m.voiding == nil)
+        #expect(m.notice == .paymentVoided(200_000))
+        #expect(Set(api.voidCalls.map(\.key)).count == 1)
+    }
+
+    @Test func changedReasonAfterNetworkErrorUsesNewKey() async throws {
+        let m = await loaded()
+        api.writeErrors = [APIError(kind: .offline)]
+        try await askVoid(m)
+        await m.confirmVoid()
+        m.setVoidReason("Ghi sai số tiền")
+        await m.confirmVoid()
+        #expect(api.voidCalls.map(\.reason) == ["Ghi nhầm", "Ghi sai số tiền"])
+        #expect(Set(api.voidCalls.map(\.key)).count == 2)
+    }
+
     @Test func voidRejectedErrors() async throws {
         let m = await loaded()
         api.writeErrors = [http(422, "VALIDATION_FAILED"), http(403, "FORBIDDEN"), http(404, "NOT_FOUND")]

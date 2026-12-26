@@ -74,3 +74,6 @@ private extension Sequence where Element == Character {
         return out
     }
 }
+
+/// Đếm ngược `m:ss`.
+func mmss(_ seconds: Int) -> String { Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)) }
