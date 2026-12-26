@@ -68,6 +68,7 @@ import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
 import vn.dayhoc.app.teacher.fees.TransferClaimApi
+import vn.dayhoc.app.teacher.fees.ReportsApi
 import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
@@ -172,6 +173,8 @@ class AppContainer(
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
+
+    val reportsApi: ReportsApi = network.retrofit.create(ReportsApi::class.java)
 
     val receivablesApi: ReceivablesApi = receivablesApi(network)
 
