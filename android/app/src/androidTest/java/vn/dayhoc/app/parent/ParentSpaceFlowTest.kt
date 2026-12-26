@@ -1,6 +1,8 @@
 package vn.dayhoc.app.parent
 
 import android.content.ClipboardManager
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +25,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -37,6 +41,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -168,6 +173,59 @@ class ParentSpaceFlowTest {
         compose.onNodeWithText("Tuần này").assertExists()
         // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
+    }
+
+    /** Mở sheet "Chọn con" có [children] con; trả về đáy vùng dùng được (trên thanh điều hướng) tính bằng px. */
+    private fun openChildPicker(children: Int): Int {
+        val api = FlowParentApi(consented = true, children = children)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            TeachHubTheme {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    store = store,
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                    onReportAbsence = {},
+                    notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                    openNotifications = MutableStateFlow(false),
+                    invoices = viewModel { InvoicesViewModel(api) },
+                )
+            }
+        }
+        compose.waitForText("Nguyễn Nam ▾")
+        compose.onNodeWithText("Nguyễn Nam ▾").performClick()
+        compose.waitForText("Chọn con")
+        compose.waitForIdle()
+        val navBar = ViewCompat.getRootWindowInsets(view)!!.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        return view.rootView.height - navBar
+    }
+
+    /** Đáy nút "Kết nối thêm con", px trong cửa sổ của sheet (cao bằng màn hình). */
+    private fun addChildBottom(): Float {
+        val node = compose.onNode(hasText("Kết nối thêm con") and hasClickAction()).assertIsDisplayed().fetchSemanticsNode()
+        return node.positionInWindow.y + node.size.height
+    }
+
+    @Test
+    fun chon_con_co_4_con_thi_nut_ket_noi_hien_ngay_tren_thanh_dieu_huong() {
+        val limit = openChildPicker(children = 4)
+        assertTrue(addChildBottom() <= limit)
+    }
+
+    @Test
+    fun chon_con_co_nhieu_con_thi_cuon_toi_nut_ket_noi() {
+        val limit = openChildPicker(children = 15)
+        compose.onNode(hasText("Kết nối thêm con") and hasClickAction()).performScrollTo()
+        assertTrue(addChildBottom() <= limit)
     }
 
     /** #48: chạm push trong không gian phụ huynh → tab Thông báo; huy hiệu "1" trên tab, chạm dòng thì hết huy hiệu. */
@@ -402,7 +460,7 @@ private object AlwaysOnline : ConnectivityMonitor {
     override val online = MutableStateFlow(true)
 }
 
-private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true) : ParentApi {
+private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
     val calls = mutableListOf<String>()
     private var claimed = false
 
@@ -447,7 +505,8 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
             throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403, JsonObject(mapOf("termsVersion" to JsonPrimitive("2026-12-01"))))
         }
         if (!linked) return FamilyStudentListDto(emptyList())
-        return FamilyStudentListDto(listOf(FamilyStudentDto("s1", "Nguyễn Nam", listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh")))))
+        val classes = listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh"))
+        return FamilyStudentListDto(List(children) { FamilyStudentDto("s${it + 1}", if (it == 0) "Nguyễn Nam" else "Con ${it + 1}", classes) })
     }
 
     override suspend fun redeemCode(key: String, body: RedeemCodeRequest): InviteAcceptedDto {
