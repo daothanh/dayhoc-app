@@ -88,10 +88,10 @@ data class InvoiceDetailUiState(
 class InvoiceDetailViewModel(
     private val api: FeesApi,
     private val invoiceId: String,
-    replaced: Boolean = false,
+    private val replaced: Boolean = false,
     private val onChanged: (String) -> Unit = {},
 ) : ViewModel() {
-    private val _state = MutableStateFlow(InvoiceDetailUiState(notice = if (replaced) InvoiceNotice.Replaced else null))
+    private val _state = MutableStateFlow(InvoiceDetailUiState())
     val state: StateFlow<InvoiceDetailUiState> = _state.asStateFlow()
 
     /** Một khóa cho mỗi nội dung gửi: thử lại sau lỗi mạng / đang xử lý dùng lại khóa, server trả lời hẳn thì khóa mới. */
@@ -128,7 +128,13 @@ class InvoiceDetailViewModel(
     private fun accept(invoice: InvoiceDto) {
         val before = _state.value.invoice?.status
         _state.update {
-            it.copy(invoice = invoice, loading = false, confirmingVoid = it.confirmingVoid && voidAction(invoice) == VoidAction.Enabled)
+            it.copy(
+                invoice = invoice,
+                loading = false,
+                confirmingVoid = it.confirmingVoid && voidAction(invoice) == VoidAction.Enabled,
+                // [replaced] nằm trong route nên còn sau khi tiến trình bị thu hồi: đã gửi rồi thì không nhắc "xem lại rồi gửi" nữa.
+                notice = if (replaced && before == null && isDraft(invoice)) InvoiceNotice.Replaced else it.notice,
+            )
         }
         if (before != null && before != invoice.status) onChanged(invoiceId)
         if (!_state.value.originalFailed) loadOriginal()

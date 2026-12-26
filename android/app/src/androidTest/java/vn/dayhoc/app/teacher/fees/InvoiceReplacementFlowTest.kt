@@ -157,6 +157,23 @@ class InvoiceReplacementFlowTest {
         waitFor(hasText("Đã chốt hóa đơn thay thế. Phụ huynh không phải trả thêm."))
     }
 
+    @Test
+    fun hop_chot_rieng_canh_bao_khi_han_dong_da_qua() = checkDueBanner(dueInDays = -1, shown = true)
+
+    @Test
+    fun hop_chot_rieng_khong_canh_bao_khi_han_dong_chua_qua() = checkDueBanner(dueInDays = 10, shown = false)
+
+    private fun checkDueBanner(dueInDays: Long, shown: Boolean) {
+        val api = ReplacementFlowApi(dueInDays = dueInDays)
+        api.replaceDirectly()
+        show(api)
+        waitFor(hasText("Ít hơn"))
+        compose.onNode(hasText("Chốt & gửi hóa đơn này") and hasClickAction()).performClick()
+        waitFor(hasText("Chốt & gửi hóa đơn này?"))
+        val banner = compose.onNode(hasText("Phụ huynh sẽ thấy hóa đơn quá hạn và không có nhắc tự động."))
+        if (shown) banner.assertExists() else banner.assertDoesNotExist()
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) =
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 }
@@ -165,8 +182,9 @@ class InvoiceReplacementFlowTest {
 private class ReplacementFlowApi(
     private val refuse: String? = null,
     private val replacementLines: List<InvoiceLineDto> = listOf(InvoiceLineDto("s", "session", "Buổi 1", 700_000)),
+    dueInDays: Long = 10,
 ) : FeesApi {
-    private val due = LocalDate.now(ZONE).plusDays(10).toString()
+    private val due = LocalDate.now(ZONE).plusDays(dueInDays).toString()
     private val invoices = linkedMapOf(
         "a1" to InvoiceDto(
             "a1", "2026-12-01", "TH-25K7Q9", "issued", "Học viên Một", 830_000, remainingAmount = 830_000, dueDate = due, periodId = "p1",

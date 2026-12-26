@@ -22,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 private fun refused(reason: String?) =
@@ -57,6 +58,22 @@ class InvoiceReplacementRulesTest {
         )
         assertEquals(InvoiceWriteError.Network, voidError(ApiError.InvalidResponse))
         assertEquals(InvoiceWriteError.InProgress, voidError(ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409)))
+    }
+
+    @Test
+    fun `P1 moi ly do mot cau rieng, ly do la dung cau chung`() {
+        val expected = mapOf(
+            "newer_period" to R.string.fees_void_newer_period,
+            "nothing_to_bill" to R.string.fees_void_nothing_to_bill,
+            "over_limit" to R.string.fees_void_over_limit,
+            "not_issued" to R.string.fees_void_not_issued,
+            "carry_over" to R.string.fees_void_carry_over,
+            "already_void" to R.string.fees_void_already,
+            "something_new" to R.string.fees_write_stale,
+            null to R.string.fees_write_stale,
+        )
+        expected.forEach { (reason, res) -> assertEquals(reason, res, writeErrorRes(voidError(refused(reason)), voiding = true)) }
+        assertEquals(7, expected.values.toSet().size)
     }
 
     @Test
@@ -198,7 +215,26 @@ class InvoiceReplacementViewModelTest {
         assertEquals(listOf("i0"), changed)
         vm.replacementOpened()
         assertNull(vm.state.value.openReplacement)
-        assertEquals(InvoiceNotice.Replaced, vm(replaced = true).state.value.notice)
+    }
+
+    @Test
+    fun `mo hoa don thay the sau khi huy, chi nhac xem lai khi con nhap va chi mot lan`() = runTest {
+        api.others["a0"] = originalInvoice()
+        api.detail = replacementInvoice()
+        val draft = vm(replaced = true)
+        assertNull(draft.state.value.notice)
+        advanceUntilIdle()
+        assertEquals(InvoiceNotice.Replaced, draft.state.value.notice)
+        draft.noticeShown()
+        draft.load()
+        advanceUntilIdle()
+        assertNull(draft.state.value.notice)
+        // Tiến trình bị thu hồi rồi mở lại từ route cũ, hóa đơn đã gửi.
+        api.detail = replacementInvoice().copy(status = "issued")
+        val sent = vm(replaced = true)
+        advanceUntilIdle()
+        assertEquals("issued", sent.state.value.invoice?.status)
+        assertNull(sent.state.value.notice)
     }
 
     @Test

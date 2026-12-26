@@ -689,7 +689,7 @@ private fun noticeRes(n: InvoiceNotice): Int = when (n) {
     InvoiceNotice.RefreshFailed -> R.string.today_refresh_failed
 }
 
-private fun writeErrorRes(e: InvoiceWriteError, voiding: Boolean = false): Int = when (e) {
+internal fun writeErrorRes(e: InvoiceWriteError, voiding: Boolean = false): Int = when (e) {
     InvoiceWriteError.Network -> if (voiding) R.string.fees_void_network else R.string.fees_write_network
     InvoiceWriteError.Immutable -> R.string.fees_write_immutable
     InvoiceWriteError.Stale -> R.string.fees_write_stale
