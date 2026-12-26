@@ -41,13 +41,13 @@ fun MoreContent(vm: MoreViewModel, onLogout: suspend () -> Unit, onDeleteAccount
     val uri = LocalUriHandler.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
-        verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
         Block(stringResource(R.string.more_plan_section)) { PlanRow(state, vm::refresh) }
         Block(stringResource(R.string.more_about_section)) {
             DhListRow(stringResource(R.string.login_terms_link_terms), onClick = { uri.open(DayHocLinks.TERMS) }, trailing = { DhChevron() })
             DhListRow(stringResource(R.string.login_terms_link_privacy), onClick = { uri.open(DayHocLinks.PRIVACY) }, trailing = { DhChevron() })
-            DhListRow(stringResource(R.string.more_version), Modifier.semantics(mergeDescendants = true) {}, trailing = { Value(BuildConfig.VERSION_NAME) })
+            DhListRow(stringResource(R.string.more_version), Modifier.semantics(mergeDescendants = true) {}, trailing = { Value("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
         }
         AccountSection(onLogout, onDeleteAccount)
     }
@@ -89,7 +89,7 @@ private fun PlanRow(state: MoreUiState, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun Value(text: String) = Text(text, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Value(text: String) = Text(text, style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface)
 
 /** Máy không có trình duyệt thì bỏ qua, không làm sập app. */
 private fun UriHandler.open(url: String) {

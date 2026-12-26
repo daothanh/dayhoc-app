@@ -37,6 +37,7 @@ class DeleteAccountViewModelTest {
     /** Điểm danh còn lại sau khi bấm đồng bộ. */
     private var afterSync: OutboxSessions? = null
     private var unsendable = emptySet<String>()
+    private var emailError: ApiError? = null
     private var unsyncedError: Exception? = null
     private var syncs = 0
     private var classChecks = 0
@@ -55,7 +56,7 @@ class DeleteAccountViewModelTest {
 
     private fun TestScope.vm() = DeleteAccountViewModel(
         loadRoles = { roles() },
-        loadEmail = { "lan@example.com" },
+        loadEmail = { emailError?.let { throw it }; "lan@example.com" },
         sendOtp = { sent += it },
         countActiveClasses = { classChecks++; classes() },
         unsynced = { unsyncedError?.let { throw it }; left },
@@ -125,6 +126,20 @@ class DeleteAccountViewModelTest {
         runCurrent()
         assertFalse(vm.state.value.failed)
         assertEquals(listOf(Roles.PARENT), vm.state.value.roles)
+    }
+
+    @Test
+    fun `chua biet email thi khong hien canh bao thieu ten tai khoan, thu lai duoc`() = case {
+        emailError = ApiError.Network
+        val vm = vm()
+        runCurrent()
+        assertEquals(DeleteFailure.Network, vm.state.value.failure)
+        assertNull(vm.state.value.roles)
+        emailError = null
+        vm.retry()
+        runCurrent()
+        assertEquals("lan@example.com", vm.state.value.email)
+        assertEquals(2, vm.state.value.roles?.size)
     }
 
     @Test
@@ -459,8 +474,8 @@ class DeleteAccountViewModelTest {
 
     @Test
     fun `hau qua theo tung vai tro`() {
-        assertEquals(5, consequences(Roles.TEACHER).size)
-        assertEquals(listOf(R.string.delete_parent), consequences(Roles.PARENT))
-        assertEquals(listOf(R.string.delete_student), consequences(Roles.STUDENT))
+        assertEquals(4, consequences(Roles.TEACHER).second.size)
+        assertEquals(R.string.delete_as_parent to listOf(R.string.delete_parent_links, R.string.delete_parent_kept), consequences(Roles.PARENT))
+        assertEquals(R.string.delete_as_student to listOf(R.string.delete_student), consequences(Roles.STUDENT))
     }
 }

@@ -119,6 +119,7 @@ class DeleteAccountFlowTest {
     }
 
     private fun enterCode(code: String) {
+        waitForText("Nhập mã để xóa tài khoản")
         waitForText("Mã 6 số đã gửi tới lan@example.com")
         button("Xóa tài khoản").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Mã 6 số").performTextInput(code)
@@ -129,8 +130,10 @@ class DeleteAccountFlowTest {
         launch(Roles.TEACHER, Roles.PARENT)
         openWarning()
         waitForText("Còn tiền chưa thu?")
-        compose.onNodeWithText("Phụ huynh").assertExists()
-        compose.onNodeWithText("Học sinh").assertDoesNotExist()
+        compose.onNodeWithText("lan@example.com bị xóa ngay và không khôi phục được. Đăng nhập lại bằng email này là một tài khoản mới.").assertExists()
+        compose.onNodeWithText("VỚI VAI TRÒ GIÁO VIÊN").assertExists()
+        compose.onNodeWithText("VỚI VAI TRÒ PHỤ HUYNH").assertExists()
+        compose.onNodeWithText("VỚI VAI TRÒ HỌC SINH").assertDoesNotExist()
         tapBottom("Tiếp tục")
 
         enterCode("123456")

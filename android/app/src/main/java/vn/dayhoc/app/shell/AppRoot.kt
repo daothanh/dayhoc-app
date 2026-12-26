@@ -47,6 +47,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.core.session.LocalAccountEmail
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
@@ -268,7 +269,20 @@ fun AppRoot(container: AppContainer) {
     val openDeleteAccount: () -> Unit = { nav.navigate(DeleteAccountRoute) { launchSingleTop = true } }
 
     val activeMembership by container.membershipStore.state.collectAsState()
-    CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone()) {
+    var email by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeMembership) {
+        if (!activeMembership.loaded) {
+            email = null
+        } else if (email == null) {
+            email = try {
+                container.authRepository.me().email
+            } catch (e: ApiError) {
+                // Chỉ để hiện; đổi vai trò hoặc tải lại vai trò thì thử lại.
+                null
+            }
+        }
+    }
+    CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
                 val vm = viewModel { SplashViewModel(container.tokenStore, container.membershipStore) }
@@ -304,7 +318,7 @@ fun AppRoot(container: AppContainer) {
             }
             composable<RolePickerRoute> { entry ->
                 val adding = entry.toRoute<RolePickerRoute>().adding
-                val vm = viewModel { RolePickerViewModel(container.membershipStore, if (adding) null else container::accountEmail) }
+                val vm = viewModel { RolePickerViewModel(container.membershipStore) }
                 RolePickerScreen(
                     viewModel = vm,
                     onOpened = { m -> nav.resetTo(spaceRoute(m.role)) },

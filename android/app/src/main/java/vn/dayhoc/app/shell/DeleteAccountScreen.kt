@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -24,9 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
@@ -40,12 +43,12 @@ import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhListGroup
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
+import vn.dayhoc.app.core.designsystem.DhSectionLabel
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.otp.OtpForm
 import vn.dayhoc.app.core.session.Roles
-import vn.dayhoc.app.core.session.roleNameRes
 
 /** [T16] Xóa tài khoản (Figma M04…M09). Xóa xong thì gốc điều hướng tự về Đăng nhập. */
 @Composable
@@ -96,9 +99,10 @@ fun DeleteAccountScreen(
                 DeleteStep.Code -> DhBottomActionBar(Modifier.imePadding()) {
                     Text(
                         stringResource(R.string.delete_final_note),
-                        Modifier.padding(bottom = Dimens.spacingControl),
+                        Modifier.fillMaxWidth().padding(bottom = Dimens.spacingControl),
                         style = TeachHubText.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                     DhPrimaryButton(
                         stringResource(R.string.delete_account),
@@ -114,12 +118,12 @@ fun DeleteAccountScreen(
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage),
+            verticalArrangement = Arrangement.spacedBy(if (step == DeleteStep.Code) Dimens.spacingPage else Dimens.spacingContent),
         ) {
             when (step) {
                 DeleteStep.Warning -> Warning(state)
                 is DeleteStep.Unsynced -> DhEmptyState(
-                    title = stringResource(R.string.logout_unsynced_title, step.count),
+                    title = stringResource(R.string.delete_unsynced_title, step.count),
                     description = if (state.unsendable > 0) stringResource(R.string.delete_unsendable, state.unsendable) else stringResource(R.string.delete_unsynced_body),
                     actionText = stringResource(if (state.unsendable > 0) R.string.role_continue else R.string.delete_sync_now),
                     onAction = { if (state.unsendable > 0) vm.continueWithoutUnsendable() else vm.syncNow() },
@@ -145,7 +149,7 @@ fun DeleteAccountScreen(
                     illustration = DhIllustrationType.Notebook,
                 )
                 DeleteStep.Code -> {
-                    OtpForm(otp, busy = state.deleting, onCodeChange = vm::onCodeChange, onSendCode = vm::resendCode)
+                    OtpForm(stringResource(R.string.delete_code_heading), otp, busy = state.deleting, onCodeChange = vm::onCodeChange, onSendCode = vm::resendCode)
                     if (state.rejected) ErrorText(stringResource(R.string.delete_rejected))
                 }
                 is DeleteStep.Unconfirmed -> DhEmptyState(
@@ -189,37 +193,43 @@ fun DeleteAccountScreen(
 private fun Warning(state: DeleteAccountUiState) {
     val colors = MaterialTheme.colorScheme
     Text(stringResource(R.string.delete_title), Modifier.semantics { heading() }, style = TeachHubText.h1, color = colors.onSurface)
-    Text(stringResource(R.string.delete_lead), style = TeachHubText.body, color = colors.onSurfaceVariant)
+    state.email?.let { Text(stringResource(R.string.delete_lead, it), style = TeachHubText.body, color = colors.onSurface) }
     val roles = state.roles
     if (roles == null) {
         if (!state.failed) DhSkeletonCard()
         return
     }
     Roles.ALL.filter { it in roles }.forEach { role ->
+        val (title, points) = consequences(role)
         Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            Text(stringResource(roleNameRes(role)), Modifier.semantics { heading() }, style = TeachHubText.h3, color = colors.onSurface)
+            DhSectionLabel(stringResource(title))
             DhListGroup {
                 Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-                    consequences(role).forEach { Text(stringResource(it), style = TeachHubText.body, color = colors.onSurface) }
+                    points.forEach { Point(stringResource(it)) }
                 }
             }
         }
-    }
-    if (Roles.TEACHER in roles) {
-        DhInfoBanner(stringResource(R.string.delete_money_title), stringResource(R.string.delete_money_body), warning = true)
+        if (role == Roles.TEACHER) {
+            DhInfoBanner(stringResource(R.string.delete_money_title), stringResource(R.string.delete_money_body), warning = true)
+        }
     }
 }
 
-internal fun consequences(role: String): List<Int> = when (role) {
-    Roles.TEACHER -> listOf(
-        R.string.delete_teacher_people,
-        R.string.delete_teacher_parents,
-        R.string.delete_teacher_payout,
-        R.string.delete_teacher_records,
-        R.string.delete_teacher_invites,
-    )
-    Roles.PARENT -> listOf(R.string.delete_parent)
-    else -> listOf(R.string.delete_student)
+@Composable
+private fun Point(text: String) {
+    val color = MaterialTheme.colorScheme.onSurface
+    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+        Text("•", Modifier.clearAndSetSemantics {}, style = TeachHubText.body, color = color)
+        Text(text, style = TeachHubText.body, color = color)
+    }
+}
+
+/** Nhãn khối và các hậu quả khi mất vai trò [role] (Figma M04; Học sinh theo Q1). */
+internal fun consequences(role: String): Pair<Int, List<Int>> = when (role) {
+    Roles.TEACHER -> R.string.delete_as_teacher to
+        listOf(R.string.delete_teacher_records, R.string.delete_teacher_people, R.string.delete_teacher_payout, R.string.delete_teacher_kept)
+    Roles.PARENT -> R.string.delete_as_parent to listOf(R.string.delete_parent_links, R.string.delete_parent_kept)
+    else -> R.string.delete_as_student to listOf(R.string.delete_student)
 }
 
 @Composable

@@ -44,6 +44,8 @@ data class DeleteAccountUiState(
     val step: DeleteStep = DeleteStep.Warning,
     /** Mọi vai trò đang có, tải mới từ server; `null` = chưa tải được. */
     val roles: List<String>? = null,
+    /** Tải cùng [roles]: câu cảnh báo nêu đúng tài khoản sắp xóa. */
+    val email: String? = null,
     /** M04: không tải được vai trò hoặc không kiểm tra được. */
     val failure: DeleteFailure? = null,
     /** Đang kiểm tra (M04), đồng bộ (M06) hoặc gửi lại lệnh xóa (M09). */
@@ -65,7 +67,7 @@ data class DeleteAccountUiState(
 /** [T16] Xóa tài khoản: cảnh báo → điểm danh chưa gửi → lớp đang hoạt động → mã → xóa. */
 class DeleteAccountViewModel(
     private val loadRoles: suspend () -> List<String>,
-    loadEmail: suspend () -> String,
+    private val loadEmail: suspend () -> String,
     sendOtp: suspend (email: String) -> Unit,
     private val countActiveClasses: suspend () -> Int,
     /** Điểm danh chưa đồng bộ của người này ở mọi tenant. */
@@ -82,7 +84,7 @@ class DeleteAccountViewModel(
     )
     val state: StateFlow<DeleteAccountUiState> = _state.asStateFlow()
 
-    val otp = OtpEntry(viewModelScope, loadEmail, sendOtp, now)
+    val otp = OtpEntry(viewModelScope, { _state.value.email ?: loadEmail() }, sendOtp, now)
 
     /** Buổi người dùng đã đồng ý bỏ ở M07. Chỉ xóa khỏi máy khi tài khoản đã xóa xong. */
     private var dropped: Set<String> = emptySet()
@@ -108,7 +110,8 @@ class DeleteAccountViewModel(
         rolesJob = viewModelScope.launch {
             try {
                 val roles = loadRoles.invoke()
-                _state.update { it.copy(roles = roles) }
+                val email = loadEmail()
+                _state.update { it.copy(roles = roles, email = email) }
             } catch (e: ApiError) {
                 _state.update { it.copy(failure = failureOf(e)) }
             }
@@ -179,7 +182,7 @@ class DeleteAccountViewModel(
         if (s.step == DeleteStep.Warning || s.step is DeleteStep.Unconfirmed) return false
         checkJob?.cancel()
         otp.close()
-        _state.update { DeleteAccountUiState(roles = it.roles) }
+        _state.update { DeleteAccountUiState(roles = it.roles, email = it.email) }
         return true
     }
 
