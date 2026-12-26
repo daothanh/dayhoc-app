@@ -253,6 +253,8 @@ final class ReceivablesUITests: XCTestCase {
     private func launch(_ mode: String, scenario: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-uiTestMode", mode] + (scenario.map { ["-uiTestScenario", $0] } ?? [])
+        // Máy CI chạy giờ UTC: ngày hạn, giờ nhắc phải theo múi giờ của lớp học, không theo máy.
+        app.launchEnvironment["TZ"] = "UTC"
         app.launch()
         return app
     }
