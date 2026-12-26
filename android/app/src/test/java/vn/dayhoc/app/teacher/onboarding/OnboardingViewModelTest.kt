@@ -325,6 +325,10 @@ internal class FakeOnboardingApi : OnboardingApi {
     val studentCalls = mutableListOf<CreateStudentRequest>()
     val enrollCalls = mutableListOf<Pair<String, String>>()
 
+    /** Mọi lần gửi ghi danh, kể cả lần lỗi: khóa và nội dung. */
+    val enrollRequests = mutableListOf<Pair<String, EnrollRequest>>()
+    var enrollResult = EnrollmentDto()
+
     override suspend fun get() = onboarding
 
     val stepKeys = mutableListOf<String>()
@@ -366,9 +370,11 @@ internal class FakeOnboardingApi : OnboardingApi {
         return StudentDto(body.id, body.fullName)
     }
 
-    override suspend fun enroll(classId: String, key: String, body: EnrollRequest) {
+    override suspend fun enroll(classId: String, key: String, body: EnrollRequest): EnrollmentDto {
+        enrollRequests += key to body
         enrollError?.let { throw it }
         enrollCalls += classId to body.studentId
+        return enrollResult.copy(joinedOn = enrollResult.joinedOn ?: body.joinedOn)
     }
 }
 

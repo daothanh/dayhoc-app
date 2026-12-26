@@ -43,11 +43,16 @@ data class StudentsForm(
     /** Học viên đã tạo nhưng ghi danh vào lớp lỗi: hiện "Thử lại". */
     val enrollFailed: Boolean = false,
     val duplicates: List<StudentCandidate>? = null,
+    /** Server không nhận ngày vào lớp: hộp thoại hỏi hoặc báo lý do. */
+    val blocked: EnrollBlock? = null,
 ) {
     val normalizedPhone get() = normalizePhone(phone)
     val nameError get() = showErrors && name.isBlank()
     val phoneError get() = showErrors && phone.isNotBlank() && normalizedPhone?.let(::isValidPhone) != true
 }
+
+/** [message]: câu của server. [from]: ngày vào lớp được đề nghị; `null` thì chỉ báo. */
+data class EnrollBlock(val message: String, val from: LocalDate?)
 
 data class OnboardingUiState(
     val loading: Boolean = true,
@@ -117,6 +122,7 @@ class OnboardingViewModel(
         form = { _state.value.students },
         setForm = ::setStudents,
         snack = { s -> _state.update { it.copy(snack = s) } },
+        today = today,
     )
 
     private var nextRowKey = 0

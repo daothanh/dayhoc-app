@@ -264,6 +264,11 @@
     <string name="students_duplicate_same">Đúng, là em này</string>
     <string name="students_duplicate_new">Không, thêm em mới</string>
     <string name="students_duplicate_cancel">Quay lại sửa</string>
+    <string name="student_join_blocked_title">Tháng %1$d đã gửi hóa đơn</string>
+    <string name="student_join_blocked_body">Em vào lớp từ %1$s và có tên trong điểm danh từ ngày đó. Nếu em học buổi nào trong tháng %2$d, bạn thêm phụ thu khi chốt tháng %3$d.</string>
+    <string name="student_join_blocked_confirm">Cho vào lớp từ %1$s</string>
+    <string name="student_join_blocked_later">Để sau</string>
+    <string name="student_joins_from">%1$s vào lớp từ %2$s.</string>
     <string name="contacts_pick_phone">Chọn số từ danh bạ</string>
     <string name="contacts_no_phone">Chưa có số điện thoại</string>
 

@@ -78,6 +78,7 @@ import vn.dayhoc.app.parent.PaymentClaimViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.Clock
+import java.time.LocalDate
 import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
@@ -617,12 +618,14 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
             composable<AddStudentRoute> { entry ->
                 val route = entry.toRoute<AddStudentRoute>()
-                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) }
+                val zone = LocalTenantZone.current
+                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) { LocalDate.now(zone) } }
                 AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
             }
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
-                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
+                val zone = LocalTenantZone.current
+                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) { LocalDate.now(zone) } }
                 OnboardingScreen(viewModel = vm, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
