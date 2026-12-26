@@ -159,7 +159,7 @@
     <string name="today_chip_missed">Chưa điểm danh</string>
     <string name="today_chip_upcoming">Sắp tới</string>
     <string name="today_chip_taught">Đã điểm danh</string>
-    <string name="today_chip_taught_count">Đã điểm danh %1$d/%2$d</string>
+    <string name="today_chip_taught_count">Có mặt %1$d/%2$d</string>
     <string name="today_chip_cancelled">Đã hủy</string>
     <string name="today_chip_makeup">Buổi bù</string>
     <string name="today_attendance">Điểm danh</string>
