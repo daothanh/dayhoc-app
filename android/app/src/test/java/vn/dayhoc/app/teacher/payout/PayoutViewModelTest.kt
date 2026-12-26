@@ -542,8 +542,57 @@ class PayoutViewModelTest {
         vm.confirmReview()
         runCurrent()
         code(vm)
-        assertEquals(UpdatePayoutRequest(bankBin = "970407", accountNo = "123456", otpCode = "123456"), api.calls.single().body)
+        assertEquals(UpdatePayoutRequest("970407", "123456", "NGUYEN THI LAN", otpCode = "123456"), api.calls.single().body)
         assertEquals(PayoutMessage.Saved, vm.s.message)
+    }
+
+    @Test
+    fun `may khac vua doi ngan hang thi van gui dung ngan hang, so, ten da xem lai`() = runTest {
+        api.replies += null
+        val vm = launchVm()
+        vm.openAccount(PRIMARY)
+        vm.onNumber("123456")
+        api.items = { listOf(PRIMARY.copy(bankBin = "970407", accountName = "LE LAN"), SECOND) }
+        vm.submitForm()
+        vm.confirmReview()
+        runCurrent()
+        code(vm)
+        assertEquals(UpdatePayoutRequest("970436", "123456", "NGUYEN THI LAN", otpCode = "123456"), api.calls.single().body)
+    }
+
+    @Test
+    fun `luu ten mat phan hoi roi go lai ten cu kem so moi thi gui ca ten cu`() = runTest {
+        api.replies += listOf(lost, null)
+        val vm = launchVm()
+        vm.openAccount(PRIMARY)
+        vm.onName("LE LAN")
+        vm.submitForm()
+        runCurrent()
+        vm.onName("Nguyễn Thị Lan")
+        vm.onNumber("123456")
+        vm.submitForm()
+        assertEquals(PayoutStep.Review, vm.s.step)
+        vm.confirmReview()
+        runCurrent()
+        code(vm)
+        assertEquals(UpdatePayoutRequest("970436", "123456", "NGUYEN THI LAN", otpCode = "123456"), api.calls.last().body)
+        assertNotEquals(api.calls[0].key, api.calls[1].key)
+    }
+
+    @Test
+    fun `luu ten mat phan hoi roi go lai ten cu va lui thi tai lai danh sach`() = runTest {
+        api.replies += lost
+        val vm = launchVm()
+        vm.openAccount(PRIMARY)
+        vm.onName("LE LAN")
+        vm.submitForm()
+        runCurrent()
+        vm.onName("NGUYEN THI LAN")
+        api.items = { listOf(PRIMARY.copy(accountName = "LE LAN"), SECOND) }
+        vm.back()
+        runCurrent()
+        assertEquals(PayoutStep.List, vm.s.step)
+        assertEquals("LE LAN", vm.s.items?.first()?.accountName)
     }
 
     @Test
@@ -589,6 +638,7 @@ class PayoutViewModelTest {
         assertEquals(PayoutDialog.Discard(AfterDiscard.MakePrimary), vm.s.dialog)
         assertEquals(PayoutStep.Form, vm.s.step)
         vm.confirmDiscard()
+        runCurrent()
         assertEquals(PayoutStep.Review, vm.s.step)
         assertEquals(PayoutOp.MakePrimary(SECOND, PRIMARY), vm.s.op)
         vm.confirmReview()
@@ -597,6 +647,48 @@ class PayoutViewModelTest {
         assertEquals("a2", api.calls.single().id)
         assertEquals(UpdatePayoutRequest(isPrimary = true, otpCode = "123456"), api.calls.single().body)
         assertEquals(PayoutMessage.PrimaryChanged, vm.s.message)
+    }
+
+    @Test
+    fun `dat lam chinh thi xem lai so moi nhat, may khac vua doi so`() = runTest {
+        val vm = launchVm()
+        vm.openAccount(SECOND)
+        val changed = SECOND.copy(bankBin = "970436", accountNoMasked = "******3333")
+        api.items = { listOf(THIRD.copy(isPrimary = true), changed) }
+        vm.makePrimary()
+        vm.makePrimary()
+        assertEquals(PayoutStep.Form, vm.s.step)
+        runCurrent()
+        assertEquals(2, api.lists)
+        assertEquals(PayoutStep.Review, vm.s.step)
+        assertEquals(PayoutOp.MakePrimary(changed, THIRD.copy(isPrimary = true)), vm.s.op)
+        // Lùi về sửa cũng là bản mới, không bị coi là đang sửa dở.
+        vm.back()
+        assertEquals(changed, vm.s.editing)
+        assertFalse(isDirty(vm.s.form, vm.s.editing))
+    }
+
+    @Test
+    fun `dat lam chinh ma tai khoan khong con, da la chinh, hoac tai loi`() = runTest {
+        val vm = launchVm()
+        vm.openAccount(SECOND)
+        api.items = { throw ApiError.Network }
+        vm.makePrimary()
+        runCurrent()
+        assertEquals(PayoutMessage.LoadFailed, vm.s.message)
+        assertEquals(PayoutStep.Form, vm.s.step)
+        assertFalse(vm.s.submitting)
+        api.items = { listOf(SECOND.copy(isPrimary = true)) }
+        vm.makePrimary()
+        runCurrent()
+        assertEquals(PayoutMessage.ListChanged, vm.s.message)
+        assertEquals(PayoutStep.List, vm.s.step)
+        vm.openAccount(SECOND)
+        api.items = { listOf(PRIMARY) }
+        vm.makePrimary()
+        runCurrent()
+        assertEquals(PayoutMessage.Gone, vm.s.message)
+        assertEquals(0, otpSent)
     }
 
     // --- Xóa ---

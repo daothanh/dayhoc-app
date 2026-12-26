@@ -59,7 +59,7 @@ data class CreatePayoutRequest(val id: String, val bankBin: String, val accountN
     override fun toString() = "CreatePayoutRequest"
 }
 
-/** Chỉ gửi trường đổi (`null` thì bỏ khỏi body). */
+/** Trường `null` thì bỏ khỏi body; gửi trường nào xem [editBody]. */
 @Serializable
 data class UpdatePayoutRequest(
     val bankBin: String? = null,

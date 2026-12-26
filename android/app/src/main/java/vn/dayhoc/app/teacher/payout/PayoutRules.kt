@@ -53,13 +53,15 @@ fun invalidFields(form: PayoutForm, editing: PayoutAccountDto?): List<PayoutFiel
     if (cleanAccountName(form.accountName).isEmpty()) add(PayoutField.Name)
 }
 
-/** Chỉ gửi trường đổi. */
-fun editBody(form: PayoutForm, editing: PayoutAccountDto, otp: String?) = UpdatePayoutRequest(
-    bankBin = form.bankBin.takeIf { bankChanged(form, editing) },
-    accountNo = form.accountNo.takeIf { it.isNotEmpty() },
-    accountName = cleanAccountName(form.accountName).takeIf { nameChanged(form, editing) },
-    otpCode = otp,
-)
+/**
+ * Đổi số hoặc ngân hàng thì gửi đủ bộ như màn xem lại, kể cả trường không đổi: máy khác có thể vừa sửa,
+ * gửi thiếu là server ghép số mới với ngân hàng người dùng chưa duyệt. Chỉ đổi tên thì chỉ gửi tên.
+ */
+fun editBody(form: PayoutForm, editing: PayoutAccountDto, otp: String?): UpdatePayoutRequest {
+    val name = cleanAccountName(form.accountName)
+    return if (changesTarget(form, editing)) UpdatePayoutRequest(form.bankBin, form.accountNo, name, otpCode = otp)
+    else UpdatePayoutRequest(accountName = name)
+}
 
 fun last4(masked: String): String = masked.takeLast(4)
 

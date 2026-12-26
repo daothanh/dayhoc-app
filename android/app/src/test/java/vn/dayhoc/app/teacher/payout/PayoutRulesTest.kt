@@ -69,11 +69,11 @@ class PayoutRulesTest {
     }
 
     @Test
-    fun `chi gui truong doi`() {
+    fun `chi doi ten thi chi gui ten, doi so hoac ngan hang thi gui du bo da xem lai`() {
         assertEquals(UpdatePayoutRequest(accountName = "LE LAN"), editBody(untouched.copy(accountName = "Lê Lan "), PRIMARY, null))
-        assertEquals(UpdatePayoutRequest(accountNo = "123456", otpCode = "000000"), editBody(untouched.copy(accountNo = "123456"), PRIMARY, "000000"))
+        assertEquals(UpdatePayoutRequest("970436", "123456", "NGUYEN THI LAN", otpCode = "000000"), editBody(untouched.copy(accountNo = "123456"), PRIMARY, "000000"))
         assertEquals(
-            UpdatePayoutRequest(bankBin = "970407", accountNo = "123456", otpCode = "000000"),
+            UpdatePayoutRequest("970407", "123456", "NGUYEN THI LAN", otpCode = "000000"),
             editBody(untouched.copy(bankBin = "970407", accountNo = "123456"), PRIMARY, "000000"),
         )
     }

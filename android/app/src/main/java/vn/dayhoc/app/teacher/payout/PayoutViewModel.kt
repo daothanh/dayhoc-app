@@ -149,7 +149,7 @@ class PayoutViewModel(
 
     fun openAccount(account: PayoutAccountDto) {
         if (resumePending() || _state.value.submitting) return
-        open(account, PayoutForm(bankBin = account.bankBin, accountName = account.accountName))
+        open(account, formOf(account))
     }
 
     private fun open(editing: PayoutAccountDto?, form: PayoutForm) = _state.update {
@@ -249,15 +249,28 @@ class PayoutViewModel(
         val account = s.editing ?: return
         if (s.submitting) return
         if (isDirty(s.form, account)) return ask(PayoutDialog.Discard(AfterDiscard.MakePrimary))
-        review(PayoutOp.MakePrimary(account, s.items?.firstOrNull { it.isPrimary }))
+        withFresh(account) { items, current ->
+            // Máy khác vừa đặt làm chính rồi: không còn gì để đổi.
+            if (current.isPrimary) toList(PayoutMessage.ListChanged)
+            else copy(
+                step = PayoutStep.Review, op = PayoutOp.MakePrimary(current, items.firstOrNull { it.isPrimary }),
+                editing = current, form = formOf(current), submitting = false,
+            )
+        }
     }
 
-    /** Tải lại danh sách trước khi hỏi: hộp thoại phải nêu đúng tài khoản sẽ lên thay. */
     fun askDelete() {
         val s = _state.value
         val account = s.editing ?: return
         if (s.submitting) return
         if (isDirty(s.form, account)) return ask(PayoutDialog.Discard(AfterDiscard.Delete))
+        withFresh(account) { items, current ->
+            toList(null).copy(dialog = PayoutDialog.Delete(PayoutOp.Delete(current, successorOf(items, current.id), last = items.size == 1)))
+        }
+    }
+
+    /** Tải lại danh sách trước khi hỏi: phải nêu đúng số, ngân hàng và tài khoản bị thay hoặc lên thay ở server lúc này. */
+    private fun withFresh(account: PayoutAccountDto, next: PayoutUiState.(items: List<PayoutAccountDto>, current: PayoutAccountDto) -> PayoutUiState) {
         loadJob?.cancel()
         _state.update { it.copy(submitting = true, notice = null) }
         viewModelScope.launch {
@@ -267,13 +280,13 @@ class PayoutViewModel(
                 when {
                     items == null -> it.copy(submitting = false, message = PayoutMessage.LoadFailed)
                     current == null -> it.toList(PayoutMessage.Gone)
-                    else -> it.toList(null).copy(
-                        dialog = PayoutDialog.Delete(PayoutOp.Delete(current, successorOf(items, current.id), last = items.size == 1)),
-                    )
+                    else -> it.next(items, current)
                 }
             }
         }
     }
+
+    private fun formOf(account: PayoutAccountDto) = PayoutForm(bankBin = account.bankBin, accountName = account.accountName)
 
     fun confirmDelete() {
         val op = (_state.value.dialog as? PayoutDialog.Delete)?.op ?: return
@@ -293,17 +306,19 @@ class PayoutViewModel(
         val next = (_state.value.dialog as? PayoutDialog.Discard)?.next ?: return
         val editing = _state.value.editing
         _state.update {
-            it.copy(dialog = null, showErrors = false, form = editing?.let { a -> PayoutForm(a.bankBin, "", a.accountName) } ?: PayoutForm())
+            it.copy(dialog = null, showErrors = false, form = editing?.let(::formOf) ?: PayoutForm())
         }
         when (next) {
-            AfterDiscard.Close -> {
-                _state.update { it.toList(null) }
-                // Lần lưu tên chưa rõ kết quả: danh sách mới cho biết tên nào đang lưu.
-                if (pendingName != null) load()
-            }
+            AfterDiscard.Close -> closeForm()
             AfterDiscard.MakePrimary -> makePrimary()
             AfterDiscard.Delete -> askDelete()
         }
+    }
+
+    private fun closeForm() {
+        _state.update { it.toList(null) }
+        // Lần lưu tên chưa rõ kết quả: danh sách mới cho biết tên nào đang lưu.
+        if (pendingName != null) load()
     }
 
     fun messageShown() = _state.update { it.copy(message = null) }
@@ -314,7 +329,7 @@ class PayoutViewModel(
         if (s.submitting) return true
         when (s.step) {
             PayoutStep.List -> return false
-            PayoutStep.Form -> if (isDirty(s.form, s.editing)) ask(PayoutDialog.Discard(AfterDiscard.Close)) else _state.update { it.toList(null) }
+            PayoutStep.Form -> if (isDirty(s.form, s.editing)) ask(PayoutDialog.Discard(AfterDiscard.Close)) else closeForm()
             PayoutStep.Review -> _state.update { it.copy(step = PayoutStep.Form, op = null) }
             PayoutStep.Code -> {
                 otp.close()

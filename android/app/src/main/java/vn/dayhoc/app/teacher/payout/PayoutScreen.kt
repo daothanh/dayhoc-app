@@ -305,7 +305,7 @@ private fun Form(state: PayoutUiState, vm: PayoutViewModel, numberFocus: FocusRe
             )
         }
     }
-    Labeled(stringResource(R.string.payout_number_label)) {
+    Labeled(stringResource(if (numberRequired(form, editing)) R.string.payout_number_label else R.string.payout_number)) {
         val name = stringResource(R.string.payout_number)
         val wrong = PayoutField.Number in invalid
         DhTextField(
