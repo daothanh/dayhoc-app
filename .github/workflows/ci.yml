@@ -88,6 +88,19 @@ jobs:
           # Lấy simulator iPhone đầu tiên có sẵn trên runner (tên đổi theo bản Xcode của runner).
           sim=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
           echo "Simulator: $sim"
-          xcodebuild test -project DayHoc.xcodeproj -scheme DayHoc -destination "platform=iOS Simulator,name=$sim" -quiet
+          xcodebuild test -project DayHoc.xcodeproj -scheme DayHoc -destination "platform=iOS Simulator,name=$sim" \
+            -resultBundlePath "$RUNNER_TEMP/test.xcresult" -quiet
           xcodebuild build -project DayHoc.xcodeproj -scheme DayHoc -configuration Release \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+      # `-quiet` chỉ in tên ca hỏng: lấy câu lỗi và dòng từ kết quả test.
+      - name: Ca hỏng và câu lỗi
+        if: failure()
+        run: |
+          result="$RUNNER_TEMP/test.xcresult"
+          [ -d "$result" ] || exit 0
+          failures=$(xcrun xcresulttool get test-results summary --path "$result" --compact)
+          jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"' <<<"$failures"
+          jq -r '.testFailures[]?.testIdentifierString' <<<"$failures" | sort -u | while IFS= read -r id; do
+            xcrun xcresulttool get test-results test-details --test-id "$id" --path "$result" --compact |
+              jq -r '[.. | objects | .sourceLocation? // empty | "  \(.filePath | split("/") | last):\(.lineNumber)"] | unique[]'
+          done
