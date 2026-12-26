@@ -42,11 +42,16 @@ enum UITestLaunch {
         /// Hủy kèm hóa đơn thay thế (backend#239): kỳ 12/2026 có một hóa đơn 830.000 đ (phụ thu 30.000 đ) đã gửi; hủy có cờ sinh bản nháp 700.000 đ.
         /// Biến thể theo `scenario`.
         case feesReplacement = "fees-replacement"
+        /// Hóa đơn thay thế trên T10: kỳ 12/2026 (hóa đơn 1.000.000 đ) và 11/2026; hóa đơn thay thế 50.000 đ của "Học viên Chi" còn nháp.
+        /// Biến thể theo `scenario`.
+        case feesReplacementList = "fees-replacement-list"
     }
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
     /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03).
+    /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
+    /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     static let scenario = argument("-uiTestScenario")
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -113,7 +118,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -219,7 +224,11 @@ final class UITestBackend: @unchecked Sendable {
             parentAbsences = []
             parentClaimed = false
             feesIssued = false
-            feesInvoices = mode == .feesReplacement ? Self.seedReplacement() : Self.seedInvoices()
+            feesInvoices = switch mode {
+            case .feesReplacement: Self.seedReplacement()
+            case .feesReplacementList: Self.seedReplacementList()
+            default: Self.seedInvoices()
+            }
             feesAdjustFailed = false
             switch mode {
             case .onboardingStudents:
@@ -228,7 +237,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty, .feesInvoice, .feesReplacement:
+            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList:
                 onboardingCurrent = nil
                 classes = []
             case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
@@ -248,6 +257,7 @@ final class UITestBackend: @unchecked Sendable {
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if mode == .feesReplacement, let stub = lock.withLock({ replacementRoute(method, path, request) }) { return stub }
+        if mode == .feesReplacementList, let stub = lock.withLock({ replacementListRoute(method, path, request) }) { return stub }
         if mode == .feesInvoice, let stub = lock.withLock({ feesInvoiceRoute(method, path, request) }) { return stub }
         if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
@@ -297,17 +307,18 @@ final class UITestBackend: @unchecked Sendable {
 
     /// Kỳ 11/2026 với ba bản nháp tên giả; chốt xong thì kỳ `closed`, hóa đơn `issued`. `feesEmpty`: chưa có kỳ. Gọi trong `lock`.
     private func feesRoute(_ method: String, _ path: String, _ mode: UITestLaunch.Mode) -> UITestStub? {
+        let (status, draft, issued, draftTotal, issuedTotal) = feesIssued ? ("closed", 0, 3, 0, 3_000_000) : ("drafting", 3, 0, 3_000_000, 0)
+        let period = #""id":"p1","periodMonth":"2026-11-01","closeDate":"2026-11-30","dueDate":"2026-12-05","status":"\#(status)","draftCount":\#(draft),"issuedCount":\#(issued),"voidCount":0,"draftTotalAmount":\#(draftTotal),"issuedTotalAmount":\#(issuedTotal)"#
         switch (method, path) {
         case ("GET", "/v1/billing-periods"):
             if mode == .feesEmpty { return .ok(#"{"items":[],"total":0,"page":1,"pageSize":1}"#) }
-            let (status, draft, issued, draftTotal, issuedTotal) = feesIssued ? ("closed", 0, 3, 0, 3_000_000) : ("drafting", 3, 0, 3_000_000, 0)
-            return .ok(#"{"items":[{"id":"p1","periodMonth":"2026-11-01","closeDate":"2026-11-30","dueDate":"2026-12-05","status":"\#(status)","draftCount":\#(draft),"issuedCount":\#(issued),"voidCount":0,"draftTotalAmount":\#(draftTotal),"issuedTotalAmount":\#(issuedTotal)}],"total":1,"page":1,"pageSize":1}"#)
+            return .ok(#"{"items":[{\#(period)}],"total":1,"page":1,"pageSize":1}"#)
         case ("GET", "/v1/billing-periods/p1"):
             let st = feesIssued ? "issued" : "draft"
             let items = ["Học viên Một", "Học viên Hai", "Học viên Ba"].enumerated().map { i, name in
                 #"{"id":"i\#(i)","code":null,"status":"\#(st)","studentId":"s\#(i)","studentName":"\#(name)","totalAmount":1000000,"hasOverride":false}"#
             }
-            return .ok(#"{"invoices":{"items":[\#(items.joined(separator: ","))],"total":3,"page":1,"pageSize":20}}"#)
+            return .ok(#"{\#(period),"invoices":{"items":[\#(items.joined(separator: ","))],"total":3,"page":1,"pageSize":20}}"#)
         case ("POST", "/v1/billing-periods/p1/issue"):
             feesIssued = true
             return .ok(#"{"issuedCount":3,"skipped":[],"totalAmount":3000000,"invoices":[]}"#)
@@ -453,6 +464,56 @@ final class UITestBackend: @unchecked Sendable {
             }
             feesInvoices["b1"]?.merge(["status": total == 0 ? "paid" : "issued", "code": "TH-7M2X4K", "remainingAmount": total]) { $1 }
             return .ok(Self.json(["issuedCount": 1, "skipped": [Any](), "totalAmount": total, "invoices": [Any]()]))
+        default:
+            return feesInvoiceRoute(method, path, request)
+        }
+    }
+
+    // MARK: - Hóa đơn thay thế trên T10 (mode `fees-replacement-list`)
+
+    private static func seedReplacementList() -> [String: [String: Any]] {
+        let newest = !["", "failed"].contains(UITestLaunch.scenario ?? "")
+        let chi: [String: Any] = ["studentId": "s2", "studentName": "Học viên Chi", "periodId": newest ? "p1" : "p0", "periodMonth": newest ? "2026-12-01" : "2026-11-01"]
+        return [
+            "i1": replacementInvoice("i1", UITestLaunch.scenario == "closed" ? "issued" : "draft", [("session", "Buổi 1", 1_000_000)]),
+            "a1": replacementInvoice("a1", "void", [("session", "Buổi 1", 100_000)]).merging(chi) { $1 }.merging(["replacementInvoiceId": "b1"]) { $1 },
+            "b1": replacementInvoice("b1", "draft", [("session", "Buổi 1", 50_000)]).merging(chi) { $1 }.merging(["replacesInvoiceId": "a1"]) { $1 },
+        ]
+    }
+
+    /// Danh sách kỳ trả tổng bản nháp cũ (9.000.000 đ), chi tiết kỳ trả số tính lại. Gọi trong `lock`.
+    private func replacementListRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        func inPeriod(_ id: String, _ status: String? = nil) -> [[String: Any]] {
+            feesInvoices.values.filter { $0["periodId"] as? String == id && (status == nil || $0["status"] as? String == status) }
+                .sorted { ($0["id"] as? String ?? "") > ($1["id"] as? String ?? "") }
+        }
+        func total(_ all: [[String: Any]]) -> Int { all.map { $0["totalAmount"] as? Int ?? 0 }.reduce(0, +) }
+        func period(_ id: String) -> [String: Any] {
+            let drafts = inPeriod(id, "draft"), issued = inPeriod(id, "issued")
+            let drafting = drafts.contains { $0["id"] as? String == "i1" }
+            return ["id": id, "periodMonth": id == "p1" ? "2026-12-01" : "2026-11-01", "closeDate": id == "p1" ? "2026-12-31" : "2026-11-30",
+                    "dueDate": feesInvoices["i1"]?["dueDate"] ?? "", "status": drafting ? "drafting" : "closed",
+                    "draftCount": drafts.count, "issuedCount": issued.count, "voidCount": inPeriod(id, "void").count,
+                    "replacementDraftCount": drafts.filter { $0["replacesInvoiceId"] is String }.count,
+                    "draftTotalAmount": total(drafts), "issuedTotalAmount": total(issued)]
+        }
+        let id = String(path.split(separator: "/").dropFirst(2).first ?? "")
+        switch (method, path) {
+        case ("GET", "/v1/billing-periods"):
+            let items = ["p1", "p0"].map { period($0).merging(["draftTotalAmount": 9_000_000]) { $1 } }
+            return .ok(Self.json(["items": items, "total": 2, "page": 1, "pageSize": 12]))
+        case ("GET", "/v1/billing-periods/p1"), ("GET", "/v1/billing-periods/p0"):
+            if id == "p0", UITestLaunch.scenario == "failed" { return .error(503, "UNAVAILABLE") }
+            let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+            let items = inPeriod(id, query.first { $0.name == "status" }?.value)
+            return .ok(Self.json(period(id).merging(["invoices": ["items": items, "total": items.count, "page": 1, "pageSize": 100]]) { $1 }))
+        case ("POST", "/v1/billing-periods/p1/issue"), ("POST", "/v1/billing-periods/p0/issue"):
+            let only = Self.body(of: request)["invoiceIds"] as? [String]
+            let done = inPeriod(id, "draft").filter { inv in only?.contains(inv["id"] as? String ?? "") ?? true }
+            for inv in done {
+                feesInvoices[inv["id"] as? String ?? ""]?.merge(["status": "issued", "code": "TH-7M2X4K", "remainingAmount": inv["totalAmount"] ?? 0]) { $1 }
+            }
+            return .ok(Self.json(["issuedCount": done.count, "skipped": [Any](), "totalAmount": total(done), "invoices": [Any]()]))
         default:
             return feesInvoiceRoute(method, path, request)
         }

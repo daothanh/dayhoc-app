@@ -7,6 +7,10 @@ enum FeesNotice: Equatable {
     case failed(IssueError)
     /// Kiểm lại trước khi mở T10b thì không còn bản nháp nào để gửi.
     case nothingToIssue
+    /// "Mở" ở banner hóa đơn thay thế: không tìm được hóa đơn để mở.
+    case replacementOpenFailed
+    /// "Mở" ở banner nhưng các hóa đơn thay thế vừa được chốt hoặc hủy ở nơi khác.
+    case replacementGone
 }
 
 /// [T10] Tab Học phí, mục Kỳ này: kỳ mới nhất, hóa đơn của kỳ (phân trang, lọc theo trạng thái), "Chốt & gửi" (T10b).
@@ -36,22 +40,27 @@ final class FeesModel {
     /// Làm mới lỗi khi đã có dữ liệu: tăng một, màn báo toast.
     private(set) var refreshFailures = 0
     private(set) var loadingMore = false
-    /// Hộp thoại T10b đang mở.
-    var confirming = false
+    /// Hộp thoại T10b đang mở: kỳ sẽ chốt với số vừa tính lại, không đổi theo lần tải danh sách.
+    private(set) var confirmPeriod: BillingPeriodDTO?
     private(set) var sending = false
     private(set) var notice: FeesNotice?
     /// Hóa đơn bị bỏ qua ở lần chốt gần nhất (banner).
-    private(set) var skipped: SkippedSummary?
+    private(set) var skipped: [IssueSkippedDTO] = []
+    /// Hóa đơn thay thế chưa chốt ở kỳ cũ, hoặc ở kỳ mới nhất đã chốt.
+    private(set) var replacement: ReplacementBanner?
+    private(set) var openingReplacement = false
     /// Hóa đơn vừa sửa hoặc hủy ở T10a: dòng tô nổi (Figma A14) tới khi đổi chip hoặc sửa hóa đơn khác.
     private(set) var highlightId: String?
 
     var hasMore: Bool { invoices.count < total }
+    var confirming: Bool { confirmPeriod != nil }
 
     private let source: any FeesDataSource
     /// Một khóa cho mỗi lần xác nhận; giữ nguyên khi thử lại sau lỗi mạng, khóa mới sau lỗi server từ chối hẳn (vd. CONFLICT_STALE).
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var moreTask: Task<InvoicePageDTO, Error>?
+    @ObservationIgnored private var nameTask: Task<Void, Never>?
 
     init(source: any FeesDataSource) {
         self.source = source
@@ -62,6 +71,7 @@ final class FeesModel {
         task?.cancel()
         // Trang kế của bộ lọc cũ không được ghi đè trang đầu mới.
         moreTask?.cancel()
+        nameTask?.cancel()
         loadingMore = false
         loadMoreFailed = false
         let t = Task { await load() }
@@ -75,9 +85,11 @@ final class FeesModel {
         failed = false
         listFailed = false
         do {
-            let latest = try await source.latestPeriod()
+            let periods = try await source.periods()
+            let latest = periods.first
+            var banner = replacementBanner(periods)
             var first: InvoicePageDTO?
-            if let latest { first = try await source.invoices(periodId: latest.id, page: 1, status: chipStatus(chip)) }
+            if let latest { first = try await source.invoices(periodId: latest.id, page: 1, status: chipStatus(chip), pageSize: feesPageSize) }
             try Task.checkCancellation()
             guard chip == self.chip else { return }
             period = latest
@@ -85,6 +97,12 @@ final class FeesModel {
             total = first?.total ?? 0
             page = 1
             loaded = true
+            if let id = banner?.periodId {
+                // Cùng kỳ, cùng số: giữ tên đang hiện trong lúc tải lại tên.
+                if let old = replacement, old.periodId == id, old.count == banner?.count { banner?.studentName = old.studentName }
+                nameTask = Task { await loadReplacementName(id) }
+            }
+            replacement = banner
         } catch {
             if Task.isCancelled || error is CancellationError || chip != self.chip { return }
             // Đổi chip lỗi: danh sách rỗng không có nghĩa là "không có hóa đơn".
@@ -94,9 +112,48 @@ final class FeesModel {
         listLoading = false
     }
 
-    /// T10a vừa lưu điều chỉnh hoặc hủy `invoiceId`: tô dòng, tải lại thẻ kỳ và danh sách.
-    func markChanged(_ invoiceId: String) async {
-        highlightId = invoiceId
+    /// Tên trên banner; lỗi thì banner bỏ tên, phần còn lại của T10 không ảnh hưởng.
+    private func loadReplacementName(_ periodId: String) async {
+        let name = try? await findReplacement(periodId)?.studentName
+        if !Task.isCancelled { replacement?.studentName = name }
+    }
+
+    /// Hóa đơn thay thế chốt được của kỳ. Tổng > 0 thì chắc chắn chốt được; chỉ còn bản 0 đ thì đọc từng hóa đơn, bỏ qua bản không có
+    /// phát sinh (mở nó thì banner không bao giờ hết).
+    /// shortcut: chỉ đọc 100 bản nháp đầu của kỳ, thêm phân trang khi có kỳ cũ còn hơn 100 bản nháp.
+    private func findReplacement(_ periodId: String) async throws -> InvoiceSummaryDTO? {
+        let page = try await source.invoices(periodId: periodId, page: 1, status: InvoiceStatus.draft.rawValue, pageSize: feesMaxPageSize)
+        let drafts = page.items.filter { $0.replacesInvoiceId != nil }
+        if let found = drafts.first(where: { $0.totalAmount > 0 }) { return found }
+        for draft in drafts where issueMode(try await source.invoice(id: draft.id)) != .blocked { return draft }
+        return nil
+    }
+
+    /// "Mở" ở banner: tải lại rồi trả id hóa đơn thay thế cần mở; `nil` = đang tìm, đã hủy, hoặc không mở được (đã báo qua `notice`).
+    func openReplacement() async -> String? {
+        guard !openingReplacement else { return nil }
+        openingReplacement = true
+        defer { openingReplacement = false }
+        do {
+            let banner = replacementBanner(try await source.periods())
+            var found: InvoiceSummaryDTO?
+            if let banner { found = try await findReplacement(banner.periodId) }
+            if Task.isCancelled { return nil }
+            if let found { return found.id }
+            notice = banner == nil ? .replacementGone : .replacementOpenFailed
+            if banner == nil { await refresh() }
+        } catch {
+            if !Task.isCancelled { notice = .replacementOpenFailed }
+        }
+        return nil
+    }
+
+    /// T10a vừa điều chỉnh, chốt hoặc hủy `invoice`: tô dòng, tải lại thẻ kỳ và danh sách.
+    func markChanged(_ invoice: TeacherInvoiceDTO) async {
+        highlightId = invoice.id
+        skipped = dropSkipped(skipped, invoice)
+        // Số trong hộp thoại lấy trước khi hóa đơn đổi.
+        confirmPeriod = nil
         await refresh()
     }
 
@@ -126,7 +183,7 @@ final class FeesModel {
         let next = page + 1
         loadingMore = true
         loadMoreFailed = false
-        let t = Task { try await source.invoices(periodId: period.id, page: next, status: chipStatus(chip)) }
+        let t = Task { try await source.invoices(periodId: period.id, page: next, status: chipStatus(chip), pageSize: feesPageSize) }
         moreTask = t
         do {
             let more = try await t.value
@@ -143,40 +200,47 @@ final class FeesModel {
         }
     }
 
-    /// Chạm "Chốt & gửi N hóa đơn": tải lại kỳ rồi mới mở T10b, vì `invoiceIds: null` chốt mọi bản nháp đang có lúc gửi.
+    /// Chạm "Chốt & gửi N hóa đơn": tính lại số liệu của kỳ rồi mới mở T10b, vì `invoiceIds: null` chốt mọi bản nháp đang có lúc gửi.
     /// Không còn bản nháp thì báo và tải lại; lỗi tải thì báo làm mới lỗi, không mở hộp thoại.
     func askIssue() async {
-        guard canIssue(period, sending: sending || checking) else { return }
-        let old = period?.id
+        guard let id = period?.id, canIssue(period, sending: sending || checking) else { return }
         checking = true
         do {
-            let fresh = try await source.latestPeriod()
+            let fresh = try await source.periodTotals(id: id)
             checking = false
+            // Danh sách vừa tải lại đã sang kỳ mới: không mở hộp thoại của kỳ cũ.
+            guard period?.id == id else { return }
             period = fresh
-            let ok = issueCount(fresh) > 0
-            if ok { confirming = true } else { notice = .nothingToIssue }
-            if !ok || fresh?.id != old { await refresh() }
+            if issueCount(fresh) > 0 {
+                confirmPeriod = fresh
+            } else {
+                notice = .nothingToIssue
+                await refresh()
+            }
         } catch {
             checking = false
             refreshFailures += 1
         }
     }
 
+    func dismissIssue() { confirmPeriod = nil }
+
     /// "Chốt & gửi" trong T10b: chốt mọi bản nháp của kỳ rồi tải lại.
     func issue() async {
-        guard let period, canIssue(period, sending: sending) else { return }
-        confirming = false
+        guard let period = confirmPeriod, canIssue(period, sending: sending) else { return }
+        confirmPeriod = nil
         sending = true
-        skipped = nil
+        skipped = []
         let source = source
         let body = IssueRequest(invoiceIds: nil)
         do {
-            let result = try await keys.run("issue:\(period.id)", "all") { try await source.issue(periodId: period.id, body, key: $0) }
+            // Khóa gắn với số liệu trong hộp thoại: lần trước mất phản hồi rồi kỳ đổi (hủy kèm hóa đơn thay thế) thì không được nhận kết quả cũ.
+            let result = try await keys.run("issue:\(period.id)", (body, period)) { try await source.issue(periodId: period.id, body, key: $0) }
             // Hết bản nháp ngay trên máy: nút tắt cho tới khi tải lại xong.
             self.period?.draftCount = 0
             sending = false
             notice = result.issuedCount > 0 ? .sent(result.issuedCount) : nil
-            skipped = skippedSummary(result.skipped)
+            skipped = result.skipped
             await refresh()
         } catch {
             sending = false

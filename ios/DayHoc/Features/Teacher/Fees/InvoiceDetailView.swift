@@ -13,14 +13,14 @@ struct TeacherInvoiceHost: View {
     let source: any FeesDataSource
     let timeZone: TimeZone
     let below: String?
-    let onChanged: (String) -> Void
+    let onChanged: (TeacherInvoiceDTO) -> Void
     let onToast: (String) -> Void
     let onClose: () -> Void
 
     @State private var route: TeacherInvoiceRoute
     @State private var linked: TeacherInvoiceRoute?
 
-    init(source: any FeesDataSource, invoiceId: String, timeZone: TimeZone, below: String? = nil, onChanged: @escaping (String) -> Void,
+    init(source: any FeesDataSource, invoiceId: String, timeZone: TimeZone, below: String? = nil, onChanged: @escaping (TeacherInvoiceDTO) -> Void,
          onToast: @escaping (String) -> Void, onClose: @escaping () -> Void) {
         self.source = source
         self.timeZone = timeZone

@@ -8774,7 +8774,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã gửi"
+            "value": "Đã chốt"
           }
         }
       }
@@ -9005,7 +9005,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tổng %@, gửi kèm mã VietQR tới phụ huynh. Sau khi gửi, mọi chỉnh sửa sẽ tạo hóa đơn điều chỉnh."
+            "value": "Tổng %@. Phụ huynh nhận hóa đơn kèm mã VietQR, trừ hóa đơn 0 đ. Sau khi gửi không sửa được nữa."
           }
         }
       }
@@ -9038,7 +9038,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã gửi %lld hóa đơn kèm VietQR"
+            "value": "Đã chốt %lld hóa đơn"
           }
         }
       }
@@ -9182,6 +9182,127 @@
           "stringUnit": {
             "state": "translated",
             "value": "chưa có khoản thu hoặc đã gửi trước đó"
+          }
+        }
+      }
+    },
+    "fees.issue.replacements %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gồm %lld hóa đơn thay thế."
+          }
+        }
+      }
+    },
+    "fees.issue.duePassed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn còn phải trả sẽ hiện quá hạn với phụ huynh và không có nhắc tự động."
+          }
+        }
+      }
+    },
+    "fees.row.replacement %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thay thế · %@"
+          }
+        }
+      }
+    },
+    "fees.pending.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld hóa đơn thay thế chưa chốt"
+          }
+        }
+      }
+    },
+    "fees.pending.body %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kỳ %1$@ · %2$@. Mở để xem lại và chốt."
+          }
+        }
+      }
+    },
+    "fees.pending.bodyUnnamed %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kỳ %@. Mở để xem lại và chốt."
+          }
+        }
+      }
+    },
+    "fees.pending.bodyMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở từng hóa đơn để xem lại và chốt."
+          }
+        }
+      }
+    },
+    "fees.pending.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở"
+          }
+        }
+      }
+    },
+    "fees.pending.openLabel %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở hóa đơn thay thế của %1$@, kỳ %2$@"
+          }
+        }
+      }
+    },
+    "fees.pending.openLabelUnnamed %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở hóa đơn thay thế, kỳ %@"
+          }
+        }
+      }
+    },
+    "fees.pending.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa mở được hóa đơn thay thế. Thử lại sau."
           }
         }
       }

@@ -185,7 +185,7 @@ struct TeacherInvoiceModelTests {
     private final class Changed { var ids: [String] = [] }
 
     private func loaded(_ source: FakeFeesSource, _ changed: Changed = Changed()) async -> TeacherInvoiceModel {
-        let model = TeacherInvoiceModel(source: source, invoiceId: "i0") { changed.ids.append($0) }
+        let model = TeacherInvoiceModel(source: source, invoiceId: "i0") { changed.ids.append($0.id) }
         await model.load()
         return model
     }
@@ -442,7 +442,7 @@ struct TeacherInvoiceModelTests {
         let fees = FeesModel(source: source)
         await fees.refresh()
         let before = source.periodsCalls
-        await fees.markChanged("i1")
+        await fees.markChanged(TeacherInvoiceDTO(id: "i1", periodMonth: "2026-11-01", status: "draft", studentName: "Học viên Hai", totalAmount: 600_000, dueDate: "2026-12-05"))
         #expect(fees.highlightId == "i1")
         #expect(source.periodsCalls == before + 1)
         await fees.select(.draft)

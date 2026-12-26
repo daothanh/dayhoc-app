@@ -18,10 +18,10 @@ private func originalInvoice(_ extra: [InvoiceLineDTO] = []) -> TeacherInvoiceDT
 }
 
 /// Hóa đơn thay thế `i0` còn nháp; tổng = max(0, Σ dòng) như server.
-private func replacementInvoice(_ lines: InvoiceLineDTO..., status: String = "draft") -> TeacherInvoiceDTO {
+func replacementInvoice(id: String = "i0", _ lines: InvoiceLineDTO..., status: String = "draft") -> TeacherInvoiceDTO {
     let lines = lines.isEmpty ? [line("s", "session", 700_000)] : lines
     return TeacherInvoiceDTO(
-        id: "i0", periodMonth: "2026-12-01", status: status, studentName: "Học viên Một", totalAmount: max(0, lines.map(\.amount).reduce(0, +)),
+        id: id, periodMonth: "2026-12-01", status: status, studentName: "Học viên Một", totalAmount: max(0, lines.map(\.amount).reduce(0, +)),
         dueDate: "2027-01-10", lines: lines, periodId: "p-old", replacesInvoiceId: "a0"
     )
 }
@@ -146,7 +146,7 @@ struct InvoiceReplacementModelTests {
     private let changed = Changed()
 
     private func model(replaced: Bool = false) -> TeacherInvoiceModel {
-        TeacherInvoiceModel(source: source, invoiceId: "i0", replaced: replaced) { [changed] in changed.ids.append($0) }
+        TeacherInvoiceModel(source: source, invoiceId: "i0", replaced: replaced) { [changed] in changed.ids.append($0.id) }
     }
 
     private func voiding(_ choice: VoidChoice? = .replace, reason: String = "Sai số buổi") async -> TeacherInvoiceModel {

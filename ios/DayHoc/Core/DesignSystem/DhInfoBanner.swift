@@ -9,6 +9,9 @@ struct DhInfoBanner: View {
     var actionTitle: LocalizedStringKey?
     var onAction: () -> Void = {}
     var warning = false
+    /// VoiceOver đọc thay chữ nút khi chữ nút quá ngắn để hiểu.
+    var actionDescription: String?
+    var actionEnabled = true
 
     @Environment(\.dhColors) private var colors
 
@@ -29,6 +32,8 @@ struct DhInfoBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let actionTitle {
                 DhSecondaryButton(title: actionTitle, fullWidth: false, small: true, action: onAction)
+                    .disabled(!actionEnabled)
+                    .accessibilityLabel(actionDescription.map { Text(verbatim: $0) } ?? Text(actionTitle))
             }
         }
         .padding(TeachHubTokens.Dimens.spacingContent)

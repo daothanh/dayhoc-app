@@ -7,7 +7,7 @@ final class TeacherFeesUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Tab Học phí → thẻ kỳ + hóa đơn → "Chốt & gửi 3 hóa đơn" → hộp thoại → "Chốt & gửi" → toast, kỳ thành "Đã gửi".
+    /// Tab Học phí → thẻ kỳ + hóa đơn → "Chốt & gửi 3 hóa đơn" → hộp thoại → "Chốt & gửi" → toast, kỳ thành "Đã chốt".
     func testOpenFeesThenIssueDrafts() {
         let app = openFees("fees")
 
@@ -22,8 +22,8 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chốt & gửi 3 hóa đơn?"].waitForExistence(timeout: 5), "Phải mở hộp thoại xác nhận")
         app.buttons["fees.confirm"].tap()
 
-        XCTAssertTrue(app.staticTexts["Đã gửi 3 hóa đơn kèm VietQR"].waitForExistence(timeout: 10), "Gửi xong phải báo toast")
-        XCTAssertTrue(app.staticTexts["Đã gửi"].waitForExistence(timeout: 10), "Kỳ tải lại thành Đã gửi")
+        XCTAssertTrue(app.staticTexts["Đã chốt 3 hóa đơn"].waitForExistence(timeout: 10), "Gửi xong phải báo toast")
+        XCTAssertTrue(app.staticTexts["Đã chốt"].waitForExistence(timeout: 10), "Kỳ tải lại thành Đã chốt")
         XCTAssertFalse(app.buttons["fees.issue"].isEnabled, "Hết bản nháp thì nút tắt")
     }
 

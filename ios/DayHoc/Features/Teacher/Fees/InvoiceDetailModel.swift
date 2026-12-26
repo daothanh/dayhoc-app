@@ -78,13 +78,13 @@ final class TeacherInvoiceModel {
     private let source: any FeesDataSource
     private let invoiceId: String
     private let replaced: Bool
-    @ObservationIgnored private let onChanged: (String) -> Void
+    @ObservationIgnored private let onChanged: (TeacherInvoiceDTO) -> Void
     /// Một khóa cho mỗi nội dung gửi: thử lại sau lỗi mạng / đang xử lý dùng lại khóa, server trả lời hẳn thì khóa mới.
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var originalTask: Task<Void, Never>?
 
-    init(source: any FeesDataSource, invoiceId: String, replaced: Bool = false, onChanged: @escaping (String) -> Void = { _ in }) {
+    init(source: any FeesDataSource, invoiceId: String, replaced: Bool = false, onChanged: @escaping (TeacherInvoiceDTO) -> Void = { _ in }) {
         self.source = source
         self.invoiceId = invoiceId
         self.replaced = replaced
@@ -137,7 +137,7 @@ final class TeacherInvoiceModel {
         invoice = fresh
         if voidAction(fresh) != .enabled { confirmingVoid = false }
         if replaced, before == nil, isDraftInvoice(fresh) { notice = .replaced }
-        if let before, before.status != fresh.status || before.lines != fresh.lines { onChanged(invoiceId) }
+        if let before, before.status != fresh.status || before.lines != fresh.lines { onChanged(fresh) }
         if !originalFailed { startOriginal() }
     }
 
@@ -212,7 +212,7 @@ final class TeacherInvoiceModel {
             saving = false
             adjusting = nil
             notice = .adjusted
-            onChanged(id)
+            onChanged(updated)
         } catch {
             saving = false
             let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
@@ -280,7 +280,7 @@ final class TeacherInvoiceModel {
             // Có thể có cả khi chọn "Chỉ hủy": lần gửi trước mất phản hồi đã tạo hóa đơn thay thế.
             openReplacement = result.replacementInvoiceId ?? result.invoice.replacementInvoiceId
             notice = openReplacement == nil ? .voided : nil
-            onChanged(id)
+            onChanged(result.invoice)
         } catch {
             voiding = false
             let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
@@ -360,7 +360,7 @@ final class TeacherInvoiceModel {
                 issued.totalAmount = result.totalAmount
                 issued.remainingAmount = result.totalAmount
                 invoice = issued
-                onChanged(invoiceId)
+                onChanged(issued)
             }
             await load()
         } catch {

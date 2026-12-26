@@ -37,6 +37,22 @@ func issueCount(_ p: BillingPeriodDTO?) -> Int {
 /// Nút "Chốt & gửi" bật khi kỳ đang soạn, còn bản nháp và không đang gửi.
 func canIssue(_ p: BillingPeriodDTO?, sending: Bool) -> Bool { !sending && issueCount(p) > 0 }
 
+/// Banner hóa đơn thay thế chưa chốt: `count` của mọi kỳ được xét; `periodId`, `periodMonth` là kỳ cũ nhất, "Mở" vào kỳ này.
+/// `studentName` tải riêng, `nil` khi chưa tải được.
+struct ReplacementBanner: Equatable {
+    let count: Int
+    let periodId: String
+    let periodMonth: String
+    var studentName: String?
+}
+
+/// `periods` mới nhất trước. Kỳ mới nhất đang soạn thì không xét: nút chốt tất cả đã gồm hóa đơn thay thế của kỳ đó.
+func replacementBanner(_ periods: [BillingPeriodDTO]) -> ReplacementBanner? {
+    let pending = periods.enumerated().filter { i, p in p.replacementDraftCount > 0 && (i > 0 || !isDrafting(p)) }.map(\.element)
+    guard let oldest = pending.last else { return nil }
+    return ReplacementBanner(count: pending.map(\.replacementDraftCount).reduce(0, +), periodId: oldest.id, periodMonth: oldest.periodMonth)
+}
+
 /// Trạng thái một dòng hóa đơn; giá trị lạ coi như đã phát hành (contract).
 func rowStatus(_ wire: String) -> InvoiceStatus { InvoiceStatus(rawValue: wire) ?? .issued }
 
@@ -68,6 +84,12 @@ struct SkippedSummary: Equatable {
     let names: [String]
     let more: Int
     let reason: SkipReason
+}
+
+/// `changed` vừa đổi ở T10a thì bỏ khỏi banner bị bỏ qua khi đã chốt hoặc hủy; còn nháp (vừa điều chỉnh) thì chỉ bỏ hóa đơn thay thế,
+/// vì banner hóa đơn thay thế nhắc nó rồi.
+func dropSkipped(_ skipped: [IssueSkippedDTO], _ changed: TeacherInvoiceDTO) -> [IssueSkippedDTO] {
+    isDraftInvoice(changed) && changed.replacesInvoiceId == nil ? skipped : skipped.filter { $0.invoiceId != changed.id }
 }
 
 func skippedSummary(_ skipped: [IssueSkippedDTO], maxNames: Int = 3) -> SkippedSummary? {
