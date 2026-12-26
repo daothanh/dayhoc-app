@@ -28,7 +28,9 @@ import vn.dayhoc.app.core.auth.KeystoreTokenStore
 import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.files.FileUploader
 import vn.dayhoc.app.core.files.FilesApi
+import vn.dayhoc.app.core.files.ImageLoader
 import vn.dayhoc.app.core.files.OkHttpBlobPutter
+import vn.dayhoc.app.core.files.SignedImages
 import vn.dayhoc.app.core.localdb.LocalStore
 import vn.dayhoc.app.core.network.AndroidConnectivityMonitor
 import vn.dayhoc.app.core.network.ApiError
@@ -55,10 +57,13 @@ import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.OfflineSchedule
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
+import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
+import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.receivablesApi
+import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -138,8 +143,13 @@ class AppContainer(
 
     val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
 
+    private val filesApi: FilesApi = network.retrofit.create(FilesApi::class.java)
+
     /** Tải tệp lên kho S3 (biên lai). PUT đi bằng OkHttpClient trơn, không gắn token của app. */
-    val fileUploader = FileUploader(network.retrofit.create(FilesApi::class.java), OkHttpBlobPutter())
+    val fileUploader = FileUploader(filesApi, OkHttpBlobPutter())
+
+    /** Ảnh biên lai cho giáo viên, tải bằng client trơn, chỉ giữ trong bộ nhớ. */
+    val signedImages: ImageLoader = SignedImages(filesApi)
 
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)
@@ -157,6 +167,11 @@ class AppContainer(
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
     val receivablesApi: ReceivablesApi = receivablesApi(network)
+
+    val transferClaimApi: TransferClaimApi = transferClaimApi(network)
+
+    /** T11c đóng sau khi xử lý một lần báo chuyển khoản: màn trước (T10a, T11d) báo một lần. */
+    val claimDone = MutableStateFlow<ClaimDone?>(null)
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
@@ -319,8 +334,10 @@ class AppContainer(
     private suspend fun wipeUserData(userId: String?) {
         invoiceChanged.value = emptyList()
         classNotice.value = null
+        claimDone.value = null
         attendanceNotice.value = null
         push.openNotifications.value = false
+        push.openNotificationId.value = null
         // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.

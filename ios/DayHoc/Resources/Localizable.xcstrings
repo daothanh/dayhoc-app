@@ -601,7 +601,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Công nợ"
+            "value": "Công nợ hiện tại"
           }
         }
       }
@@ -2971,6 +2971,28 @@
         }
       }
     },
+    "role.chipHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mở để chuyển hoặc thêm vai trò"
+          }
+        }
+      }
+    },
+    "role.chipLabel %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai trò %@"
+          }
+        }
+      }
+    },
     "role.comingSoon": {
       "extractionState": "manual",
       "localizations": {
@@ -3439,7 +3461,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hóa đơn quá hạn"
+            "value": "Học sinh quá hạn"
           }
         }
       }
@@ -10733,6 +10755,853 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tab %1$lld trên %2$lld"
+          }
+        }
+      }
+    },
+    "today.overdue.a11y %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh quá hạn, %1$lld học sinh, tổng %2$@ đồng"
+          }
+        }
+      }
+    },
+    "studentProfile.outstandingSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem hóa đơn, khoản thu, lời nhắc"
+          }
+        }
+      }
+    },
+    "studentProfile.outstandingA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Công nợ hiện tại, %@ đồng, xem hóa đơn, khoản thu, lời nhắc"
+          }
+        }
+      }
+    },
+    "debts.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng công nợ"
+          }
+        }
+      }
+    },
+    "debts.students %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld học sinh còn nợ"
+          }
+        }
+      }
+    },
+    "debts.bucket.30": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0–30 ngày"
+          }
+        }
+      }
+    },
+    "debts.bucket.60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "31–60 ngày"
+          }
+        }
+      }
+    },
+    "debts.bucket.over60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trên 60 ngày"
+          }
+        }
+      }
+    },
+    "debts.bucket.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo số ngày quá hạn; 0–30 ngày gồm cả chưa tới hạn."
+          }
+        }
+      }
+    },
+    "debts.chip.overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quá hạn"
+          }
+        }
+      }
+    },
+    "debts.chip.60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "31–60"
+          }
+        }
+      }
+    },
+    "debts.chip.over60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "> 60"
+          }
+        }
+      }
+    },
+    "debts.section.all %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn nợ (%lld)"
+          }
+        }
+      }
+    },
+    "debts.section.overdue %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quá hạn (%lld)"
+          }
+        }
+      }
+    },
+    "debts.section.30 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ 0–30 ngày (%lld)"
+          }
+        }
+      }
+    },
+    "debts.section.60 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ 31–60 ngày (%lld)"
+          }
+        }
+      }
+    },
+    "debts.section.over60 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ trên 60 ngày (%lld)"
+          }
+        }
+      }
+    },
+    "debts.sort.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp xếp"
+          }
+        }
+      }
+    },
+    "debts.sort.byAmount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp xếp: Số nợ"
+          }
+        }
+      }
+    },
+    "debts.sort.byOverdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp xếp: Quá hạn"
+          }
+        }
+      }
+    },
+    "debts.sort.byName": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp xếp: Tên"
+          }
+        }
+      }
+    },
+    "debts.sort.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số nợ (nhiều → ít)"
+          }
+        }
+      }
+    },
+    "debts.sort.overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quá hạn lâu nhất"
+          }
+        }
+      }
+    },
+    "debts.sort.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên (A → Z)"
+          }
+        }
+      }
+    },
+    "debts.overdueDays %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quá hạn %lld ngày"
+          }
+        }
+      }
+    },
+    "debts.dueToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đến hạn hôm nay"
+          }
+        }
+      }
+    },
+    "debts.dueOn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn %@"
+          }
+        }
+      }
+    },
+    "debts.noClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có lớp đang học"
+          }
+        }
+      }
+    },
+    "debts.none.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn công nợ"
+          }
+        }
+      }
+    },
+    "debts.none.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có học sinh nào còn nợ học phí."
+          }
+        }
+      }
+    },
+    "debts.empty.overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có học sinh nào quá hạn."
+          }
+        }
+      }
+    },
+    "debts.empty.30": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có học sinh nào nợ 0–30 ngày."
+          }
+        }
+      }
+    },
+    "debts.empty.60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có học sinh nào nợ 31–60 ngày."
+          }
+        }
+      }
+    },
+    "debts.empty.over60": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có học sinh nào nợ trên 60 ngày."
+          }
+        }
+      }
+    },
+    "debts.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được công nợ"
+          }
+        }
+      }
+    },
+    "debts.checkNetwork": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "debt.fromInvoice": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khoản thu và công nợ của học sinh"
+          }
+        }
+      }
+    },
+    "debt.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được công nợ của học sinh"
+          }
+        }
+      }
+    },
+    "debt.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy học sinh"
+          }
+        }
+      }
+    },
+    "debt.chip.stillOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn hóa đơn chưa thu"
+          }
+        }
+      }
+    },
+    "debt.chip.settled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hết nợ"
+          }
+        }
+      }
+    },
+    "debt.neverInvoiced": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa phát hành hóa đơn nào cho học sinh này."
+          }
+        }
+      }
+    },
+    "debt.onInvoices": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ trên hóa đơn"
+          }
+        }
+      }
+    },
+    "debt.ledger.debt": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ cũ chưa vào hóa đơn"
+          }
+        }
+      }
+    },
+    "debt.ledger.credit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trả thừa kỳ trước"
+          }
+        }
+      }
+    },
+    "debt.due.original %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn gốc %@"
+          }
+        }
+      }
+    },
+    "debt.due.carried %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn gốc %@. Nợ cũ đã chuyển vào hóa đơn sau nên hóa đơn bên dưới có hạn mới hơn."
+          }
+        }
+      }
+    },
+    "debt.note.debtNext": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẽ cộng vào hóa đơn phát hành sau."
+          }
+        }
+      }
+    },
+    "debt.note.debtNoClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khoản này chưa vào hóa đơn nào nên chưa ghi thu được trên app."
+          }
+        }
+      }
+    },
+    "debt.note.creditNext": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần trả thừa sẽ trừ vào hóa đơn phát hành sau."
+          }
+        }
+      }
+    },
+    "debt.note.creditNoClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần trả thừa được giữ ở số dư của học sinh."
+          }
+        }
+      }
+    },
+    "debt.note.creditNextOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần trả thừa sẽ trừ vào hóa đơn phát hành sau, không trừ vào hóa đơn đang mở bên dưới."
+          }
+        }
+      }
+    },
+    "debt.note.creditNoClassOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần trả thừa được giữ ở số dư của học sinh, không trừ vào hóa đơn đang mở bên dưới."
+          }
+        }
+      }
+    },
+    "debt.autoDunning": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc nợ tự động"
+          }
+        }
+      }
+    },
+    "debt.autoDunning.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang bật"
+          }
+        }
+      }
+    },
+    "debt.autoDunning.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tắt"
+          }
+        }
+      }
+    },
+    "debt.section.open %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn còn nợ (%lld)"
+          }
+        }
+      }
+    },
+    "debt.section.payments": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khoản thu"
+          }
+        }
+      }
+    },
+    "debt.section.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn khác"
+          }
+        }
+      }
+    },
+    "debt.section.reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lời nhắc đã gửi"
+          }
+        }
+      }
+    },
+    "debt.invoiceTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học phí T%@"
+          }
+        }
+      }
+    },
+    "debt.openInvoice": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở hóa đơn"
+          }
+        }
+      }
+    },
+    "debt.paidOf %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã trả %1$@ / %2$@"
+          }
+        }
+      }
+    },
+    "debt.noPayments": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi khoản thu nào."
+          }
+        }
+      }
+    },
+    "debt.method.transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển khoản"
+          }
+        }
+      }
+    },
+    "debt.method.cash": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiền mặt"
+          }
+        }
+      }
+    },
+    "debt.payment.note %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú: %@"
+          }
+        }
+      }
+    },
+    "debt.payment.voidReason %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lý do hủy: %@"
+          }
+        }
+      }
+    },
+    "debt.noReminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi lời nhắc nào."
+          }
+        }
+      }
+    },
+    "debt.reminder.manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc tay"
+          }
+        }
+      }
+    },
+    "debt.reminder.auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc tự động"
+          }
+        }
+      }
+    },
+    "debt.reminder.overdue %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quá hạn %lld ngày"
+          }
+        }
+      }
+    },
+    "debt.reminder.due": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đến hạn"
+          }
+        }
+      }
+    },
+    "debt.reminder.before %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trước hạn %lld ngày"
+          }
+        }
+      }
+    },
+    "debt.cap.invoices %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ hiện %lld hóa đơn gần nhất."
+          }
+        }
+      }
+    },
+    "debt.cap.payments %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ hiện %lld khoản thu gần nhất."
+          }
+        }
+      }
+    },
+    "debt.cap.reminders %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ hiện %lld lời nhắc gần nhất."
           }
         }
       }

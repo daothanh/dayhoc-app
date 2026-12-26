@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
@@ -81,10 +82,19 @@ import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
  * [name] lấy từ nơi mở, hiện trên thanh đầu khi đang tải. Tải lại mỗi lần hiện ra, kể cả quay về từ T10a.
  */
 @Composable
-fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBack: () -> Unit, onOpenInvoice: (String) -> Unit) {
+fun StudentDebtScreen(
+    vm: StudentDebtViewModel,
+    name: String,
+    zone: ZoneId,
+    onBack: () -> Unit,
+    onOpenInvoice: (String) -> Unit,
+    onOpenClaim: (invoiceId: String) -> Unit,
+    claimDone: MutableStateFlow<ClaimDone?>,
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
     val snackbar = remember { SnackbarHostState() }
+    ClaimDoneEffect(claimDone, snackbar)
     val refreshFailed = stringResource(R.string.today_refresh_failed)
     LaunchedEffect(s.refreshError) {
         if (!s.refreshError) return@LaunchedEffect
@@ -157,7 +167,7 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                debt != null -> DebtBody(debt, s, zone, onOpenInvoice, vm, toPayments) { toPayments++ }
+                debt != null -> DebtBody(debt, s, zone, onOpenInvoice, onOpenClaim, vm, toPayments) { toPayments++ }
                 s.notFound -> DhEmptyState(
                     title = stringResource(R.string.debt_not_found),
                     description = null,
@@ -186,6 +196,7 @@ private fun DebtBody(
     s: StudentDebtUiState,
     zone: ZoneId,
     onOpenInvoice: (String) -> Unit,
+    onOpenClaim: (invoiceId: String) -> Unit,
     vm: StudentDebtViewModel,
     toPayments: Int,
     onViewPayments: () -> Unit,
@@ -204,6 +215,7 @@ private fun DebtBody(
         InvoiceCard(
             inv, today, s, vm,
             onViewPayments = onViewPayments,
+            onOpenClaim = { onOpenClaim(inv.id) },
             onClick = { onOpenInvoice(inv.id) },
         )
     }
@@ -300,7 +312,7 @@ private fun ledgerNoteRes(n: LedgerNote): Int = when (n) {
 }
 
 @Composable
-private fun InvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, s: StudentDebtUiState, vm: StudentDebtViewModel, onViewPayments: () -> Unit, onClick: () -> Unit) {
+private fun InvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, s: StudentDebtUiState, vm: StudentDebtViewModel, onViewPayments: () -> Unit, onOpenClaim: () -> Unit, onClick: () -> Unit) {
     val status = rowStatus(inv.status)
     val unsure = s.attemptFor(inv.id)
     DhCard(onClick = onClick, onClickLabel = stringResource(R.string.debt_open_invoice)) {
@@ -334,7 +346,7 @@ private fun InvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, s: StudentD
             DhSecondaryButton(stringResource(R.string.debt_remind), { vm.askRemind(inv) }, Modifier.fillMaxWidth())
         }
         if (status == InvoiceStatus.PendingConfirmation) {
-            DhInfoBanner(stringResource(R.string.debt_pending_title), stringResource(R.string.debt_pending_body))
+            PendingClaimEntry(onOpenClaim)
         }
     }
 }

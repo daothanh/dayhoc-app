@@ -20,6 +20,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Chỉ sửa android/ thì bỏ job ios và ngược lại; runner macOS khan hiếm. Không so được thì chạy cả hai.
+  changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+      ios: ${{ steps.diff.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          # PR checkout là commit merge, HEAD^1 là main lúc đó; pull_request.base.sha có thể đã cũ.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          files=$(git diff --name-only "$BASE...HEAD") || files=all
+          [ -n "$files" ] || files=all
+          for p in android:ios ios:android; do
+            if grep -qv "^${p#*:}/" <<<"$files"; then run=true; else run=false; fi
+            echo "${p%:*}=$run" | tee -a "$GITHUB_OUTPUT"
+          done
+
   tokens:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
@@ -30,7 +54,8 @@ jobs:
         run: python3 tool/gen_tokens.py --check
 
   android:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -47,7 +72,8 @@ jobs:
         run: ./gradlew lint testDevelopmentDebugUnitTest assembleDevelopmentDebug --console=plain
 
   ios:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 40
     defaults:

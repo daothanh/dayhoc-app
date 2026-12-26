@@ -7,43 +7,51 @@ struct TeacherInvoiceRoute: Identifiable, Hashable {
     var replaced = false
 }
 
-/// Một chỗ trong ngăn xếp T10a; toast qua `onToast` của không gian giáo viên, `onChanged` báo T10 tô dòng và tải lại.
+/// Một chỗ trong ngăn xếp T10a; `context.onChanged` báo T10 tô dòng và tải lại.
 /// Hủy xong thì hóa đơn thay thế thế chỗ hóa đơn cũ với model mới; link sang hóa đơn nằm ngay dưới (`below`) thì quay về nó.
+/// Mở công nợ mà T11d của học sinh đó đã có bên dưới (`debtBelow`) thì quay về màn đó.
 struct TeacherInvoiceHost: View {
-    let source: any FeesDataSource
-    let timeZone: TimeZone
+    let context: FeesContext
     let below: String?
-    let onChanged: (TeacherInvoiceDTO) -> Void
-    let onToast: (String) -> Void
+    let debtBelow: OpenStudentDebt?
     let onClose: () -> Void
 
     @State private var route: TeacherInvoiceRoute
     @State private var linked: TeacherInvoiceRoute?
+    @State private var debt: StudentDebtRoute?
 
-    init(source: any FeesDataSource, invoiceId: String, timeZone: TimeZone, below: String? = nil, onChanged: @escaping (TeacherInvoiceDTO) -> Void,
-         onToast: @escaping (String) -> Void, onClose: @escaping () -> Void) {
-        self.source = source
-        self.timeZone = timeZone
+    init(context: FeesContext, invoiceId: String, below: String? = nil, debtBelow: OpenStudentDebt? = nil, onClose: @escaping () -> Void) {
+        self.context = context
         self.below = below
-        self.onChanged = onChanged
-        self.onToast = onToast
+        self.debtBelow = debtBelow
         self.onClose = onClose
         _route = State(initialValue: TeacherInvoiceRoute(invoiceId: invoiceId))
     }
 
     var body: some View {
         TeacherInvoiceScreen(
-            model: TeacherInvoiceModel(source: source, invoiceId: route.invoiceId, replaced: route.replaced, onChanged: onChanged),
-            timeZone: timeZone,
-            onToast: onToast,
+            model: TeacherInvoiceModel(source: context.fees, invoiceId: route.invoiceId, replaced: route.replaced, onChanged: context.onChanged),
+            timeZone: context.timeZone,
+            onToast: context.onToast,
             onClose: onClose,
             onReplaced: { route = TeacherInvoiceRoute(invoiceId: $0, replaced: true) },
-            onOpenInvoice: { if $0 == below { onClose() } else if linked == nil { linked = TeacherInvoiceRoute(invoiceId: $0) } }
+            onOpenInvoice: { if $0 == below { onClose() } else if linked == nil { linked = TeacherInvoiceRoute(invoiceId: $0) } },
+            onOpenDebt: openDebt
         )
         .id(route.id)
         .navigationDestination(item: $linked) { next in
-            TeacherInvoiceHost(source: source, invoiceId: next.invoiceId, timeZone: timeZone, below: route.invoiceId, onChanged: onChanged,
-                               onToast: onToast, onClose: { linked = nil })
+            TeacherInvoiceHost(context: context, invoiceId: next.invoiceId, below: route.invoiceId, debtBelow: debtBelow, onClose: { linked = nil })
+        }
+        .navigationDestination(item: $debt) { next in
+            StudentDebtHost(context: context, route: next, invoiceBelow: route.invoiceId, onClose: { debt = nil })
+        }
+    }
+
+    private func openDebt(_ studentId: String, _ name: String) {
+        if let debtBelow, debtBelow.studentId == studentId {
+            debtBelow.pop()
+        } else if debt == nil {
+            debt = StudentDebtRoute(studentId: studentId, studentName: name)
         }
     }
 }
@@ -56,9 +64,11 @@ private struct TeacherInvoiceScreen: View {
     let onClose: () -> Void
     let onReplaced: (String) -> Void
     let onOpenInvoice: (String) -> Void
+    let onOpenDebt: (String, String) -> Void
 
     var body: some View {
-        TeacherInvoiceView(model: model, timeZone: timeZone, onToast: onToast, onClose: onClose, onReplaced: onReplaced, onOpenInvoice: onOpenInvoice)
+        TeacherInvoiceView(model: model, timeZone: timeZone, onToast: onToast, onClose: onClose, onReplaced: onReplaced, onOpenInvoice: onOpenInvoice,
+                           onOpenDebt: onOpenDebt)
     }
 }
 
@@ -74,6 +84,8 @@ struct TeacherInvoiceView: View {
     let onReplaced: (String) -> Void
     /// Link giữa hóa đơn cũ và hóa đơn thay thế.
     let onOpenInvoice: (String) -> Void
+    /// Công nợ của học sinh (T11d): mã và tên học viên.
+    let onOpenDebt: (String, String) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -115,7 +127,7 @@ struct TeacherInvoiceView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .dhScreen()
-        .task { await model.load() }
+        .task { await model.reload() }
     }
 
     private func subtitle(_ inv: TeacherInvoiceDTO) -> String {
@@ -127,7 +139,7 @@ struct TeacherInvoiceView: View {
 
     @ViewBuilder private var content: some View {
         if let invoice = model.invoice {
-            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
+            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice, onOpenDebt: onOpenDebt)
         } else if model.loading {
             VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSkeletonText()
@@ -169,6 +181,7 @@ private struct TeacherInvoiceBody: View {
     let model: TeacherInvoiceModel
     let timeZone: TimeZone
     let onOpenInvoice: (String) -> Void
+    let onOpenDebt: (String, String) -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -209,6 +222,12 @@ private struct TeacherInvoiceBody: View {
                         }
                     }
                     Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                }
+                if let id = debtStudentId(invoice) {
+                    DhListGroup {
+                        DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }
+                            .accessibilityIdentifier("invoice.debt")
+                    }
                 }
                 // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
                 if isReplacement {
@@ -278,13 +297,14 @@ private struct TeacherInvoiceBody: View {
     }
 }
 
-private struct SectionLabel: View {
+struct SectionLabel: View {
     let key: LocalizedStringResource
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
         Text(String(localized: key).uppercased()).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -463,13 +483,14 @@ private struct LineRow: View {
     }
 }
 
-private struct LineAmount: View {
+/// Số tiền ở cuối dòng: không cắt, không xuống dòng; tên bên trái nhường chỗ.
+struct LineAmount: View {
     let amount: Int
 
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        Text(verbatim: signedVnd(amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+        Text(verbatim: signedVnd(amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).fixedSize()
     }
 }
 

@@ -35,6 +35,8 @@ enum TeachHubTokens {
         static let sectionHeaderBackground = Color(red: 240 / 255, green: 240 / 255, blue: 235 / 255)
         static let sectionHeaderForeground = Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255)
         static let focusRingColor = Color(red: 79 / 255, green: 115 / 255, blue: 0 / 255)
+        static let mediaBackground = Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255)
+        static let onMedia = Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)
     }
     enum Dark {
         static let primary = Color(red: 189 / 255, green: 255 / 255, blue: 62 / 255)
@@ -69,6 +71,8 @@ enum TeachHubTokens {
         static let sectionHeaderBackground = Color(red: 31 / 255, green: 31 / 255, blue: 29 / 255)
         static let sectionHeaderForeground = Color(red: 242 / 255, green: 242 / 255, blue: 238 / 255)
         static let focusRingColor = Color(red: 189 / 255, green: 255 / 255, blue: 62 / 255)
+        static let mediaBackground = Color(red: 15 / 255, green: 15 / 255, blue: 14 / 255)
+        static let onMedia = Color(red: 242 / 255, green: 242 / 255, blue: 238 / 255)
     }
     enum Dimens {
         static let cardRadius: CGFloat = 14

@@ -296,6 +296,30 @@ class InviteLinkFlowTest {
         waitForText("Nguyễn Nam ▾")
     }
 
+    /** Push mở màn Thông báo chồng lên form: form không còn trên màn hình nhưng vẫn mất nếu nhận lời mời. */
+    @Test
+    fun form_bi_man_thong_bao_che_van_hoi_truoc_khi_bo() {
+        launch()
+        waitTeacher()
+        compose.onNode(hasText("Lớp") and hasClickAction()).performClick()
+        waitForText("Chưa có lớp nào")
+        tap("Tạo lớp")
+        waitForText("Tạo lớp mới")
+        compose.onNode(hasSetTextAction() and hasText("VD: Toán 9A")).performTextInput("Hóa 10 nâng cao")
+        container.push.openNotifications.value = true
+        waitGone("Hóa 10 nâng cao")
+
+        openLink()
+        waitForText("ph@example.com")
+        tap("Kết nối")
+        waitForText("Bỏ thay đổi?")
+        tap("Tiếp tục sửa")
+        waitGone("Lời mời từ")
+        assertEquals(0, api.accepts.size)
+        compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
+        waitForText("Hóa 10 nâng cao")
+    }
+
     /** Lỗi lúc mở app đã qua: có lời mời thì tự tải lại tài khoản. */
     @Test
     fun co_loi_moi_thi_tu_tai_lai_tai_khoan() {

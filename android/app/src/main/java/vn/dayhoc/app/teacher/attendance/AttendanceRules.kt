@@ -199,14 +199,16 @@ sealed interface ErrorDecision {
 }
 
 const val MAX_ATTEMPTS = 10
+private const val OUT_OF_ATTEMPTS = "MAX_ATTEMPTS"
+private const val NO_CODE_PREFIX = "HTTP_"
 
 fun decideOnError(e: ApiError, attempts: Int): ErrorDecision = when {
     e == ApiError.Network || e == ApiError.Timeout -> ErrorDecision.Keep(countAttempt = false)
     e is ApiError.Http && e.httpStatus == 401 -> ErrorDecision.Keep(countAttempt = false)
     e is ApiError.Http && e.httpStatus == 429 -> ErrorDecision.Keep(countAttempt = false)
     e.retryable || e == ApiError.InvalidResponse ->
-        if (attempts + 1 >= MAX_ATTEMPTS) ErrorDecision.Drop("MAX_ATTEMPTS") else ErrorDecision.Keep(countAttempt = true)
-    e is ApiError.Http -> ErrorDecision.Drop(e.code.ifEmpty { "HTTP_${e.httpStatus}" })
+        if (attempts + 1 >= MAX_ATTEMPTS) ErrorDecision.Drop(OUT_OF_ATTEMPTS) else ErrorDecision.Keep(countAttempt = true)
+    e is ApiError.Http -> ErrorDecision.Drop(e.code.ifEmpty { "$NO_CODE_PREFIX${e.httpStatus}" })
     else -> ErrorDecision.Keep(countAttempt = true)
 }
 
@@ -216,6 +218,9 @@ fun decideOnError(e: ApiError, attempts: Int): ErrorDecision = when {
  * Các lỗi khác (403, 422…, đủ [MAX_ATTEMPTS] lần lỗi server) giữ lô ở trạng thái `failed` để giáo viên gửi lại.
  */
 fun isDeletableError(code: String): Boolean = code in DELETABLE
+
+/** Lô `failed` mà API chưa từng từ chối: hết lượt thử vì lỗi server, hoặc 4xx không mã (proxy trả). Gửi lại cùng khóa được. */
+fun isResendable(errorCode: String?): Boolean = errorCode != null && (errorCode == OUT_OF_ATTEMPTS || errorCode.startsWith(NO_CODE_PREFIX))
 
 private val DELETABLE = setOf("SESSION_CANCELLED", EDIT_WINDOW_CLOSED, "NOT_FOUND")
 

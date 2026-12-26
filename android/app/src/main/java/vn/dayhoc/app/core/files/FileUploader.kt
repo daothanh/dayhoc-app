@@ -3,8 +3,6 @@ package vn.dayhoc.app.core.files
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -15,6 +13,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -32,6 +31,10 @@ interface FilesApi {
     @POST("files/{id}/complete")
     suspend fun complete(@Path("id") id: String): FileRecordDto
 
+    /** URL GET ký sẵn, sống 10 phút. Không ghi URL vào log. */
+    @GET("files/{id}/download-url")
+    suspend fun downloadUrl(@Path("id") id: String): DownloadUrlDto
+
     companion object {
         const val PURPOSE_RECEIPT = "receipt"
     }
@@ -45,6 +48,9 @@ data class UploadUrlDto(val fileId: String, val uploadUrl: String, val method: S
 
 @Serializable
 data class FileRecordDto(val id: String, val status: String)
+
+@Serializable
+data class DownloadUrlDto(val url: String)
 
 /** Tệp đã đọc vào bộ nhớ, sẵn sàng tải lên. */
 class PickedFile(val bytes: ByteArray, val mimeType: String, val fileName: String) {
@@ -67,24 +73,36 @@ class OkHttpBlobPutter(private val client: OkHttpClient = OkHttpClient()) : Blob
         val request = Request.Builder().url(url).put(bytes.toRequestBody(type?.toMediaTypeOrNull())).apply {
             headers.forEach { (k, v) -> header(k, v) }
         }.build()
-        val call = client.newCall(request)
-        // Hủy coroutine (đóng màn) thì hủy luôn lệnh PUT đang chạy.
-        suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(
-                object : Callback {
-                    override fun onResponse(call: Call, response: Response) {
-                        val code = response.use { it.code }
-                        if (code in 200..299) cont.resume(Unit) else cont.resumeWithException(StorageRejected(code))
-                    }
-
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resumeWithException(if (e is InterruptedIOException) ApiError.Timeout else ApiError.Network)
-                    }
-                },
-            )
-        }
+        client.fetch(request) {}
     }
+}
+
+/** Gọi thẳng kho S3; [read] chạy ở luồng của OkHttp. Hủy coroutine (đóng màn) thì hủy luôn lệnh đang chạy. */
+internal suspend fun <T> OkHttpClient.fetch(request: Request, read: (Response) -> T): T {
+    val call = newCall(request)
+    return suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        Result.success(response.use { if (it.isSuccessful) read(it) else throw StorageRejected(it.code) })
+                    } catch (e: Exception) {
+                        Result.failure(storageError(e))
+                    }
+                    cont.resumeWith(result)
+                }
+
+                override fun onFailure(call: Call, e: IOException) = cont.resumeWith(Result.failure(storageError(e)))
+            },
+        )
+    }
+}
+
+private fun storageError(e: Exception): Exception = when (e) {
+    is InterruptedIOException -> ApiError.Timeout
+    is IOException -> ApiError.Network
+    else -> e
 }
 
 /**

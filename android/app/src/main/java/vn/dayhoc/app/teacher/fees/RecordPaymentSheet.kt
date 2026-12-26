@@ -61,7 +61,7 @@ import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 import vn.dayhoc.app.teacher.onboarding.DateDialog
 
 /** Vùng thấp hơn mức này (nhân theo cỡ chữ) thì banner cuộn cùng phần nhập liệu. shortcut: ngưỡng ước tính, chỉnh khi thử trên máy thấp. */
-private val COMPACT_HEIGHT = 340.dp
+internal val COMPACT_HEIGHT = 340.dp
 
 /** [T11a] Đánh dấu đã thu. Gửi mà mất phản hồi thì sheet đổi thành lần ghi chưa rõ (TR21), không sửa được nội dung. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -225,10 +225,10 @@ private fun ColumnScope.FormBody(form: RecordForm, debt: StudentReceivableHistor
 }
 
 @Composable
-private fun Label(text: String) = Text(text, style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface)
+internal fun Label(text: String) = Text(text, style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface)
 
 @Composable
-private fun amountText(note: AmountNote?): String? = when (note) {
+internal fun amountText(note: AmountNote?): String? = when (note) {
     null, is AmountNote.Over -> null
     AmountNote.Full -> stringResource(R.string.record_amount_full)
     is AmountNote.Short -> stringResource(R.string.record_amount_short, formatVnd(note.missing))
@@ -241,7 +241,7 @@ private fun amountText(note: AmountNote?): String? = when (note) {
 }
 
 @Composable
-private fun RecordBannerView(b: RecordBanner, hasClass: Boolean, modifier: Modifier) {
+internal fun RecordBannerView(b: RecordBanner, hasClass: Boolean, modifier: Modifier = Modifier) {
     val live = modifier.semantics { liveRegion = LiveRegionMode.Polite }
     when (b) {
         is RecordBanner.Over -> DhInfoBanner(

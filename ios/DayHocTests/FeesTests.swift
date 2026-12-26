@@ -58,7 +58,8 @@ struct FeesRulesTests {
         #expect(issueError(APIError(kind: .http, status: 429, code: "RATE_LIMITED")) == .rateLimited)
         #expect(issueError(APIError(kind: .http, status: 404, code: "NOT_FOUND")) == .notFound)
         #expect(issueError(APIError(kind: .http, status: 422, code: "IDEMPOTENCY_KEY_REUSED")) == .generic)
-        #expect(issueError(APIError(kind: .invalidResponse)) == .generic)
+        // 2xx không giải mã được: server có thể đã chốt.
+        #expect(issueError(APIError(kind: .invalidResponse)) == .network)
     }
 
     @Test func skippedSummaryText() {
@@ -102,6 +103,11 @@ final class FeesGate: @unchecked Sendable {
             return waiters
         }
         all.forEach { $0.resume() }
+    }
+
+    /// Chờ tới khi có request đang bay.
+    func reached() async {
+        while waiting < 1 { await Task.yield() }
     }
 }
 
@@ -321,9 +327,10 @@ struct FeesModelTests {
         #expect(source.periodsCalls == 1)
     }
 
-    @Test func networkRetryKeepsKey() async {
+    /// 2xx không giải mã được thì như lỗi mạng: tải lại và giữ khóa.
+    @Test(arguments: [APIError.Kind.offline, .invalidResponse]) func networkRetryKeepsKey(kind: APIError.Kind) async {
         let source = FakeFeesSource()
-        source.issueQueue = [.failure(APIError(kind: .offline))]
+        source.issueQueue = [.failure(APIError(kind: kind))]
         let model = await loaded(source)
         await confirmIssue(model)
         #expect(model.notice == .failed(.network))

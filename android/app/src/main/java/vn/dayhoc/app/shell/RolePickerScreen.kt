@@ -1,7 +1,6 @@
 package vn.dayhoc.app.shell
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +43,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -62,6 +63,7 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhTextField
+import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
@@ -231,7 +233,9 @@ private fun RoleCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val warning = if (isSystemInDarkTheme()) TeachHubTokens.Dark.warningColor else TeachHubTokens.Light.warningColor
+    // onClick của Surface cắt lớp nhấn theo bo góc.
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(Dimens.cardRadius),
         color = colors.surface,
         border = when {
@@ -242,11 +246,11 @@ private fun RoleCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (comingSoon != null) Modifier.dashedBorder(warning, Dimens.cardRadius) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick),
+            .semantics { role = Role.Button },
     ) {
         Row(Modifier.padding(Dimens.spacingContent), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = TeachHubText.h3, color = colors.onSurface)
                 Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             when {

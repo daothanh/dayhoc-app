@@ -1,0 +1,168 @@
+import Foundation
+
+// DTO viết tay theo teachhub-backend/contracts/openapi.json (receivables_list, receivables_get).
+// Chỉ khai trường màn Công nợ dùng; JSONDecoder bỏ qua trường lạ.
+
+/// Nguồn dữ liệu của mục Công nợ (T11) và Công nợ của học sinh (T11d); test thay bằng bản giả.
+protocol ReceivablesDataSource: Sendable {
+    /// Mỗi dòng một học viên còn nợ. `summary` không theo `agingBucket` và `overdue`. `overdue` chỉ nhận `"true"`, `nil` = không lọc.
+    func receivables(page: Int, sortField: String, sortOrder: String, agingBucket: String?, overdue: String?) async throws -> ReceivablesDTO
+    /// Học viên hết nợ vẫn xem được; không thuộc tenant thì 404.
+    func studentDebt(studentId: String) async throws -> StudentDebtDTO
+}
+
+/// Trần của server: gần như mọi giáo viên chỉ cần một trang.
+let receivablesPageSize = 100
+
+struct ReceivablesDTO: Decodable, Equatable, Sendable {
+    let items: [ReceivableRowDTO]
+    let total: Int
+    let summary: ReceivablesSummaryDTO
+}
+
+/// `oldestDueDate` `nil` = chưa rõ hạn (server cũ), không có nghĩa là chưa quá hạn.
+struct ReceivableRowDTO: Decodable, Equatable, Sendable, Identifiable {
+    let studentId: String
+    let studentName: String
+    var classNames: [String] = []
+    let outstandingAmount: Int
+    var oldestDueDate: String?
+    var overdueDays = 0
+
+    var id: String { studentId }
+}
+
+extension ReceivableRowDTO {
+    private enum CodingKeys: String, CodingKey { case studentId, studentName, classNames, outstandingAmount, oldestDueDate, overdueDays }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        studentId = try c.decode(String.self, forKey: .studentId)
+        studentName = try c.decode(String.self, forKey: .studentName)
+        classNames = try c.decodeIfPresent([String].self, forKey: .classNames) ?? []
+        outstandingAmount = try c.decode(Int.self, forKey: .outstandingAmount)
+        oldestDueDate = try c.decodeIfPresent(String.self, forKey: .oldestDueDate)
+        overdueDays = try c.decodeIfPresent(Int.self, forKey: .overdueDays) ?? 0
+    }
+}
+
+/// `overdue` `nil` khi server cũ.
+struct ReceivablesSummaryDTO: Decodable, Equatable, Sendable {
+    let totalAmount: Int
+    let buckets: [AgingBucketDTO]
+    var overdue: OverdueDebtDTO?
+}
+
+/// `agingBucket` `0-30` | `31-60` | `over-60`.
+struct AgingBucketDTO: Decodable, Equatable, Sendable {
+    let agingBucket: String
+    let studentCount: Int
+    let totalAmount: Int
+}
+
+struct OverdueDebtDTO: Decodable, Equatable, Sendable {
+    let studentCount: Int
+    let totalAmount: Int
+}
+
+/// Công nợ của một học viên (`StudentReceivableHistory`), mới nhất trước; số bản ghi có trần, xem `StudentDebtRules`.
+struct StudentDebtDTO: Decodable, Equatable, Sendable {
+    let studentId: String
+    let studentName: String
+    /// Nợ ròng: nợ trên hóa đơn cộng số dư sổ, không âm.
+    var outstandingAmount: Int
+    var invoiceOutstandingAmount: Int
+    /// Số dư sổ: dương = nợ cũ chưa vào hóa đơn, âm = trả thừa.
+    var ledgerBalanceAmount: Int
+    /// Hạn gốc của khoản nợ cũ nhất. `nil` dù còn nợ = chưa rõ hạn (đọc xen giữa lúc ghi thu, server cũ), không phải chưa quá hạn.
+    var oldestDueDate: String?
+    var overdueDays = 0
+    /// Công tắc nhắc nợ của tenant; `nil` = server cũ không trả.
+    var tenantDunningEnabled: Bool?
+    var dunningEnabled = false
+    var enrollments: [DebtEnrollmentDTO] = []
+    var invoices: [DebtInvoiceDTO] = []
+    var payments: [DebtPaymentDTO] = []
+    var reminders: [DebtReminderDTO] = []
+}
+
+extension StudentDebtDTO {
+    private enum CodingKeys: String, CodingKey {
+        case studentId, studentName, outstandingAmount, invoiceOutstandingAmount, ledgerBalanceAmount, oldestDueDate, overdueDays
+        case tenantDunningEnabled, dunningEnabled, enrollments, invoices, payments, reminders
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        studentId = try c.decode(String.self, forKey: .studentId)
+        studentName = try c.decode(String.self, forKey: .studentName)
+        outstandingAmount = try c.decode(Int.self, forKey: .outstandingAmount)
+        invoiceOutstandingAmount = try c.decode(Int.self, forKey: .invoiceOutstandingAmount)
+        ledgerBalanceAmount = try c.decode(Int.self, forKey: .ledgerBalanceAmount)
+        oldestDueDate = try c.decodeIfPresent(String.self, forKey: .oldestDueDate)
+        overdueDays = try c.decodeIfPresent(Int.self, forKey: .overdueDays) ?? 0
+        tenantDunningEnabled = try c.decodeIfPresent(Bool.self, forKey: .tenantDunningEnabled)
+        dunningEnabled = try c.decodeIfPresent(Bool.self, forKey: .dunningEnabled) ?? false
+        enrollments = try c.decodeIfPresent([DebtEnrollmentDTO].self, forKey: .enrollments) ?? []
+        invoices = try c.decodeIfPresent([DebtInvoiceDTO].self, forKey: .invoices) ?? []
+        payments = try c.decodeIfPresent([DebtPaymentDTO].self, forKey: .payments) ?? []
+        reminders = try c.decodeIfPresent([DebtReminderDTO].self, forKey: .reminders) ?? []
+    }
+}
+
+/// Ghi danh đang mở.
+struct DebtEnrollmentDTO: Decodable, Equatable, Sendable {
+    let className: String
+}
+
+struct DebtInvoiceDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    var code: String?
+    let periodMonth: String
+    let status: String
+    let totalAmount: Int
+    let paidAmount: Int
+    let remainingAmount: Int
+    let dueDate: String
+}
+
+/// `method` `bank_transfer` | `cash`; `voidedAt` khác `nil` = đã hủy.
+struct DebtPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let amount: Int
+    let method: String
+    var note: String?
+    let paidOn: String
+    var voidedAt: String?
+    var voidReason: String?
+    var invoiceCode: String?
+}
+
+/// `status`: `pending` | `sent` | `cancelled`; `kind` `auto` | `manual`, thiếu (server cũ) hoặc lạ coi như `auto`;
+/// `offsetDays` so với hạn, âm = trước hạn.
+struct DebtReminderDTO: Decodable, Equatable, Sendable {
+    var invoiceCode: String?
+    let offsetDays: Int
+    let scheduledFor: String
+    var status: String
+    var sentAt: String?
+    var kind: String?
+}
+
+struct ReceivablesAPI: ReceivablesDataSource {
+    let api: APIClient
+
+    func receivables(page: Int, sortField: String, sortOrder: String, agingBucket: String?, overdue: String?) async throws -> ReceivablesDTO {
+        var query = [
+            URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "pageSize", value: String(receivablesPageSize)),
+            URLQueryItem(name: "sortField", value: sortField), URLQueryItem(name: "sortOrder", value: sortOrder),
+        ]
+        if let agingBucket { query.append(URLQueryItem(name: "agingBucket", value: agingBucket)) }
+        if let overdue { query.append(URLQueryItem(name: "overdue", value: overdue)) }
+        return try await api.request("GET", "receivables", query: query)
+    }
+
+    func studentDebt(studentId: String) async throws -> StudentDebtDTO {
+        try await api.request("GET", "receivables/\(studentId)")
+    }
+}
