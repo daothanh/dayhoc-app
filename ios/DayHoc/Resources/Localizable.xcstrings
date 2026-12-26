@@ -9786,7 +9786,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không hoàn tác được. Phụ huynh sẽ thấy hóa đơn đã hủy và không cần thanh toán."
+            "value": "Không hoàn tác được. Chưa tạo lại được hóa đơn cho kỳ này. Phụ huynh sẽ thấy hóa đơn đã hủy và không cần thanh toán."
           }
         }
       }

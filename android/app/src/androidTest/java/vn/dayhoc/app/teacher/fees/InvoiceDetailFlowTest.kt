@@ -137,6 +137,7 @@ class InvoiceDetailFlowTest {
         compose.waitFor(hasText("Hủy hóa đơn") and hasClickAction())
         compose.onNode(hasText("Hủy hóa đơn") and hasClickAction()).performClick()
         compose.waitForText("Hủy hóa đơn này?")
+        compose.onNode(hasText("Chưa tạo lại được hóa đơn cho kỳ này", substring = true)).assertExists()
         compose.onNode(hasSetTextAction()).performTextInput("Sai số buổi học")
         compose.onNode(hasText("Hủy hóa đơn") and hasClickAction()).performClick()
 

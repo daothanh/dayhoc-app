@@ -952,7 +952,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="fees_void_action">Hủy hóa đơn</string>
     <string name="fees_void_payments_first">Hủy các khoản thu trước</string>
     <string name="fees_void_title">Hủy hóa đơn này?</string>
-    <string name="fees_void_body">Không hoàn tác được. Phụ huynh sẽ thấy hóa đơn đã hủy và không cần thanh toán.</string>
+    <string name="fees_void_body">Không hoàn tác được. Chưa tạo lại được hóa đơn cho kỳ này. Phụ huynh sẽ thấy hóa đơn đã hủy và không cần thanh toán.</string>
     <string name="fees_void_reason">Lý do hủy *</string>
     <string name="fees_void_keep">Giữ hóa đơn</string>
     <string name="fees_void_confirm">Hủy hóa đơn</string>

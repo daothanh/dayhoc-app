@@ -106,6 +106,8 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertTrue(action.waitForExistence(timeout: 5), "Menu phải có Hủy hóa đơn")
         action.tap()
         XCTAssertTrue(app.staticTexts["Hủy hóa đơn này?"].waitForExistence(timeout: 5), "Phải hỏi lại trước khi hủy")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Chưa tạo lại được hóa đơn cho kỳ này")).firstMatch.exists,
+                      "Phải báo không tạo lại được hóa đơn cho kỳ")
         let reason = app.textFields["void.reason"]
         reason.tap()
         reason.typeText("Sai số buổi học")
