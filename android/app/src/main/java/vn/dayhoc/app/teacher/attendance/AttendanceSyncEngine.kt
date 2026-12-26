@@ -1,9 +1,6 @@
 package vn.dayhoc.app.teacher.attendance
 
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
 import java.time.Clock
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -14,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.network.neverLeftDevice
 
 sealed interface SyncEvent {
     /** Lô đã gửi xong (applied/duplicate/stale): T03 tải lại. [rejected] = số học sinh server không ghi được (từng phần tử). */
@@ -93,6 +91,13 @@ class AttendanceSyncEngine(
     /** [own]: khóa lô mà T04 vừa lưu và đang chờ kết quả; thông báo "bỏ lô" của lô đó do T04 tự hiện. */
     suspend fun flush(own: String? = null): FlushReport = mutex.withLock { flushLocked(own) }
 
+    /**
+     * Gửi mọi lô của [userId] ở mọi tenant, kể cả khi đang ở vai trò không gắn chủ (trước khi xóa tài khoản).
+     * [currentUser] = người đang đăng nhập: đổi người giữa chừng thì dừng, token không còn là của [userId].
+     */
+    suspend fun flushAllOf(userId: String, currentUser: () -> String?): FlushReport =
+        mutex.withLock { flushLocked(null, { currentUser() == userId }) { it.userId == userId } }
+
     /** Ghi outbox rồi gửi trong cùng một lần giữ khóa: không lần flush nào (hay đăng xuất) chen vào giữa. */
     suspend fun enqueueAndFlush(batch: OutboxBatch): FlushReport = mutex.withLock {
         checkOwner(batch)
@@ -168,15 +173,19 @@ class AttendanceSyncEngine(
     private suspend fun flushLocked(own: String?): FlushReport {
         // Chưa có chủ (chưa gắn, hết phiên, đã đăng xuất): không đụng CSDL, không gửi gì.
         val me = owner() ?: return FlushReport(FlushResult.Done)
+        return flushLocked(own, { owner() == me }) { it == me }
+    }
+
+    private suspend fun flushLocked(own: String?, stillValid: () -> Boolean, mine: (OutboxOwner) -> Boolean): FlushReport {
         val outcomes = HashMap<String, BatchOutcome>()
         try {
-            val batches = outbox.all().filter { it.owner == me }
+            val batches = outbox.all().filter { mine(it.owner) }
             val blocked = batches.filter { it.state == OutboxState.Failed }.map { it.sessionId }.toMutableSet()
             var retry = false
             for (b in batches) {
                 if (b.state != OutboxState.Pending || b.sessionId in blocked) continue
                 // Trước mỗi lần gửi: chủ không đổi và lô còn trong outbox (T04 có thể đã bỏ nó).
-                if (owner() != me) return FlushReport(FlushResult.Done, outcomes)
+                if (!stillValid()) return FlushReport(FlushResult.Done, outcomes)
                 if (outbox.all().none { it.idempotencyKey == b.idempotencyKey }) continue
                 attempted += b.idempotencyKey
                 var unsent = false
@@ -247,7 +256,3 @@ class AttendanceSyncEngine(
         }
     }
 }
-
-/** Request chắc chắn chưa rời máy: không phân giải được tên, không kết nối được, không có đường tới máy chủ. */
-internal fun neverLeftDevice(e: Throwable): Boolean =
-    generateSequence(e) { it.cause }.take(8).any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }

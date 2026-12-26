@@ -231,7 +231,7 @@ fun AppRoot(container: AppContainer) {
     }
     // Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ/lỗi thì hỏi trước. Hết phiên không qua đây (giữ lô).
     val logout: suspend () -> Unit = {
-        val n = container.unsyncedSessionCount()
+        val n = container.unsyncedSessions().pending.size
         if (n > 0) unsynced = n else forceLogout()
     }
 

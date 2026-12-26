@@ -7,6 +7,7 @@ import java.security.InvalidKeyException
 import java.security.SecureRandom
 import java.util.UUID
 import javax.crypto.AEADBadTagException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,7 @@ import vn.dayhoc.app.teacher.attendance.RosterCache
 /**
  * CSDL cục bộ Room mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7). Khóa 32 byte ngẫu nhiên sinh lần đầu,
  * bọc bằng Keystore rồi lưu trong SharedPreferences riêng; không mở được CSDL chưa mã hóa.
- * [wipe] xóa CSDL, khóa và chủ khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
+ * [wipe] xóa dữ liệu của người đăng xuất hoặc xóa tài khoản (mã thiết bị giữ theo lần cài đặt).
  * Chủ dữ liệu ([owner]) lưu bền để tác vụ nền (app chưa mở) biết lô nào được gửi.
  */
 class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider {
@@ -139,22 +140,38 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
         _owner.value = null
     }
 
-    /** Số buổi còn điểm danh chưa đồng bộ (đang chờ hoặc lỗi) của chủ hiện tại, cho hộp thoại đăng xuất. */
-    suspend fun unsyncedSessionCount(): Int {
-        val me = _owner.value ?: return 0
-        return all().filter { it.owner == me }.map { it.sessionId }.toSet().size
-    }
+    /** Lô chưa đồng bộ (chờ hoặc lỗi) của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
+    suspend fun batchesOf(userId: String): List<OutboxBatch> =
+        if (hasDatabase()) all().filter { it.owner.userId == userId } else emptyList()
 
-    /** Đăng xuất: xóa CSDL, khóa và chủ. Gọi sau khi đã hủy việc đồng bộ nền. Hết phiên thì không gọi (giữ lô). */
-    suspend fun wipe() {
+    private fun hasDatabase() = db != null || app.getDatabasePath(DB_NAME).exists()
+
+    /**
+     * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh chưa gửi của người khác thì giữ
+     * CSDL và khóa cho họ, không thì xóa cả hai. Gọi sau khi đã hủy việc đồng bộ nền. Hết phiên thì không gọi (giữ lô).
+     */
+    suspend fun wipe(userId: String?) {
         // Bỏ chủ trước: luồng `batches` thôi theo dõi CSDL rồi mới đóng nó.
         _owner.value = null
         lock.withLock {
             withContext(Dispatchers.IO) {
+                prefs.edit().remove(OWNER).remove(USER_ID).commit()
+                val othersLeft = hasDatabase() && try {
+                    val dao = (db ?: open().also { db = it }).dao()
+                    dao.deleteBatchesOf(userId.orEmpty())
+                    dao.deleteRostersOf(userId.orEmpty())
+                    dao.batchCount() > 0
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // CSDL không mở được nên không lọc được theo người: phải xóa cả tệp để không sót dữ liệu của người này.
+                    false
+                }
+                if (othersLeft) return@withContext
                 db?.close()
                 db = null
                 app.deleteDatabase(DB_NAME)
-                prefs.edit().remove(KEY_BLOB).remove(OWNER).remove(USER_ID).commit()
+                prefs.edit().remove(KEY_BLOB).commit()
                 try {
                     cipher.deleteKey()
                 } catch (e: Exception) {

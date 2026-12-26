@@ -34,11 +34,16 @@ data class OutboxSessions(
     val pending: Set<String> = emptySet(),
     val failed: Set<String> = emptySet(),
     val awaitingUpgrade: Set<String> = emptySet(),
-)
+) {
+    /** Buổi còn gửi được: không có lô nào bị từ chối (lô lỗi chặn các lô sau của cùng buổi). */
+    val waiting: Set<String> get() = pending - failed - awaitingUpgrade
+}
 
 /** Phân loại lô của [owner] theo buổi cho chip ở T03/T05. */
-fun outboxSessionsOf(batches: List<OutboxBatch>, owner: OutboxOwner?): OutboxSessions {
-    val mine = batches.filter { it.owner == owner }
+fun outboxSessionsOf(batches: List<OutboxBatch>, owner: OutboxOwner?): OutboxSessions = outboxSessionsOf(batches.filter { it.owner == owner })
+
+/** Phân loại [mine] theo buổi, không xét chủ (xóa tài khoản, đăng xuất: lô của một người ở mọi tenant). */
+fun outboxSessionsOf(mine: List<OutboxBatch>): OutboxSessions {
     val failedBy = mine.filter { it.state == OutboxState.Failed }.groupBy({ it.sessionId }, { it.errorCode })
     val upgrade = failedBy.filterValues { codes -> codes.all { it == ApiError.READONLY_PLAN_LIMIT } }.keys
     return OutboxSessions(mine.map { it.sessionId }.toSet(), failedBy.keys - upgrade, upgrade)

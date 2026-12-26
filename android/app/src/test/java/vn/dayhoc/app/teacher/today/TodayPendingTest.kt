@@ -49,6 +49,7 @@ class TodayPendingTest {
         assertEquals(setOf("ro", "mix", "other", "wait"), o.pending)
         assertEquals(setOf("mix", "other"), o.failed)
         assertEquals(setOf("ro"), o.awaitingUpgrade)
+        assertEquals(setOf("wait"), o.waiting)
 
         val out = mergePending(listOf(s("ro", "planned", -3), s("mix", "planned", -2)), o.pending, o.failed, o.awaitingUpgrade)
         assertEquals(listOf(true to false, false to true), out.map { it.awaitingUpgrade to it.syncFailed })

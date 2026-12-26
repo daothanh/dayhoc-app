@@ -169,8 +169,9 @@ class AppContainer(context: Context) {
         return localStore.owner.value
     }
 
-    /** Số buổi còn điểm danh chưa đồng bộ (chờ hoặc lỗi): hộp thoại đăng xuất. */
-    suspend fun unsyncedSessionCount(): Int = localStore.unsyncedSessionCount()
+    /** Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết. */
+    suspend fun unsyncedSessions(): OutboxSessions =
+        outboxSessionsOf(localStore.userId()?.let { localStore.batchesOf(it) }.orEmpty())
 
     /** Gửi outbox nếu đã đăng nhập (worker chạy lúc app chưa mở nên tự nạp token). */
     suspend fun syncNow(): FlushResult =
@@ -212,14 +213,20 @@ class AppContainer(context: Context) {
      * Đăng xuất: thu hồi phiên (nếu được), xóa token và mọi trạng thái của phiên trên máy.
      */
     suspend fun logout() {
+        // forgetSession() quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
+        val userId = localStore.userId()
         // Trước khi thu hồi phiên (cần access token); best effort, không chặn đăng xuất.
         push.unregister()
         authRepository.logout()
         forgetSession()
-        // Xóa dữ liệu ngoại tuyến (CSDL mã hóa và khóa) sau khi đã hủy việc đồng bộ nền.
+        wipeOffline(userId)
+    }
+
+    private suspend fun wipeOffline(userId: String?) {
+        // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.
-        syncEngine.exclusive { localStore.wipe() }
+        syncEngine.exclusive { localStore.wipe(userId) }
     }
 
     /**

@@ -73,6 +73,16 @@ interface LocalDao {
     @Query("DELETE FROM roster_cache WHERE sessionId = :sessionId")
     suspend fun deleteRoster(sessionId: String)
 
+    /** Lô của [userId] ở mọi tenant và lô cũ không rõ chủ (không bao giờ gửi được). */
+    @Query("DELETE FROM outbox_batches WHERE ownerUserId IN (:userId, '')")
+    suspend fun deleteBatchesOf(userId: String)
+
+    @Query("SELECT COUNT(*) FROM outbox_batches")
+    suspend fun batchCount(): Int
+
+    @Query("DELETE FROM roster_cache WHERE ownerUserId IN (:userId, '')")
+    suspend fun deleteRostersOf(userId: String)
+
     @Query("DELETE FROM roster_cache WHERE cachedAt < :before")
     suspend fun deleteRosterBefore(before: Long)
 
