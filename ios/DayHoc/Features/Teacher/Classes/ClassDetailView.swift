@@ -15,6 +15,8 @@ struct ClassDetailHost: View {
     let onBack: () -> Void
     let onFormDone: (ClassFormDone) -> Void
     let onStudentsChanged: () -> Void
+    /// Hóa đơn đổi ở T10a mở từ hồ sơ học sinh.
+    let onInvoiceChanged: (TeacherInvoiceDTO) -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassDetailModel
@@ -31,6 +33,7 @@ struct ClassDetailHost: View {
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
+        onInvoiceChanged: @escaping (TeacherInvoiceDTO) -> Void,
         onMessage: @escaping (String) -> Void
     ) {
         self.app = app
@@ -38,6 +41,7 @@ struct ClassDetailHost: View {
         self.onBack = onBack
         self.onFormDone = onFormDone
         self.onStudentsChanged = onStudentsChanged
+        self.onInvoiceChanged = onInvoiceChanged
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId))
     }
@@ -101,7 +105,7 @@ struct ClassDetailHost: View {
         }
         // Quay lại: T06 tự tải lại roster khi hiện (trạng thái mời có thể đã đổi).
         .navigationDestination(item: $profile) { route in
-            StudentProfileHost(app: app, studentId: route.studentId, onBack: { profile = nil }, onMessage: onMessage)
+            StudentProfileHost(app: app, studentId: route.studentId, onBack: { profile = nil }, onInvoiceChanged: onInvoiceChanged, onMessage: onMessage)
         }
     }
 }

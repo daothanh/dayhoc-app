@@ -134,7 +134,7 @@ private struct RoleAvatar: View {
 }
 
 /// Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
-/// Nội dung các tab làm ở NA-06, NA-08; Học phí có mục Kỳ này (T10); tab Thêm có Đăng xuất.
+/// Nội dung các tab làm ở NA-06, NA-08; Học phí có mục Kỳ này (T10) và Công nợ (T11); tab Thêm có Đăng xuất.
 struct TeacherSpaceView: View {
     let app: AppModel
 
@@ -160,8 +160,12 @@ struct TeacherSpaceView: View {
     @State private var schedule: ScheduleModel
     /// [T10] Học phí · Kỳ này, giữ suốt đời không gian giáo viên.
     @State private var fees: FeesModel
-    /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10).
+    /// [T11] Học phí · Công nợ, giữ suốt đời không gian giáo viên.
+    @State private var debts: ReceivablesModel
+    @State private var feesSection = FeesSection.period
+    /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
+    @State private var debtRoute: StudentDebtRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -170,9 +174,14 @@ struct TeacherSpaceView: View {
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
         _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
+        _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
+
+    private var feesContext: FeesContext {
+        FeesContext(app: app, onChanged: { invoice in Task { await fees.markChanged(invoice) } }, onToast: { app.toast = $0 })
+    }
 
     /// Form lớp đóng sau khi lưu (tạo ở danh sách, sửa từ T06): toast + tải lại danh sách.
     /// Lưu trữ xong thì lớp không còn để xem: về thẳng danh sách. Lưu thường: về T06, T06 tự tải lại.
@@ -204,7 +213,11 @@ struct TeacherSpaceView: View {
                     if tab == 0 {
                         TodayView(
                             model: today,
-                            onComingSoon: comingSoon,
+                            onOverdue: {
+                                debts.preselect(.overdue)
+                                feesSection = .debts
+                                tab = 3
+                            },
                             onSession: { sheet = $0 },
                             onAttendance: { attendance = AttendanceRoute(sessionId: $0.id, endsAt: $0.end) },
                             onOpenSchedule: { tab = 1 },
@@ -226,7 +239,15 @@ struct TeacherSpaceView: View {
                             onCreate: { classForm = ClassFormRoute(classId: nil) }
                         )
                     } else if tab == 3 {
-                        FeesView(model: fees, timeZone: today.timeZone) { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) }
+                        FeesView(
+                            model: fees,
+                            debts: debts,
+                            timeZone: today.timeZone,
+                            section: $feesSection,
+                            toast: Binding(get: { app.toast }, set: { app.toast = $0 }),
+                            onOpenStudent: { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) },
+                            onOpenInvoice: { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) }
+                        )
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -334,18 +355,15 @@ struct TeacherSpaceView: View {
                         onFormDone: classFormDone,
                         // Sĩ số ở danh sách lớp đổi theo.
                         onStudentsChanged: { Task { await classes.refresh() } },
+                        onInvoiceChanged: feesContext.onChanged,
                         onMessage: { app.toast = $0 }
                     )
                 }
                 .navigationDestination(item: $invoiceRoute) { route in
-                    TeacherInvoiceHost(
-                        source: FeesAPI(api: app.api),
-                        invoiceId: route.invoiceId,
-                        timeZone: today.timeZone,
-                        onChanged: { invoice in Task { await fees.markChanged(invoice) } },
-                        onToast: { app.toast = $0 },
-                        onClose: { invoiceRoute = nil }
-                    )
+                    TeacherInvoiceHost(context: feesContext, invoiceId: route.invoiceId, onClose: { invoiceRoute = nil })
+                }
+                .navigationDestination(item: $debtRoute) { route in
+                    StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
                 }
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(

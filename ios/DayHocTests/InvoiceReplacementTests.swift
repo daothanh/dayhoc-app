@@ -132,8 +132,8 @@ struct InvoiceReplacementRulesTests {
         #expect(issueOutcome(result(0, 0, skipped: "NOT_DRAFT")) == .notDraft)
         #expect(issueOutcome(result(0, 0, skipped: "something_new")) == .failed)
         #expect(issueOutcome(result(0, 0)) == .failed)
-        #expect(replacementIssueError(APIError(kind: .invalidResponse)) == .network)
-        #expect(replacementIssueError(APIError(kind: .http, status: 422, code: "PAYOUT_ACCOUNT_MISSING")) == .payoutMissing)
+        #expect(issueError(APIError(kind: .invalidResponse)) == .network)
+        #expect(issueError(APIError(kind: .http, status: 422, code: "PAYOUT_ACCOUNT_MISSING")) == .payoutMissing)
     }
 }
 

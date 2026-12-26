@@ -234,6 +234,30 @@ class DeleteAccountViewModelTest {
     }
 
     @Test
+    fun `lo het luot thu vi loi server thi dong bo lai, khong moi bo`() = case {
+        left = OutboxSessions(pending = setOf("s1"), failed = setOf("s1"), stalled = setOf("s1"))
+        val vm = vm()
+        runCurrent()
+        vm.proceed()
+        runCurrent()
+        assertEquals(DeleteStep.Unsynced(1), vm.state.value.step)
+        assertNull(vm.state.value.drop)
+
+        // Server vẫn lỗi: ở lại M06 với câu lỗi.
+        vm.syncNow()
+        runCurrent()
+        assertEquals(1, syncs)
+        assertEquals(DeleteStep.Unsynced(1), vm.state.value.step)
+        assertTrue(vm.state.value.syncFailed)
+        assertNull(vm.state.value.drop)
+
+        afterSync = OutboxSessions()
+        vm.syncNow()
+        runCurrent()
+        assertEquals(DeleteStep.Code, vm.state.value.step)
+    }
+
+    @Test
     fun `lo cho nang cap cung hoi bo, cau rieng`() = case {
         left = OutboxSessions(pending = setOf("s1"), awaitingUpgrade = setOf("s1"))
         val vm = vm()

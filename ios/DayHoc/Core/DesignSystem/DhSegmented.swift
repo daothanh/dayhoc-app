@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// C05 Segmented Control (Figma Selection/Segmented Control): 2–4 ô chia đều, cao 40, viền 1.5.
-/// Ô chọn nền lime (`primary`), chữ Button S.
+/// Ô chọn nền lime (`primary`), chữ Button S. Vùng chạm cao `touchTarget` (44), lấn ra ngoài trên và dưới mỗi phía 2 nên bố cục không đổi.
 struct DhSegmented: View {
     let options: [String]
     let selectedIndex: Int
     let onSelect: (Int) -> Void
 
     @Environment(\.dhColors) private var colors
+    private let inset = (TeachHubTokens.Dimens.touchTarget - 40) / 2
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius)
@@ -21,16 +22,22 @@ struct DhSegmented: View {
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(selected ? colors.onPrimary : colors.onSurface)
                         .padding(.horizontal, TeachHubTokens.Dimens.spacingControl)
-                        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
-                        .background(selected ? colors.primary : colors.surface)
+                        .frame(maxWidth: .infinity, minHeight: TeachHubTokens.Dimens.touchTarget, maxHeight: TeachHubTokens.Dimens.touchTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .frame(height: 40)
-        .clipShape(shape)
-        .overlay(shape.stroke(colors.outlineVariant, lineWidth: 1.5))
+        // Hình vẽ tách khỏi vùng chạm: cắt bo góc không được cắt vùng chạm.
+        .background {
+            HStack(spacing: 0) {
+                ForEach(options.indices, id: \.self) { $0 == selectedIndex ? colors.primary : colors.surface }
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(colors.outlineVariant, lineWidth: 1.5))
+            .padding(.vertical, inset)
+        }
+        .padding(.vertical, -inset)
     }
 }
