@@ -122,7 +122,7 @@ class InvoiceReplacementFlowTest {
         compose.onNode(hasText("Hủy và tạo") and hasClickAction()).performClick()
         waitFor(hasText("Đã có kỳ học phí mới hơn", substring = true))
         compose.onNode(hasText("Sửa điểm danh trước khi hủy")).assertDoesNotExist()
-        compose.onNode(hasText("Không tạo lại được hóa đơn kỳ này.") and isSelectable()).performClick()
+        compose.onNode(hasText("Không tạo lại được hóa đơn kỳ này.") and isSelectable()).performScrollTo().performClick()
         compose.onNode(hasText("Đã có kỳ học phí mới hơn", substring = true)).assertDoesNotExist()
         compose.onNode(hasText("Chỉ hủy") and hasClickAction() and !isSelectable()).performClick()
         waitFor(hasText("Không có hóa đơn thay thế.", substring = true))

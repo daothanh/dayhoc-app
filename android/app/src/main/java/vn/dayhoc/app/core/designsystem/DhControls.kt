@@ -3,6 +3,7 @@ package vn.dayhoc.app.core.designsystem
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -119,8 +122,9 @@ fun DhConfirmDialog(
 private const val STACKED_BUTTONS_FONT_SCALE = 1.3f
 
 /**
- * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang; chữ lớn thì xếp dọc, nút chính ở trên.
- * [loading]: đang gửi, khóa cả hai và hiện [loadingText].
+ * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang.
+ * Chữ lớn hoặc có nhãn không vừa một dòng trong nửa hàng thì xếp dọc, nút chính ở trên.
+ * [loading]: đang gửi, khóa cả hai và hiện [loadingText]; nhãn này cũng được đo từ đầu để bấm gửi không làm đổi bố cục.
  */
 @Composable
 fun DhDialogButtons(
@@ -131,15 +135,26 @@ fun DhDialogButtons(
     loading: Boolean = false,
     loadingText: String = confirmText,
 ) {
-    if (LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE) {
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl), modifier = Modifier.padding(top = Dimens.spacingInline)) {
-            DhPrimaryButton(confirmText, onConfirm, loading = loading, loadingText = loadingText)
-            DhSecondaryButton(dismissText, onDismiss, Modifier.fillMaxWidth(), enabled = !loading)
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent), modifier = Modifier.padding(top = Dimens.spacingInline)) {
-            DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f), enabled = !loading)
-            DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f), loading = loading, loadingText = loadingText)
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    fun width(text: String): Dp = with(density) { measurer.measure(text, TeachHubText.button, softWrap = false).size.width.toDp() }
+    // Lề và vòng xoay theo DhPrimaryButton, DhSecondaryButton.
+    val spinner = 20.dp + Dimens.spacingControl
+    val widest = maxOf(
+        width(dismissText) + Dimens.spacingPage * 2,
+        maxOf(width(confirmText), if (loadingText == confirmText) 0.dp else width(loadingText) + spinner) + 48.dp,
+    )
+    BoxWithConstraints(Modifier.padding(top = Dimens.spacingInline)) {
+        if (density.fontScale >= STACKED_BUTTONS_FONT_SCALE || widest > (maxWidth - Dimens.spacingContent) / 2) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+                DhPrimaryButton(confirmText, onConfirm, loading = loading, loadingText = loadingText)
+                DhSecondaryButton(dismissText, onDismiss, Modifier.fillMaxWidth(), enabled = !loading)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                DhSecondaryButton(dismissText, onDismiss, Modifier.weight(1f), enabled = !loading)
+                DhPrimaryButton(confirmText, onConfirm, Modifier.weight(1f), loading = loading, loadingText = loadingText)
+            }
         }
     }
 }

@@ -77,10 +77,10 @@ class InvoiceDetailFlowTest {
         compose.onNode(hasText("T11/2026 · Toán 9A")).assertExists()
         compose.onNode(hasText("TỪNG BUỔI")).assertExists()
         compose.onNode(hasText("Vắng có phép · Không tính")).assertExists()
-        compose.onNode(hasText("Xem 2 buổi khác") and hasClickAction()).performClick()
+        compose.onNode(hasText("Xem 2 buổi khác") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("07/11 · Toán 9A")
 
-        compose.onNode(hasText("Giảm trừ") and hasClickAction()).performClick()
+        compose.onNode(hasText("Giảm trừ") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("Thêm giảm trừ")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("100000")
         compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).performScrollTo().performClick()
