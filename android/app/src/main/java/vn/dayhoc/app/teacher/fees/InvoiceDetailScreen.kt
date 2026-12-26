@@ -108,7 +108,7 @@ internal fun timeDay(iso: String, zone: ZoneId): String = runCatching { HM_DMY.f
  * Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
  * Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại, nút chốt riêng.
  * [onReplaced]: vừa hủy, mở hóa đơn thay thế thế chỗ màn này. [onOpenInvoice]: link giữa hóa đơn cũ và hóa đơn thay thế.
- * [onOpenDebt]: Công nợ của học sinh (T11d).
+ * [onOpenDebt]: Công nợ của học sinh (T11d). [onAddPayout], [payoutAdded]: như [FeesContent].
  */
 @Composable
 fun InvoiceDetailScreen(
@@ -118,6 +118,8 @@ fun InvoiceDetailScreen(
     onReplaced: (String) -> Unit,
     onOpenInvoice: (String) -> Unit,
     onOpenDebt: (studentId: String, name: String) -> Unit,
+    onAddPayout: () -> Unit,
+    payoutAdded: MutableStateFlow<Boolean>,
     onOpenClaim: () -> Unit,
     claimDone: MutableStateFlow<ClaimDone?>,
 ) {
@@ -126,7 +128,7 @@ fun InvoiceDetailScreen(
     val snackbar = remember { SnackbarHostState() }
     ClaimDoneEffect(claimDone, snackbar)
     val scope = rememberCoroutineScope()
-    val noticeText = s.notice?.let { stringResource(noticeRes(it)) }
+    val noticeText = s.notice?.let(::noticeRes)?.let { stringResource(it) }
     LaunchedEffect(s.notice) {
         if (noticeText == null) return@LaunchedEffect
         // Snackbar chạy ở scope của màn: noticeShown() đổi khóa sẽ hủy effect này.
@@ -136,6 +138,9 @@ fun InvoiceDetailScreen(
         }
         vm.noticeShown()
     }
+    val settles = s.invoice?.let(::issueMode) == IssueMode.Settle
+    val issueLabel = stringResource(if (settles) R.string.fees_replacement_settle else R.string.fees_issue_confirm)
+    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
     LaunchedEffect(s.openReplacement) {
         val id = s.openReplacement ?: return@LaunchedEffect
         vm.replacementOpened()
@@ -183,6 +188,12 @@ fun InvoiceDetailScreen(
     if (type != null && inv != null && canAdjust(inv)) AdjustSheet(type, s, vm)
     if (s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled) VoidDialog(inv, s, zone, vm)
     if (s.confirmingIssue && inv != null) IssueDialog(inv, s.missing.size, zone, vm)
+    if (s.notice == InvoiceNotice.IssueFailed(IssueError.PayoutMissing)) {
+        PayoutMissingDialog(issueLabel, vm::noticeShown) {
+            vm.noticeShown()
+            onAddPayout()
+        }
+    }
 }
 
 @Composable
@@ -702,7 +713,8 @@ internal fun ErrorText(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-private fun noticeRes(n: InvoiceNotice): Int = when (n) {
+/** `null` = [PayoutMissingDialog]. */
+private fun noticeRes(n: InvoiceNotice): Int? = when (n) {
     InvoiceNotice.Adjusted -> R.string.fees_adjust_saved
     InvoiceNotice.Voided -> R.string.fees_void_done
     is InvoiceNotice.Failed -> writeErrorRes(n.error)

@@ -182,6 +182,9 @@ class AppContainer(
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
 
+    /** Vừa thêm xong tài khoản nhận tiền mở từ M18: màn Học phí hoặc hóa đơn bên dưới báo một lần rồi đặt lại `false`. */
+    val payoutAdded = MutableStateFlow(false)
+
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)
 
@@ -337,6 +340,7 @@ class AppContainer(
     private suspend fun wipeUserData(userId: String?) {
         invoiceChanged.value = emptyList()
         classNotice.value = null
+        payoutAdded.value = false
         claimDone.value = null
         attendanceNotice.value = null
         push.openNotifications.value = false

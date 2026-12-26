@@ -44,8 +44,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import vn.dayhoc.app.AppContainer
@@ -146,9 +146,9 @@ data object DeleteAccountRoute
 @Serializable
 data object TeacherRoute
 
-/** [T17] Tài khoản nhận tiền. Không mang tham số: số tài khoản không được nằm trong route. */
+/** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
 @Serializable
-data object PayoutRoute
+data class PayoutRoute(val adding: Boolean = false)
 
 @Serializable
 data object NotificationsRoute
@@ -494,7 +494,9 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
-                    onOpenPayout = { nav.navigate(PayoutRoute) { launchSingleTop = true } },
+                    onOpenPayout = { nav.navigate(PayoutRoute()) { launchSingleTop = true } },
+                    onAddPayout = { nav.navigate(PayoutRoute(adding = true)) { launchSingleTop = true } },
+                    payoutAdded = container.payoutAdded,
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                 )
@@ -508,9 +510,14 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                         loadBanks = container.bankCatalog::get,
                         loadEmail = container::accountEmail,
                         sendOtp = container.authRepository::sendPayoutOtp,
+                        adding = entry.toRoute<PayoutRoute>().adding,
                     )
                 }
-                PayoutScreen(vm, onClose = { if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack() })
+                val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
+                PayoutScreen(vm, onClose = { added ->
+                    if (added) container.payoutAdded.value = true
+                    close()
+                })
             }
             composable<AttendanceRoute> { entry ->
                 val route = entry.toRoute<AttendanceRoute>()
@@ -537,7 +544,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 AttendanceScreen(vm, route.endsAt, zone, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
-            teacherInvoice(nav, container.feesApi, container.claimDone, invoiceChanged)
+            teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, invoiceChanged)
             studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
             teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone)
@@ -692,7 +699,13 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
  * [T10a]. Không launchSingleTop khi đi giữa hóa đơn cũ và hóa đơn thay thế: cùng đích nên sẽ giữ ViewModel của hóa đơn đang mở.
  * Hủy xong thì hóa đơn thay thế thế chỗ hóa đơn cũ; link sang hóa đơn nằm ngay dưới trong back stack thì quay về nó.
  */
-internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, claimDone: MutableStateFlow<ClaimDone?>, onChanged: (InvoiceDto) -> Unit) {
+internal fun NavGraphBuilder.teacherInvoice(
+    nav: NavHostController,
+    api: FeesApi,
+    claimDone: MutableStateFlow<ClaimDone?>,
+    payoutAdded: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    onChanged: (InvoiceDto) -> Unit,
+) {
     composable<TeacherInvoiceRoute> { entry ->
         val route = entry.toRoute<TeacherInvoiceRoute>()
         val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, onChanged) }
@@ -714,6 +727,8 @@ internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi
                 }
             },
             onOpenDebt = { studentId, name -> if (isTop()) nav.openDebt(studentId, name) },
+            onAddPayout = { if (isTop()) nav.navigate(PayoutRoute(adding = true)) },
+            payoutAdded = payoutAdded,
             onOpenClaim = { if (isTop()) nav.navigate(TransferClaimRoute(route.invoiceId)) },
             claimDone = claimDone,
         )
