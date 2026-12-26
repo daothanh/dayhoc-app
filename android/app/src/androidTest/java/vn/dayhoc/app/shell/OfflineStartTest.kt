@@ -7,11 +7,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.time.LocalDate
@@ -146,7 +149,8 @@ class OfflineStartTest {
     }
 
     private fun openSheet() {
-        compose.onNode(hasText("Toán 9A") and hasClickAction()).performClick()
+        // Chạm mép trên: giữa thẻ là nút "Điểm danh".
+        compose.onNode(hasText("Toán 9A") and hasClickAction()).performTouchInput { click(Offset(centerX, 8f)) }
         waitForText("Dời buổi")
     }
 
@@ -259,11 +263,11 @@ private class FakeServer {
                     val id = request.url.pathSegments[2]
                     val at = if (id == "s1") start else start.plusDays(1)
                     val until = at.toLocalDate().plusDays(8).atStartOfDay(ZONE).minusSeconds(1)
-                    val mark = if (status(id) == "taught") ""","status":"present"""" else "\""
+                    val mark = if (status(id) == "taught") "\"present\"" else "null"
                     // Như server: buổi tương lai chưa điểm danh được.
                     """{"sessionId":"$id","classId":"c1","className":"Toán 9A","sessionDate":"${at.toLocalDate()}","startsAt":"${ISO.format(at)}",""" +
                         """"sessionStatus":"${status(id)}","canEdit":${id == "s1"},"editableUntil":"${ISO.format(until)}","serverTime":"${ISO.format(now)}",""" +
-                        """"summary":{"present":${if (status(id) == "taught") 1 else 0}},"items":[{"studentId":"st1","fullName":"Nguyễn Văn An$mark}]}"""
+                        """"summary":{"present":${if (status(id) == "taught") 1 else 0}},"items":[{"studentId":"st1","fullName":"Nguyễn Văn An","status":$mark}]}"""
                 }
                 "attendance/sync" -> {
                     syncKeys += request.headers["Idempotency-Key"]
