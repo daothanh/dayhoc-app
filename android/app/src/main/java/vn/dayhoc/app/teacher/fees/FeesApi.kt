@@ -8,7 +8,8 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-// DTO viết tay theo teachhub-backend/contracts/openapi.json (billing_list, billing_get, billing_issue).
+// DTO viết tay theo teachhub-backend/contracts/openapi.json (billing_list, billing_get, billing_issue, billing_invoice,
+// billing_adjust, billing_voidInvoice).
 // Chỉ khai trường màn Học phí dùng; Json của app bỏ qua trường lạ.
 
 interface FeesApi {
@@ -27,6 +28,17 @@ interface FeesApi {
 
     @POST("billing-periods/{id}/issue")
     suspend fun issue(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: IssueRequest): IssueResultDto
+
+    @GET("invoices/{id}")
+    suspend fun invoice(@Path("id") id: String): InvoiceDto
+
+    /** Chỉ bản nháp; trả hóa đơn đã tính lại. */
+    @POST("invoices/{id}/adjustments")
+    suspend fun adjust(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AdjustmentRequest): InvoiceDto
+
+    /** Chỉ hóa đơn `issued` chưa có khoản thu. */
+    @POST("invoices/{id}/void")
+    suspend fun voidInvoice(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: VoidRequest): VoidResultDto
 
     companion object {
         const val PAGE_SIZE = 20
@@ -80,3 +92,48 @@ data class IssueResultDto(val issuedCount: Int, val skipped: List<IssueSkippedDt
 /** [reason] ZERO_AMOUNT | NOT_DRAFT. */
 @Serializable
 data class IssueSkippedDto(val invoiceId: String, val studentName: String, val reason: String)
+
+/** Hóa đơn của giáo viên (`Invoice`). [remainingAmount] 0 khi bản nháp hoặc đã hủy; [code] `null` khi bản nháp. */
+@Serializable
+data class InvoiceDto(
+    val id: String,
+    val periodMonth: String,
+    val code: String? = null,
+    val status: String,
+    val studentName: String,
+    val totalAmount: Long,
+    val paidAmount: Long = 0,
+    val carriedAmount: Long = 0,
+    val remainingAmount: Long = 0,
+    val dueDate: String,
+    val voidedAt: String? = null,
+    val voidReason: String? = null,
+    val installmentNo: Int? = null,
+    val installmentCount: Int? = null,
+    val lines: List<InvoiceLineDto> = emptyList(),
+)
+
+/** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */
+@Serializable
+data class InvoiceLineDto(
+    val id: String,
+    val kind: String,
+    val description: String,
+    val amount: Long,
+    val charged: Boolean = true,
+    val notChargedReason: String? = null,
+    val sessionDate: String? = null,
+    val className: String? = null,
+    val adjustmentReason: String? = null,
+)
+
+/** [kind] luôn gửi: `manual_adjustment` (giảm trừ, số âm) hoặc `surcharge` (phụ thu, số dương). */
+@Serializable
+data class AdjustmentRequest(val amount: Long, val description: String, val adjustmentReason: String, val kind: String)
+
+/** Không gửi `createReplacementDraft` (mặc định `false`; `true` chưa hỗ trợ ở MVP). */
+@Serializable
+data class VoidRequest(val reason: String)
+
+@Serializable
+data class VoidResultDto(val invoice: InvoiceDto)

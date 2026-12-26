@@ -35,6 +35,94 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["fees.issue"].isEnabled)
     }
 
+    /// T10a (`fees-invoice`): mở bản nháp → thấy dòng buổi → thêm giảm trừ → toast, tổng mới → quay lại thấy dòng tô nổi.
+    /// Cùng ca với `InvoiceDetailFlowTest.mo_hoa_don_nhap_them_giam_tru_roi_quay_lai_thay_dong_to_noi` bên Android.
+    func testOpenDraftInvoiceAddDiscountThenBackHighlightsRow() {
+        let app = openFees("fees-invoice")
+        XCTAssertTrue(app.staticTexts["Học viên Một"].waitForExistence(timeout: 10), "Phải có danh sách hóa đơn")
+        app.staticTexts["Học viên Một"].tap()
+
+        XCTAssertTrue(app.staticTexts["Hóa đơn · Học viên Một"].waitForExistence(timeout: 10), "Phải mở chi tiết hóa đơn")
+        XCTAssertTrue(app.staticTexts["T11/2026 · Toán 9A"].exists)
+        XCTAssertTrue(app.staticTexts["TỪNG BUỔI"].exists)
+        XCTAssertTrue(app.staticTexts["Vắng có phép · Không tính"].exists)
+        app.buttons["Xem 2 buổi khác"].tap()
+        XCTAssertTrue(app.staticTexts["07/11 · Toán 9A"].waitForExistence(timeout: 5), "Mở rộng phải thấy đủ 7 buổi")
+
+        app.buttons["invoice.discount"].tap()
+        XCTAssertTrue(app.staticTexts["Thêm giảm trừ"].waitForExistence(timeout: 5), "Phải mở sheet giảm trừ")
+        let amount = app.textFields["adjust.amount"]
+        amount.tap()
+        amount.typeText("100000")
+        app.buttons["Giảm trừ anh chị em"].tap()
+        app.buttons["adjust.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["Đã lưu điều chỉnh"].waitForExistence(timeout: 10), "Lưu xong phải báo toast")
+        XCTAssertTrue(app.staticTexts["1.100.000 đ"].waitForExistence(timeout: 5), "Tổng phải trừ 100.000 đ")
+        XCTAssertTrue(app.staticTexts["− 100.000 đ"].exists, "Phải có dòng giảm trừ")
+
+        app.buttons["Quay lại"].tap()
+        let highlighted = app.buttons.matching(NSPredicate(format: "value == %@", "Vừa cập nhật")).firstMatch
+        XCTAssertTrue(highlighted.waitForExistence(timeout: 10), "Quay lại T10 phải tô dòng vừa sửa")
+        XCTAssertTrue(highlighted.label.contains("Học viên Một"))
+        XCTAssertTrue(app.staticTexts["1.100.000 đ"].waitForExistence(timeout: 5), "Danh sách phải tải lại tổng mới")
+    }
+
+    /// T10a: lưu lỗi kết nối → báo ngay trong sheet, lưu lại thì thành công.
+    /// Cùng ca với `InvoiceDetailFlowTest.luu_giam_tru_loi_mang_thi_bao_trong_sheet_luu_lai_cung_khoa` bên Android.
+    func testAdjustNetworkErrorShowsInsideSheetThenRetrySaves() {
+        let app = openFees("fees-invoice")
+        XCTAssertTrue(app.staticTexts["Học viên Một"].waitForExistence(timeout: 10), "Phải có danh sách hóa đơn")
+        app.staticTexts["Học viên Một"].tap()
+        let discount = app.buttons["invoice.discount"]
+        XCTAssertTrue(discount.waitForExistence(timeout: 10), "Phải mở chi tiết hóa đơn")
+        discount.tap()
+        let amount = app.textFields["adjust.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), "Phải mở sheet giảm trừ")
+        amount.tap()
+        // Máy chủ giả trả 503 cho lần lưu đầu của số tiền này.
+        amount.typeText("503")
+        app.buttons["Giảm trừ anh chị em"].tap()
+        app.buttons["adjust.save"].tap()
+
+        let error = app.staticTexts["invoice.writeError"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10), "Lỗi phải hiện trong sheet")
+        XCTAssertTrue(error.isHittable, "Lỗi không được bị che")
+        XCTAssertTrue(app.staticTexts["Thêm giảm trừ"].exists, "Sheet phải còn mở")
+
+        app.buttons["adjust.save"].tap()
+        XCTAssertTrue(app.staticTexts["Đã lưu điều chỉnh"].waitForExistence(timeout: 10), "Lưu lại phải thành công")
+    }
+
+    /// T10a: hóa đơn đã gửi chưa thu → menu "Hủy hóa đơn" → nhập lý do → toast, banner đã hủy → quay lại thấy "Đã hủy".
+    func testVoidIssuedInvoiceWithReason() {
+        let app = openFees("fees-invoice")
+        XCTAssertTrue(app.staticTexts["Học viên Hai"].waitForExistence(timeout: 10), "Phải có danh sách hóa đơn")
+        app.staticTexts["Học viên Hai"].tap()
+        XCTAssertTrue(app.staticTexts["Hóa đơn · Học viên Hai"].waitForExistence(timeout: 10), "Phải mở chi tiết hóa đơn")
+
+        app.buttons["invoice.more"].tap()
+        let action = app.buttons["Hủy hóa đơn"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5), "Menu phải có Hủy hóa đơn")
+        action.tap()
+        XCTAssertTrue(app.staticTexts["Hủy hóa đơn này?"].waitForExistence(timeout: 5), "Phải hỏi lại trước khi hủy")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Chưa tạo lại được hóa đơn cho kỳ này")).firstMatch.exists,
+                      "Phải báo không tạo lại được hóa đơn cho kỳ")
+        let reason = app.textFields["void.reason"]
+        reason.tap()
+        reason.typeText("Sai số buổi học")
+        app.buttons["void.confirm"].tap()
+
+        XCTAssertTrue(app.staticTexts["Đã hủy hóa đơn"].waitForExistence(timeout: 10), "Hủy xong phải báo toast")
+        XCTAssertTrue(app.staticTexts["Hóa đơn đã hủy"].waitForExistence(timeout: 5), "Phải hiện banner đã hủy")
+        XCTAssertFalse(app.buttons["invoice.more"].exists, "Đã hủy thì không còn menu hủy")
+
+        app.buttons["Quay lại"].tap()
+        let highlighted = app.buttons.matching(NSPredicate(format: "value == %@", "Vừa cập nhật")).firstMatch
+        XCTAssertTrue(highlighted.waitForExistence(timeout: 10), "Quay lại T10 phải tô dòng vừa hủy")
+        XCTAssertTrue(highlighted.label.contains("Đã hủy"))
+    }
+
     private func openFees(_ mode: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-uiTestMode", mode]

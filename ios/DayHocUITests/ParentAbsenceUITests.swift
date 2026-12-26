@@ -28,7 +28,9 @@ final class ParentAbsenceUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 10), "Gửi xong phải vào P04a")
         back.tap()
 
-        let banner = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Đã báo vắng T")).firstMatch
+        // Buổi giả là ngày mai: "T2"…"T7", hoặc "CN" khi chạy vào thứ Bảy.
+        let banner = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Đã báo vắng T", "Đã báo vắng CN")).firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "Tab Con phải hiện báo vắng vừa gửi")
         app.buttons["Hủy"].tap()
         let confirm = app.buttons["absence.cancel.confirm"]

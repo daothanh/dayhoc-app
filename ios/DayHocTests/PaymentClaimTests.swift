@@ -286,8 +286,11 @@ struct PaymentClaimTests {
         #expect(m.error == .validation)
         await m.send()
         #expect(files.calls.filter { $0 == "upload-url" }.count == uploads + 1)
-        // Lỗi bị từ chối hẳn: lần gửi sau khóa mới.
-        #expect(zip(source.claimKeys, source.claimKeys.dropFirst()).allSatisfy { $0 != $1 })
+        // Lỗi bị từ chối hẳn: lần gửi sau khóa mới. Riêng sau 429 (lần 4) thì giữ khóa.
+        let k = source.claimKeys
+        #expect(k.count == 6)
+        #expect(k[3] == k[4])
+        #expect(Set(k).count == 5)
     }
 
     @Test func consentRequiredClosesScreen() async {

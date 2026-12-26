@@ -78,3 +78,34 @@ struct APIClientTests {
         #expect(store.load() == nil)
     }
 }
+
+/// Cùng ca kiểm thử với `ApiCallTest` bên Android, thêm ca hủy giữa chừng.
+@MainActor
+struct IdempotencyRetryTests {
+    @Test func onlyServerDecisionDropsKey() {
+        let keep = [
+            APIError(kind: .offline), APIError(kind: .timeout), APIError(kind: .invalidResponse),
+            APIError(kind: .http, status: 500, code: "INTERNAL"),
+            APIError(kind: .http, status: 409, code: "IDEMPOTENCY_IN_PROGRESS"),
+            APIError(kind: .http, status: 401, code: "UNAUTHENTICATED"),
+            APIError(kind: .http, status: 429, code: "RATE_LIMITED"),
+        ]
+        for e in keep { #expect(e.retryable, "\(e)") }
+        let drop = [(403, "FORBIDDEN"), (404, "NOT_FOUND"), (409, "CONFLICT_STALE"), (422, "VALIDATION_FAILED")]
+        for (status, code) in drop { #expect(!APIError(kind: .http, status: status, code: code).retryable, "\(code)") }
+    }
+
+    /// Hủy giữa chừng không biết server đã ghi chưa: gửi lại phải cùng khóa.
+    @Test func cancelledWriteKeepsKeyRejectedWriteDropsIt() async {
+        let keys = IdempotencyKeys()
+        var seen: [String] = []
+        for error in [CancellationError(), APIError(kind: .http, status: 422, code: "VALIDATION_FAILED"), nil] as [(any Error)?] {
+            try? await keys.run("op", "body") { key in
+                seen.append(key)
+                if let error { throw error }
+            }
+        }
+        #expect(seen[0] == seen[1])
+        #expect(seen[1] != seen[2])
+    }
+}

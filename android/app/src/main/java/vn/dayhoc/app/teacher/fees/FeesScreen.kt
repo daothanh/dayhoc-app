@@ -69,7 +69,7 @@ private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: 
 /**
  * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
  * Nơi gọi tự gọi `refresh()` khi mở tab; kết quả "Chốt & gửi" và lỗi làm mới báo qua [snackbar] của không gian giáo viên.
- * [onOpenInvoice] `null`: dòng hóa đơn chưa chạm được (chi tiết hóa đơn làm ở PR B).
+ * [onOpenInvoice] mở T10a; `null` = dòng không chạm được.
  */
 @Composable
 fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, onOpenInvoice: ((String) -> Unit)? = null) {
@@ -187,7 +187,7 @@ private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInv
                                 )
                             }
                         }
-                        items(s.invoices, key = { it.id }) { InvoiceRow(it, onOpenInvoice) }
+                        items(s.invoices, key = { it.id }) { InvoiceRow(it, it.id == s.highlightId, onOpenInvoice) }
                         if (s.loadingMore) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhSpinner() } }
                         if (s.loadMoreFailed) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { DhTextButton(stringResource(R.string.retry), vm::loadMore) } }
                     }
@@ -249,7 +249,7 @@ private fun Chips(selected: FeeChip, onSelect: (FeeChip) -> Unit) {
 
 /** Dòng hóa đơn rút gọn theo `InvoiceSummary`: chữ tắt, tên học viên, trạng thái, số tiền. */
 @Composable
-private fun InvoiceRow(inv: InvoiceSummaryDto, onOpen: ((String) -> Unit)?) {
+private fun InvoiceRow(inv: InvoiceSummaryDto, highlighted: Boolean, onOpen: ((String) -> Unit)?) {
     val status = stringResource(
         when (rowStatus(inv.status)) {
             InvoiceStatus.Draft -> R.string.fees_status_draft
@@ -260,10 +260,13 @@ private fun InvoiceRow(inv: InvoiceSummaryDto, onOpen: ((String) -> Unit)?) {
             InvoiceStatus.Void -> R.string.fees_status_void
         },
     )
+    val updated = stringResource(R.string.fees_row_updated)
     DhListRow(
         title = inv.studentName,
         subtitle = status,
         singleLine = true,
+        highlighted = highlighted,
+        state = if (highlighted) updated else null,
         onClick = onOpen?.let { { it(inv.id) } },
         leading = { DhAvatar(inv.studentName) },
         trailing = { Text(formatVnd(inv.totalAmount), style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface) },

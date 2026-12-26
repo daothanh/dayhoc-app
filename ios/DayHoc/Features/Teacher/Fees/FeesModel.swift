@@ -42,6 +42,8 @@ final class FeesModel {
     private(set) var notice: FeesNotice?
     /// Hóa đơn bị bỏ qua ở lần chốt gần nhất (banner).
     private(set) var skipped: SkippedSummary?
+    /// Hóa đơn vừa sửa hoặc hủy ở T10a: dòng tô nổi (Figma A14) tới khi đổi chip hoặc sửa hóa đơn khác.
+    private(set) var highlightId: String?
 
     var hasMore: Bool { invoices.count < total }
 
@@ -92,10 +94,17 @@ final class FeesModel {
         listLoading = false
     }
 
+    /// T10a vừa lưu điều chỉnh hoặc hủy `invoiceId`: tô dòng, tải lại thẻ kỳ và danh sách.
+    func markChanged(_ invoiceId: String) async {
+        highlightId = invoiceId
+        await refresh()
+    }
+
     /// Chọn chip trạng thái: tải lại trang đầu theo bộ lọc mới.
     func select(_ chip: FeeChip) async {
         guard chip != self.chip else { return }
         self.chip = chip
+        highlightId = nil
         invoices = []
         total = 0
         page = 0

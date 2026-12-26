@@ -160,6 +160,8 @@ struct TeacherSpaceView: View {
     @State private var schedule: ScheduleModel
     /// [T10] Học phí · Kỳ này, giữ suốt đời không gian giáo viên.
     @State private var fees: FeesModel
+    /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10).
+    @State private var invoiceRoute: TeacherInvoiceRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -224,7 +226,7 @@ struct TeacherSpaceView: View {
                             onCreate: { classForm = ClassFormRoute(classId: nil) }
                         )
                     } else if tab == 3 {
-                        FeesView(model: fees, timeZone: today.timeZone)
+                        FeesView(model: fees, timeZone: today.timeZone) { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) }
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -333,6 +335,16 @@ struct TeacherSpaceView: View {
                         // Sĩ số ở danh sách lớp đổi theo.
                         onStudentsChanged: { Task { await classes.refresh() } },
                         onMessage: { app.toast = $0 }
+                    )
+                }
+                .navigationDestination(item: $invoiceRoute) { route in
+                    TeacherInvoiceHost(
+                        source: FeesAPI(api: app.api),
+                        invoiceId: route.invoiceId,
+                        timeZone: today.timeZone,
+                        onChanged: { id in Task { await fees.markChanged(id) } },
+                        onToast: { app.toast = $0 },
+                        onClose: { invoiceRoute = nil }
                     )
                 }
                 .navigationDestination(item: $classForm) { route in

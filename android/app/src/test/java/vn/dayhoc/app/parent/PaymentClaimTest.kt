@@ -262,8 +262,11 @@ class PaymentClaimTest {
         vm.send()
         advanceUntilIdle()
         assertEquals(uploads + 1, calls.count { it == "upload-url" })
-        // Lỗi bị từ chối hẳn: lần gửi sau khóa mới.
-        assertTrue(api.claimKeys.zipWithNext().all { (a, b) -> a != b })
+        // Lỗi bị từ chối hẳn: lần gửi sau khóa mới. Riêng sau 429 (lần 4) thì giữ khóa.
+        val k = api.claimKeys
+        assertEquals(6, k.size)
+        assertEquals(k[3], k[4])
+        assertEquals(5, k.toSet().size)
     }
 
     @Test

@@ -339,7 +339,8 @@ final class IdempotencyKeys {
             pending[op] = nil
             return result
         } catch {
-            if (error as? APIError)?.retryable != true { pending[op] = nil }
+            // Bị hủy giữa chừng (không phải `APIError`) cũng chưa rõ server đã ghi chưa: giữ khóa.
+            if (error as? APIError)?.retryable == false { pending[op] = nil }
             throw error
         }
     }

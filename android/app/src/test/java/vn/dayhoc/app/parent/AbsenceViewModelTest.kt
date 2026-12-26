@@ -191,6 +191,11 @@ class AbsenceViewModelTest {
         vm.submit()
         advanceUntilIdle()
         assertEquals(AbsenceError.RateLimited, vm.state.value.error)
+        // 429 không cho biết lần trước đã ghi chưa: vẫn khóa cũ. 422 là từ chối hẳn: lần sau khóa mới.
+        api.report = { throw ApiError.Http(ApiError.VALIDATION_FAILED, 422) }
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, api.reportKeys.distinct().size)
         api.report = { absence(it.sessionId) }
         vm.submit()
         advanceUntilIdle()

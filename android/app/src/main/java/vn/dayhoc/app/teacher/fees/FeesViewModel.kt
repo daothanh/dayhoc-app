@@ -53,6 +53,8 @@ data class FeesUiState(
     val notice: FeesNotice? = null,
     /** Hóa đơn bị bỏ qua ở lần chốt gần nhất (banner). */
     val skipped: SkippedSummary? = null,
+    /** Hóa đơn vừa sửa hoặc hủy ở T10a: dòng tô nổi (Figma A14) tới khi đổi chip hoặc sửa hóa đơn khác. */
+    val highlightId: String? = null,
 ) {
     val hasMore: Boolean get() = invoices.size < total
 }
@@ -119,12 +121,18 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
     }
 
+    /** T10a vừa lưu điều chỉnh hoặc hủy [invoiceId]: tô dòng, tải lại thẻ kỳ và danh sách. */
+    fun markChanged(invoiceId: String) {
+        _state.update { it.copy(highlightId = invoiceId) }
+        load(force = true)
+    }
+
     fun refreshErrorShown() = _state.update { it.copy(refreshError = false) }
 
     /** Chọn chip trạng thái: tải lại trang đầu theo bộ lọc mới. */
     fun select(chip: FeeChip) {
         if (chip == _state.value.chip) return
-        _state.update { it.copy(chip = chip, invoices = emptyList(), total = 0, page = 0, listLoading = it.loaded) }
+        _state.update { it.copy(chip = chip, invoices = emptyList(), total = 0, page = 0, listLoading = it.loaded, highlightId = null) }
         load(force = true)
     }
 

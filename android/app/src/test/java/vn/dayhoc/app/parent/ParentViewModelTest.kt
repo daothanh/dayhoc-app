@@ -136,6 +136,11 @@ class ParentViewModelTest {
         vm.accept()
         advanceUntilIdle()
         assertEquals(ConsentError.Generic, vm.state.value.consentError)
+        // 429 không cho biết lần trước đã ghi chưa: vẫn khóa cũ. 422 là từ chối hẳn: lần sau khóa mới.
+        api.accept = { throw ApiError.Http(ApiError.VALIDATION_FAILED, 422) }
+        vm.accept()
+        advanceUntilIdle()
+        assertEquals(1, api.consentKeys.distinct().size)
         vm.accept()
         advanceUntilIdle()
         assertEquals(2, api.consentKeys.distinct().size)
