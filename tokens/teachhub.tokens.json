@@ -120,7 +120,9 @@
       "placeholderColor": { "$value": "{core.color.placeholder}" },
       "sectionHeaderBackground": { "$value": "{core.color.bgSubtle}" },
       "sectionHeaderForeground": { "$value": "{core.color.ink}" },
-      "focusRingColor": { "$value": "{core.color.lime800}" }
+      "focusRingColor": { "$value": "{core.color.lime800}" },
+      "mediaBackground": { "$value": "{core.color.ink}" },
+      "onMedia": { "$value": "{core.color.white}" }
     }
   },
   "dark": {
@@ -163,7 +165,9 @@
       "placeholderColor": { "$value": "{core.color.nightPlaceholder}" },
       "sectionHeaderBackground": { "$value": "{core.color.nightSubtle}" },
       "sectionHeaderForeground": { "$value": "{core.color.nightText}" },
-      "focusRingColor": { "$value": "{core.color.lime500}" }
+      "focusRingColor": { "$value": "{core.color.lime500}" },
+      "mediaBackground": { "$value": "{core.color.nightCanvas}" },
+      "onMedia": { "$value": "{core.color.nightText}" }
     }
   }
 }
