@@ -8,18 +8,33 @@ struct StudentProfileRoute: Identifiable, Hashable {
 
 /// Giữ `StudentProfileModel` suốt đời của màn.
 struct StudentProfileHost: View {
+    let app: AppModel
     let onBack: () -> Void
+    let onInvoiceChanged: (TeacherInvoiceDTO) -> Void
     let onMessage: (String) -> Void
     @State private var model: StudentProfileModel
+    /// [T11d] Công nợ của học sinh. Quay lại: hồ sơ tự tải lại khi hiện.
+    @State private var debt: StudentDebtRoute?
 
-    init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onMessage: @escaping (String) -> Void) {
+    init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onInvoiceChanged: @escaping (TeacherInvoiceDTO) -> Void,
+         onMessage: @escaping (String) -> Void) {
+        self.app = app
         self.onBack = onBack
+        self.onInvoiceChanged = onInvoiceChanged
         self.onMessage = onMessage
         _model = State(initialValue: StudentProfileModel(source: ClassesAPI(api: app.api), studentId: studentId))
     }
 
     var body: some View {
-        StudentProfileView(model: model, onBack: onBack, onMessage: onMessage)
+        StudentProfileView(
+            model: model,
+            onBack: onBack,
+            onOpenDebt: { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) },
+            onMessage: onMessage
+        )
+        .navigationDestination(item: $debt) { route in
+            StudentDebtHost(context: FeesContext(app: app, onChanged: onInvoiceChanged, onToast: onMessage), route: route, onClose: { debt = nil })
+        }
     }
 }
 
@@ -29,6 +44,8 @@ struct StudentProfileHost: View {
 struct StudentProfileView: View {
     @Bindable var model: StudentProfileModel
     let onBack: () -> Void
+    /// Công nợ của học sinh (T11d); nhận tên học sinh.
+    let onOpenDebt: (String) -> Void
     let onMessage: (String) -> Void
 
     /// Chiều cao thật của sheet chia sẻ: chữ lớn (Dynamic Type) thì sheet cao theo, không cắt nội dung.
@@ -193,7 +210,29 @@ struct StudentProfileView: View {
         }
         divider
         infoRow(String(localized: "studentProfile.dunning"), p.receivables.dunningEnabled ? String(localized: "studentProfile.on") : String(localized: "studentProfile.off"))
-        infoRow(String(localized: "studentProfile.outstanding"), formatVnd(p.receivables.outstandingAmount))
+        debtLine(p)
+    }
+
+    /// Mở T11d, kể cả khi số nợ là 0 (để xem lại khoản đã thu).
+    private func debtLine(_ p: StudentProfileDTO) -> some View {
+        let amount = p.receivables.outstandingAmount
+        return Button { onOpenDebt(p.fullName) } label: {
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("studentProfile.outstanding").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                    caption("studentProfile.outstandingSub")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                LineAmount(amount: amount)
+                DhChevron()
+            }
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: TeachHubTokens.Dimens.touchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("studentProfile.outstandingA11y \(thousands(String(amount)))"))
+        .accessibilityIdentifier("studentProfile.debt")
     }
 
     @ViewBuilder

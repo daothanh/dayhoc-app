@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// [T03] Hôm nay: nội dung dưới App Bar. Chạm thẻ → `onSession` (sheet T05a); nút "Điểm danh" và thẻ đã điểm danh →
-/// `onAttendance` (T04). Các màn đích còn lại (T03b, T11) chưa có nên `onComingSoon` báo "đang hoàn thiện".
+/// `onAttendance` (T04). `onOverdue`: dòng "Học sinh quá hạn" → Công nợ, chip Quá hạn (T11).
 struct TodayView: View {
     let model: TodayModel
-    let onComingSoon: () -> Void
+    let onOverdue: () -> Void
     let onSession: (TodaySession) -> Void
     let onAttendance: (TodaySession) -> Void
     let onOpenSchedule: () -> Void
@@ -53,13 +53,15 @@ struct TodayView: View {
                 }
                 let setup = bannerSteps(data.setupSteps, sessionsEmpty: sessions.isEmpty, next: data.next)
                 if !setup.isEmpty { setupBanner(setup) }
-                if let overdue = data.overdue, overdue.count > 0 {
+                if let overdue = data.overdue, overdue.studentCount > 0 {
                     section(String(localized: "today.section.todo"))
                     DhListRow(
                         title: "today.overdue.title",
-                        subtitle: String(localized: "today.overdue.total \(formatVnd(overdue.total))"),
-                        onTap: onComingSoon
-                    ) { DhChip(text: "\(overdue.count)", style: .counter) }
+                        subtitle: String(localized: "today.overdue.total \(formatVnd(overdue.totalAmount))"),
+                        onTap: onOverdue
+                    ) { DhChip(text: "\(overdue.studentCount)", style: .counter) }
+                        .accessibilityLabel(Text("today.overdue.a11y \(overdue.studentCount) \(thousands(String(overdue.totalAmount)))"))
+                        .accessibilityIdentifier("today.overdue")
                 }
             }
             .padding(TeachHubTokens.Dimens.spacingPage)

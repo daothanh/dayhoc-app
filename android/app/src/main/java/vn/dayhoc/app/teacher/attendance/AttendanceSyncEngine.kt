@@ -93,11 +93,17 @@ class AttendanceSyncEngine(
 
     /**
      * Gửi mọi lô của [userId] ở mọi tenant, kể cả khi đang ở vai trò không gắn chủ (trước khi xóa tài khoản).
+     * Người dùng chủ động bấm nên lô hết lượt thử cũng gửi lại, đúng khóa và nội dung cũ.
      * [currentUser] = người đang đăng nhập: đổi người giữa chừng thì dừng, token không còn là của [userId].
      * Trả các buổi có lô bị bỏ (buổi đã hủy, quá hạn sửa, không thấy buổi).
      */
     suspend fun flushAllOf(userId: String, currentUser: () -> String?): Set<String> = mutex.withLock {
-        val sessions = outbox.all().associate { it.idempotencyKey to it.sessionId }
+        val batches = outbox.all()
+        val sessions = batches.associate { it.idempotencyKey to it.sessionId }
+        if (currentUser() == userId) {
+            batches.filter { it.owner.userId == userId && it.state == OutboxState.Failed && isResendable(it.errorCode) }
+                .forEach { outbox.enqueue(it.copy(state = OutboxState.Pending, errorCode = null, attempts = 0)) }
+        }
         flushLocked(null, { currentUser() == userId }) { it.userId == userId }
             .outcomes.filterValues { it is BatchOutcome.Deleted }.keys.mapNotNull(sessions::get).toSet()
     }
