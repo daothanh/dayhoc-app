@@ -58,26 +58,6 @@ fun feeUnitRes(feeType: String): Int = when (feeType) {
     else -> R.string.student_fee_unit_per_session
 }
 
-/** Kết luận sau khi bật/tắt nhắc nợ cho cả em, theo trạng thái server. */
-sealed interface DunningProblem {
-    val on: Boolean
-
-    /** Có lỗi mà tải lại cũng lỗi: chưa biết đã đổi chưa. */
-    data class Unknown(override val on: Boolean) : DunningProblem
-
-    data class Partial(override val on: Boolean, val left: List<ReceivableEnrollmentDto>) : DunningProblem
-}
-
-/** Lớp đang học chưa về [on]. */
-fun dunningLeft(p: StudentProfileDto, on: Boolean) = p.receivables.enrollments.filter { it.dunningEnabled != on }
-
-/** Em được nhắc khi còn ít nhất một lớp đang học bật nhắc. */
-fun dunningOn(p: StudentProfileDto) = p.receivables.enrollments.let { e -> if (e.isEmpty()) p.receivables.dunningEnabled else e.any { it.dunningEnabled } }
-
-fun withDunning(p: StudentProfileDto, ids: Set<String>, on: Boolean) = p.copy(
-    receivables = p.receivables.copy(enrollments = p.receivables.enrollments.map { if (it.enrollmentId in ids) it.copy(dunningEnabled = on) else it }),
-)
-
 private val DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /**

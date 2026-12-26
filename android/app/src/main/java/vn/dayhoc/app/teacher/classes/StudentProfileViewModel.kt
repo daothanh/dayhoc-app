@@ -29,14 +29,12 @@ data class StudentProfileUiState(
     val opening: Boolean = false,
     /** Đã có bản mới nhất: màn mở form rồi gọi [StudentProfileViewModel.editOpened]. */
     val editReady: Boolean = false,
-    /** Đang đổi công tắc nhắc nợ. */
-    val dunningSending: Boolean = false,
-    val dunningProblem: DunningProblem? = null,
+    val dunning: DunningSwitch = DunningSwitch(),
     val share: ShareInvite? = null,
     val snack: Snack? = null,
 ) {
     /** Mỗi lúc một việc: link vừa tạo mà sửa SĐT ngay thì chết trước khi kịp gửi. */
-    val busy get() = invitingGuardianId != null || opening || dunningSending
+    val busy get() = invitingGuardianId != null || opening || dunning.busy
 }
 
 /**
@@ -52,6 +50,9 @@ class StudentProfileViewModel(
 
     private var job: Job? = null
     private var keys = IdempotencyKeys()
+
+    /** Lần đổi nhắc nợ chờ dữ liệu mới để kết luận. */
+    private var dunningChange: DunningChange? = null
 
     init {
         refresh()
@@ -79,11 +80,12 @@ class StudentProfileViewModel(
         // Đã thấy trạng thái mời mới nhất. Giữ khóa của lần mời mất phản hồi thì sau khi đổi SĐT, server trả lại link đã bị thu hồi.
         keys = IdempotencyKeys()
         _state.update { it.copy(profile = p, loading = false, refreshing = false) }
-        _state.value.dunningProblem?.let { concludeDunning(p, it.on, announce = it is DunningProblem.Unknown) }
+        concludeDunning(p)
     }
 
     private fun gone(e: ApiError): Boolean {
         if ((e as? ApiError.Http)?.httpStatus != 404) return false
+        dunningChange = null
         _state.update { StudentProfileUiState(loading = false, notFound = true) }
         return true
     }
@@ -119,48 +121,37 @@ class StudentProfileViewModel(
         refresh()
     }
 
-    /**
-     * Bật/tắt nhắc nợ cho mọi lớp đang học của em, gọi lần lượt; [only] = chỉ các ghi danh còn lỗi. Có lỗi nào cũng tải lại rồi
-     * mới kết luận: lệnh mất phản hồi có thể đã vào, em có thể vừa rời lớp.
-     */
-    fun setDunning(on: Boolean, only: List<ReceivableEnrollmentDto>? = null) {
+    /** Bật/tắt nhắc nợ cho mọi lớp chưa đúng. Có lỗi nào cũng tải lại rồi mới kết luận: lệnh mất phản hồi có thể đã vào, em có thể vừa rời lớp. */
+    fun setDunning(on: Boolean) {
         val s = _state.value
-        val ids = (only ?: s.profile?.receivables?.enrollments.orEmpty()).map { it.enrollmentId }
-        if (s.busy || ids.isEmpty() || s.dunningProblem is DunningProblem.Unknown) return
+        val targets = s.dunning.targets(on, s.profile?.receivables)
+        if (s.busy || targets.isEmpty()) return
         job?.cancel()
-        _state.update { it.copy(dunningSending = true, dunningProblem = null, refreshing = false) }
+        _state.update { it.copy(dunning = it.dunning.started(on), refreshing = false) }
         job = viewModelScope.launch {
-            var clean = true
-            for (id in ids) {
-                try {
-                    apiCall { api.setDunning(id, DunningRequest(on)) }
-                } catch (e: ApiError) {
-                    clean = false
-                    if (e is ApiError.Http && e.httpStatus == 429) break
-                }
-            }
+            val change = sendDunning(on, targets, api::setDunning)
+            dunningChange = change
             val fresh = try {
-                if (clean) _state.value.profile?.let { withDunning(it, ids.toSet(), on) } else apiCall { api.studentProfile(studentId) }
+                if (change.clean) _state.value.profile?.let { it.copy(receivables = it.receivables.withDunning(change.targets, on)) } else apiCall { api.studentProfile(studentId) }
             } catch (e: ApiError) {
-                if (!gone(e)) _state.update { it.copy(dunningSending = false, dunningProblem = DunningProblem.Unknown(on)) }
+                if (!gone(e)) _state.update { it.copy(dunning = DunningSwitch(unknown = true)) }
                 return@launch
             } ?: return@launch
-            _state.update { it.copy(profile = fresh, dunningSending = false) }
-            concludeDunning(fresh, on, announce = true)
+            _state.update { it.copy(profile = fresh) }
+            concludeDunning(fresh)
         }
     }
 
-    private fun concludeDunning(p: StudentProfileDto, on: Boolean, announce: Boolean) {
-        val left = dunningLeft(p, on)
-        val open = p.receivables.enrollments
-        val snack = when {
-            !announce || open.isEmpty() -> null
-            left.isEmpty() -> Snack(if (on) R.string.student_dunning_done_on else R.string.student_dunning_done_off, args = listOf(p.fullName))
-            left.size == open.size -> Snack(R.string.student_dunning_failed)
-            else -> null
+    private fun concludeDunning(p: StudentProfileDto) {
+        val change = dunningChange
+        dunningChange = null
+        val outcome = change?.let { dunningOutcome(it, p.receivables) }
+        val snack = when (outcome) {
+            DunningOutcome.Done -> Snack(if (change.on) R.string.student_dunning_done_on else R.string.student_dunning_done_off, args = listOf(p.fullName))
+            DunningOutcome.Failed -> Snack(R.string.student_dunning_failed)
+            is DunningOutcome.Partial, null -> null
         }
-        val partial = left.isNotEmpty() && left.size < open.size
-        _state.update { it.copy(dunningProblem = if (partial) DunningProblem.Partial(on, left) else null, snack = snack ?: it.snack) }
+        _state.update { it.copy(dunning = it.dunning.concluded(change, outcome, p.receivables), snack = snack ?: it.snack) }
     }
 
     fun snackShown() = _state.update { it.copy(snack = null) }

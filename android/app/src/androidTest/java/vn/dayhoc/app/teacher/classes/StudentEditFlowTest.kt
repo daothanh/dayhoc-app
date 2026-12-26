@@ -83,7 +83,8 @@ class StudentEditFlowTest {
             }
         }
         press(hasText("Mở hồ sơ"))
-        compose.waitForText("Nhắc nợ tự động")
+        // Hàng công tắc chỉ có một nhãn cho TalkBack, chữ con đã ẩn.
+        compose.waitFor(hasContentDescription("Nhắc nợ tự động cho mọi lớp", substring = true))
     }
 
     private fun openForm() {

@@ -90,10 +90,16 @@ private const val SCROLL_MARGIN_PX = 120
  * Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; [ClassFormViewModel.section]).
  * Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
  * J03/J05: nút lưu là "Xem thay đổi", có tác động thì mở sheet J04 ([ScheduleImpactSheet]) / J06 ([FeeImpactSheet]).
- * shortcut: chưa có dialog TT29 (US-9.3) và màn T14 khi chạm hạn mức gói (chỉ báo snackbar); làm khi có hai màn đó.
+ * shortcut: chưa có màn T14 khi chạm hạn mức gói (chỉ báo snackbar); làm khi có màn đó.
  */
 @Composable
-fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: (ClassFormDone) -> Unit) {
+fun ClassFormScreen(
+    viewModel: ClassFormViewModel,
+    onClose: () -> Unit,
+    /** Vừa tạo lớp bị Thông tư 29 hạn chế và đã trả lời hộp hỏi. */
+    onOpenCreated: (classId: String, edit: Boolean) -> Unit = { _, _ -> },
+    onDone: (ClassFormDone) -> Unit,
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val f = s.fields
     val editing = viewModel.editing
@@ -106,6 +112,8 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     val anchor: Modifier.(FormError) -> Modifier = { e -> onGloballyPositioned { anchors[e] = it.positionInParent().y.toInt() } }
 
     LaunchedEffect(s.done) { s.done?.let(onDone) }
+    LaunchedEffect(s.created) { s.created?.let { onOpenCreated(it.id, it.edit) } }
+    WarningDialog(viewModel.warning)
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
     LaunchedEffect(s.snack) {
         if (snackText != null) {

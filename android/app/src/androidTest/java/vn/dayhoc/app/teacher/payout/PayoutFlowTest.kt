@@ -34,6 +34,7 @@ import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.scrollAndClick
+import vn.dayhoc.app.teacher.settings.FakeSettingsApi
 import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
@@ -59,8 +60,8 @@ class PayoutFlowTest {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), api) { banks }.also { it.refresh() } }
-                    MoreContent(more, onPayout = { nav.navigate("payout") }, onLogout = {}, onDeleteAccount = {})
+                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), api, FakeSettingsApi()) { banks }.also { it.refresh() } }
+                    MoreContent(more, onPayout = { nav.navigate("payout") }, onDunning = {}, onQuietHours = {}, onLogout = {}, onDeleteAccount = {})
                 }
                 composable("payout") {
                     val vm = viewModel {

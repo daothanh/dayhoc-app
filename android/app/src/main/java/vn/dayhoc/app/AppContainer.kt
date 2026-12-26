@@ -55,6 +55,7 @@ import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.OfflineSchedule
@@ -70,6 +71,7 @@ import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
+import vn.dayhoc.app.teacher.settings.SettingsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
 import vn.dayhoc.app.teacher.today.TodayApi
@@ -180,14 +182,15 @@ class AppContainer(
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
+    val settingsApi: SettingsApi = network.retrofit.create(SettingsApi::class.java)
     val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)
     val payoutWriteApi: PayoutWriteApi = network.manualRetrofit.create(PayoutWriteApi::class.java)
     val payoutSender = PayoutSender(tokenStore, network.authenticator::refresh)
 
     val bankCatalog = BankCatalog(network.retrofit.create(BanksApi::class.java))
 
-    /** Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`. */
-    val openClassesTab = MutableStateFlow(false)
+    /** Tab phải mở ở không gian giáo viên (chạm thông báo; xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `null`. */
+    val teacherLanding = MutableStateFlow<TeacherLanding?>(null)
 
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
@@ -343,7 +346,6 @@ class AppContainer(
             sessionExpired.value = false
             step("phiên") { forgetSession() }
             step("dữ liệu ngoại tuyến") { wipeUserData(userId) }
-            step("thông báo") { NotificationManagerCompat.from(appContext).cancelAll() }
         }
     }
 
@@ -353,8 +355,6 @@ class AppContainer(
         payoutAdded.value = false
         claimDone.value = null
         attendanceNotice.value = null
-        push.openNotifications.value = false
-        push.openNotificationId.value = null
         // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.
@@ -366,6 +366,11 @@ class AppContainer(
      * thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
      */
     suspend fun forgetSession() {
+        // Tin của người vừa rời đi: không còn trên khay, không mở ở tài khoản đăng nhập sau.
+        push.tap.value = null
+        push.openNotificationId.value = null
+        teacherLanding.value = null
+        NotificationManagerCompat.from(appContext).cancelAll()
         accountDeletion.reset()
         invites.sessionEnded()
         membershipStore.clear()

@@ -6,6 +6,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (attendance_get, attendance_sync, Class).
 // Json của app bỏ qua trường lạ; trường tùy chọn của server có giá trị mặc định null.
@@ -20,6 +21,9 @@ interface AttendanceApi {
 
     @GET("classes/{id}")
     suspend fun classDetail(@Path("id") classId: String): ClassDetailDto
+
+    @GET("sessions/{id}/attendance/history")
+    suspend fun history(@Path("id") sessionId: String, @Query("cursor") cursor: String?, @Query("limit") limit: Int = 30): AttendanceHistoryDto
 }
 
 @Serializable
@@ -54,6 +58,24 @@ data class AttendanceItemDto(
 /** `reason`: sick | family | other (`AbsenceReason`). */
 @Serializable
 data class ParentReportDto(val reason: String, val note: String? = null, val reportedAt: String? = null)
+
+/** Mới nhất trước. */
+@Serializable
+data class AttendanceHistoryDto(val items: List<AttendanceHistoryItemDto> = emptyList(), val nextCursor: String? = null)
+
+/** [before] `null` = lần điểm danh đầu; [changedByName] `null` = không rõ người sửa. */
+@Serializable
+data class AttendanceHistoryItemDto(
+    val id: String,
+    val studentName: String,
+    val changedByName: String? = null,
+    val changedAt: String,
+    val before: AttendanceMarkDto? = null,
+    val after: AttendanceMarkDto,
+)
+
+@Serializable
+data class AttendanceMarkDto(val status: String, val note: String? = null)
 
 @Serializable
 data class SyncRequestDto(

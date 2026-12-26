@@ -69,6 +69,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhTabs
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
 /**
  * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
@@ -109,15 +110,21 @@ fun ClassDetailScreen(
     // Quay lại từ form sửa: tải lại thông tin lớp.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val saved by notice.collectAsStateWithLifecycle()
-    val savedText = stringResource(R.string.class_form_done_saved)
+    val savedText = stringResource(if (saved == ClassFormDone.Created) R.string.class_form_done_created else R.string.class_form_done_saved)
     LaunchedEffect(saved) {
-        if (saved == ClassFormDone.Saved) {
+        if (saved == ClassFormDone.Saved || saved == ClassFormDone.Created) {
             // Xóa trước để rời màn rồi quay lại không hiện lần hai; hiện trong scope của màn vì xóa đổi khóa và hủy effect này.
             notice.value = null
             scope.launch { snackbar.showSnackbar(savedText) }
         }
     }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
+    WarningDialog(viewModel.warning)
+    LaunchedEffect(s.editInfo) {
+        if (!s.editInfo) return@LaunchedEffect
+        viewModel.editInfoShown()
+        onEdit(ClassSection.Info)
+    }
 
     val d = s.detail
     val res = LocalResources.current
@@ -268,7 +275,7 @@ internal fun SnackEffect(snack: Snack?, host: SnackbarHostState, onShown: () -> 
  * (cùng back stack entry) để công tắc, PATCH tuần tự và trả về khi lỗi giống hệt; lỗi PATCH báo snackbar ngay trên màn này.
  */
 @Composable
-fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
+fun ParentNoticesScreen(viewModel: ClassDetailViewModel, quiet: QuietHoursDto?, onBack: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
@@ -281,7 +288,7 @@ fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
             if (d == null) {
                 DhSpinner(Modifier.align(Alignment.Center))
             } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, viewModel::setNotice) }
+                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, quiet, viewModel::setNotice) }
             }
         }
     }

@@ -128,6 +128,26 @@ class FeesViewModelTest {
     }
 
     @Test
+    fun `mo dung ky cua thong bao, ky khong con thi ky moi nhat, tu mo tab thi ve ky moi nhat`() = runTest {
+        api.periods = listOf(period(), period().copy(id = "p0"))
+        val vm = loaded()
+        advanceUntilIdle()
+        vm.showPeriod("p0")
+        assertTrue("không để lại số của kỳ khác", vm.state.value.loading)
+        advanceUntilIdle()
+        assertEquals("p0", vm.state.value.period?.id)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("p0", vm.state.value.period?.id)
+        vm.showPeriod(null)
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+        vm.showPeriod("da-mat")
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+    }
+
+    @Test
     fun `chua co ky nao thi trang thai trong, nut tat`() = runTest {
         api.periods = emptyList()
         val vm = loaded()
