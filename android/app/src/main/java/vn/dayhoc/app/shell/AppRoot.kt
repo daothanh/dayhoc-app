@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -544,7 +545,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 AttendanceScreen(vm, route.endsAt, zone, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
-            teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, invoiceChanged)
+            teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, container.connectivity.online, invoiceChanged)
             studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
             teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone)
@@ -704,11 +705,12 @@ internal fun NavGraphBuilder.teacherInvoice(
     api: FeesApi,
     claimDone: MutableStateFlow<ClaimDone?>,
     payoutAdded: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    online: StateFlow<Boolean> = MutableStateFlow(true),
     onChanged: (InvoiceDto) -> Unit,
 ) {
     composable<TeacherInvoiceRoute> { entry ->
         val route = entry.toRoute<TeacherInvoiceRoute>()
-        val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, onChanged) }
+        val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, online, onChanged) }
         // Chạm đúp, hoặc kết quả về khi đã rời màn: bỏ qua.
         val isTop = { nav.currentBackStackEntry?.id == entry.id }
         TeacherInvoiceScreen(
