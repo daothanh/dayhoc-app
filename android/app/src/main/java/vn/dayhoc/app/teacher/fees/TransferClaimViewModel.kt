@@ -198,11 +198,12 @@ class TransferClaimViewModel(
         if (s.form == null || s.locked || s.confirming) s else s.copy(form = change(s.form).copy(rejected = s.form.rejected - field), error = null)
     }
 
-    /** Giáo viên đã sửa số điền sẵn hoặc gõ lý do mà lần báo chưa xử lý. */
+    /** Lần báo chưa xử lý mà giáo viên đã sửa số điền sẵn, gõ lý do, hoặc đã gửi mà chưa rõ kết quả. */
     fun hasUnsavedChanges(): Boolean {
         val s = _state.value
         val form = s.form
-        if (s.done != null || s.data == null || form == null || s.data.mode != ClaimMode.Open && s.data.mode != ClaimMode.Settled) return false
+        if (s.done != null || s.data == null || form == null || s.data.mode != ClaimMode.Open && !s.data.mode.closable) return false
+        if (s.unsure) return true
         val filled = claimForm(s.data.claim, form.invoice, LocalDate.now(clock), clock.zone)
         return form.typed != filled.typed || form.paidOn != filled.paidOn || s.rejectReason.isNotBlank() || s.closeTyped != null
     }

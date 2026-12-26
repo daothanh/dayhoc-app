@@ -18,6 +18,9 @@ enum class DiscardPrompt(@StringRes val title: Int, @StringRes val body: Int, @S
     Form(R.string.discard_changes_title, R.string.discard_changes_body, R.string.discard_changes_keep, R.string.discard_changes_confirm),
     Attendance(R.string.attendance_discard_title, R.string.attendance_discard_body, R.string.attendance_discard_stay, R.string.attendance_discard_confirm),
     Absence(R.string.absence_discard_title, R.string.absence_discard_body, R.string.absence_discard_stay, R.string.absence_discard_confirm),
+
+    /** Lệnh đã gửi mà chưa biết kết quả: không nói là sẽ không được lưu. */
+    Sent(R.string.discard_changes_title, R.string.discard_sent_body, R.string.discard_changes_keep, R.string.discard_changes_confirm),
 }
 
 /** Nội dung chưa lưu của các màn đang mở, để thứ sắp thay cả màn (nhận lời mời) hỏi trước. Đọc trong composition thì tự cập nhật. */
@@ -44,7 +47,10 @@ object UnsavedChanges {
     /** Có form đang gửi: chờ xong hẵng thay màn, vì chưa biết dữ liệu có được lưu không. */
     val saving: Boolean get() = marks.any { it.saving }
 
-    /** Khai báo trong form, mỗi lúc một form trong một màn: [unsaved] = rời màn sẽ mất dữ liệu; [saving] = đang gửi lên server. */
+    /**
+     * [unsaved] = rời màn sẽ mất dữ liệu; [saving] = đang gửi lên server. Mỗi màn gọi đúng một lần và luôn gọi, tính từ state, kể cả
+     * cho sheet và hộp thoại của nó: gọi bên trong sheet thì màn bị che rồi hiện lại không ai xóa dấu cũ.
+     */
     @Composable
     fun Report(unsaved: Boolean, saving: Boolean, prompt: DiscardPrompt = DiscardPrompt.Form) {
         val mark = viewModel { Mark() }
@@ -53,9 +59,9 @@ object UnsavedChanges {
             mark.prompt = prompt.takeIf { unsaved }
             mark.saving = saving
             onDispose {
-                // Form tự đóng khi màn đang ở trên cùng thì hết dữ liệu. Màn bị che không còn báo được lúc gửi xong: coi như chưa lưu.
+                // Màn bị che không còn báo được lúc gửi xong: chỉ biết là lệnh có thể đã được lưu, tới khi màn hiện lại.
                 val covered = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                mark.prompt = prompt.takeIf { covered && (unsaved || saving) }
+                mark.prompt = if (covered && saving) DiscardPrompt.Sent else prompt.takeIf { covered && unsaved }
                 mark.saving = false
             }
         }

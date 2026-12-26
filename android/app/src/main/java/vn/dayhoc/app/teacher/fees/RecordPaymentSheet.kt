@@ -42,7 +42,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.periodLabel
 import vn.dayhoc.app.core.designsystem.DhIconButton
@@ -73,8 +72,6 @@ internal fun RecordPaymentSheet(form: RecordForm, debt: StudentReceivableHistory
         skipPartiallyExpanded = true,
         confirmValueChange = remember(vm, id) { { it != SheetValue.Hidden || vm.state.value.let { now -> now.record?.sending != true && now.resending != id } } },
     )
-    // Lần gửi chưa rõ kết quả đã lưu trên máy, rời màn không mất.
-    UnsavedChanges.Report(s.attemptFor(id) == null, saving = form.sending || s.resending == id)
     ModalBottomSheet(onDismissRequest = vm::dismissRecord, sheetState = sheetState) {
         BoxWithConstraints(Modifier.navigationBarsPadding().imePadding()) {
             val compact = maxHeight < COMPACT_HEIGHT * LocalDensity.current.fontScale

@@ -61,6 +61,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.DiscardPrompt
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
@@ -181,8 +182,15 @@ fun InvoiceDetailScreen(
     }
     // Tải lại thấy hóa đơn đã đổi (đã gửi, đủ 20 dòng, đã hủy): sheet / hộp thoại tự ẩn.
     val type = s.adjusting
-    if (type != null && inv != null && canAdjust(inv)) AdjustSheet(type, s, vm)
-    if (s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled) VoidDialog(inv, s, zone, vm)
+    val adjusting = type != null && inv != null && canAdjust(inv)
+    val voiding = s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled
+    UnsavedChanges.Report(
+        unsaved = adjusting && (s.amount.isNotBlank() || s.description.isNotBlank() || s.reason.isNotBlank()) || voiding && s.voidReason.isNotBlank(),
+        saving = s.saving || s.voiding || s.issuing,
+        prompt = if (s.writeError?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form,
+    )
+    if (adjusting) AdjustSheet(type, s, vm)
+    if (voiding) VoidDialog(inv, s, zone, vm)
     if (s.confirmingIssue && inv != null) IssueDialog(inv, s.missing.size, zone, vm)
 }
 
@@ -530,7 +538,6 @@ private fun AdjustSheet(type: AdjustType, s: InvoiceDetailUiState, vm: InvoiceDe
         skipPartiallyExpanded = true,
         confirmValueChange = remember(vm) { { it != SheetValue.Hidden || !vm.state.value.saving } },
     )
-    UnsavedChanges.Report(s.amount.isNotBlank() || s.description.isNotBlank() || s.reason.isNotBlank(), saving = s.saving)
     ModalBottomSheet(onDismissRequest = vm::dismissAdjust, sheetState = sheetState) {
         Column(
             Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
@@ -619,7 +626,6 @@ private fun VoidDialog(inv: InvoiceDto, s: InvoiceDetailUiState, zone: ZoneId, v
     LaunchedEffect(s.voidChoice) { if (s.voidChoice != null) reasonView.bringIntoView() }
     LaunchedEffect(s.voidChoiceMissing) { if (s.voidChoiceMissing) choiceView.bringIntoView() }
     LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
-    UnsavedChanges.Report(s.voidReason.isNotBlank(), saving = s.voiding)
     DhDialog(vm::dismissVoid, buttons = {
         DhDialogButtons(
             stringResource(R.string.fees_void_keep),

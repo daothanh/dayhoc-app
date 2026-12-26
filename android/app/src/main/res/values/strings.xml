@@ -461,6 +461,7 @@
     <string name="class_archive_confirm">Lưu trữ</string>
     <string name="discard_changes_title">Bỏ thay đổi?</string>
     <string name="discard_changes_body">Những gì bạn vừa nhập sẽ không được lưu.</string>
+    <string name="discard_sent_body">Lệnh vừa gửi có thể đã được lưu. Kiểm tra lại sau khi chuyển.</string>
     <string name="discard_changes_keep">Tiếp tục sửa</string>
     <string name="discard_changes_confirm">Bỏ thay đổi</string>
     <string name="class_form_error_name">Vui lòng nhập tên lớp</string>
