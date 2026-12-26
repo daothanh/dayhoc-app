@@ -2,6 +2,9 @@ package vn.dayhoc.app.teacher.fees
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Clock
+import java.time.LocalDate
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,8 +12,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import vn.dayhoc.app.core.localdb.PaymentAttempt
+import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
@@ -38,17 +46,53 @@ data class StudentDebtUiState(
     /** Lỗi hiện trong hộp đang mở. */
     val writeError: InvoiceWriteError? = null,
     val notice: DebtNotice? = null,
-)
+    val loading: Boolean = false,
+    /** Lần tải gần nhất thành công và bắt đầu sau lần gửi gần nhất: mục Khoản thu đủ mới để đối chiếu. */
+    val fresh: Boolean = false,
+    /** Sheet "Đánh dấu đã thu" (T11a). Hóa đơn của nó có dấu mà không [RecordForm.sending] thì sheet hiện lần ghi chưa rõ (TR21). */
+    val record: RecordForm? = null,
+    /** Lần ghi thu chưa rõ kết quả của học sinh này (L16b). */
+    val attempts: List<UnsureAttempt> = emptyList(),
+    /** Không đọc được dấu trên máy: chưa biết có lần ghi nào treo không nên không cho ghi thu, nhắc. */
+    val attemptsUnread: Boolean = false,
+    /** Hóa đơn đang gửi lại lần ghi trước. */
+    val resending: String? = null,
+    /** Hộp "Bỏ lần ghi" (TR67). */
+    val discarding: UnsureAttempt? = null,
+) {
+    fun attemptFor(invoiceId: String): UnsureAttempt? = attempts.firstOrNull { it.mark.invoiceId == invoiceId }
+
+    /** "Đã thấy khoản này" và "Không có, bỏ lần ghi này" bấm được. */
+    val canReconcile: Boolean get() = fresh && resending == null
+}
 
 sealed interface DebtNotice {
     data class PaymentVoided(val amount: Long) : DebtNotice
     data object PaymentGone : DebtNotice
     data object ReminderSent : DebtNotice
     data object InvoiceGone : DebtNotice
+    data class PaymentRecorded(val amount: Long) : DebtNotice
+    /** Gửi lại mới biết lần trước đã vào, nhưng khoản đó đã bị hủy. */
+    data object RecordedThenVoided : DebtNotice
+    /** [why] `null` = server không cho biết. */
+    data class NotRecorded(val why: RecordBlock?) : DebtNotice
+    data class AttemptSeen(val amount: Long) : DebtNotice
+    data class AttemptDiscarded(val amount: Long) : DebtNotice
+    data object ResendOffline : DebtNotice
+    /** Không đọc hoặc xóa được dấu trên máy. */
+    data object StoreFailed : DebtNotice
 }
 
-/** [T11d] Công nợ của một học sinh: xem, hủy khoản thu ghi nhầm (T11e), gửi lời nhắc (T11f). */
-class StudentDebtViewModel(private val api: ReceivablesApi, private val studentId: String) : ViewModel() {
+/** [T11d] Công nợ của một học sinh: xem, ghi thu (T11a), hủy khoản thu ghi nhầm (T11e), gửi lời nhắc (T11f). */
+class StudentDebtViewModel(
+    private val api: ReceivablesApi,
+    private val studentId: String,
+    private val store: PaymentAttemptStore,
+    /** Người dùng và tenant đang mở; `null` = chưa xác định được, không cho ghi thu. */
+    private val owner: suspend () -> OutboxOwner?,
+    /** Theo múi giờ tenant. */
+    private val clock: Clock,
+) : ViewModel() {
     private val _state = MutableStateFlow(StudentDebtUiState())
     val state: StateFlow<StudentDebtUiState> = _state.asStateFlow()
 
@@ -61,20 +105,33 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
     /** Lần nhắc chưa rõ kết quả: id hóa đơn → lời nhắc tay đã có trước khi gửi. */
     private val unsureReminds = mutableMapOf<String, Set<String>>()
 
+    /** Mỗi lúc một thao tác trên dấu, để danh sách đọc trước không đè lên thay đổi sau. */
+    private val marks = Mutex()
+
+    /** Lần gửi lại vừa thành công (mã khoản thu, số tiền): báo sau khi tải lại, vì khoản đó có thể đã bị hủy. */
+    private var resent: Pair<String, Long>? = null
+
     /** Màn gọi mỗi lần hiện ra (mở, quay về từ T10a) và khi Thử lại. Bỏ lượt đang bay: số trong đó có thể đã cũ. */
     fun refresh() {
         job?.cancel()
-        _state.update { it.copy(failed = false, notFound = false, refreshError = false) }
+        _state.update { it.copy(failed = false, notFound = false, refreshError = false, loading = true, fresh = false) }
         job = viewModelScope.launch {
+            // Dấu trước, số sau: không lúc nào hiện nút ghi thu mà chưa biết hóa đơn có lần ghi treo không.
+            loadAttempts()
             try {
                 val debt = apiCall { api.studentDebt(studentId) }
                 accept(debt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
-                _state.update {
+                val recorded = takeResent(null)
+                _state.update { s ->
+                    val it = s.copy(loading = false, notice = recorded ?: s.notice)
                     when {
-                        (e as? ApiError.Http)?.httpStatus == 404 -> it.copy(debt = null, notFound = true, voiding = null, reminding = null)
+                        (e as? ApiError.Http)?.httpStatus == 404 ->
+                            it.copy(debt = null, notFound = true, voiding = null, reminding = null, record = null, discarding = null)
+                        // Sheet tự báo và có nút Tải lại.
+                        it.record?.reload == Reload.Loading -> it.copy(record = it.record.copy(reload = Reload.Failed))
                         it.debt != null -> it.copy(refreshError = true)
                         else -> it.copy(failed = true)
                     }
@@ -88,7 +145,28 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
         // Đang gửi lại thì khóa còn dùng, kết quả của lần gửi đó quyết định.
         val reminded = if (_state.value.sending) emptySet() else unsureReminds.filter { (id, before) -> (manualReminderTimes(debt, id) - before).isNotEmpty() }.keys.toSet()
         reminded.forEach(::settleRemind)
-        _state.update { it.accepted(debt, reminded) }
+        val recorded = takeResent(debt)
+        _state.update { it.accepted(debt, reminded).rebased(debt).copy(loading = false, fresh = true).let { s -> if (recorded == null) s else s.copy(notice = recorded) } }
+    }
+
+    private fun takeResent(debt: StudentReceivableHistoryDto?): DebtNotice? {
+        val (id, amount) = resent ?: return null
+        resent = null
+        val voided = debt?.payments?.any { it.id == id && it.voidedAt != null } == true
+        return if (voided) DebtNotice.RecordedThenVoided else DebtNotice.PaymentRecorded(amount)
+    }
+
+    /** Sheet ghi thu đang mở thì theo số mới; hóa đơn không còn ghi được thì đóng và nói lý do. */
+    private fun StudentDebtUiState.rebased(debt: StudentReceivableHistoryDto): StudentDebtUiState {
+        val form = record ?: return this
+        // Đang gửi, hoặc đang hiện lần ghi chưa rõ: nội dung đã gửi không được đổi.
+        if (form.sending || attemptFor(form.invoice.id) != null) return this
+        val inv = debt.invoices.firstOrNull { it.id == form.invoice.id }
+        return when {
+            inv == null -> copy(record = null, notice = DebtNotice.InvoiceGone)
+            canRecord(inv) -> copy(record = rebase(form, inv))
+            else -> copy(record = null, notice = DebtNotice.NotRecorded(recordBlock(inv.status)))
+        }
     }
 
     private fun settleRemind(invoiceId: String) {
@@ -178,7 +256,9 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
     }
 
     fun askRemind(invoice: ReceivableInvoiceDto) {
-        if (_state.value.sending || !canRemind(invoice)) return
+        val s = _state.value
+        // L20a: phụ huynh có thể vừa trả đúng khoản đang chưa rõ.
+        if (s.sending || !canRemind(invoice) || s.attemptsUnread || s.attemptFor(invoice.id) != null) return
         _state.update { it.copy(reminding = invoice, writeError = null) }
     }
 
@@ -212,6 +292,192 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
                 }
                 if (rejection != null || error == InvoiceWriteError.Network || error == InvoiceWriteError.NotFound) refresh()
             }
+        }
+    }
+
+    /** Làm [change] rồi đọc lại dấu của chủ đang gắn. Ném khi chưa biết chủ hoặc CSDL lỗi. */
+    private suspend fun syncAttempts(change: suspend (OutboxOwner) -> Unit = {}) = marks.withLock {
+        val owner = checkNotNull(owner()) { "Chưa biết chủ dữ liệu" }
+        change(owner)
+        val list = store.paymentAttempts(owner, studentId).map { unsureAttempt(it, clock.millis()) }
+        _state.update { s ->
+            val problems = s.attempts.associate { it.mark.idempotencyKey to it.problem }
+            s.copy(attemptsUnread = false, attempts = list.map { it.copy(problem = problems[it.mark.idempotencyKey]) })
+        }
+    }
+
+    /** `false` = CSDL lỗi hoặc chưa biết chủ, dấu trên máy giữ nguyên. */
+    private suspend fun trySync(change: suspend (OutboxOwner) -> Unit = {}): Boolean = try {
+        syncAttempts(change)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    private suspend fun loadAttempts() {
+        if (!trySync()) _state.update { it.copy(attemptsUnread = true) }
+    }
+
+    /** Xóa hỏng thì dấu còn và màn vẫn hiện là chưa rõ: gửi lại cũng chỉ tính một lần. */
+    private suspend fun settle(mark: PaymentAttempt): Boolean = trySync { store.removePaymentAttempt(mark.idempotencyKey) }
+
+    fun askRecord(invoice: ReceivableInvoiceDto) {
+        val s = _state.value
+        if (s.sending || s.record != null || !canRecord(invoice) || s.attemptsUnread || s.attemptFor(invoice.id) != null) return
+        _state.update { it.copy(record = RecordForm(invoice, paidOn = LocalDate.now(clock))) }
+    }
+
+    fun dismissRecord() {
+        val s = _state.value
+        val id = s.record?.invoice?.id ?: return
+        if (s.record.sending || s.resending == id) return
+        _state.update { it.copy(record = null) }
+        if (s.attemptFor(id) != null) refresh()
+    }
+
+    /** Sửa nội dung: xóa lỗi của [field], giữ banner "vừa đổi" tới lần ghi sau. */
+    private fun edit(field: RecordField?, change: (RecordForm) -> RecordForm) = _state.update { s ->
+        val f = s.record?.takeIf { !it.busy } ?: return@update s
+        s.copy(record = change(f).copy(rejected = f.rejected - setOfNotNull(field), error = null))
+    }
+
+    fun setFull(full: Boolean) = edit(RecordField.Amount) { if (it.full == full) it else it.copy(full = full, typed = "", missing = false) }
+    fun setAmount(v: String) = edit(RecordField.Amount) { it.copy(typed = v.filter { c -> c in '0'..'9' }.trimStart('0').take(PAYMENT_AMOUNT_DIGITS), missing = false) }
+    fun setMethod(m: PayMethod) = edit(null) { it.copy(method = m) }
+    fun setNote(v: String) = edit(RecordField.Note) { it.copy(note = v) }
+    fun setPaidOn(d: LocalDate) = edit(RecordField.PaidOn) {
+        val first = firstPayDay(it.invoice, clock.zone)
+        if (d > LocalDate.now(clock) || first != null && d < first) it else it.copy(paidOn = d)
+    }
+
+    /** "Ghi đã thu X"; sau khi tải số mới lỗi thì nút này là "Tải lại". */
+    fun submitRecord() {
+        val s = _state.value
+        val form = s.record ?: return
+        val debt = s.debt ?: return
+        if (form.busy || s.attemptFor(form.invoice.id) != null) return
+        if (form.reload == Reload.Failed) {
+            _state.update { it.copy(record = form.copy(reload = Reload.Loading)) }
+            refresh()
+            return
+        }
+        val checked = form.copy(missing = form.amount == 0L)
+        if (amountNote(checked, debt)?.blocks == true || form.note.trim().length > PAYMENT_NOTE_MAX || form.rejected.isNotEmpty()) {
+            _state.update { it.copy(record = checked) }
+            return
+        }
+        val inv = form.invoice
+        val attempt = PaymentAttempt(inv.id, studentId, inv.code, UUID.randomUUID().toString(), encodeBody(recordRequest(form)), clock.millis())
+        val sent = form.copy(error = null, stale = false, changedFrom = null)
+        _state.update { it.copy(record = sent.copy(sending = true)) }
+        viewModelScope.launch {
+            if (!trySync { store.addPaymentAttempt(it, attempt) }) {
+                // Có thể hóa đơn đã có dấu mà màn chưa biết.
+                loadAttempts()
+                _state.update { it.copy(record = sent.copy(error = RecordError.NotSaved)) }
+                return@launch
+            }
+            try {
+                apiCall { api.recordPayment(inv.id, attempt.idempotencyKey, wireBody(attempt)) }
+                settle(attempt)
+                _state.update { it.copy(record = null, notice = DebtNotice.PaymentRecorded(form.amount)) }
+                refresh()
+            } catch (e: ApiError) {
+                val rejection = recordRejection(e)
+                if (rejection == null) unsure(attempt, sent, e) else rejected(attempt, sent, rejection)
+            }
+        }
+    }
+
+    private fun unsure(attempt: PaymentAttempt, form: RecordForm, e: ApiError) {
+        // Lượt tải bắt đầu trước khi biết mất phản hồi không dùng để đối chiếu được.
+        job?.cancel()
+        val body = recordRequest(form)
+        _state.update { it.copy(record = form, loading = false, fresh = false).withProblem(attempt, resendProblem(e, body)) }
+    }
+
+    private suspend fun rejected(attempt: PaymentAttempt, form: RecordForm, rejection: RecordRejection) {
+        settle(attempt)
+        _state.update {
+            when (rejection) {
+                RecordRejection.Stale -> it.copy(record = form.copy(reload = Reload.Loading))
+                is RecordRejection.Blocked -> it.copy(record = null, notice = DebtNotice.NotRecorded(rejection.why))
+                RecordRejection.Gone -> it.copy(record = null, notice = DebtNotice.InvoiceGone)
+                is RecordRejection.Fields -> it.copy(record = form.copy(rejected = rejection.fields))
+                is RecordRejection.Failed -> it.copy(record = form.copy(error = rejection.error))
+            }
+        }
+        if (rejection !is RecordRejection.Fields && rejection !is RecordRejection.Failed) refresh()
+    }
+
+    private fun StudentDebtUiState.withProblem(mark: PaymentAttempt, problem: ResendProblem?) =
+        copy(attempts = attempts.map { if (it.mark.idempotencyKey == mark.idempotencyKey) it.copy(problem = problem) else it })
+
+    /** "Gửi lại lần ghi trước": đúng nội dung và khóa cũ. */
+    fun resend(invoiceId: String) {
+        val s = _state.value
+        val key = s.attemptFor(invoiceId)?.mark?.idempotencyKey ?: return
+        if (s.resending != null || s.record?.sending == true) return
+        _state.update { it.copy(resending = invoiceId) }
+        viewModelScope.launch {
+            // Đọc lại ngay trước khi gửi: đúng tài khoản, dấu chưa bị bỏ, chưa quá 47 giờ.
+            val read = trySync()
+            val attempt = _state.value.attemptFor(invoiceId)?.takeIf { read && it.resendable && it.mark.idempotencyKey == key }
+            if (attempt == null) {
+                _state.update { it.copy(resending = null, notice = if (read) it.notice else DebtNotice.StoreFailed) }
+                return@launch
+            }
+            try {
+                val result = apiCall { api.recordPayment(invoiceId, key, wireBody(attempt.mark)) }
+                settle(attempt.mark)
+                resent = result.payment.id to attempt.body.amount
+                _state.update { it.copy(resending = null).closeRecord(invoiceId) }
+                refresh()
+            } catch (e: ApiError) {
+                val problem = resendProblem(e, attempt.body)
+                job?.cancel()
+                _state.update {
+                    val next = it.copy(resending = null, loading = false, fresh = false).withProblem(attempt.mark, problem)
+                    when {
+                        problem?.refused == true -> next.closeRecord(invoiceId)
+                        problem == null && it.record?.invoice?.id != invoiceId -> next.copy(notice = DebtNotice.ResendOffline)
+                        else -> next
+                    }
+                }
+                // Sheet còn mở thì đóng nó mới tải lại.
+                if (_state.value.record?.invoice?.id != invoiceId) refresh()
+            }
+        }
+    }
+
+    private fun StudentDebtUiState.closeRecord(invoiceId: String) = if (record?.invoice?.id == invoiceId) copy(record = null) else this
+
+    /** "Đã thấy khoản này". */
+    fun markSeen(invoiceId: String) {
+        val attempt = _state.value.takeIf { it.canReconcile }?.attemptFor(invoiceId) ?: return
+        dropAttempt(attempt, DebtNotice.AttemptSeen(attempt.body.amount))
+    }
+
+    /** "Không có, bỏ lần ghi này": hỏi lại trước. */
+    fun askDiscard(invoiceId: String) {
+        val attempt = _state.value.takeIf { it.canReconcile }?.attemptFor(invoiceId) ?: return
+        _state.update { it.copy(discarding = attempt) }
+    }
+
+    fun dismissDiscard() = _state.update { it.copy(discarding = null) }
+
+    fun confirmDiscard() {
+        val attempt = _state.value.discarding ?: return
+        dismissDiscard()
+        dropAttempt(attempt, DebtNotice.AttemptDiscarded(attempt.body.amount))
+    }
+
+    private fun dropAttempt(attempt: UnsureAttempt, done: DebtNotice) {
+        viewModelScope.launch {
+            val removed = settle(attempt.mark)
+            _state.update { it.copy(notice = if (removed) done else DebtNotice.StoreFailed) }
         }
     }
 

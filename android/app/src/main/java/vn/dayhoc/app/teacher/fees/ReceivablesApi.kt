@@ -1,6 +1,7 @@
 package vn.dayhoc.app.teacher.fees
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -28,6 +29,13 @@ interface ReceivablesApi {
     @GET("receivables/{studentId}")
     suspend fun studentDebt(@Path("studentId") studentId: String): StudentReceivableHistoryDto
 
+    /**
+     * [body] là [RecordPaymentRequest] đã lưu ([wireBody]). Cùng khóa và nội dung thì trả lại kết quả cũ, chỉ một khoản thu.
+     * Từ chối: 409 `CONFLICT_STALE`, `INVOICE_NOT_PAYABLE` ([recordRejection]).
+     */
+    @POST("invoices/{id}/payments")
+    suspend fun recordPayment(@Path("id") invoiceId: String, @Header("Idempotency-Key") key: String, @Body body: JsonObject): PaymentResultDto
+
     /** Hủy khoản đã hủy vẫn 200 và giữ lý do ban đầu. Không đọc body: màn tải lại [studentDebt] để có số mới. */
     @POST("payments/{id}/void")
     suspend fun voidPayment(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: VoidPaymentRequest)
@@ -47,6 +55,13 @@ interface ReceivablesApi {
 }
 
 /** [reason] 1–300 ký tự. */
+/** Chỉ đọc mã khoản thu: đọc thừa trường thì một thay đổi nhỏ của server biến lần ghi thành công thành "chưa rõ". */
+@Serializable
+data class PaymentResultDto(val payment: RecordedPaymentDto)
+
+@Serializable
+data class RecordedPaymentDto(val id: String)
+
 @Serializable
 data class VoidPaymentRequest(val reason: String)
 

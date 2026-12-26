@@ -76,7 +76,7 @@ class StudentDebtActionsViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.loaded() = StudentDebtViewModel(api, "s1").also {
+    private fun TestScope.loaded() = debtViewModel(api).also {
         it.refresh()
         advanceUntilIdle()
     }
