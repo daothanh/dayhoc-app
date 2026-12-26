@@ -118,6 +118,7 @@ fun TeacherSpace(
     onOpenPayout: () -> Unit,
     onOpenDunning: () -> Unit,
     onOpenQuietHours: () -> Unit,
+    onOpenCompliance: () -> Unit,
     /** Mở thẳng màn thêm tài khoản nhận tiền (M18); thêm xong thì [payoutAdded] là `true`. */
     onAddPayout: () -> Unit,
     payoutAdded: MutableStateFlow<Boolean>,
@@ -324,7 +325,7 @@ fun TeacherSpace(
         } else if (tab == 3) {
             FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, onOpenInvoice)
         } else {
-            MoreContent(more, onOpenPayout, onOpenDunning, onOpenQuietHours, onLogout, onDeleteAccount)
+            MoreContent(more, onOpenPayout, onOpenDunning, onOpenQuietHours, onOpenCompliance, onLogout, onDeleteAccount)
         }
         sheet?.let { session ->
             SessionSheet(

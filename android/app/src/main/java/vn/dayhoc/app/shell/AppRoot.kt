@@ -98,6 +98,8 @@ import vn.dayhoc.app.teacher.classes.FeeOverrideScreen
 import vn.dayhoc.app.teacher.classes.FeeOverrideViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
 import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
+import vn.dayhoc.app.teacher.compliance.ComplianceScreen
+import vn.dayhoc.app.teacher.compliance.ComplianceViewModel
 import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
@@ -121,6 +123,7 @@ import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
+import vn.dayhoc.app.core.notifications.NotificationItem
 import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.NotificationsScreen
 import vn.dayhoc.app.core.notifications.notificationRole
@@ -189,6 +192,10 @@ object DunningRoute
 /** T19. */
 @Serializable
 object QuietHoursRoute
+
+/** [T13] Tuân thủ & thuế. [year] = năm của thông báo đã mở màn; `null` = mở từ tab Thêm. Số giấy chứng nhận không được nằm trong route. */
+@Serializable
+data class ComplianceRoute(val year: Int? = null)
 
 /** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
 @Serializable
@@ -527,7 +534,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
-                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.bankCatalog::get) },
+                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.complianceApi, container.bankCatalog::get) },
                     landing = container.teacherLanding,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
@@ -559,6 +566,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onAddPayout = { nav.navigate(PayoutRoute(adding = true)) { launchSingleTop = true } },
                     onOpenDunning = { nav.navigate(DunningRoute) { launchSingleTop = true } },
                     onOpenQuietHours = { nav.navigate(QuietHoursRoute) { launchSingleTop = true } },
+                    onOpenCompliance = { nav.navigate(ComplianceRoute()) { launchSingleTop = true } },
                     payoutAdded = container.payoutAdded,
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
@@ -574,6 +582,10 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
             composable<QuietHoursRoute> {
                 QuietHoursScreen(viewModel { QuietHoursViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
+            }
+            composable<ComplianceRoute> { entry ->
+                val year = entry.toRoute<ComplianceRoute>().year
+                ComplianceScreen(viewModel { ComplianceViewModel(container.complianceApi, year, container.connectivity.online) }, onBack = { nav.popBackStack() })
             }
             composable<PayoutRoute> { entry ->
                 val vm = viewModel {
@@ -994,26 +1006,33 @@ internal fun NavGraphBuilder.teacherNotifications(
             pushed?.let(vm::openPushed)
             pushedId.value = null
         }
+        fun open(n: NotificationItem, pushed: Boolean) {
+            fun land(to: TeacherLanding) {
+                landing.value = to
+                nav.popBackStack(TeacherRoute, inclusive = false)
+            }
+            if (nav.currentBackStackEntry?.id == entry.id) when (val to = n.target) {
+                is NotificationTarget.Claim -> nav.navigate(TransferClaimRoute(to.invoiceId, to.claimId))
+                // Thông báo không có giờ kết thúc buổi: tiêu đề chỉ hiện giờ bắt đầu.
+                is NotificationTarget.Attendance -> nav.navigate(AttendanceRoute(to.sessionId, endsAt = "", notified = true))
+                is NotificationTarget.Period -> land(TeacherLanding(TAB_FEES, to.periodId))
+                NotificationTarget.More -> land(TeacherLanding(TAB_MORE))
+                // Từ danh sách thì Back về danh sách; từ push thì về tab Thêm.
+                is NotificationTarget.Tax -> {
+                    if (pushed) land(TeacherLanding(TAB_MORE))
+                    nav.navigate(ComplianceRoute(to.year))
+                }
+                // Màn của phụ huynh: server lọc theo vai trò nên không tới đây.
+                is NotificationTarget.Invoice, is NotificationTarget.Child, null -> Unit
+            }
+        }
         NotificationsScreen(
             vm,
             zone,
             onBack = { nav.popBackStack() },
-            onOpen = { n ->
-                fun land(to: TeacherLanding) {
-                    landing.value = to
-                    nav.popBackStack(TeacherRoute, inclusive = false)
-                }
-                if (nav.currentBackStackEntry?.id == entry.id) when (val to = n.target) {
-                    is NotificationTarget.Claim -> nav.navigate(TransferClaimRoute(to.invoiceId, to.claimId))
-                    // Thông báo không có giờ kết thúc buổi: tiêu đề chỉ hiện giờ bắt đầu.
-                    is NotificationTarget.Attendance -> nav.navigate(AttendanceRoute(to.sessionId, endsAt = "", notified = true))
-                    is NotificationTarget.Period -> land(TeacherLanding(TAB_FEES, to.periodId))
-                    NotificationTarget.More -> land(TeacherLanding(TAB_MORE))
-                    // Màn của phụ huynh: server lọc theo vai trò nên không tới đây.
-                    is NotificationTarget.Invoice, is NotificationTarget.Child, null -> Unit
-                }
-            },
+            onOpen = { open(it, pushed = false) },
             snackbar = snackbar,
+            onOpenPushed = { open(it, pushed = true) },
         )
     }
 }

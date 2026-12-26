@@ -59,12 +59,13 @@ fun DhSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
 
 /** Ô tick của DS: tick = nền lime, dấu mực; chưa tick = viền outline. Dùng `onCheckedChange = null` trong hàng `toggleable(role = Role.Checkbox)`. */
 @Composable
-fun DhCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+fun DhCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Checkbox(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
+        enabled = enabled,
         colors = CheckboxDefaults.colors(checkedColor = c.primary, checkmarkColor = c.onPrimary, uncheckedColor = c.outline),
     )
 }
