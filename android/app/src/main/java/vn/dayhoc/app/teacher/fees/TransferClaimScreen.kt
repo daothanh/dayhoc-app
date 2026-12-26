@@ -65,6 +65,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.periodLabel
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -113,6 +115,7 @@ fun TransferClaimScreen(
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
     LaunchedEffect(s.done) { s.done?.let(onDone) }
+    UnsavedChanges.Report(vm.hasUnsavedChanges(), saving = s.sending != null, if (s.unsure) DiscardPrompt.Sent else DiscardPrompt.Form)
     // Đang gửi thì không rời màn: phải thấy kết quả.
     BackHandler(enabled = s.sending != null) {}
     var viewing by rememberSaveable { mutableStateOf(false) }

@@ -61,12 +61,12 @@ class InviteViewModelTest {
     }
 
     @Test
-    fun `link goi accept bang token`() = runTest {
+    fun `link khong nhan thang o day, phai qua the loi moi`() = runTest {
         val vm = vm()
         advanceUntilIdle()
-        vm.redeem("https://dayhoc.app/i#t=tok123")
+        vm.redeem("https://dayhoc.app/i/#t=tok123")
         advanceUntilIdle()
-        assertEquals(listOf("acceptInvite:tok123"), api.calls.filter { it.startsWith("acceptInvite") })
+        assertEquals(emptyList<String>(), api.inviteKeys)
     }
 
     @Test

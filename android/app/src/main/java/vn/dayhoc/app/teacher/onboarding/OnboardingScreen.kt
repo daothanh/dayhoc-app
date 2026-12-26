@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -119,6 +120,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: () -> Unit) {
     // Sang bước khác: bỏ snackbar cũ để không che nút của bước mới.
     LaunchedEffect(state.step) { snackbar.currentSnackbarData?.dismiss() }
 
+    UnsavedChanges.Report(state.hasInput, saving = state.saving || state.students.busy)
     Scaffold(
         topBar = {
             DhAppBar(

@@ -36,6 +36,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Link mời (assetlinks.json chỉ khai bản production, bản khác thử bằng dán link hoặc adb). Không để lại dấu trong danh sách gần đây. -->
+        <activity
+            android:name=".InviteLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:persistableMode="persistNever"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dayhoc.app" android:path="/i/" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".core.push.DayHocMessagingService"
             android:exported="false">

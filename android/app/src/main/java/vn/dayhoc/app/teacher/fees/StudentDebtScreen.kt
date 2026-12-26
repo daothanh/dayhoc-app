@@ -43,6 +43,8 @@ import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -102,6 +104,12 @@ fun StudentDebtScreen(
         vm.refreshErrorShown()
     }
     val debt = s.debt
+    UnsavedChanges.Report(
+        // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
+        unsaved = s.voiding != null && s.voidReason.isNotBlank() || s.record?.let { s.attemptFor(it.invoice.id) == null } == true,
+        saving = s.sending || s.record?.sending == true || s.resending != null,
+        prompt = if (s.voiding != null && s.writeError?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form,
+    )
     val scope = rememberCoroutineScope()
     val noticeText = when (val n = s.notice) {
         null -> null

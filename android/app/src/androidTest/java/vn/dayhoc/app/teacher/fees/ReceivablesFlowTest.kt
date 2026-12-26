@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -39,6 +41,7 @@ import java.lang.reflect.Proxy
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,8 +51,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -291,13 +297,16 @@ class ReceivablesFlowTest {
         waitFor(hasText("Mở màn"))
     }
 
+    private lateinit var opened: NavHostController
+
     /** Mở [route] từ một màn gốc, để nút quay lại cho biết có màn nào bị chồng không. */
     private fun showFrom(route: Any, api: DebtFlowApi, classes: ClassesApi = FakeClassesApi()) {
         compose.setContent {
             TeachHubTheme {
                 CompositionLocalProvider(LocalTenantZone provides ZONE) {
-                    val nav = rememberNavController()
+                    val nav = rememberNavController().also { opened = it }
                     NavHost(nav, startDestination = "home") {
+                        composable("thong-bao") { Text("Màn che") }
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api, MutableStateFlow(null)) {}
                         studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
@@ -372,6 +381,30 @@ class ReceivablesFlowTest {
         compose.onNode(hasContentDescription("Thao tác khác") and hasClickAction()).scrollAndClick()
         click("Hủy khoản thu")
         waitFor(hasText("Hủy khoản thu 1.300.000 đ?"))
+    }
+
+    /** Nhận lời mời thay cả màn: form đang gửi bị màn Thông báo che thì nói có thể đã lưu, gửi xong quay lại thì không hỏi nữa. */
+    @Test
+    fun dang_gui_bi_man_thong_bao_che_thi_noi_co_the_da_luu_gui_xong_thi_het_dau() {
+        val api = DebtFlowApi().apply { change = { it.overpaid() } }
+        val gate = CompletableDeferred<Unit>()
+        api.voidGate = gate
+        openVoidDialog(api)
+        compose.onNode(hasSetTextAction()).performTextInput("Nhầm học sinh")
+        compose.runOnIdle { assertEquals(DiscardPrompt.Form, UnsavedChanges.prompt) }
+        compose.onNode(hasText("Hủy khoản thu") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(TIMEOUT_MS) { UnsavedChanges.saving }
+
+        compose.runOnIdle { opened.navigate("thong-bao") }
+        waitFor(hasText("Màn che"))
+        compose.waitUntil(TIMEOUT_MS) { !UnsavedChanges.saving }
+        compose.runOnIdle { assertEquals(DiscardPrompt.Sent, UnsavedChanges.prompt) }
+
+        gate.complete(Unit)
+        compose.waitForIdle()
+        compose.runOnIdle { opened.popBackStack() }
+        waitFor(hasText("Đã hủy khoản thu 1.300.000 đ"))
+        compose.runOnIdle { assertNull(UnsavedChanges.prompt) }
     }
 
     /** Hóa đơn 1.000.000 đ, khoản thu 1.300.000 đ; nhắc tự động tắt. */
@@ -577,6 +610,8 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     /** Ném một lần rồi thôi. */
     var failWrite: ApiError? = null
     /** (khóa, lý do). */
+    /** Khác `null`: lệnh hủy khoản thu chờ. */
+    var voidGate: CompletableDeferred<Unit>? = null
     val voids = mutableListOf<Pair<String, String>>()
     private var voidReason: String? = null
     private var reminded = false
@@ -599,6 +634,7 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
 
     override suspend fun voidPayment(id: String, key: String, body: VoidPaymentRequest) {
         voids += key to body.reason
+        voidGate?.await()
         failOnce()
         voidReason = body.reason
         rows = rows.map { if (it.studentId == "s1") it.copy(outstandingAmount = 1_000_000) else it }

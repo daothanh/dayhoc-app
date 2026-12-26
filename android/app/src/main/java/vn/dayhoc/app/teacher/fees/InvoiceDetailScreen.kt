@@ -62,6 +62,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -190,8 +192,15 @@ fun InvoiceDetailScreen(
     }
     // Tải lại thấy hóa đơn đã đổi (đã gửi, đủ 20 dòng, đã hủy): sheet / hộp thoại tự ẩn.
     val type = s.adjusting
-    if (type != null && inv != null && canAdjust(inv)) AdjustSheet(type, s, vm)
-    if (s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled) VoidDialog(inv, s, zone, vm)
+    val adjusting = type != null && inv != null && canAdjust(inv)
+    val voiding = s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled
+    UnsavedChanges.Report(
+        unsaved = adjusting && (s.amount.isNotBlank() || s.description.isNotBlank() || s.reason.isNotBlank()) || voiding && s.voidReason.isNotBlank(),
+        saving = s.saving || s.voiding || s.issuing,
+        prompt = if (s.writeError?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form,
+    )
+    if (adjusting) AdjustSheet(type, s, vm)
+    if (voiding) VoidDialog(inv, s, zone, vm)
     if (s.confirmingIssue && inv != null) IssueDialog(inv, s.missing.size, zone, vm)
     if (s.notice == InvoiceNotice.IssueFailed(IssueError.PayoutMissing)) {
         PayoutMissingDialog(issueLabel, vm::noticeShown) {

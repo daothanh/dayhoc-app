@@ -171,7 +171,10 @@ fun adjustmentRequest(type: AdjustType, amount: Long, description: String, reaso
  */
 enum class InvoiceWriteError {
     Network, Immutable, Stale, Validation, InProgress, RateLimited, NotFound, Generic,
-    NewerPeriod, NothingToBill, OverLimit, NotIssued, CarryOver, AlreadyVoid,
+    NewerPeriod, NothingToBill, OverLimit, NotIssued, CarryOver, AlreadyVoid;
+
+    /** Server có thể đã làm lệnh vừa gửi. */
+    val unsure: Boolean get() = this == Network || this == InProgress
 }
 
 fun invoiceWriteError(e: ApiError): InvoiceWriteError = when {

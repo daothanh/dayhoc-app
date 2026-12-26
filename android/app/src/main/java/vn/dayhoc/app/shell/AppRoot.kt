@@ -70,6 +70,7 @@ import vn.dayhoc.app.core.session.roleNameRes
 import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
+import vn.dayhoc.app.parent.InviteDialog
 import vn.dayhoc.app.parent.InvoiceDetailScreen
 import vn.dayhoc.app.parent.InvoiceDetailViewModel
 import vn.dayhoc.app.parent.InvoicesViewModel
@@ -334,16 +335,18 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
 
     val activeMembership by container.membershipStore.state.collectAsState()
     var email by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(activeMembership) {
-        if (!activeMembership.loaded) {
-            email = null
-        } else if (email == null) {
-            email = try {
-                container.authRepository.me().email
-            } catch (e: ApiError) {
-                // Chỉ để hiện; đổi vai trò hoặc tải lại vai trò thì thử lại.
-                null
-            }
+    var emailFailed by remember { mutableStateOf(false) }
+    var emailTry by remember { mutableIntStateOf(0) }
+    val invite by container.invites.state.collectAsState()
+    // Đổi vai trò, tải lại vai trò hoặc có lời mời mới thì thử lại.
+    LaunchedEffect(activeMembership, invite?.id, emailTry) {
+        if (!activeMembership.loaded) email = null
+        if (!activeMembership.loaded || email != null) return@LaunchedEffect
+        emailFailed = false
+        try {
+            email = container.authRepository.me().email
+        } catch (e: ApiError) {
+            emailFailed = true
         }
     }
     PushTapEffect(nav, container.push.openNotifications)
@@ -379,6 +382,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     },
                     accountDeleted = accountDeleted,
                     onAccountDeletedShown = { container.accountDeletion.completed.value = false },
+                    inviteWaiting = invite != null,
                 )
             }
             composable<RolePickerRoute> { entry ->
@@ -600,8 +604,15 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
                 OnboardingScreen(viewModel = vm, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
-            composable<ParentRoute> {
+            composable<ParentRoute> { entry ->
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
+                val childAdded by container.childAdded.collectAsState()
+                LaunchedEffect(childAdded) {
+                    // Nhận lời mời khi đang ở đây thì màn cũ còn hiện tới hết hiệu ứng chuyển: để màn mới báo.
+                    if (nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
+                    childAdded?.let(parentVm::childAdded)
+                    container.childAdded.value = null
+                }
                 ParentSpace(
                     vm = parentVm,
                     store = container.membershipStore,
@@ -617,6 +628,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
                     // Không launchSingleTop: so theo đích chứ không theo id, mở hóa đơn khác sẽ bị nuốt.
                     onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) },
+                    onInviteLink = container.invites::receive,
                 )
             }
             composable<InvoiceRoute> { entry ->
@@ -637,6 +649,21 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             composable<StudentRoute> {
                 PlaceholderSpace(container.membershipStore, nav, logout)
             }
+        }
+    }
+
+    // Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
+    val entry by nav.currentBackStackEntryAsState()
+    val inside = activeMembership.loaded && !deleting &&
+        entry?.destination?.let { !it.hasRoute<SplashRoute>() && !it.hasRoute<LoginRoute>() } == true
+    invite?.takeIf { inside }?.let { i ->
+        val connected = i.connected
+        if (connected == null) InviteDialog(container.invites, i, email, emailFailed, onRetryEmail = { emailTry++ })
+        LaunchedEffect(connected) {
+            if (connected == null) return@LaunchedEffect
+            container.childAdded.value = connected
+            container.invites.close()
+            nav.resetTo(ParentRoute)
         }
     }
 

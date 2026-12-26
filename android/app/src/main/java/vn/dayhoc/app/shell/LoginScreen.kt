@@ -85,6 +85,7 @@ import vn.dayhoc.app.core.designsystem.DhDivider
 import vn.dayhoc.app.core.designsystem.DhGoogleButton
 import vn.dayhoc.app.core.designsystem.DhHeroClasses
 import vn.dayhoc.app.core.designsystem.DhOtpField
+import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -101,6 +102,8 @@ fun LoginScreen(
     /** M10: vừa xóa tài khoản xong, báo một lần. */
     accountDeleted: Boolean = false,
     onAccountDeletedShown: () -> Unit = {},
+    /** Có lời mời từ link đang chờ đăng nhập. */
+    inviteWaiting: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -195,6 +198,7 @@ fun LoginScreen(
                     .padding(Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
             ) {
+                if (inviteWaiting) DhInfoBanner(stringResource(R.string.invite_login_banner), null)
                 EmailStep(state, viewModel, onAppleSignIn, onGoogleSignIn)
             }
         }

@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.billing.bankShortName
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -113,6 +115,7 @@ private fun PayoutUiState.bankOf(bin: String): String = bankTitle(bankShortName(
 fun PayoutScreen(vm: PayoutViewModel, onClose: (added: Boolean) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val otp by vm.otp.state.collectAsStateWithLifecycle()
+    UnsavedChanges.Report(vm.hasUnsavedChanges(), saving = vm.sending(), if (vm.resultUnknown()) DiscardPrompt.Sent else DiscardPrompt.Payout)
     val snackbar = remember { SnackbarHostState() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
