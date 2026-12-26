@@ -82,10 +82,10 @@ class PayoutViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.launchVm(): PayoutViewModel {
+    private fun TestScope.launchVm(adding: Boolean = false): PayoutViewModel {
         val vm = PayoutViewModel(
             api, api, PayoutSender(tokens) { refreshed() }, { banks() }, { "lan@example.com" }, { otpSent++ },
-            now = { currentTime }, newId = { "id-${++ids}" },
+            now = { currentTime }, newId = { "id-${++ids}" }, adding = adding,
         )
         runCurrent()
         return vm
@@ -94,7 +94,7 @@ class PayoutViewModelTest {
     private val PayoutViewModel.s get() = state.value
 
     private fun TestScope.fillAdd(vm: PayoutViewModel, no: String = "0123456789") {
-        vm.openAdd()
+        if (vm.s.step == PayoutStep.List) vm.openAdd()
         vm.onBank("970436")
         vm.onNumber(no)
         vm.onName("Nguyễn Thị Lan")
@@ -224,6 +224,140 @@ class PayoutViewModelTest {
         runCurrent()
         assertEquals(listOf(VCB), vm.s.banks)
         assertFalse(vm.s.banksFailed)
+    }
+
+    // --- Mở thẳng màn thêm (M18) ---
+
+    @Test
+    fun `mo thang man them, them xong thi dong man, khong qua danh sach`() = runTest {
+        api.items = { emptyList() }
+        api.replies += null
+        val vm = launchVm(adding = true)
+        assertEquals(PayoutStep.Form, vm.s.step)
+        fillAdd(vm)
+        val lists = api.lists
+        code(vm)
+        assertEquals(true, vm.s.closed)
+        assertEquals(PayoutStep.Code, vm.s.step)
+        assertNull(vm.s.message)
+        assertEquals(lists, api.lists)
+        // Bấm thêm lần nữa trong lúc màn đang đóng: không gửi gì.
+        vm.submitCode()
+        assertTrue(vm.back())
+        runCurrent()
+        assertEquals(1, api.calls.size)
+    }
+
+    @Test
+    fun `mo thang man them, lui thi dong man, dang nhap do thi hoi truoc`() = runTest {
+        api.items = { emptyList() }
+        val clean = launchVm(adding = true)
+        assertTrue(clean.back())
+        assertEquals(false, clean.s.closed)
+
+        val vm = launchVm(adding = true)
+        vm.onNumber("0123")
+        assertTrue(vm.back())
+        assertNull(vm.s.closed)
+        assertEquals(PayoutDialog.Discard(AfterDiscard.Close), vm.s.dialog)
+        vm.confirmDiscard()
+        assertEquals(false, vm.s.closed)
+        assertEquals(PayoutForm(), vm.s.form)
+    }
+
+    @Test
+    fun `mo thang man them khi mat mang van nhap duoc`() = runTest {
+        api.items = { throw ApiError.Network }
+        val vm = launchVm(adding = true)
+        fillAdd(vm)
+        assertEquals(PayoutStep.Code, vm.s.step)
+        assertNull(vm.s.closed)
+    }
+
+    @Test
+    fun `mo thang man them, mat phan hoi roi lui, danh sach thay da luu thi dong man`() = runTest {
+        api.items = { emptyList() }
+        api.replies += lost
+        val vm = launchVm(adding = true)
+        fillAdd(vm)
+        code(vm)
+        assertTrue(vm.s.unknown)
+        assertNull(vm.s.closed)
+        api.items = { listOf(newAccount("id-1")) }
+        vm.back()
+        runCurrent()
+        assertEquals(true, vm.s.closed)
+    }
+
+    @Test
+    fun `mo thang man them ma da du 5 tai khoan thi bao o danh sach`() = runTest {
+        val slow = CompletableDeferred<List<PayoutAccountDto>>()
+        api.items = { slow.await() }
+        api.replies += httpError(422, "VALIDATION_FAILED")
+        val vm = launchVm(adding = true)
+        fillAdd(vm)
+        slow.complete(List(5) { SECOND.copy(id = "x$it") })
+        runCurrent()
+        code(vm)
+        assertNull(vm.s.closed)
+        assertEquals(PayoutStep.List, vm.s.step)
+        assertEquals(PayoutMessage.LimitReached, vm.s.message)
+        assertFalse(vm.back())
+    }
+
+    @Test
+    fun `mo thang man them, da co tai khoan ma chua nhap gi thi ve danh sach`() = runTest {
+        // Tiến trình bị tắt sau khi server đã lưu: form trắng mở lại không được mời nhập trùng.
+        val vm = launchVm(adding = true)
+        assertEquals(PayoutStep.List, vm.s.step)
+        assertEquals(2, vm.s.items?.size)
+        assertNull(vm.s.closed)
+        assertFalse(vm.back())
+    }
+
+    @Test
+    fun `mo thang man them, dang nhap do thi danh sach ve muon khong keo khoi form`() = runTest {
+        val slow = CompletableDeferred<List<PayoutAccountDto>>()
+        api.items = { slow.await() }
+        val vm = launchVm(adding = true)
+        vm.onNumber("0123")
+        slow.complete(listOf(PRIMARY))
+        runCurrent()
+        assertEquals(PayoutStep.Form, vm.s.step)
+        assertEquals("0123", vm.s.form.accountNo)
+    }
+
+    @Test
+    fun `mo thang man them, bi tu choi nhung danh sach da co dung tai khoan thi ve man chot`() = runTest {
+        listOf(httpError(409, "CONFLICT_STALE"), httpError(401, "OTP_INVALID")).forEach { refusal ->
+            api.calls.clear()
+            api.items = { emptyList() }
+            api.replies += listOf(lost, refusal)
+            val vm = launchVm(adding = true)
+            fillAdd(vm)
+            code(vm)
+            val id = (api.calls.single().body as CreatePayoutRequest).id
+            api.items = { listOf(newAccount(id)) }
+            vm.submitCode()
+            runCurrent()
+            assertEquals(true, vm.s.closed)
+            assertNull(vm.s.savedBefore)
+        }
+    }
+
+    @Test
+    fun `mo thang man them, tai khoan da luu khac noi dung vua nhap thi dung o danh sach cho xem`() = runTest {
+        api.items = { emptyList() }
+        api.replies += listOf(lost, httpError(409, "CONFLICT_STALE"))
+        val vm = launchVm(adding = true)
+        fillAdd(vm)
+        code(vm)
+        val id = (api.calls.single().body as CreatePayoutRequest).id
+        api.items = { listOf(newAccount(id).copy(accountNoMasked = "******1111")) }
+        vm.submitCode()
+        runCurrent()
+        assertNull(vm.s.closed)
+        assertEquals(id, vm.s.savedBefore)
     }
 
     // --- Thêm ---

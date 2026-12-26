@@ -61,14 +61,23 @@ class InvoicesTest {
     }
 
     @Test
-    fun `QR chi khi chua tra dong nao, khoi chuyen khoan khi con no`() {
+    fun `QR khi con no va dung so con no, khoi chuyen khoan khi con no`() {
         assertEquals(SAMPLE_QR, qrToShow(invoiceDetail("i", "issued")))
-        // QR ghi tổng tiền lúc phát hành: trả một phần thì ẩn (teachhub-backend#236), vẫn chép được số còn lại.
+        assertEquals(SAMPLE_QR, qrToShow(invoiceDetail("i", "issued").copy(qrAmount = 2_500_000)))
+        // Trả một phần: server mới ghi số còn nợ vào mã.
         val partial = invoiceDetail("i", "partially_paid", paid = 500_000)
+        assertEquals(SAMPLE_QR, qrToShow(partial.copy(qrAmount = 2_000_000)))
+        // Server cũ (không có qrAmount): mã ghi tổng tiền nên ẩn, vẫn chép được số còn lại.
         assertNull(qrToShow(partial))
         assertTrue(showPaySection(partial))
-        // Chờ xác nhận: ẩn QR, giữ dòng sao chép.
-        val pending = invoiceDetail("i", "pending_confirmation")
+        // Số trong mã lệch số còn nợ: ẩn.
+        assertNull(qrToShow(partial.copy(qrAmount = 2_500_000)))
+        assertNull(qrToShow(invoiceDetail("i", "issued").copy(qrAmount = 2_000_000)))
+        // Server không dựng được mã: vẫn còn khối chuyển khoản.
+        assertNull(qrToShow(partial.copy(qrPayload = null)))
+        assertTrue(showPaySection(partial.copy(qrPayload = null)))
+        // Chờ xác nhận: ẩn QR dù số khớp, giữ dòng sao chép.
+        val pending = invoiceDetail("i", "pending_confirmation").copy(qrAmount = 2_500_000)
         assertNull(qrToShow(pending))
         assertTrue(showPaySection(pending))
         // Nợ đã chuyển sang kỳ sau: không còn gì để trả.
@@ -79,6 +88,7 @@ class InvoicesTest {
         assertFalse(showPaySection(invoiceDetail("i", "void")))
         assertNull(qrToShow(invoiceDetail("i", "paid", qrPayload = SAMPLE_QR)))
         assertFalse(showPaySection(invoiceDetail("i", "paid", paid = 2_500_000)))
+        assertNull(qrToShow(invoiceDetail("i", "paid", qrPayload = SAMPLE_QR).copy(qrAmount = 0)))
         assertNull(qrToShow(invoiceDetail("i", "issued", qrPayload = "")))
     }
 
@@ -259,6 +269,17 @@ class InvoicesTest {
             assertEquals(status == "issued", qrToShow(inv) != null)
             assertEquals(status != "void", inv.payout != null)
         }
+    }
+
+    @Test
+    fun `tra mot phan roi tai lai thi ma doi theo so con no`() = runTest {
+        api.invoiceFor = { invoiceDetail(it).copy(qrAmount = 2_500_000) }
+        val vm = InvoiceDetailViewModel(api, "i")
+        advanceUntilIdle()
+        assertEquals(SAMPLE_QR, qrToShow(vm.state.value.invoice!!))
+        api.invoiceFor = { invoiceDetail(it, "partially_paid", qrPayload = "moi", paid = 500_000).copy(qrAmount = 2_000_000) }
+        vm.load(); advanceUntilIdle()
+        assertEquals("moi", qrToShow(vm.state.value.invoice!!))
     }
 
     @Test

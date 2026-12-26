@@ -533,6 +533,9 @@ class InvoiceReplacementViewModelTest {
         assertNotEquals(api.issueKeys[1], api.issueKeys[2])
         assertEquals(InvoiceNotice.IssueFailed(IssueError.PayoutMissing), vm.state.value.notice)
         assertTrue(vm.state.value.canIssue)
+        send(IssueResultDto(1, emptyList(), 750_000))
+        assertNotEquals(api.issueKeys[2], api.issueKeys[3])
+        assertEquals(InvoiceNotice.ReplacementSent, vm.state.value.notice)
     }
 
     @Test

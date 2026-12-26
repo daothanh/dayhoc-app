@@ -197,7 +197,7 @@ data class FamilyInvoiceSummaryDto(
     val dueDate: String,
 )
 
-/** P03. [qrPayload], [payout] `null` khi đã hủy; khi đã thu đủ app ẩn QR dù vẫn có. */
+/** P03. [qrPayload] `null` khi hết nợ, đã hủy hoặc không dựng được; [qrAmount] là số tiền trong mã, server cũ không trả. [payout] `null` khi đã hủy. */
 @Serializable
 data class FamilyInvoiceDto(
     val id: String,
@@ -216,6 +216,7 @@ data class FamilyInvoiceDto(
     val payments: List<FamilyPaymentDto> = emptyList(),
     val transferNote: String,
     val qrPayload: String? = null,
+    val qrAmount: Long? = null,
     val payout: PayoutDto? = null,
     val voidedAt: String? = null,
 )

@@ -110,9 +110,9 @@ fun bankTitle(name: String?, bin: String): String = name ?: stringResource(R.str
 @Composable
 private fun PayoutUiState.bankOf(bin: String): String = bankTitle(bankShortName(banks, bin), bin)
 
-/** [T17] Tài khoản nhận tiền (Figma M11…M17): danh sách, thêm, sửa, xem lại, nhập mã trong một màn để giữ nội dung khi lùi. */
+/** [T17] Tài khoản nhận tiền (Figma M11…M17): danh sách, thêm, sửa, xem lại, nhập mã trong một màn để giữ nội dung khi lùi. [onClose] nhận `true` khi mở thẳng màn thêm và vừa thêm xong. */
 @Composable
-fun PayoutScreen(vm: PayoutViewModel, onClose: () -> Unit) {
+fun PayoutScreen(vm: PayoutViewModel, onClose: (added: Boolean) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val otp by vm.otp.state.collectAsStateWithLifecycle()
     UnsavedChanges.Report(vm.hasUnsavedChanges(), saving = state.submitting, if (vm.resultUnknown()) DiscardPrompt.Sent else DiscardPrompt.Payout)
@@ -122,9 +122,10 @@ fun PayoutScreen(vm: PayoutViewModel, onClose: () -> Unit) {
     val focusManager = LocalFocusManager.current
     val numberFocus = remember { FocusRequester() }
     val nameFocus = remember { FocusRequester() }
-    val back: () -> Unit = { if (!vm.back()) onClose() }
+    val back: () -> Unit = { if (!vm.back()) onClose(false) }
     BackHandler(onBack = back)
     LaunchedEffect(state.step) { scroll.scrollTo(0) }
+    LaunchedEffect(state.closed) { state.closed?.let(onClose) }
     state.message?.let { m ->
         val text = stringResource(messageText(m))
         LaunchedEffect(m) {

@@ -231,6 +231,8 @@ class ReceivablesFlowTest {
                     more = viewModel { MoreViewModel(unused(), ZONE, unused()) { emptyList() } },
                     openClassesTab = remember { MutableStateFlow(false) },
                     onOpenPayout = {},
+                    onAddPayout = {},
+                    payoutAdded = remember { MutableStateFlow(false) },
                     onDeleteAccount = {},
                     invoiceChanged = remember { MutableStateFlow(emptyList()) },
                     onOpenInvoice = {},
