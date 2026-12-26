@@ -234,7 +234,7 @@ class PayoutShortcutFlowTest {
         issueBlocked("Chốt hóa đơn này", "Chốt")
         openForm()
         addAccount()
-        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để tiếp tục."))
     }
 
     /** Server đòi tài khoản nhận tiền cả khi hóa đơn 0 đ. */
@@ -247,7 +247,7 @@ class PayoutShortcutFlowTest {
         issueBlocked("Chốt hóa đơn này", "Chốt")
         openForm()
         addAccount()
-        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để tiếp tục."))
         compose.onNode(hasText("Hóa đơn · Học viên 00")).assertExists()
         assertEquals(1, api.issueKeys.size)
         issue("Chốt hóa đơn này", "Chốt")

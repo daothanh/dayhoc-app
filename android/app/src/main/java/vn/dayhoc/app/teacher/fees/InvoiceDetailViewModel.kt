@@ -68,7 +68,7 @@ data class InvoiceDetailUiState(
     val checkingIssue: Boolean = false,
     val confirmingIssue: Boolean = false,
     val issuing: Boolean = false,
-    /** Tổng giáo viên đã xem trước khi server báo số khác; còn tới khi chốt lại. */
+    /** Tổng giáo viên đã xem trước khi server báo số khác; còn tới khi chốt lại hoặc giáo viên tự điều chỉnh. */
     val changedFrom: Long? = null,
     /** Biết số đã đổi nhưng chưa tải được số mới: khóa nút chốt tới khi [InvoiceDetailViewModel.loadNewTotal] xong. */
     val newTotalFailed: Boolean = false,
@@ -244,7 +244,7 @@ class InvoiceDetailViewModel(
         viewModelScope.launch {
             try {
                 val invoice = keys.run("adjust:$invoiceId", body) { key -> apiCall { api.adjust(invoiceId, key, body) } }
-                _state.update { it.copy(invoice = invoice, saving = false, adjusting = null, newTotalFailed = false, notice = InvoiceNotice.Adjusted) }
+                _state.update { it.copy(invoice = invoice, saving = false, adjusting = null, changedFrom = null, newTotalFailed = false, notice = InvoiceNotice.Adjusted) }
                 onChanged(invoice)
             } catch (e: ApiError) {
                 val error = invoiceWriteError(e)

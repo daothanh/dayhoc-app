@@ -142,7 +142,9 @@ fun InvoiceDetailScreen(
     }
     val settles = s.invoice?.let(::issueMode) == IssueMode.Settle
     val issueLabel = stringResource(if (settles) R.string.fees_replacement_settle else R.string.fees_issue_confirm)
-    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
+    // Hóa đơn 0 đ chỉ chốt, không gửi.
+    val payoutAddedText = stringResource(if (settles) R.string.fees_payout_added_settle else R.string.fees_payout_added, issueLabel)
+    PayoutAddedEffect(payoutAdded, snackbar, payoutAddedText)
     LaunchedEffect(s.openReplacement) {
         val id = s.openReplacement ?: return@LaunchedEffect
         vm.replacementOpened()
@@ -247,8 +249,8 @@ private fun InvoiceBody(
     val status = InvoiceStatus.fromWire(inv.status)
     val groups = groupLines(inv.lines)
     val isReplacement = inv.replacesInvoiceId != null
-    // Nháp thường 0 đ hoặc không có phát sinh: lý do nằm dưới thẻ tổng. Hóa đơn thay thế nói ở thanh nút.
-    val explainZero = isDraft(inv) && !isReplacement && issueMode(inv) != IssueMode.Send
+    // Nháp thường không có phát sinh: không có thanh nút nên lý do nằm dưới thẻ tổng.
+    val explainZero = isDraft(inv) && !isReplacement && issueMode(inv) == IssueMode.Blocked
     val scroll = rememberScrollState()
     // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
     LaunchedEffect(explainZero, s.totalChanged) { if (explainZero && s.totalChanged) scroll.animateScrollTo(0) }
@@ -305,7 +307,7 @@ private fun InvoiceBody(
             )
             Text(meta.joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
-        if (explainZero) ZeroBanner(inv, s.totalChanged)
+        if (explainZero) ZeroBanner(s.totalChanged)
         if (status == InvoiceStatus.PendingConfirmation) PendingClaimEntry(onOpenClaim)
         debtStudentId(inv)?.let { id ->
             DhListGroup {
@@ -426,38 +428,27 @@ private fun notSentReason(inv: InvoiceDto): String? {
     }
 }
 
-/** Nháp thường không gửi cho phụ huynh (Figma 329:2954). [changed]: vừa đổi thành số này. */
+/** Nháp thường không có phát sinh (Figma 329:2954). [changed]: vừa đổi thành 0 đ. */
 @Composable
-private fun ZeroBanner(inv: InvoiceDto, changed: Boolean) {
-    val blocked = issueMode(inv) == IssueMode.Blocked
-    // Chỉ còn nợ kỳ trước: tổng khác 0 nhưng server cũng không chốt.
-    val title = when {
-        inv.totalAmount != 0L -> R.string.fees_one_blocked_title
-        blocked && changed -> R.string.fees_one_zero_changed_title
-        else -> R.string.fees_one_zero_title
-    }
+private fun ZeroBanner(changed: Boolean) {
     DhInfoBanner(
-        stringResource(title),
-        if (blocked && inv.totalAmount == 0L) stringResource(R.string.fees_one_zero_body) else notSentReason(inv),
+        stringResource(if (changed) R.string.fees_one_zero_changed_title else R.string.fees_one_zero_title),
+        stringResource(R.string.fees_one_zero_body),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
-/** Nút chốt riêng; hóa đơn thay thế 0 đ thì có câu giải thích ngay trên nút. Số vừa đổi (Figma 329:2827): banner số cũ, số mới. */
+/** Nút chốt riêng; hóa đơn 0 đ thì có câu giải thích ngay trên nút. Số vừa đổi (Figma 329:2827): banner số cũ, số mới. */
 @Composable
 private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Unit, onRetryTotal: () -> Unit) {
     val mode = issueMode(inv)
-    val explain = when {
-        inv.replacesInvoiceId != null && mode != IssueMode.Send -> notSentReason(inv)
-        s.offline -> stringResource(R.string.fees_one_offline)
-        else -> null
-    }
+    val explain = notSentReason(inv)
+    val offline = if (s.offline && mode != IssueMode.Blocked) stringResource(R.string.fees_one_offline) else null
     // TalkBack đọc lý do nút bị khóa.
     val locked = when {
         mode == IssueMode.Blocked -> explain
         s.originalPending -> stringResource(R.string.fees_compare_loading)
-        s.offline -> stringResource(R.string.fees_one_offline)
-        else -> null
+        else -> offline
     }
     val label = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settle else R.string.fees_replacement_send)
     val sending = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settling else R.string.fees_issue_sending)
@@ -474,9 +465,9 @@ private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Un
                 actionEnabled = !s.checkingIssue,
             )
         }
-        if (explain != null) {
+        listOfNotNull(explain, offline).forEach {
             Text(
-                explain,
+                it,
                 Modifier.padding(bottom = Dimens.spacingControl),
                 style = TeachHubText.caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

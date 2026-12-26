@@ -150,10 +150,37 @@ class IssueInvoiceFlowTest {
     }
 
     @Test
+    fun chot_le_mot_em_roi_chot_ca_ky_thi_em_do_khong_bi_gui_lai() {
+        open("Học viên 00")
+        confirm(body = "Học viên 00 · 1.000.000 đ")
+        waitFor(hasText("Đã gửi hóa đơn của Học viên 00"))
+        compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
+        confirm("Chốt & gửi 29 hóa đơn", body = "Tổng 29.000.000 đ.")
+        waitFor(hasText("Đã chốt 29 hóa đơn"))
+        assertEquals(listOf(IssueRequest(listOf("i0"), 1_000_000), IssueRequest(null)), api.bodies)
+        // Mỗi em đúng một lần.
+        assertEquals(api.invoices.keys.sorted(), api.issued.sorted())
+        assertEquals("i0", api.issued.first())
+    }
+
+    @Test
+    fun khong_dong_do_so_du_mat_mang_thi_hien_ca_ly_do_lan_cau_can_mang() {
+        api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 700_000), InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -700_000))
+        online.value = false
+        open("Học viên 00")
+        waitFor(hasText("Cần có mạng để gửi hóa đơn."))
+        compose.onNode(hasText("Cần có mạng để gửi hóa đơn.")).assertIsDisplayed()
+        compose.onNode(hasText("Phải thu 700.000 đ, đã trừ hết", substring = true)).assertIsDisplayed()
+        compose.onNode(hasText("Chốt hóa đơn này") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
     fun khong_dong_do_so_du_thi_chot_khong_gui() {
         api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 700_000), InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -700_000))
         open("Học viên 00")
         waitFor(hasText("Phải thu 700.000 đ, đã trừ hết vào tiền trả thừa kỳ trước. Phụ huynh không phải trả thêm."))
+        // Lý do nằm trên nút, không có banner đầu trang (Figma V26).
+        compose.onNode(hasText("Hóa đơn 0 đ nên không gửi")).assertDoesNotExist()
         confirm("Chốt hóa đơn này", "Chốt", "Học viên 00 · 0 đ.")
         waitFor(hasText("Đã chốt hóa đơn của Học viên 00. Phụ huynh không phải trả thêm."))
         assertEquals(listOf(IssueRequest(listOf("i0"), 0)), api.bodies)
@@ -198,6 +225,9 @@ private class OneIssueApi : FeesApi {
     val keys = CopyOnWriteArrayList<String>()
     val bodies = CopyOnWriteArrayList<IssueRequest>()
 
+    /** Id đã chốt, theo thứ tự. */
+    val issued = CopyOnWriteArrayList<String>()
+
     /** Chạy một lần khi lệnh chốt tới server. */
     @Volatile
     var beforeIssue: (() -> Unit)? = null
@@ -236,13 +266,17 @@ private class OneIssueApi : FeesApi {
             beforeIssue = null
             it()
         }
-        val inv = invoices.getValue(body.invoiceIds!!.single())
-        if (body.expectedTotalAmount != inv.totalAmount) {
-            val details = mapOf("reason" to JsonPrimitive("total_changed"), "totalAmount" to JsonPrimitive(inv.totalAmount))
+        val drafts = body.invoiceIds?.map { invoices.getValue(it) } ?: invoices.values.filter { it.status == "draft" }
+        val total = drafts.sumOf { it.totalAmount }
+        if (body.invoiceIds != null && body.expectedTotalAmount != total) {
+            val details = mapOf("reason" to JsonPrimitive("total_changed"), "totalAmount" to JsonPrimitive(total))
             throw ApiError.Http("CONFLICT_STALE", 409, details = JsonObject(details))
         }
-        invoices[inv.id] = inv.copy(status = if (inv.totalAmount == 0L) "paid" else "issued", code = "TH-25K7Q9", remainingAmount = inv.totalAmount)
-        return IssueResultDto(1, emptyList(), inv.totalAmount)
+        drafts.forEach { inv ->
+            invoices[inv.id] = inv.copy(status = if (inv.totalAmount == 0L) "paid" else "issued", code = "TH-25K7Q9", remainingAmount = inv.totalAmount)
+            issued += inv.id
+        }
+        return IssueResultDto(drafts.size, emptyList(), total)
     }
 
     override suspend fun invoice(id: String): InvoiceDto = invoices.getValue(id)

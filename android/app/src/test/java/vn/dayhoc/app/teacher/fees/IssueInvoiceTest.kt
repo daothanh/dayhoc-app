@@ -37,9 +37,9 @@ class IssueInvoiceRulesTest {
     fun `nut chot o nhap thuong theo ba ca`() {
         assertTrue(showIssue(draft()))
         assertTrue(showIssue(draft(line("s", "session", 700_000), line("c", "carry_over", -700_000))))
-        // Không phát sinh: không nút, kể cả khi còn nợ kỳ trước.
+        // Không phát sinh: không nút, kể cả khi có dòng nợ kỳ trước (server trả tổng 0).
         assertFalse(showIssue(draft(line("s", "session", 0))))
-        assertFalse(showIssue(draft(line("c", "carry_over", 300_000))))
+        assertFalse(showIssue(draft(line("c", "carry_over", 300_000)).copy(totalAmount = 0)))
         assertFalse(showIssue(draft().copy(status = "issued")))
         assertFalse(showIssue(draft().copy(periodId = null)))
         // Hóa đơn thay thế giữ nút khóa kèm lý do.
@@ -229,6 +229,47 @@ class IssueInvoiceViewModelTest {
         assertEquals("issued", vm.state.value.invoice?.status)
         assertEquals(1, changed.size)
         assertFalse(vm.state.value.canIssue)
+    }
+
+    @Test
+    fun `tu them giam tru sau khi so vua doi thi het bao so vua doi`() = runTest {
+        val vm = open()
+        confirm(vm, TOTAL_CHANGED) { api.detail = draft(line("s", "session", 1_440_000)) }
+        assertTrue(vm.state.value.totalChanged)
+        vm.openAdjust(AdjustType.Discount)
+        vm.setAmount("40000")
+        vm.setDescription("Giảm")
+        vm.setReason("Học bổng")
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertEquals(1_400_000L, vm.state.value.invoice?.totalAmount)
+        assertNull(vm.state.value.changedFrom)
+        assertFalse(vm.state.value.totalChanged)
+    }
+
+    @Test
+    fun `hop xac nhan dang mo thi tai lai khong doi so trong hop`() = runTest {
+        val vm = open()
+        // Lượt tải cũ còn bay khi chạm chốt cũng không được đè số trong hộp.
+        val gate = CompletableDeferred<Unit>()
+        api.invoiceGate = gate
+        vm.reload()
+        testScheduler.runCurrent()
+        api.invoiceGate = null
+        vm.askIssue()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirmingIssue)
+        api.detail = draft(line("s", "session", 1_440_000))
+        val calls = api.detailCallsById
+        vm.reload()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(calls, api.detailCallsById)
+        assertEquals(1_600_000L, vm.state.value.invoice?.totalAmount)
+        api.issueQueue += TOTAL_CHANGED
+        vm.issue()
+        advanceUntilIdle()
+        assertEquals(1_600_000L, api.issueBodies.single().expectedTotalAmount)
     }
 
     @Test

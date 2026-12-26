@@ -105,8 +105,8 @@ class InvoiceReplacementRulesTest {
         assertEquals(-50_000L, incurred(negative))
         assertEquals(IssueMode.Settle, issueMode(negative))
         assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("s", "session", 100_000), line("p", "prev_adjustment", -100_000))))
-        // Chỉ có nợ kỳ trước: tổng > 0 nhưng server vẫn trả ZERO_AMOUNT.
-        assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("c", "carry_over", 300_000))))
+        // Chỉ có nợ kỳ trước: server trả tổng 0 và không chốt.
+        assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("c", "carry_over", 300_000)).copy(totalAmount = 0)))
     }
 
     @Test
