@@ -236,6 +236,24 @@ class PayoutShortcutFlowTest {
         addAccount()
         waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
     }
+
+    /** Server đòi tài khoản nhận tiền cả khi hóa đơn 0 đ. */
+    @Test
+    fun nhap_thuong_0_dong_bi_chan_them_tai_khoan_ve_dung_hoa_don_roi_chot_duoc() {
+        api.plain = true
+        api.settled = true
+        show()
+        compose.onNode(hasText("Học viên 00") and hasClickAction()).performClick()
+        issueBlocked("Chốt hóa đơn này", "Chốt")
+        openForm()
+        addAccount()
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
+        compose.onNode(hasText("Hóa đơn · Học viên 00")).assertExists()
+        assertEquals(1, api.issueKeys.size)
+        issue("Chốt hóa đơn này", "Chốt")
+        waitFor(hasText("Đã chốt hóa đơn của Học viên 00. Phụ huynh không phải trả thêm."))
+        assertNotEquals(api.issueKeys[0], api.issueKeys[1])
+    }
 }
 
 /** Kỳ 12/2026 có 30 bản nháp, `i0` thay cho `a0` đã hủy. Chốt bị từ chối khi [hasPayout] sai, như server. */
@@ -287,7 +305,7 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
         if (!hasPayout()) throw ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)
         issued = true
         val count = body.invoiceIds?.size ?: 30
-        return IssueResultDto(count, emptyList(), count * 1_000_000L)
+        return IssueResultDto(count, emptyList(), if (settled) 0 else count * 1_000_000L)
     }
 
     override suspend fun adjust(id: String, key: String, body: AdjustmentRequest): InvoiceDto = error("không dùng ở test này")

@@ -113,6 +113,18 @@ class IssueInvoiceViewModelTest {
     }
 
     @Test
+    fun `0 dong ma chua co tai khoan nhan tien thi bao thieu tai khoan, van la nhap, chot lai voi khoa moi`() = runTest {
+        val vm = open(draft(line("s", "session", 700_000), line("c", "carry_over", -700_000)))
+        confirm(vm, ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422))
+        assertEquals(InvoiceNotice.IssueFailed(IssueError.PayoutMissing), vm.state.value.notice)
+        assertEquals("draft", vm.state.value.invoice?.status)
+        assertTrue(vm.state.value.canIssue)
+        confirm(vm, IssueResultDto(1, emptyList(), 0))
+        assertNotEquals(api.issueKeys[0], api.issueKeys[1])
+        assertEquals(InvoiceNotice.IssueSettled, vm.state.value.notice)
+    }
+
+    @Test
     fun `khong phat sinh thi khong chot, server tra ZERO_AMOUNT thi tai lai`() = runTest {
         val vm = open(draft(line("s", "session", 0)))
         vm.askIssue()
