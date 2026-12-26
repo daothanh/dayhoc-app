@@ -18,7 +18,6 @@ import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 // Luật của sheet Đánh dấu đã thu (T11a) và lần ghi chưa rõ kết quả (L11–L16c).
 
 const val PAYMENT_AMOUNT_MAX = 100_000_000_000L
-const val PAYMENT_AMOUNT_DIGITS = 12
 const val PAYMENT_NOTE_MAX = 300
 
 /** Backend giữ khóa 48 giờ; quá mốc này gửi lại có thể thành khoản thu thứ hai. */
@@ -229,6 +228,7 @@ fun resendProblem(e: ApiError, body: RecordPaymentRequest): ResendProblem? {
 }
 
 /** Đồng hồ máy lùi trước lần gửi đầu thì không tính được đã qua bao lâu: không cho gửi lại. */
+// shortcut: tin đồng hồ máy, chỉnh lùi sau lần gửi đầu thì có thể gửi lại khi server đã quên khóa (48 giờ); cần chặt hơn thì so giờ server.
 fun canResend(createdAt: Long, now: Long): Boolean = now - createdAt in 0 until RESEND_WINDOW_MS
 
 /** Lần ghi chưa rõ kết quả, như màn hiện. [resendable] tính lúc đọc và tính lại khi bấm gửi. */

@@ -32,5 +32,11 @@ fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.form
 /** "6.800.000 đ". */
 fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"
 
+private val DECIMALS = Regex("[.,][0-9]{1,2}[^0-9]*$")
+
+/** Chữ số của ô tiền, kể cả khi dán "500.000,00 đ". Giữ dư một chữ số so với [max] để số quá dài vẫn vượt trần, không bị cắt thành số hợp lệ. */
+fun amountDigits(text: String, max: Long): String =
+    text.replace(DECIMALS, "").filter { it in '0'..'9' }.trimStart('0').take(max.toString().length + 1)
+
 /** Đếm ngược "4:59". */
 fun mmss(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

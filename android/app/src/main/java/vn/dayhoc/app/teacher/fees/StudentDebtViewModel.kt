@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import vn.dayhoc.app.core.format.amountDigits
 import vn.dayhoc.app.core.localdb.PaymentAttempt
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
@@ -344,7 +345,7 @@ class StudentDebtViewModel(
     }
 
     fun setFull(full: Boolean) = edit(RecordField.Amount) { if (it.full == full) it else it.copy(full = full, typed = "", missing = false) }
-    fun setAmount(v: String) = edit(RecordField.Amount) { it.copy(typed = v.filter { c -> c in '0'..'9' }.trimStart('0').take(PAYMENT_AMOUNT_DIGITS), missing = false) }
+    fun setAmount(v: String) = edit(RecordField.Amount) { it.copy(typed = amountDigits(v, PAYMENT_AMOUNT_MAX), missing = false) }
     fun setMethod(m: PayMethod) = edit(null) { it.copy(method = m) }
     fun setNote(v: String) = edit(RecordField.Note) { it.copy(note = v) }
     fun setPaidOn(d: LocalDate) = edit(RecordField.PaidOn) {

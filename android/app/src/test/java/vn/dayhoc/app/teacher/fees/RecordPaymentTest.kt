@@ -634,6 +634,87 @@ class RecordPaymentViewModelTest {
     }
 
     @Test
+    fun `dan so tien co phan le thi dung so, qua dai thi bao qua tran va khong gui`() = runTest {
+        val vm = loaded()
+        vm.part("500.000,00")
+        assertEquals(500_000L, vm.s.record!!.amount)
+        listOf("1000000000000", "9".repeat(30)).forEach {
+            vm.setAmount(it)
+            assertEquals(AmountNote.TooLarge, amountNote(vm.s.record!!, vm.s.debt!!))
+        }
+        vm.submitRecord()
+        advanceUntilIdle()
+        assertTrue(api.recordCalls.isEmpty() && store.rows.isEmpty())
+    }
+
+    @Test
+    fun `da ghi ma xoa dau hong thi van bao da ghi, dau con, gui lai khong thu hai lan`() = runTest {
+        val vm = loaded()
+        store.removeError = IOException("đầy")
+        vm.part("500000")
+        vm.submitRecord()
+        advanceUntilIdle()
+        assertNull(vm.s.record)
+        assertEquals(DebtNotice.PaymentRecorded(500_000), vm.s.notice)
+        assertNotNull(vm.s.attemptFor("i1"))
+        vm.open()
+        assertNull(vm.s.record)
+        store.removeError = null
+        vm.resend("i1")
+        advanceUntilIdle()
+        assertEquals(1, keys.size)
+        assertEquals(listOf(500_000L), recorded())
+        assertTrue(store.rows.isEmpty() && vm.s.attempts.isEmpty())
+    }
+
+    @Test
+    fun `hai hoa don cung co dau thi xu ly tung cai, khong dung cai kia`() = runTest {
+        api.debt = debt(net = 1_700_000, invoices = listOf(debtInvoice("i1", remaining = 1_200_000, total = 1_200_000), debtInvoice("i2", remaining = 500_000)))
+        val vm = loaded()
+        listOf("i1" to "300000", "i2" to "200000").forEach { (id, amount) ->
+            api.writeErrors += ApiError.Timeout
+            vm.askRecord(vm.s.debt!!.invoices.first { it.id == id })
+            vm.setFull(false)
+            vm.setAmount(amount)
+            vm.submitRecord()
+            advanceUntilIdle()
+            vm.dismissRecord()
+            advanceUntilIdle()
+        }
+        assertEquals(listOf("i1", "i2"), vm.s.attempts.map { it.mark.invoiceId })
+        vm.resend("i2")
+        advanceUntilIdle()
+        assertEquals(api.recordCalls[1], api.recordCalls[2])
+        assertEquals(listOf(200_000L), recorded())
+        assertEquals(listOf("i1"), vm.s.attempts.map { it.mark.invoiceId })
+        vm.askDiscard("i1")
+        vm.confirmDiscard()
+        advanceUntilIdle()
+        assertTrue(store.rows.isEmpty())
+        assertEquals(3, api.recordCalls.size)
+    }
+
+    @Test
+    fun `hai man cung ghi mot hoa don thi man sau khong gui, thay dau cua man truoc`() = runTest {
+        val a = loaded()
+        val b = loaded()
+        a.part("500000")
+        b.part("400000")
+        api.writeGate = CompletableDeferred()
+        a.submitRecord()
+        advanceUntilIdle()
+        b.submitRecord()
+        advanceUntilIdle()
+        assertEquals(1, api.recordCalls.size)
+        assertEquals(RecordError.NotSaved, b.s.record!!.error)
+        assertEquals(500_000L, b.s.attemptFor("i1")!!.body.amount)
+        api.writeGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(500_000L), recorded())
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
     fun `dong sheet khi chua gui thi khong tai lai, khong de lai gi`() = runTest {
         val vm = loaded()
         vm.part("500000")

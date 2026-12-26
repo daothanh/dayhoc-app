@@ -8,6 +8,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.core.network.Network
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (Receivables, StudentReceivableHistory).
@@ -54,7 +55,14 @@ interface ReceivablesApi {
     }
 }
 
-/** [reason] 1–300 ký tự. */
+/** Riêng ghi thu không để OkHttp tự gửi lại: đứt giữa chừng thì giữ dấu, người dùng quyết định. */
+fun receivablesApi(network: Network): ReceivablesApi {
+    val noResend = network.noResendRetrofit.create(ReceivablesApi::class.java)
+    return object : ReceivablesApi by network.retrofit.create(ReceivablesApi::class.java) {
+        override suspend fun recordPayment(invoiceId: String, key: String, body: JsonObject) = noResend.recordPayment(invoiceId, key, body)
+    }
+}
+
 /** Chỉ đọc mã khoản thu: đọc thừa trường thì một thay đổi nhỏ của server biến lần ghi thành công thành "chưa rõ". */
 @Serializable
 data class PaymentResultDto(val payment: RecordedPaymentDto)
@@ -62,6 +70,7 @@ data class PaymentResultDto(val payment: RecordedPaymentDto)
 @Serializable
 data class RecordedPaymentDto(val id: String)
 
+/** [reason] 1–300 ký tự. */
 @Serializable
 data class VoidPaymentRequest(val reason: String)
 

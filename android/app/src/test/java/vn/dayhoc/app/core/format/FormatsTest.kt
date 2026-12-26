@@ -13,4 +13,13 @@ class FormatsTest {
         assertEquals("950 đ", formatVnd(950))
         assertEquals("1.000 đ", formatVnd(1000))
     }
+
+    @Test
+    fun `o tien nhan so dan vao, bo phan le, khong cat so qua dai thanh so hop le`() {
+        val max = 1_000_000_000L
+        listOf("500.000,00", "500,000.00", "500000.0", "500.000,00 đ", "500.000đ", "500,000", " 0500 000 ").forEach { assertEquals(it, "500000", amountDigits(it, max)) }
+        assertEquals("1000000000", amountDigits("1.000.000.000", max))
+        assertEquals("10000000000", amountDigits("100000000000000000000", max))
+        listOf("", "0", "đ", "٣").forEach { assertEquals(it, "", amountDigits(it, max)) }
+    }
 }

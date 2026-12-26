@@ -51,6 +51,7 @@ import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
+import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -133,7 +134,7 @@ class AppContainer(context: Context) {
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
-    val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
+    val receivablesApi: ReceivablesApi = receivablesApi(network)
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
