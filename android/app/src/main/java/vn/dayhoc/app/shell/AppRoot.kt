@@ -11,13 +11,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,6 +32,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.update
@@ -163,12 +168,29 @@ internal fun spaceRoute(role: String): Any = when (role) {
 }
 
 /**
+ * Hệ điều hành tắt tiến trình khi app ở nền: Navigation khôi phục màn cũ nhưng [store] rỗng (mất chip, tenant, vai trò đã có).
+ * Khi đó bỏ ngăn xếp cũ, đi lại từ Splash; riêng Đăng nhập không cần vai trò nên giữ (mã xác minh Apple đang dở).
+ */
+@Composable
+internal fun rememberSessionNavController(store: MembershipStore): NavHostController {
+    var onLogin by rememberSaveable { mutableStateOf(false) }
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    // Khóa mới thì `rememberSaveable` bên trong không thấy trạng thái cũ, nên không màn cũ nào kịp vẽ.
+    val current = remember { if (onLogin || store.state.value.loaded) generation else generation + 1 }
+    SideEffect { generation = current }
+    val nav = key(current) { rememberNavController() }
+    val entry by nav.currentBackStackEntryAsState()
+    LaunchedEffect(entry) { entry?.let { onLogin = it.destination.hasRoute<LoginRoute>() } }
+    return nav
+}
+
+/**
  * Điều hướng gốc: Splash → Đăng nhập | "Bạn là…?" | không gian vai trò đang mở.
  * Hết phiên ở bất kỳ đâu → Đăng nhập. Bản cài thấp hơn mức tối thiểu → chặn bằng màn cập nhật.
  */
 @Composable
 fun AppRoot(container: AppContainer) {
-    val nav = rememberNavController()
+    val nav = rememberSessionNavController(container.membershipStore)
     var unsynced by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
 

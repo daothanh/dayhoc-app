@@ -86,6 +86,13 @@ class RolePickerViewModel(private val store: MembershipStore) : ViewModel() {
     private val _state = MutableStateFlow(RolePickerUiState(owned = store.state.value.items.map { it.role }.toSet()))
     val state: StateFlow<RolePickerUiState> = _state.asStateFlow()
 
+    init {
+        // Thêm vai trò lỗi vẫn có thể đã tải lại danh sách vai trò.
+        viewModelScope.launch {
+            store.state.collect { s -> _state.update { it.copy(owned = s.items.map { m -> m.role }.toSet()) } }
+        }
+    }
+
     fun select(role: String) {
         if (_state.value.busy) return
         if (_state.value.selected != role) store.resetPendingAdd()

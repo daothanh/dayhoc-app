@@ -1,10 +1,13 @@
 package vn.dayhoc.app.shell
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +17,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -25,6 +29,8 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import vn.dayhoc.app.core.auth.TokenStore
+import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
@@ -67,7 +73,7 @@ class RoleFlowTest {
                             viewModel = viewModel { RolePickerViewModel(store) },
                             onOpened = { nav.navigate("space") },
                             onCenterOwner = {},
-                            onBack = null,
+                            onBack = if (start == "space") ({ nav.popBackStack() }) else null,
                         )
                     }
                 }
@@ -91,6 +97,87 @@ class RoleFlowTest {
         compose.onNodeWithText("Đang có").assertExists()
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
+    }
+
+    @Test
+    fun tu_Them_vai_tro_quay_lai_thay_lai_chip() {
+        launch("space", TEACHER)
+
+        compose.onNodeWithContentDescription("Vai trò Giáo viên").performClick()
+        waitForText("Thêm vai trò")
+        compose.onNodeWithText("Thêm vai trò").performClick()
+        waitForText("Bạn là…?")
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+
+        waitForText("Không gian")
+        compose.onNodeWithContentDescription("Vai trò Giáo viên").assertIsDisplayed().assertHasClickAction()
+    }
+
+    /** Như AppRoot, với [store] rỗng ở lần khôi phục: tiến trình mới sau khi hệ điều hành tắt app ở nền. */
+    private fun launchRestorable(vararg items: MembershipDto): Pair<StateRestorationTester, () -> NavHostController> {
+        fun newStore() = MembershipStore(
+            FakeSessionApi(MembershipsResponse(items.toList(), items.firstOrNull()?.id)),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        val tester = StateRestorationTester(compose)
+        lateinit var nav: NavHostController
+        tester.setContent {
+            store = remember { newStore() }
+            nav = rememberSessionNavController(store)
+            TeachHubTheme {
+                NavHost(nav, startDestination = SplashRoute) {
+                    composable<SplashRoute> {
+                        SplashScreen(viewModel { SplashViewModel(SignedIn, store) }) { dest ->
+                            nav.navigate(spaceRoute((dest as SplashDest.Space).role)) { popUpTo(nav.graph.id) { inclusive = true } }
+                        }
+                    }
+                    composable<LoginRoute> { Text("Đăng nhập") }
+                    composable<TeacherRoute> {
+                        RoleSpaceScaffold(store, onSwitched = {}, onAddRole = { nav.navigate(RolePickerRoute(adding = true)) }) {
+                            Text("Không gian")
+                        }
+                    }
+                    composable<RolePickerRoute> {
+                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() })
+                    }
+                }
+            }
+        }
+        return tester to { nav }
+    }
+
+    private fun openAddRole() {
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Vai trò Giáo viên")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Vai trò Giáo viên").performClick()
+        waitForText("Thêm vai trò")
+        compose.onNodeWithText("Thêm vai trò").performClick()
+        waitForText("Bạn là…?")
+    }
+
+    @Test
+    fun tien_trinh_bi_tat_o_Them_vai_tro_mo_lai_van_co_chip_va_the_Hoc_sinh() {
+        val (tester, _) = launchRestorable(TEACHER, STUDENT)
+        openAddRole()
+
+        tester.emulateSavedInstanceStateRestore()
+
+        openAddRole()
+        compose.onNode(hasText("Học sinh") and hasText("Đang có")).assertExists()
+    }
+
+    @Test
+    fun tien_trinh_bi_tat_o_Dang_nhap_mo_lai_van_o_Dang_nhap() {
+        val (tester, nav) = launchRestorable(TEACHER)
+        openAddRole()
+        compose.runOnIdle { nav().navigate(LoginRoute) { popUpTo(nav().graph.id) { inclusive = true } } }
+        waitForText("Đăng nhập")
+
+        tester.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText("Đăng nhập").assertIsDisplayed()
     }
 
     @Test
@@ -127,6 +214,13 @@ class RoleFlowTest {
         waitForText("Không gian")
         compose.runOnIdle { assertEquals(STUDENT.id, store.state.value.active?.id) }
     }
+}
+
+private object SignedIn : TokenStore {
+    override val tokens = Tokens("a", "r")
+    override suspend fun load() = tokens
+    override suspend fun save(tokens: Tokens) = Unit
+    override suspend fun clear() = Unit
 }
 
 private class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {

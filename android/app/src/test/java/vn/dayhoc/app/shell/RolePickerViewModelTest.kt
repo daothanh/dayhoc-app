@@ -133,6 +133,24 @@ class RolePickerViewModelTest {
     }
 
     @Test
+    fun `them vai tro loi nhung danh sach da moi thi man hien theo danh sach moi`() = runTest {
+        api.memberships = MembershipsResponse(emptyList())
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+        val vm = RolePickerViewModel(store)
+
+        // Tạo xong nhưng danh sách tải lại chưa có Phụ huynh, chỉ có Học sinh vừa thêm ở máy khác.
+        vm.select(Roles.PARENT)
+        api.memberships = MembershipsResponse(listOf(MembershipDto("m3", Roles.STUDENT, "Học sinh")))
+        vm.proceed()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.failed)
+        assertEquals(setOf(Roles.STUDENT), vm.state.value.owned)
+        assertEquals(listOf(Roles.TEACHER, Roles.PARENT, Roles.STUDENT), vm.state.value.roles)
+    }
+
+    @Test
     fun `dang xu ly thi bam tiep khong gui them`() = runTest {
         api.memberships = MembershipsResponse(emptyList())
         val store = MembershipStore(api, prefs, backgroundScope)
