@@ -12826,6 +12826,996 @@
           }
         }
       }
+    },
+    "payout.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có. Cần có để gửi hóa đơn."
+          }
+        }
+      }
+    },
+    "payout.masked %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %@"
+          }
+        }
+      }
+    },
+    "payout.maskedSpoken %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "số cuối %@"
+          }
+        }
+      }
+    },
+    "payout.unknownBank %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã ngân hàng %@"
+          }
+        }
+      }
+    },
+    "payout.primary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chính"
+          }
+        }
+      }
+    },
+    "payout.primarySpoken": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tài khoản chính"
+          }
+        }
+      }
+    },
+    "payout.bannerTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn chốt sau này dùng tài khoản Chính"
+          }
+        }
+      }
+    },
+    "payout.bannerBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã gửi giữ tài khoản cũ. Nếu đã gửi với số sai, hãy hủy hóa đơn đó và tạo hóa đơn thay thế."
+          }
+        }
+      }
+    },
+    "payout.count %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang có %lld/%lld tài khoản"
+          }
+        }
+      }
+    },
+    "payout.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đủ 5 tài khoản. Xóa bớt để thêm."
+          }
+        }
+      }
+    },
+    "payout.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm tài khoản"
+          }
+        }
+      }
+    },
+    "payout.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.loadFailedBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "payout.emptyTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.emptyBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có tài khoản để gửi hóa đơn kèm mã VietQR cho phụ huynh."
+          }
+        }
+      }
+    },
+    "payout.savedBeforeTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản •••• %@ đã lưu từ lần trước"
+          }
+        }
+      }
+    },
+    "payout.savedBeforeBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muốn đổi thì chạm vào tài khoản để sửa."
+          }
+        }
+      }
+    },
+    "payout.addTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.editTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.bankLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngân hàng *"
+          }
+        }
+      }
+    },
+    "payout.bank": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngân hàng"
+          }
+        }
+      }
+    },
+    "payout.bankRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngân hàng"
+          }
+        }
+      }
+    },
+    "payout.numberLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tài khoản *"
+          }
+        }
+      }
+    },
+    "payout.number": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tài khoản"
+          }
+        }
+      }
+    },
+    "payout.numberInvalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tài khoản gồm 6 đến 19 chữ số."
+          }
+        }
+      }
+    },
+    "payout.numberKeep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để trống nếu giữ số cũ. Đổi ngân hàng thì phải nhập lại."
+          }
+        }
+      }
+    },
+    "payout.numberAgain": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập lại số tài khoản của ngân hàng mới."
+          }
+        }
+      }
+    },
+    "payout.nameLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên chủ tài khoản *"
+          }
+        }
+      }
+    },
+    "payout.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên chủ tài khoản"
+          }
+        }
+      }
+    },
+    "payout.nameHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viết hoa, không dấu, đúng như ngân hàng ghi."
+          }
+        }
+      }
+    },
+    "payout.nameRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập tên chủ tài khoản"
+          }
+        }
+      }
+    },
+    "payout.firstNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đây sẽ là tài khoản nhận tiền chính."
+          }
+        }
+      }
+    },
+    "payout.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại"
+          }
+        }
+      }
+    },
+    "payout.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu"
+          }
+        }
+      }
+    },
+    "payout.saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang lưu…"
+          }
+        }
+      }
+    },
+    "payout.nameOnlyNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ đổi tên thì không cần mã xác nhận."
+          }
+        }
+      }
+    },
+    "payout.codeNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần mã xác nhận gửi tới email."
+          }
+        }
+      }
+    },
+    "payout.makePrimary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt làm tài khoản nhận tiền chính"
+          }
+        }
+      }
+    },
+    "payout.makePrimaryHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận tiền của hóa đơn chốt sau này"
+          }
+        }
+      }
+    },
+    "payout.delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản nhận tiền này"
+          }
+        }
+      }
+    },
+    "payout.discardTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ nội dung đang nhập?"
+          }
+        }
+      }
+    },
+    "payout.discardConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ"
+          }
+        }
+      }
+    },
+    "payout.banksTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngân hàng"
+          }
+        }
+      }
+    },
+    "payout.banksSearch": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm theo tên ngân hàng"
+          }
+        }
+      }
+    },
+    "payout.banksSelected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chọn"
+          }
+        }
+      }
+    },
+    "payout.banksNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thấy ngân hàng của bạn? Một số ngân hàng chưa nhận được chuyển khoản qua mã VietQR."
+          }
+        }
+      }
+    },
+    "payout.banksNotFound %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy ngân hàng “%@”"
+          }
+        }
+      }
+    },
+    "payout.banksFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được danh sách ngân hàng"
+          }
+        }
+      }
+    },
+    "payout.reviewHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra từng số trước khi lưu"
+          }
+        }
+      }
+    },
+    "payout.primaryHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt làm tài khoản nhận tiền chính?"
+          }
+        }
+      }
+    },
+    "payout.oldNumber %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số cũ: •••• %@"
+          }
+        }
+      }
+    },
+    "payout.replaces %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thay cho %@ · •••• %@"
+          }
+        }
+      }
+    },
+    "payout.warningTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sai số thì phụ huynh chuyển nhầm người"
+          }
+        }
+      }
+    },
+    "payout.warningBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DayHoc không kiểm tra được số này với ngân hàng. Hãy so từng số với app ngân hàng của bạn."
+          }
+        }
+      }
+    },
+    "payout.willBePrimary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đây sẽ là tài khoản chính, dùng cho hóa đơn chốt sau này. Hóa đơn đã gửi không đổi."
+          }
+        }
+      }
+    },
+    "payout.isPrimary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đây là tài khoản chính, dùng cho hóa đơn chốt sau này. Hóa đơn đã gửi không đổi."
+          }
+        }
+      }
+    },
+    "payout.notPrimary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa dùng cho hóa đơn. Muốn dùng, đặt làm tài khoản chính."
+          }
+        }
+      }
+    },
+    "payout.codeTo %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mã xác nhận sẽ gửi tới %@."
+          }
+        }
+      }
+    },
+    "payout.reviewConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đúng rồi, gửi mã"
+          }
+        }
+      }
+    },
+    "payout.reviewEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa lại"
+          }
+        }
+      }
+    },
+    "payout.codeTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã xác nhận"
+          }
+        }
+      }
+    },
+    "payout.codeAdd": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã để thêm tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.adding": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang thêm…"
+          }
+        }
+      }
+    },
+    "payout.codeEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã để lưu thay đổi"
+          }
+        }
+      }
+    },
+    "payout.codeEditAction": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu thay đổi"
+          }
+        }
+      }
+    },
+    "payout.codePrimary": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã để đổi tài khoản nhận tiền chính"
+          }
+        }
+      }
+    },
+    "payout.codePrimaryAction": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi tài khoản chính"
+          }
+        }
+      }
+    },
+    "payout.codePrimaryRunning": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đổi…"
+          }
+        }
+      }
+    },
+    "payout.codeDelete": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mã để xóa tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.codeDeleteAction": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.deletePrimaryTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản nhận tiền chính?"
+          }
+        }
+      }
+    },
+    "payout.deletePrimaryBody %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sẽ bị xóa.\n\nTài khoản nhận tiền chính mới:\n%@\n\nHóa đơn đã gửi giữ tài khoản cũ. Bước sau cần nhập mã gửi tới email."
+          }
+        }
+      }
+    },
+    "payout.deleteTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản nhận tiền này?"
+          }
+        }
+      }
+    },
+    "payout.deleteBody %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Hóa đơn đã gửi giữ tài khoản cũ."
+          }
+        }
+      }
+    },
+    "payout.deleteLast": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đây là tài khoản duy nhất. Xóa xong bạn sẽ không chốt và gửi hóa đơn được cho tới khi thêm tài khoản mới."
+          }
+        }
+      }
+    },
+    "payout.deleteConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa"
+          }
+        }
+      }
+    },
+    "payout.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã lưu chưa do lỗi kết nối. Thử lại sẽ không tạo tài khoản trùng."
+          }
+        }
+      }
+    },
+    "payout.unknownOther": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã lưu chưa do lỗi kết nối. Hãy thử lại."
+          }
+        }
+      }
+    },
+    "payout.codeUsed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu được. Hãy xin mã mới, nội dung đã nhập vẫn còn."
+          }
+        }
+      }
+    },
+    "payout.codeUsedOther": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu được. Hãy xin mã mới."
+          }
+        }
+      }
+    },
+    "payout.notSent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "payout.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu được. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "payout.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thêm tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu thay đổi"
+          }
+        }
+      }
+    },
+    "payout.primaryChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đổi tài khoản nhận tiền chính"
+          }
+        }
+      }
+    },
+    "payout.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xóa tài khoản nhận tiền"
+          }
+        }
+      }
+    },
+    "payout.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản này đã bị xóa."
+          }
+        }
+      }
+    },
+    "payout.listChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danh sách tài khoản vừa thay đổi. Hãy kiểm tra lại."
+          }
+        }
+      }
+    },
+    "payout.deleteUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã xóa chưa do lỗi kết nối. Hãy kiểm tra lại danh sách."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

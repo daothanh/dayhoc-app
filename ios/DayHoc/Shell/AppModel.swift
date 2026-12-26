@@ -48,6 +48,9 @@ final class AppModel {
         cleanUp: { [weak self] in await self?.cleanUpDeletedAccount($0) }
     )
 
+    /// Danh mục ngân hàng, dùng chung cho cả phiên app.
+    @ObservationIgnored private(set) lazy var banks = BankCatalog(api: env.api)
+
     let memberships: MembershipStore
     private let env: AppEnvironment
     var api: APIClient { env.api }
