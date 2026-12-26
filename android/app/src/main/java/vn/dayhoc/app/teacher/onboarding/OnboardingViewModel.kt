@@ -72,7 +72,20 @@ data class OnboardingUiState(
     val rows: List<ScheduleRow> = emptyList(),
     /** Bước 3: học phí Trọn khóa đang chờ lịch của lớp này (nhắc giáo viên: bỏ qua thì chưa ghi học phí). */
     val pendingCourseFee: Long? = null,
-)
+) {
+    /** Đang lưu, hoặc bước hiện tại có phần đã gõ mà chưa gửi. */
+    val hasInput: Boolean
+        get() = saving || when (step) {
+            OnboardingStep.CreateClass -> classItem == null && classForm != ClassForm()
+            OnboardingStep.AddStudents -> students.busy || students.name.isNotBlank() || students.phone.isNotBlank()
+            OnboardingStep.SetSchedule -> classItem != null && rows.map { Triple(it.weekday, it.start, it.duration) } !=
+                initialRules(classItem).map { Triple(it.weekday, it.startTime, it.durationMin) }
+            null -> false
+        }
+}
+
+/** Figma: mặc định "T2 · 17:30 · 90 phút". */
+private fun initialRules(cls: ClassDto) = cls.scheduleRules.ifEmpty { listOf(RuleDto(1, "17:30", 90)) }
 
 /**
  * [T02] Onboarding giáo viên 3 bước (US-0.2, Figma B07–B09). Server là nguồn sự thật: mỗi bước lưu
@@ -328,9 +341,7 @@ class OnboardingViewModel(
     private fun useClass(step: OnboardingStep, cls: ClassDto) {
         when (step) {
             OnboardingStep.SetSchedule -> _state.update {
-                // Figma: mặc định "T2 · 17:30 · 90 phút".
-                val rows = cls.scheduleRules.ifEmpty { listOf(RuleDto(1, "17:30", 90)) }
-                    .map { r -> ScheduleRow(nextRowKey++, r.weekday, r.startTime, r.durationMin) }
+                val rows = initialRules(cls).map { r -> ScheduleRow(nextRowKey++, r.weekday, r.startTime, r.durationMin) }
                 it.copy(stepLoading = false, classItem = cls, rows = rows)
             }.also { viewModelScope.launch { _state.update { it.copy(pendingCourseFee = pendingFee.get(cls.id)) } } }
             OnboardingStep.AddStudents -> {

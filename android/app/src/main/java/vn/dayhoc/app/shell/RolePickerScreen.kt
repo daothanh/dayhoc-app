@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
@@ -356,6 +357,7 @@ fun CenterWaitlistScreen(viewModel: CenterWaitlistViewModel, onBack: () -> Unit)
             viewModel.failureShown()
         }
     }
+    UnsavedChanges.Report(!state.sent && (state.busy || state.centerName.isNotBlank() || state.teacherCount.isNotBlank()))
     Scaffold(
         topBar = {
             TopAppBar(

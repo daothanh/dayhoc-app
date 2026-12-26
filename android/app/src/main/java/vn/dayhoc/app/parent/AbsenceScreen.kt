@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import java.util.Locale
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -63,6 +65,7 @@ fun AbsenceScreen(vm: AbsenceViewModel, studentName: String, onClose: () -> Unit
     val snackbar = remember { SnackbarHostState() }
     var discard by rememberSaveable { mutableStateOf(false) }
     val close: () -> Unit = { if (s.hasInput && !s.sending) discard = true else if (!s.sending) onClose() }
+    UnsavedChanges.Report(s.hasInput || s.sending, DiscardPrompt.Absence)
     BackHandler(enabled = s.hasInput || s.sending) { close() }
     LaunchedEffect(s.consentRequired) { if (s.consentRequired) onClose() }
 

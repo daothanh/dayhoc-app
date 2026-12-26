@@ -42,6 +42,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -460,6 +461,7 @@ private fun VoidPaymentDialog(p: ReceivablePaymentDto, s: StudentDebtUiState, au
     val reasonFocus = remember { FocusRequester() }
     val errorView = remember { BringIntoViewRequester() }
     LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
+    UnsavedChanges.Report(s.sending || s.voidReason.isNotBlank())
     DhDialog(vm::dismissVoid, buttons = {
         DhDialogButtons(
             stringResource(R.string.debt_void_keep),

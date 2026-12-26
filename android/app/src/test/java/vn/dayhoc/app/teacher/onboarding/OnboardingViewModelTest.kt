@@ -40,6 +40,20 @@ class OnboardingViewModelTest {
     private fun vm() = OnboardingViewModel(api, fees) { today }
 
     @Test
+    fun `chi bao con noi dung chua luu khi da go hoac doi lich`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.hasInput)
+        vm.updateClassForm { it.copy(name = "Toán") }
+        assertTrue(vm.state.value.hasInput)
+
+        val cls = ClassDto("c1", "Toán 9A", "2026-11-23")
+        val schedule = OnboardingUiState(step = OnboardingStep.SetSchedule, classItem = cls, rows = listOf(ScheduleRow(7, 1)))
+        assertFalse(schedule.hasInput)
+        assertTrue(schedule.copy(rows = listOf(ScheduleRow(7, 2))).hasInput)
+    }
+
+    @Test
     fun `mo tu banner thi vao dung buoc da bo qua`() = runTest {
         api.onboarding = OnboardingDto(
             listOf(OnboardingDto.StepDto("create_class", "done"), OnboardingDto.StepDto("add_students", "skipped"), OnboardingDto.StepDto("set_schedule", "skipped")),

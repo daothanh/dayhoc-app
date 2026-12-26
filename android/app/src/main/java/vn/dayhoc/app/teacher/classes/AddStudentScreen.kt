@@ -46,6 +46,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -144,6 +145,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
+    UnsavedChanges.Report(locked || s.unsaved)
     BackHandler(enabled = locked || s.unsaved) { leave() }
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }) {

@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -69,6 +71,7 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: Zone
     val canLeaveFreely = !s.dirty || s.readOnly != null
     // Đang lưu/bỏ: không rời màn (lô đang gửi hoặc đang xóa phải xong trước).
     val back = { if (s.saving) Unit else if (canLeaveFreely) onClose() else viewModel.askDiscard() }
+    UnsavedChanges.Report(s.saving || !canLeaveFreely, DiscardPrompt.Attendance)
     BackHandler(enabled = s.saving || !canLeaveFreely) { back() }
     LaunchedEffect(s.done) { if (s.done) onClose() }
 

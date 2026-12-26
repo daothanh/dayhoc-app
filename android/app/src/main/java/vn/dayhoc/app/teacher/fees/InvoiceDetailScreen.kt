@@ -60,6 +60,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -523,6 +524,7 @@ private fun AdjustSheet(type: AdjustType, s: InvoiceDetailUiState, vm: InvoiceDe
         skipPartiallyExpanded = true,
         confirmValueChange = remember(vm) { { it != SheetValue.Hidden || !vm.state.value.saving } },
     )
+    UnsavedChanges.Report(s.saving || s.amount.isNotBlank() || s.description.isNotBlank() || s.reason.isNotBlank())
     ModalBottomSheet(onDismissRequest = vm::dismissAdjust, sheetState = sheetState) {
         Column(
             Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
@@ -611,6 +613,7 @@ private fun VoidDialog(inv: InvoiceDto, s: InvoiceDetailUiState, zone: ZoneId, v
     LaunchedEffect(s.voidChoice) { if (s.voidChoice != null) reasonView.bringIntoView() }
     LaunchedEffect(s.voidChoiceMissing) { if (s.voidChoiceMissing) choiceView.bringIntoView() }
     LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
+    UnsavedChanges.Report(s.voiding || s.voidReason.isNotBlank())
     DhDialog(vm::dismissVoid, buttons = {
         DhDialogButtons(
             stringResource(R.string.fees_void_keep),

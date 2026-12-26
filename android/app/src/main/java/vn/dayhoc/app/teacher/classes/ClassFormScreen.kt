@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.session.LocalTenantZone
@@ -120,6 +121,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     val close: () -> Unit = {
         if (dirty && !s.saving) confirmDiscard = true else if (!s.saving) onClose()
     }
+    UnsavedChanges.Report(s.saving || dirty)
     BackHandler(enabled = s.saving || dirty) { close() }
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }) {

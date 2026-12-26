@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -95,6 +96,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val openFile = { pick.launch(arrayOf(XLSX, "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain")) }
 
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    UnsavedChanges.Report(s.saving || s.rows.isNotEmpty() && s.done == null)
     BackHandler(enabled = s.saving) {}
     val preview = s.preview
     val fileName = s.fileName

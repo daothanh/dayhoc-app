@@ -51,6 +51,7 @@ import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhCardStyle
@@ -131,6 +132,7 @@ fun PaymentClaimSheet(vm: PaymentClaimViewModel, pickPhoto: () -> Unit) {
             },
         )
     }
+    UnsavedChanges.Report(s.sending || s.photo != null || s.note.isNotBlank())
     ModalBottomSheet(onDismissRequest = vm::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
