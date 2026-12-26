@@ -21,6 +21,9 @@ import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,6 +119,8 @@ class PayoutFlowTest {
     @Test
     fun them_tai_khoan_dau_tien_xem_lai_du_so_roi_nhap_ma() {
         fillFirstAccount()
+        // Nhận lời mời lúc này phải hỏi trước.
+        compose.runOnIdle { assertEquals(DiscardPrompt.Payout, UnsavedChanges.prompt) }
         tap("Sửa lại")
         waitForText("0123456789")
         tap("Xem lại")
@@ -126,6 +131,7 @@ class PayoutFlowTest {
         tap("Thêm tài khoản")
         waitForText("Đã thêm tài khoản nhận tiền")
         waitForText("Đang có 1/5 tài khoản")
+        compose.runOnIdle { assertNull(UnsavedChanges.prompt) }
         compose.onNodeWithContentDescription("Vietcombank, tài khoản chính, NGUYEN THI LAN, số cuối 6 7 8 9").assertExists()
     }
 
@@ -145,6 +151,7 @@ class PayoutFlowTest {
         compose.onNodeWithContentDescription("Mã 6 số").performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("222222")) }
         tap("Thêm tài khoản")
         waitForText("Chưa rõ đã lưu chưa do lỗi kết nối. Thử lại sẽ không tạo tài khoản trùng.")
+        compose.runOnIdle { assertEquals(DiscardPrompt.Sent, UnsavedChanges.prompt) }
         tap("Thử lại")
         waitForText("Đang có 1/5 tài khoản")
         assertEquals(3, api.calls.size)

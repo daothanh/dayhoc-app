@@ -140,6 +140,18 @@ class PayoutViewModel(
         null
     }
 
+    /** Rời màn lúc này sẽ bỏ nội dung đang nhập, bước nhập mã, hoặc yêu cầu chưa rõ kết quả mà chỉ màn này gửi lại được. */
+    fun hasUnsavedChanges(): Boolean {
+        val s = _state.value
+        return resultUnknown() || s.step == PayoutStep.Code || s.step != PayoutStep.List && isDirty(s.form, s.editing)
+    }
+
+    /** Có lệnh đã gửi mà chưa rõ đã lưu chưa, kể cả khi đã lùi về danh sách. */
+    fun resultUnknown(): Boolean {
+        val name = pendingName?.second
+        return pending != null || _state.value.step == PayoutStep.Form && name?.maybeSent == true && name.op == _state.value.editing?.let(PayoutOp::Edit)
+    }
+
     fun openAdd() {
         val s = _state.value
         if (resumePending() || s.submitting || s.items == null || s.items.size >= MAX_PAYOUT_ACCOUNTS) return
