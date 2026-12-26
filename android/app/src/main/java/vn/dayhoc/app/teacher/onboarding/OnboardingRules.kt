@@ -26,6 +26,9 @@ fun normalizePhone(raw: String?): String? {
     return if (intl) "+$digits" else digits
 }
 
+/** Trần `feeAmount` của lớp. */
+const val CLASS_FEE_MAX = 1_000_000_000L
+
 /** Số tiền VND từ ô nhập (chỉ lấy chữ số); rỗng hoặc quá 12 chữ số thì `null`. */
 fun parseVnd(text: String): Long? = text.filter(Char::isDigit).takeIf { it.length in 1..12 }?.toLong()
 

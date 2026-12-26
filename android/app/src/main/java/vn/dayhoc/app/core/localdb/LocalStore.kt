@@ -40,7 +40,7 @@ class LocalStore(
     context: Context,
     /** Test dùng khóa riêng để không đụng khóa của app trên máy. */
     keyAlias: String = KEY_ALIAS,
-) : OutboxStore, RosterCache, DeviceIdProvider {
+) : OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val cipher = KeystoreCipher(keyAlias)
@@ -65,7 +65,7 @@ class LocalStore(
         override fun open(): OpenDb {
             System.loadLibrary("sqlcipher")
             val db = Room.databaseBuilder(app, LocalDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase()))
                 .build()
             return OpenDb(db.dao(), db::close)
@@ -136,6 +136,15 @@ class LocalStore(
 
     override suspend fun removeRoster(sessionId: String) = dao().deleteRoster(sessionId)
 
+    override suspend fun paymentAttempts(owner: OutboxOwner, studentId: String): List<PaymentAttempt> =
+        dao().paymentAttempts(owner.userId, owner.tenantId, studentId).map { PaymentAttempt(it.invoiceId, it.studentId, it.invoiceCode, it.idempotencyKey, it.bodyJson, it.createdAt) }
+
+    override suspend fun addPaymentAttempt(owner: OutboxOwner, attempt: PaymentAttempt) = with(attempt) {
+        dao().insertPaymentAttempt(PaymentAttemptEntity(owner.userId, owner.tenantId, invoiceId, studentId, invoiceCode, idempotencyKey, bodyJson, createdAt))
+    }
+
+    override suspend fun removePaymentAttempt(idempotencyKey: String) = dao().deletePaymentAttempt(idempotencyKey)
+
     override suspend fun get(): String = prefs.getString(DEVICE_ID, null)
         ?: UUID.randomUUID().toString().also { prefs.edit().putString(DEVICE_ID, it).commit() }
 
@@ -147,7 +156,7 @@ class LocalStore(
     fun userId(): String? = prefs.getString(USER_ID, null)
 
     /**
-     * Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lô của chủ cũ giữ nguyên trong outbox, không gửi,
+     * Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lần ghi thu chưa rõ của chủ cũ giữ nguyên, lô của chủ cũ giữ nguyên trong outbox, không gửi,
      * chờ chủ đó đăng nhập lại; chỉ bản chụp danh sách (có tên học sinh) của chủ khác bị xóa.
      */
     suspend fun adopt(owner: OutboxOwner) {
@@ -171,6 +180,9 @@ class LocalStore(
     /** Lô chưa đồng bộ (chờ hoặc lỗi) của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
     suspend fun batchesOf(userId: String): List<OutboxBatch> =
         if (db.exists()) all().filter { it.owner.userId == userId } else emptyList()
+
+    /** Số lần ghi thu chưa rõ kết quả của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
+    suspend fun paymentAttemptCountOf(userId: String): Int = if (db.exists()) dao().paymentAttemptCountOf(userId) else 0
 
     /**
      * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId], xem [LocalDb.wipe]. Gọi sau khi đã hủy việc đồng bộ nền.

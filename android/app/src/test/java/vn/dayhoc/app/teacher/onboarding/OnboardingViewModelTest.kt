@@ -129,6 +129,21 @@ class OnboardingViewModelTest {
     }
 
     @Test
+    fun `o hoc phi nhan so dan vao, qua tran thi khong nhan`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        fun amount() = vm.state.value.classForm.amount
+        vm.setAmount("500.000,00")
+        assertEquals("500000", amount())
+        listOf("1000000001", "10000000000", "9".repeat(30)).forEach {
+            vm.setAmount(it)
+            assertEquals("500000", amount())
+        }
+        vm.setAmount("1.000.000.000")
+        assertEquals("1000000000", amount())
+    }
+
+    @Test
     fun `hoc phi tron khoa cho den buoc 3 roi ghi cung lich`() = runTest {
         api.onboarding = onboarding("set_schedule")
         api.classes += ClassDto("c1", "Toán 9A", "2026-11-23", endDate = "2027-02-28")

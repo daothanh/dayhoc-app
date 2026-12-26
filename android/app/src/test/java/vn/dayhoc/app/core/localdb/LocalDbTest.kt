@@ -51,6 +51,7 @@ class LocalDbTest {
             present = false
             dao.batches.clear()
             dao.rosters.clear()
+            dao.attempts.clear()
             dao.readError = null
         }
     }
@@ -75,6 +76,29 @@ class LocalDbTest {
         db().wipe("A")
         assertEquals(1, files.destroyed)
         assertTrue(files.pendingWipes.isEmpty())
+    }
+
+    private fun attempt(user: String, tenant: String = "t1") = PaymentAttemptEntity(user, tenant, "i1", "s1", "TH-1", "k-$user-$tenant", "{}", 1)
+
+    @Test
+    fun `dang xuat chi xoa dau ghi thu cua nguoi do o moi tenant, dau cua nguoi khac giu duoc tep`() = runTest {
+        dao.attempts += listOf(attempt("A"), attempt("B"), attempt("B", "t2"))
+        db().wipe("B")
+        assertEquals(listOf("A"), dao.attempts.map { it.ownerUserId })
+        assertEquals(0, files.destroyed)
+        db().wipe("A")
+        assertEquals(1, files.destroyed)
+    }
+
+    @Test
+    fun `don loi thi don bu ca dau ghi thu truoc khi dung lai`() = runTest {
+        dao.attempts += listOf(attempt("A"), attempt("B"))
+        files.openError = KeyStoreException("bận")
+        db().wipe("B")
+        assertEquals(2, dao.attempts.size)
+        files.openError = null
+        db().dao()
+        assertEquals(listOf("A"), dao.attempts.map { it.ownerUserId })
     }
 
     @Test
@@ -237,6 +261,13 @@ private class MemoryDao : LocalDao {
 
     override suspend fun putRoster(roster: RosterEntity) { rosters += roster }
     override suspend fun deleteRostersOf(userId: String) { rosters.removeAll { it.ownerUserId == userId || it.ownerUserId == "" } }
+    val attempts = mutableListOf<PaymentAttemptEntity>()
+    override suspend fun deletePaymentAttemptsOf(userId: String) { attempts.removeAll { it.ownerUserId == userId } }
+    override suspend fun paymentAttemptCount() = attempts.size
+    override suspend fun paymentAttempts(userId: String, tenantId: String, studentId: String) = error("không dùng")
+    override suspend fun insertPaymentAttempt(attempt: PaymentAttemptEntity) = error("không dùng")
+    override suspend fun deletePaymentAttempt(key: String) = error("không dùng")
+    override suspend fun paymentAttemptCountOf(userId: String) = error("không dùng")
     override suspend fun deleteBatch(key: String) = error("không dùng")
     override suspend fun addAttempt(key: String) = error("không dùng")
     override suspend fun markFailed(key: String, code: String) = error("không dùng")
