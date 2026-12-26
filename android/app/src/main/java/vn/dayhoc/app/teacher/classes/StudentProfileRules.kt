@@ -37,19 +37,6 @@ fun daysSinceInvite(invite: LatestInviteDto?, now: Instant): Long? =
         ?.let { runCatching { OffsetDateTime.parse(it.expiresAt).toInstant() }.getOrNull() }
         ?.let { exp -> Duration.between(exp.minus(Duration.ofDays(INVITE_DAYS)), now).toDays().coerceIn(0, INVITE_DAYS) }
 
-/** [T07] Học phí hiển thị của một ghi danh: [overridden] = mức riêng, ngược lại mức của lớp. */
-data class FeeLine(val amount: Long, val feeType: String, val overridden: Boolean)
-
-/** Mức riêng ghi đè mức lớp; chưa đặt gì thì `null`. */
-fun feeLine(e: StudentProfileEnrollmentDto): FeeLine? {
-    val override = e.feeOverrideAmount
-    return when {
-        override != null -> FeeLine(override, e.feeType ?: FeeTypes.PER_SESSION, true)
-        e.classFeeAmount != null -> FeeLine(e.classFeeAmount, e.feeType ?: FeeTypes.PER_SESSION, false)
-        else -> null
-    }
-}
-
 /** Đơn vị của mức học phí theo cách thu; mặc định theo buổi khi chưa rõ. */
 @StringRes
 fun feeUnitRes(feeType: String): Int = when (feeType) {

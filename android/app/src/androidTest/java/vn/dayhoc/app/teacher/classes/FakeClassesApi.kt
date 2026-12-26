@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.classes
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -132,6 +133,28 @@ open class FakeClassesApi : ClassesApi {
         hit(name)
         profile = profile?.let { withDunning(it, setOf(enrollmentId), body.enabled) }
         failAfter(name)?.let { throw it }
+    }
+
+    /** Tháng server trả cho học phí riêng; xem trước và lưu thật có thể khác nhau. */
+    var feeResult: (dryRun: Boolean) -> FeeOverrideResultDto = { FeeOverrideResultDto(listOf("2026-12"), "2026-12") }
+    val feeKeys = mutableListOf<String?>()
+    val feeBodies = mutableListOf<JsonObject>()
+
+    /** Như server: thay cả mức riêng, `dryRun` thì không ghi. */
+    override suspend fun putFeeOverride(enrollmentId: String, key: String?, body: JsonObject): FeeOverrideResultDto {
+        val dry = "dryRun" in body
+        val name = if (dry) "override:dry" else "override"
+        feeKeys += key
+        feeBodies += body
+        hit(name)
+        if (!dry) {
+            val o = Json.decodeFromJsonElement(FeeOverrideDto.serializer(), body)
+            profile = profile?.let { p ->
+                p.copy(enrollments = p.enrollments.map { if (it.enrollmentId == enrollmentId) it.copy(feeOverride = o.takeIf { v -> v != FeeOverrideDto() }, feeOverrideAmount = o.feeAmount) else it })
+            }
+        }
+        failAfter(name)?.let { throw it }
+        return feeResult(dry)
     }
 
     val inviteKeys = mutableListOf<String>()

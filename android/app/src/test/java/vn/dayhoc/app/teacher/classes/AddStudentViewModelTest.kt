@@ -7,6 +7,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,5 +107,16 @@ class AddStudentViewModelTest {
         assertEquals(R.string.class_settings_read_only, vm.state.value.snack?.res)
         assertFalse(vm.state.value.form.busy)
         assertFalse(vm.state.value.form.enrollFailed)
+    }
+
+    @Test
+    fun `thang da gui hoa don thi bao dung ngay som nhat server cho`() = runTest {
+        val message = "Tháng 12 đã gửi hóa đơn. Chọn từ 01/01."
+        api.enrollError = ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = JsonObject(mapOf("joinedOn" to JsonArray(listOf(JsonPrimitive(message))))))
+        val vm = AddStudentViewModel(api, "c7")
+        vm.adder.update(name = "Lê Chi")
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        assertEquals(message, vm.state.value.snack!!.text)
     }
 }

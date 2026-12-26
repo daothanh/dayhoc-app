@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,19 +17,25 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -42,6 +49,8 @@ import java.time.Instant
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhListGroup
+import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -76,7 +85,10 @@ fun StudentProfileScreen(
     onOpenDebt: (name: String) -> Unit,
     /** Hồ sơ vừa tải lại: mở form sửa. */
     onEdit: () -> Unit,
+    /** Học phí riêng của một ghi danh ([T07e]). */
+    onOpenFee: (enrollmentId: String) -> Unit,
 ) {
+    var openClass by rememberSaveable { mutableStateOf<String?>(null) }
     val hasNetwork by online.collectAsStateWithLifecycle()
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Quay về từ T11d: số nợ có thể đã đổi.
@@ -136,12 +148,18 @@ fun StudentProfileScreen(
                         item { Header(p) }
                         item { GuardiansCard(p.guardians, s.invitingGuardianId, enabled = !s.busy, now, viewModel::invite) }
                         item { FeeCard(p, s, hasNetwork, viewModel) { onOpenDebt(p.fullName) } }
-                        item { ClassesCard(p.enrollments) }
+                        item { ClassesCard(p.enrollments, enabled = !s.busy) { openClass = it.enrollmentId } }
                         item { HistoryCard(p.statusHistory) }
                     }
                 }
             }
         }
+    }
+    p?.enrollments?.firstOrNull { it.enrollmentId == openClass }?.let { e ->
+        ClassActionsSheet(p.fullName, e, onDismiss = { openClass = null }, onFee = {
+            openClass = null
+            onOpenFee(e.enrollmentId)
+        })
     }
     s.share?.let { invite ->
         InviteShareSheet(
@@ -243,16 +261,6 @@ private fun FeeCard(p: StudentProfileDto, s: StudentProfileUiState, online: Bool
     val r = p.receivables
     CardBox {
         DhSectionLabel(stringResource(R.string.student_section_fee))
-        val lines = p.enrollments.mapNotNull { e -> feeLine(e)?.let { e.className to it } }
-        if (lines.isEmpty()) {
-            Text(stringResource(R.string.student_fee_none), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            lines.forEach { (className, line) ->
-                val label = if (line.overridden) stringResource(R.string.student_fee_override_label, className) else className
-                InfoRow(label, formatVnd(line.amount) + "/" + stringResource(feeUnitRes(line.feeType)))
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         DunningRow(p, s, online, vm)
         DebtLine(r.outstandingAmount, onOpenDebt)
     }
@@ -335,14 +343,66 @@ private fun DebtLine(amount: Long, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun ClassesCard(enrollments: List<StudentProfileEnrollmentDto>) {
+private fun ClassesCard(enrollments: List<StudentProfileEnrollmentDto>, enabled: Boolean, onOpen: (StudentProfileEnrollmentDto) -> Unit) {
     val current = enrollments.filter { it.leftOn == null }
     CardBox {
         DhSectionLabel(stringResource(R.string.student_section_classes))
         if (current.isEmpty()) {
             Text(stringResource(R.string.student_no_classes), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            current.forEach { Text(stringResource(R.string.student_class_line, it.className, it.subject), style = TeachHubText.body) }
+            current.forEachIndexed { i, e ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ClassRow(e, onClick = if (canEditFee(e)) ({ if (enabled) onOpen(e) }) else null)
+            }
+        }
+    }
+}
+
+/** Lớp đang học kèm học phí đang áp dụng (W01, B6); [onClick] `null` = chưa có việc gì làm được ở lớp này. */
+@Composable
+private fun ClassRow(e: StudentProfileEnrollmentDto, onClick: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(e.className, style = TeachHubText.body)
+            Text(feeText(e, rememberStr()), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onClick != null) DhChevron()
+    }
+}
+
+@Composable
+internal fun rememberStr(): Str {
+    val res = LocalResources.current
+    return { id, args -> res.getString(id, *args.toTypedArray()) }
+}
+
+/** [T07g] Việc của em ở một lớp (W02). Chuyển lớp, rời lớp chờ server. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClassActionsSheet(studentName: String, e: StudentProfileEnrollmentDto, onFee: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+        ) {
+            SheetHeader(e.className, onDismiss)
+            Text(
+                stringResource(R.string.class_actions_since, studentName, formatDay(e.joinedOn)),
+                style = TeachHubText.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            DhListGroup {
+                DhListRow(
+                    stringResource(R.string.fee_override_row),
+                    subtitle = feeText(e, rememberStr(), short = true),
+                    onClick = onFee,
+                    trailing = { DhChevron() },
+                )
+            }
         }
     }
 }
