@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.auth.AuthApi
 import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.KeystoreTokenStore
+import vn.dayhoc.app.core.billing.BankCatalog
+import vn.dayhoc.app.core.billing.BanksApi
 import vn.dayhoc.app.core.files.FileUploader
 import vn.dayhoc.app.core.files.FilesApi
 import vn.dayhoc.app.core.files.OkHttpBlobPutter
@@ -47,6 +49,9 @@ import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.payout.PayoutApi
+import vn.dayhoc.app.teacher.payout.PayoutSender
+import vn.dayhoc.app.teacher.payout.PayoutWriteApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
@@ -136,6 +141,12 @@ class AppContainer(context: Context) {
     val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
+
+    val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)
+    val payoutWriteApi: PayoutWriteApi = network.manualRetrofit.create(PayoutWriteApi::class.java)
+    val payoutSender = PayoutSender(tokenStore, network.authenticator::refresh)
+
+    val bankCatalog = BankCatalog(network.retrofit.create(BanksApi::class.java))
 
     /** Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`. */
     val openClassesTab = MutableStateFlow(false)
