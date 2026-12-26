@@ -47,12 +47,16 @@ class MainActivity : ComponentActivity() {
     /** Chạm thông báo push (khay hệ thống: data nằm trong extras): đã đăng nhập thì mở màn Thông báo, chưa thì mở app như thường. */
     private fun handlePushTap(intent: Intent) {
         if (!opensNotifications(intent::getStringExtra)) return
+        // Mở lại từ danh sách ứng dụng gần đây: hệ thống đưa lại intent cũ, không phải lần chạm mới.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val type = intent.getStringExtra(EXTRA_TYPE)
+        val id = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
         intent.removeExtra(EXTRA_NOTIFICATION_ID)
         val container = (application as DayHocApp).container
         lifecycleScope.launch {
             if (container.tokenStore.tokens != null || container.tokenStore.load() != null) {
                 container.push.openNotificationsType.value = type
+                container.push.openNotificationId.value = id
                 container.push.openNotifications.value = true
             }
         }

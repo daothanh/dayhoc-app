@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +61,7 @@ class InvoiceDetailFlowTest {
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding())
                     } else {
                         val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = { fees.markChanged(listOf(it)) }) }
-                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it }, onOpenDebt = { _, _ -> })
+                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it }, onOpenDebt = { _, _ -> }, onOpenClaim = {}, claimDone = MutableStateFlow(null))
                     }
                 }
             }

@@ -15,6 +15,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -49,9 +51,21 @@ private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 /** [T03b] Thông báo (Figma A33 danh sách, A34 trống). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationsScreen(viewModel: NotificationsViewModel, zone: ZoneId, onBack: () -> Unit) {
+fun NotificationsScreen(
+    viewModel: NotificationsViewModel,
+    zone: ZoneId,
+    onBack: () -> Unit,
+    /** Chạm dòng, hoặc push vừa chạm có màn đích. */
+    onOpen: (NotificationItem) -> Unit,
+    snackbar: SnackbarHostState,
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(s.open) {
+        val item = s.open ?: return@LaunchedEffect
+        viewModel.opened()
+        onOpen(item)
+    }
 
     Scaffold(
         topBar = {
@@ -64,8 +78,9 @@ fun NotificationsScreen(viewModel: NotificationsViewModel, zone: ZoneId, onBack:
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        NotificationsList(viewModel, zone, Modifier.padding(padding))
+        NotificationsList(viewModel, zone, Modifier.padding(padding), onOpen = onOpen)
     }
 }
 
