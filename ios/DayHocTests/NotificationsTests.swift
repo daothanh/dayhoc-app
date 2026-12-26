@@ -143,6 +143,22 @@ struct NotificationsModelTests {
         #expect(reported.last == 0)
     }
 
+    @Test func serverLearnsNewRoleBeforeLoading() async {
+        let source = FakeNotifications(pages: [nil: pageDTO(["a"], next: nil, unread: 1)])
+        var asked: [Bool] = []
+        var reportFails = true
+        let model = NotificationsModel(source: source, timeZone: vn) { pushed in
+            asked.append(pushed)
+            if reportFails { throw APIError(kind: .timeout) }
+        }
+        await model.refresh()
+        #expect(model.failed && model.items.isEmpty, "chưa báo được vai trò thì không tải nhầm hộp")
+        reportFails = false
+        await model.openPushed("a")
+        #expect(model.items.map(\.id) == ["a"])
+        #expect(asked == [false, true])
+    }
+
     @Test func readAllAlsoSendsHiddenUnreadItems() async {
         let page = NotificationsPageDTO(items: [
             dto("schedule_changed", ["className": s("Lý 8")], read: true, id: "a"),

@@ -159,6 +159,24 @@ struct TransferClaimModelTests {
         #expect(source.bill.remainingAmount == 200_000)
     }
 
+    @Test func editedAmountDayOrReasonIsUnsavedUntilSent() async {
+        let m = await open(FakeTransferClaims())
+        #expect(!m.hasUnsavedChanges)
+        m.setPaidOn("2026-12-01")
+        #expect(m.hasUnsavedChanges)
+        m.setPaidOn(claimedOn)
+        #expect(!m.hasUnsavedChanges)
+        m.askReject()
+        m.setRejectReason("Chưa thấy tiền")
+        #expect(m.hasUnsavedChanges)
+        m.setRejectReason("")
+        m.dismissReject()
+        m.setAmount("1000000")
+        #expect(m.hasUnsavedChanges)
+        await confirm(m)
+        #expect(!m.hasUnsavedChanges)
+    }
+
     @Test func tc6WrongAmountDoesNotOpenDialogNorSend() async {
         let source = FakeTransferClaims(claimed: 2_000_000, other: 300_000)
         let m = await open(source)
@@ -260,6 +278,7 @@ struct TransferClaimModelTests {
         source.fail = offline
         await m.confirm()
         #expect(m.unsure)
+        #expect(m.hasUnsavedChanges, "chưa rõ kết quả thì rời màn phải hỏi")
         // Khóa mọi thứ, kể cả đổi quyết định.
         m.setAmount("1")
         m.askConfirm()
@@ -554,9 +573,11 @@ struct TransferClaimModelTests {
         let m = await open(source)
         #expect(m.data?.mode == .carried)
         #expect(m.closeReason.isEmpty)
+        #expect(!m.hasUnsavedChanges)
         m.askClose()
         #expect(m.reasonProblem == .required)
         m.setCloseReason("Đã chuyển sang kỳ sau")
+        #expect(m.hasUnsavedChanges)
         m.askClose()
         await m.close()
         #expect(source.calls.map(\.body) == [ResolveClaimRequest(decision: "reject", reason: "Đã chuyển sang kỳ sau")])

@@ -28,7 +28,9 @@ struct DayHocApp: App {
         #if DEBUG
         if let mode = UITestLaunch.mode {
             UITestLaunch.resetPersistedState()
-            return AppModel(env: .uiTest(mode: mode))
+            let model = AppModel(env: .uiTest(mode: mode))
+            UITestSignals.observe { model.invites.open($0) }
+            return model
         }
         #endif
         guard !isTestHost else { return nil }

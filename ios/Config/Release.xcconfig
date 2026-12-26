@@ -1,6 +1,7 @@
 // Release (production).
 PRODUCT_BUNDLE_IDENTIFIER = vn.dayhoc.app
-CODE_SIGN_ENTITLEMENTS = Config/DayHoc-Release.entitlements
+// Chỉ bản này nhận link mời https://dayhoc.app/i/ (Associated Domains); bản khác thử bằng dán link.
+CODE_SIGN_ENTITLEMENTS = Config/DayHoc-Production.entitlements
 API_URL = https:/$()/api.dayhoc.app/v1
 INFOPLIST_FILE = Config/Info.plist
 // Google Sign-In: xem chú thích ở Debug.xcconfig.

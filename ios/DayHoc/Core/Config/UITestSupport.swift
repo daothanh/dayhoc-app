@@ -55,6 +55,8 @@ enum UITestLaunch {
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
         case account
+        /// Link mời phụ huynh (APP-5): xem `UITestInvites.swift`.
+        case invite
     }
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
@@ -133,7 +135,9 @@ extension AppEnvironment {
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
              .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesClaims, .account:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
-        case .login, .otpInvalid, .otpLocked:
+        case .invite where UITestLaunch.scenario != "login":
+            try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
+        case .login, .otpInvalid, .otpLocked, .invite:
             break
         }
         let api = APIClient(
@@ -153,6 +157,24 @@ extension AppEnvironment {
             Task { try? await env.attendance.store.enqueue(batch) }
         }
         return env
+    }
+}
+
+/// Bài test phát thông báo Darwin đúng lúc cần: `vn.dayhoc.uitest.push` = chạm một push mở Thông báo, `vn.dayhoc.uitest.link` = link mời
+/// tới lúc app đang mở (`XCUIApplication.open(_:)` khởi động lại app nên chỉ thử được lúc mở nguội).
+@MainActor
+enum UITestSignals {
+    private static var openLink: (String) -> Void = { _ in }
+
+    static func observe(openLink: @escaping (String) -> Void) {
+        self.openLink = openLink
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "khac") }
+        }, "vn.dayhoc.uitest.push" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in UITestSignals.openLink("https://dayhoc.app/i/#t=UITEST-ma-gia-khong-dung-duoc") }
+        }, "vn.dayhoc.uitest.link" as CFString, nil, .deliverImmediately)
     }
 }
 
@@ -257,6 +279,8 @@ final class UITestBackend: @unchecked Sendable {
     private var debtReminded = false
     /// Mode `feesClaims`.
     private var claims = UITestClaimServer()
+    /// Mode `invite`.
+    private var invites = UITestInviteServer()
     /// Mode `account`: số lần tải vai trò (lần hai trở đi = màn xóa tài khoản đã mở), khóa của các lần `DELETE /me`, số lần gửi điểm danh từ lúc đó.
     private var roleLoads = 0
     private var deleteKeys: [String] = []
@@ -287,9 +311,10 @@ final class UITestBackend: @unchecked Sendable {
             debtVoidReason = nil
             debtReminded = false
             claims = UITestClaimServer()
+            invites = UITestInviteServer()
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             switch mode {
-            case .roleStudent:
+            case .roleStudent, .invite:
                 onboardingCurrent = nil
                 classes = []
             case .onboardingStudents:
@@ -321,6 +346,7 @@ final class UITestBackend: @unchecked Sendable {
         let path = request.url?.path ?? ""
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
+        if mode == .invite, let stub = lock.withLock({ invites.respond(method, path, request) }) { return stub }
         if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
