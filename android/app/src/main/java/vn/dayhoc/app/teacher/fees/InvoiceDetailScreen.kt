@@ -95,22 +95,31 @@ import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.format.formatVnd
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
-private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+internal val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private val HM_DMY = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")
 
-private fun day(date: String?, f: DateTimeFormatter): String? = date?.let { parseDay(it)?.let(f::format) ?: it }
+internal fun day(date: String?, f: DateTimeFormatter): String? = date?.let { parseDay(it)?.let(f::format) ?: it }
 
-private fun timeDay(iso: String, zone: ZoneId): String = runCatching { HM_DMY.format(OffsetDateTime.parse(iso).atZoneSameInstant(zone)) }.getOrDefault(iso)
+internal fun timeDay(iso: String, zone: ZoneId): String = runCatching { HM_DMY.format(OffsetDateTime.parse(iso).atZoneSameInstant(zone)) }.getOrDefault(iso)
 
 /**
  * [T10a] Chi tiết hóa đơn của giáo viên (Figma 40:3143): thẻ tổng, từng buổi, khác, điều chỉnh.
  * Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
  * Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại, nút chốt riêng.
  * [onReplaced]: vừa hủy, mở hóa đơn thay thế thế chỗ màn này. [onOpenInvoice]: link giữa hóa đơn cũ và hóa đơn thay thế.
+ * [onOpenDebt]: Công nợ của học sinh (T11d).
  */
 @Composable
-fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> Unit, onReplaced: (String) -> Unit, onOpenInvoice: (String) -> Unit) {
+fun InvoiceDetailScreen(
+    vm: InvoiceDetailViewModel,
+    zone: ZoneId,
+    onBack: () -> Unit,
+    onReplaced: (String) -> Unit,
+    onOpenInvoice: (String) -> Unit,
+    onOpenDebt: (studentId: String, name: String) -> Unit,
+) {
     val s by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.reload() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val noticeText = s.notice?.let { stringResource(noticeRes(it)) }
@@ -144,7 +153,7 @@ fun InvoiceDetailScreen(vm: InvoiceDetailViewModel, zone: ZoneId, onBack: () -> 
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice)
+                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice, onOpenDebt)
                 s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                     DhSkeletonText()
                     DhSkeletonCard()
@@ -207,7 +216,14 @@ private fun VoidMenu(action: VoidAction, onVoid: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InvoiceBody(inv: InvoiceDto, s: InvoiceDetailUiState, zone: ZoneId, vm: InvoiceDetailViewModel, onOpenInvoice: (String) -> Unit) {
+private fun InvoiceBody(
+    inv: InvoiceDto,
+    s: InvoiceDetailUiState,
+    zone: ZoneId,
+    vm: InvoiceDetailViewModel,
+    onOpenInvoice: (String) -> Unit,
+    onOpenDebt: (studentId: String, name: String) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val status = InvoiceStatus.fromWire(inv.status)
     val groups = groupLines(inv.lines)
@@ -264,6 +280,11 @@ private fun InvoiceBody(inv: InvoiceDto, s: InvoiceDetailUiState, zone: ZoneId, 
                 inv.code?.let { stringResource(R.string.fees_invoice_code, it) },
             )
             Text(meta.joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+        }
+        debtStudentId(inv)?.let { id ->
+            DhListGroup {
+                DhListRow(stringResource(R.string.debt_from_invoice), onClick = { onOpenDebt(id, inv.studentName) }, trailing = { DhChevron() })
+            }
         }
         // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
         if (isReplacement) {
@@ -470,13 +491,13 @@ private fun LineRow(line: InvoiceLineDto, inv: InvoiceDto) {
 }
 
 @Composable
-private fun Amount(amount: Long) {
+internal fun Amount(amount: Long) {
     Text(signedVnd(amount), style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
-private fun Section(text: String) {
-    Text(text.uppercase(Locale.ROOT), style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Section(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(Locale.ROOT), modifier.semantics { heading() }, style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

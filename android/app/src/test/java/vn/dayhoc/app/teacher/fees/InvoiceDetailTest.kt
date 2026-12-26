@@ -186,7 +186,7 @@ class InvoiceDetailRulesTest {
         assertEquals(InvoiceWriteError.RateLimited, invoiceWriteError(ApiError.Http("RATE_LIMITED", 429)))
         assertEquals(InvoiceWriteError.NotFound, invoiceWriteError(ApiError.Http("NOT_FOUND", 404)))
         assertEquals(InvoiceWriteError.Generic, invoiceWriteError(ApiError.Http("IDEMPOTENCY_KEY_REUSED", 422)))
-        assertEquals(InvoiceWriteError.Generic, invoiceWriteError(ApiError.InvalidResponse))
+        assertEquals(InvoiceWriteError.Network, invoiceWriteError(ApiError.InvalidResponse))
     }
 
     @Test
@@ -383,6 +383,73 @@ class InvoiceDetailViewModelTest {
         vm.confirmVoid()
         advanceUntilIdle()
         assertEquals(1, api.voidBodies.size)
+    }
+
+    @Test
+    fun `hien lai man thi tai lai, dang ghi thi khong`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(2, api.detailCallsById)
+        vm.openAdjust(AdjustType.Discount)
+        vm.fill()
+        vm.saveAdjust()
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(2, api.detailCallsById)
+        assertEquals(1_100_000L, vm.state.value.invoice?.totalAmount)
+    }
+
+    @Test
+    fun `hien lai man ma tai loi thi giu hoa don cu va bao`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        api.failInvoice = ApiError.Network
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(InvoiceNotice.RefreshFailed, vm.state.value.notice)
+        assertEquals("i0", vm.state.value.invoice?.id)
+        assertFalse(vm.state.value.failed)
+    }
+
+    @Test
+    fun `luu dieu chinh nhan 2xx khong doc duoc thi tai lai, luu lai khong sinh hai dieu chinh`() = runTest {
+        // Server như thật: ghi rồi mới mất phản hồi, cùng khóa thì trả lại kết quả cũ.
+        val done = mutableMapOf<String, InvoiceDto>()
+        val server = object : FeesApi by api {
+            override suspend fun adjust(id: String, key: String, body: AdjustmentRequest): InvoiceDto {
+                done[key]?.let { return it }
+                done[key] = api.adjust(id, key, body)
+                throw ApiError.InvalidResponse
+            }
+        }
+        val vm = InvoiceDetailViewModel(server, "i0")
+        advanceUntilIdle()
+        val lines = vm.state.value.invoice!!.lines.size
+        vm.openAdjust(AdjustType.Discount)
+        vm.fill()
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertEquals(InvoiceWriteError.Network, vm.state.value.writeError)
+        assertEquals(AdjustType.Discount, vm.state.value.adjusting)
+        assertEquals(lines + 1, vm.state.value.invoice?.lines?.size)
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertEquals(InvoiceNotice.Adjusted, vm.state.value.notice)
+        assertEquals(1, api.adjustBodies.size)
+        assertEquals(lines + 1, api.detail.lines.size)
+        assertEquals(lines + 1, vm.state.value.invoice?.lines?.size)
+    }
+
+    @Test
+    fun `dong Cong no cua hoc sinh an khi nhap hoac thieu studentId`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        val inv = vm.state.value.invoice!!.copy(studentId = "s1")
+        assertNull(debtStudentId(inv.copy(status = "draft")))
+        assertEquals(listOf("s1", "s1"), listOf("issued", "void").map { debtStudentId(inv.copy(status = it)) })
+        assertNull(debtStudentId(inv.copy(status = "issued", studentId = null)))
     }
 
     @Test

@@ -23,6 +23,7 @@ import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.attendance.OutboxBatch
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.OutboxState
+import vn.dayhoc.app.teacher.fees.OverdueDebtDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
 /**
@@ -52,7 +53,7 @@ data class TodayData(
     val next: NextSession?,
     val setupSteps: List<OnboardingStep>,
     /** `null` khi không lấy được công nợ: ẩn cả section "Cần xử lý". */
-    val overdue: Overdue?,
+    val overdue: OverdueDebtDto?,
     val unread: Int,
 )
 
@@ -100,7 +101,7 @@ class TodayViewModel(
     fun refresh() {
         if (job?.isActive == true) return
         val first = _state.value.data == null
-        _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
+        _state.update { it.copy(loading = first, refreshing = !first, failed = false, refreshError = false) }
         job = viewModelScope.launch {
             try {
                 val data = fetch()
@@ -166,8 +167,7 @@ class TodayViewModel(
             sessions = sortSessions(list),
             next = next,
             setupSteps = onboarding.await()?.let(::skippedSetupSteps).orEmpty(),
-            // shortcut: chỉ trang đầu 100 học viên nợ, nâng cấp khi backend có endpoint tổng hợp
-            overdue = receivables.await()?.let { overdueSummary(it.items) },
+            overdue = receivables.await()?.summary?.overdue,
             unread = notifications.await()?.unreadCount ?: 0,
         )
     }

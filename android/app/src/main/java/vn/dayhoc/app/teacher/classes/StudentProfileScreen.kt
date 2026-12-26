@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.classes
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
@@ -36,6 +41,7 @@ import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhCard
+import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
@@ -57,8 +63,12 @@ import vn.dayhoc.app.core.format.formatVnd
 fun StudentProfileScreen(
     viewModel: StudentProfileViewModel,
     onBack: () -> Unit,
+    /** Công nợ của học sinh (T11d). */
+    onOpenDebt: (name: String) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    // Quay về từ T11d: số nợ có thể đã đổi.
+    LaunchedEffect(Unit) { viewModel.refresh() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val now = remember { Instant.now() }
@@ -96,7 +106,7 @@ fun StudentProfileScreen(
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
                         item { Header(p) }
                         item { GuardiansCard(p.guardians, s.invitingGuardianId, now, viewModel::invite) }
-                        item { FeeCard(p) }
+                        item { FeeCard(p) { onOpenDebt(p.fullName) } }
                         item { ClassesCard(p.enrollments) }
                         item { HistoryCard(p.statusHistory) }
                     }
@@ -200,7 +210,7 @@ private fun inviteChip(g: GuardianDto, now: Instant): Pair<String, DhChipStyle> 
 }
 
 @Composable
-private fun FeeCard(p: StudentProfileDto) {
+private fun FeeCard(p: StudentProfileDto, onOpenDebt: () -> Unit) {
     val r = p.receivables
     CardBox {
         SectionLabel(stringResource(R.string.student_section_fee))
@@ -215,7 +225,29 @@ private fun FeeCard(p: StudentProfileDto) {
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         InfoRow(stringResource(R.string.student_dunning), stringResource(if (r.dunningEnabled) R.string.student_on else R.string.student_off))
-        InfoRow(stringResource(R.string.student_outstanding), formatVnd(r.outstandingAmount))
+        DebtLine(r.outstandingAmount, onOpenDebt)
+    }
+}
+
+/** Mở T11d, kể cả khi số nợ là 0 (để xem lại khoản đã thu). */
+@Composable
+private fun DebtLine(amount: Long, onOpen: () -> Unit) {
+    val spoken = stringResource(R.string.student_outstanding_a11y, formatVnd(amount).removeSuffix(" đ"))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.student_outstanding), style = TeachHubText.body)
+            Text(stringResource(R.string.student_outstanding_sub), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(formatVnd(amount), style = TeachHubText.bodyBold)
+        DhChevron()
     }
 }
 

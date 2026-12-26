@@ -19,6 +19,9 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.fees.OverdueDebtDto
+import vn.dayhoc.app.teacher.fees.ReceivablesDto
+import vn.dayhoc.app.teacher.fees.ReceivablesSummaryDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
@@ -53,7 +56,8 @@ class TodayViewModelTest {
         assertEquals(15 to 16, data.sessions[2].attended to data.sessions[2].total)
         assertEquals(SessionKind.Cancelled, data.sessions[3].kind)
         assertEquals(listOf(false, true, false, false), data.sessions.map { it.isMakeup })
-        assertEquals(Overdue(1, 500_000), data.overdue)
+        // Số của server, không cộng từ trang đầu: hơn 100 học viên nợ vẫn bằng chip Quá hạn (AC-22).
+        assertEquals(OverdueDebtDto(120, 64_000_000), data.overdue)
         assertEquals(3, data.unread)
         assertEquals(listOf(OnboardingStep.SetSchedule), data.setupSteps)
         assertNull(data.next)
@@ -76,6 +80,15 @@ class TodayViewModelTest {
         assertNull(data.overdue)
         assertEquals(0, data.unread)
         assertTrue(data.setupSteps.isEmpty())
+    }
+
+    @Test
+    fun `server cu khong tra so qua han thi an dong, khong bao 0`() = runTest {
+        api.overdue = null
+        val vm = vm()
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.state.value.data!!.overdue)
     }
 
     @Test
@@ -246,9 +259,11 @@ private class FakeTodayApi : TodayApi {
         ),
     )
 
-    override suspend fun receivables(pageSize: Int): ReceivablePage {
+    var overdue: OverdueDebtDto? = OverdueDebtDto(120, 64_000_000)
+
+    override suspend fun receivables(pageSize: Int): ReceivablesDto {
         receivablesError?.let { throw it }
-        return ReceivablePage(listOf(ReceivableRow(500_000, 3), ReceivableRow(900_000, 0)))
+        return ReceivablesDto(summary = ReceivablesSummaryDto(90_000_000, overdue = overdue))
     }
 
     override suspend fun notifications(limit: Int): NotificationInfo {

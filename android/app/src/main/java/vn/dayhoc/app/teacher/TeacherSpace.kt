@@ -55,16 +55,20 @@ import vn.dayhoc.app.teacher.schedule.ScheduleContent
 import vn.dayhoc.app.teacher.schedule.ScheduleNotice
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.schedule.SessionChangeScreen
+import vn.dayhoc.app.teacher.fees.DEBTS_SECTION
+import vn.dayhoc.app.teacher.fees.DebtChip
 import vn.dayhoc.app.teacher.fees.FeesContent
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
+import vn.dayhoc.app.teacher.fees.ReceivablesContent
+import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
- * Hôm nay, Lịch, Lớp, Học phí (mục Kỳ này) đã có nội dung; tab Thêm có Đăng xuất.
+ * Hôm nay, Lịch, Lớp, Học phí (mục Kỳ này, Công nợ) đã có nội dung; tab Thêm có Đăng xuất.
  * Thiết lập lớp học là bắt buộc nên còn bước dở thì tự mở lại.
  */
 @Composable
@@ -78,9 +82,11 @@ fun TeacherSpace(
     classes: ClassesViewModel,
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
+    debts: ReceivablesViewModel,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
+    onOpenStudentDebt: (studentId: String, name: String) -> Unit,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
@@ -112,6 +118,7 @@ fun TeacherSpace(
     LaunchedEffect(Unit) { push.register() }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val feesSection = rememberSaveable { mutableIntStateOf(0) }
     var loggingOut by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val items = listOf(
@@ -209,15 +216,17 @@ fun TeacherSpace(
     LaunchedEffect(classesState.refreshError) {
         if (classesState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
-            classes.refreshErrorShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(refreshFailed)
+            classes.refreshErrorShown()
         }
     }
     LaunchedEffect(todayState.refreshError) {
         if (todayState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
-            today.refreshErrorShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(refreshFailed)
+            today.refreshErrorShown()
         }
     }
 
@@ -233,7 +242,11 @@ fun TeacherSpace(
                 state = todayState,
                 zone = zone,
                 onRefresh = today::refresh,
-                onComingSoon = showComingSoon,
+                onOverdue = {
+                    debts.preselect(DebtChip.Overdue)
+                    feesSection.intValue = DEBTS_SECTION
+                    tab = 3
+                },
                 onSession = { sheet = it },
                 onAttendance = { onOpenAttendance(it.id, it.end.toString(), null) },
                 onOpenSchedule = { tab = 1 },
@@ -257,7 +270,7 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar, onOpenInvoice)
+            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, zone, snackbar, onOpenStudentDebt) }, onOpenInvoice)
         } else Column(
             Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),

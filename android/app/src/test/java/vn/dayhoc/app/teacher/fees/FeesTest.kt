@@ -70,7 +70,8 @@ class FeesRulesTest {
         assertEquals(IssueError.RateLimited, issueError(ApiError.Http("RATE_LIMITED", 429)))
         assertEquals(IssueError.NotFound, issueError(ApiError.Http("NOT_FOUND", 404)))
         assertEquals(IssueError.Generic, issueError(ApiError.Http("IDEMPOTENCY_KEY_REUSED", 422)))
-        assertEquals(IssueError.Generic, issueError(ApiError.InvalidResponse))
+        // 2xx không giải mã được: server có thể đã chốt.
+        assertEquals(IssueError.Network, issueError(ApiError.InvalidResponse))
     }
 
     @Test
@@ -212,6 +213,20 @@ class FeesViewModelTest {
         advanceUntilIdle()
         assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
         assertEquals(2, api.issueKeys.size)
+        assertEquals(api.issueKeys[0], api.issueKeys[1])
+    }
+
+    @Test
+    fun `2xx khong giai ma duoc thi nhu loi mang, tai lai va giu khoa`() = runTest {
+        api.issueQueue += ApiError.InvalidResponse
+        val vm = loaded()
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        assertEquals(FeesNotice.Failed(IssueError.Network), vm.state.value.notice)
+        assertEquals(2, api.periodsCalls)
+        confirmIssue(vm)
+        advanceUntilIdle()
         assertEquals(api.issueKeys[0], api.issueKeys[1])
     }
 

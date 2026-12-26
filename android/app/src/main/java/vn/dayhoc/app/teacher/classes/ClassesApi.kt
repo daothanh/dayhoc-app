@@ -298,6 +298,11 @@ data class StudentReceivableHistoryDto(
     val invoiceOutstandingAmount: Long,
     /** Số dư sổ: dương = nợ cũ chưa vào hóa đơn, âm = trả thừa. */
     val ledgerBalanceAmount: Long,
+    /** Hạn gốc của khoản nợ cũ nhất. `null` dù còn nợ = chưa rõ hạn (đọc xen giữa lúc ghi thu, server cũ), không phải chưa quá hạn. */
+    val oldestDueDate: String? = null,
+    val overdueDays: Int = 0,
+    /** Công tắc nhắc nợ của tenant; `null` = server cũ không trả. */
+    val tenantDunningEnabled: Boolean? = null,
     val dunningEnabled: Boolean = false,
     val enrollments: List<ReceivableEnrollmentDto> = emptyList(),
     val invoices: List<ReceivableInvoiceDto> = emptyList(),
@@ -338,7 +343,7 @@ data class ReceivablePaymentDto(
     val invoiceCode: String? = null,
 )
 
-/** `status`: `pending` | `sent` | `cancelled`. */
+/** `status`: `pending` | `sent` | `cancelled`; [kind] `auto` | `manual`, thiếu hoặc lạ coi như `auto`; [offsetDays] so với hạn, âm = trước hạn. */
 @Serializable
 data class ReceivableReminderDto(
     val invoiceId: String,
@@ -347,6 +352,7 @@ data class ReceivableReminderDto(
     val scheduledFor: String,
     val status: String,
     val sentAt: String? = null,
+    val kind: String = "auto",
 )
 
 /** Người ghi/hủy thanh toán; `null` khi chưa có. */

@@ -81,17 +81,6 @@ class TodayRulesTest {
     }
 
     @Test
-    fun `gop cong no qua han`() {
-        val rows = listOf(
-            ReceivableRow(3_000_000, 5),
-            ReceivableRow(1_000_000, 0),
-            ReceivableRow(3_800_000, 40),
-        )
-        assertEquals(Overdue(2, 6_800_000), overdueSummary(rows))
-        assertEquals(Overdue(0, 0), overdueSummary(listOf(ReceivableRow(500_000, 0))))
-    }
-
-    @Test
     fun `dinh dang ngay, gio`() {
         assertEquals("Thứ Hai, 09/11/2026", formatDateLine(LocalDate.of(2026, 11, 9)))
         assertEquals("Chủ Nhật, 15/11/2026", formatDateLine(LocalDate.of(2026, 11, 15)))

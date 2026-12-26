@@ -147,8 +147,8 @@ class InvoiceReplacementRulesTest {
         assertEquals(IssueOutcome.NotDraft, issueOutcome(IssueResultDto(0, skip("NOT_DRAFT"), 0)))
         assertEquals(IssueOutcome.Failed, issueOutcome(IssueResultDto(0, skip("something_new"), 0)))
         assertEquals(IssueOutcome.Failed, issueOutcome(IssueResultDto(0, emptyList(), 0)))
-        assertEquals(IssueError.Network, replacementIssueError(ApiError.InvalidResponse))
-        assertEquals(IssueError.PayoutMissing, replacementIssueError(ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)))
+        assertEquals(IssueError.Network, issueError(ApiError.InvalidResponse))
+        assertEquals(IssueError.PayoutMissing, issueError(ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)))
     }
 }
 
