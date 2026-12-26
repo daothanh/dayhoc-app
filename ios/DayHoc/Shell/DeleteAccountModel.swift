@@ -5,8 +5,8 @@ import Observation
 struct DeleteAccountSource {
     /// Mọi vai trò đang có, tải mới từ server.
     var roles: () async throws -> [String]
-    var email: () async throws -> String
-    var sendOtp: (String) async throws -> Void
+    var email: @MainActor () async throws -> String
+    var sendOtp: @MainActor (String) async throws -> Void
     var countActiveClasses: () async throws -> Int
     /// Điểm danh chưa đồng bộ của người này ở mọi tenant.
     var unsynced: () async throws -> OutboxSessions
