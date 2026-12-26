@@ -80,20 +80,9 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private var job: Job? = null
     private var moreJob: Job? = null
     private var nameJob: Job? = null
-    private var keepOnReturn = false
 
     /** Mở tab, Thử lại. Đang tải thì bỏ qua. */
-    fun refresh() {
-        val keep = keepOnReturn
-        keepOnReturn = false
-        if (!keep || !_state.value.loaded) load(force = false)
-    }
-
-    /** "Thêm tài khoản" ở M18: lần hiện lại kế tiếp không tải lại, để giữ các trang đã tải và vị trí cuộn; [askIssue] tự tính lại số. */
-    fun leaveForPayout() {
-        keepOnReturn = true
-        noticeShown()
-    }
+    fun refresh() = load(force = false)
 
     /** Người dùng kéo để làm mới: hiện vòng xoay của PullToRefresh. */
     fun pull() = load(force = false, pull = true)
@@ -105,7 +94,8 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
         moreJob?.cancel()
         nameJob?.cancel()
-        val chip = _state.value.chip
+        val before = _state.value
+        val chip = before.chip
         _state.update {
             it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, refreshError = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
         }
@@ -114,7 +104,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 val periods = apiCall { api.periods() }.items
                 val period = periods.firstOrNull()
                 val banner = replacementBanner(periods)
-                val page = period?.let { p -> apiCall { api.period(p.id, 1, chipStatus(chip)) }.invoices }
+                val page = period?.let { p -> loadPages(p.id, chip, if (p.id == before.period?.id) before.page else 1) }
                 _state.update {
                     if (it.chip != chip) {
                         it
@@ -123,7 +113,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                             period = period,
                             invoices = page?.items.orEmpty(),
                             total = page?.total ?: 0,
-                            page = 1,
+                            page = page?.page ?: 1,
                             loading = false,
                             loaded = true,
                             listLoading = false,
@@ -148,6 +138,20 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 }
             }
         }
+    }
+
+    /** Tải lại đủ [pages] trang đã mở, để quay về từ màn khác vẫn đúng vị trí cuộn; danh sách ngắn đi thì dừng sớm. */
+    private suspend fun loadPages(periodId: String, chip: FeeChip, pages: Int): InvoicePage {
+        val items = mutableListOf<InvoiceSummaryDto>()
+        var total: Int
+        var n = 0
+        do {
+            n++
+            val next = apiCall { api.period(periodId, n, chipStatus(chip)) }.invoices
+            items += next.items
+            total = next.total
+        } while (n < pages && items.size < total)
+        return InvoicePage(items.distinctBy { it.id }, total, n)
     }
 
     /** Tên trên banner; lỗi thì banner bỏ tên, phần còn lại của T10 không ảnh hưởng. */

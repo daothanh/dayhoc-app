@@ -135,7 +135,9 @@ fun InvoiceDetailScreen(
         }
         vm.noticeShown()
     }
-    PayoutAddedEffect(payoutAdded, snackbar)
+    val settles = s.invoice?.let(::issueMode) == IssueMode.Settle
+    val issueLabel = stringResource(if (settles) R.string.fees_replacement_settle else R.string.fees_issue_confirm)
+    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
     LaunchedEffect(s.openReplacement) {
         val id = s.openReplacement ?: return@LaunchedEffect
         vm.replacementOpened()
@@ -184,7 +186,7 @@ fun InvoiceDetailScreen(
     if (s.confirmingVoid && inv != null && voidAction(inv) == VoidAction.Enabled) VoidDialog(inv, s, zone, vm)
     if (s.confirmingIssue && inv != null) IssueDialog(inv, s.missing.size, zone, vm)
     if (s.notice == InvoiceNotice.IssueFailed(IssueError.PayoutMissing)) {
-        PayoutMissingDialog(vm::noticeShown) {
+        PayoutMissingDialog(issueLabel, vm::noticeShown) {
             vm.noticeShown()
             onAddPayout()
         }

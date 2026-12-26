@@ -122,6 +122,11 @@ class PayoutViewModel(
             val items = reload()
             val p = pending
             if (items != null && p != null && !_state.value.submitting && isApplied(p.op, items)) finish(p.op, items)
+            // Mở thẳng màn thêm mà đã có tài khoản (vd. tiến trình bị tắt sau khi server lưu): cho xem trước, không mời nhập trùng.
+            _state.update {
+                val untouched = it.step == PayoutStep.Form && it.editing == null && it.form == PayoutForm() && it.closed == null
+                if (adding && untouched && !items.isNullOrEmpty()) it.toList(null) else it
+            }
         }
     }
 
@@ -426,6 +431,10 @@ class PayoutViewModel(
                     return unknown(command)
                 }
                 op is PayoutOp.Add && (items == null && error.code == ApiError.CONFLICT_STALE || items != null && isApplied(op, items)) -> {
+                    val form = _state.value.form
+                    val saved = items?.firstOrNull { it.id == op.id }
+                    // Đúng số vừa xem lại thì coi như thêm xong; khác (bản lưu là lần nhập trước) thì phải cho giáo viên thấy.
+                    if (adding && saved?.bankBin == form.bankBin && last4(saved?.accountNoMasked.orEmpty()) == last4(form.accountNo)) return finish(op, items)
                     pending = null
                     _state.update { it.toList(null).copy(savedBefore = op.id) }
                     return

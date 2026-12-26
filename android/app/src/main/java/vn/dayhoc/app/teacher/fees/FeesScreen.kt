@@ -109,7 +109,8 @@ fun FeesContent(
             vm.refreshErrorShown()
         }
     }
-    PayoutAddedEffect(payoutAdded, snackbar)
+    val issueLabel = stringResource(R.string.fees_issue_confirm)
+    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
     var sub by section
     Column(Modifier.fillMaxSize()) {
         DhTabs(
@@ -131,18 +132,18 @@ fun FeesContent(
     }
     s.confirmPeriod?.let { IssueAllDialog(it, zone, vm) }
     if (notice == FeesNotice.Failed(IssueError.PayoutMissing)) {
-        PayoutMissingDialog(vm::noticeShown) {
-            vm.leaveForPayout()
+        PayoutMissingDialog(issueLabel, vm::noticeShown) {
+            vm.noticeShown()
             onAddPayout()
         }
     }
 }
 
-/** M18: chốt bị chặn vì chưa có tài khoản nhận tiền. Dùng chung cho T10 và T10a. */
+/** M18: chốt bị chặn vì chưa có tài khoản nhận tiền. Dùng chung cho T10 và T10a; [action] là nhãn nút chốt của màn đang mở. */
 @Composable
-internal fun PayoutMissingDialog(onDismiss: () -> Unit, onAdd: () -> Unit) = DhConfirmDialog(
+internal fun PayoutMissingDialog(action: String, onDismiss: () -> Unit, onAdd: () -> Unit) = DhConfirmDialog(
     title = stringResource(R.string.payout_empty_title),
-    body = stringResource(R.string.fees_payout_body),
+    body = stringResource(R.string.fees_payout_body, action),
     dismissText = stringResource(R.string.class_archive_later),
     onDismiss = onDismiss,
     confirmText = stringResource(R.string.payout_add),
@@ -151,10 +152,10 @@ internal fun PayoutMissingDialog(onDismiss: () -> Unit, onAdd: () -> Unit) = DhC
 
 /** Về từ màn thêm tài khoản: nhắc bấm chốt lại, không tự chốt. */
 @Composable
-internal fun PayoutAddedEffect(added: MutableStateFlow<Boolean>, snackbar: SnackbarHostState) {
+internal fun PayoutAddedEffect(added: MutableStateFlow<Boolean>, snackbar: SnackbarHostState, action: String) {
     val show by added.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val text = stringResource(R.string.fees_payout_added)
+    val text = stringResource(R.string.fees_payout_added, action)
     LaunchedEffect(show) {
         // Xóa cờ trước để màn khác không báo lại; snackbar chạy ở scope của màn nên không bị hủy theo effect.
         if (added.compareAndSet(expect = true, update = false)) {

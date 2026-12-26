@@ -121,16 +121,16 @@ class PayoutShortcutFlowTest {
     }
 
     /** Chạm nút chốt [cta] rồi xác nhận; server từ chối vì chưa có tài khoản. */
-    private fun issueBlocked(cta: String) {
-        issue(cta)
+    private fun issueBlocked(cta: String, confirm: String = "Chốt & gửi") {
+        issue(cta, confirm)
         waitFor(hasText(DIALOG))
-        compose.onNode(hasText("Chưa gửi hóa đơn nào. Thêm tài khoản để phụ huynh quét mã VietQR, rồi quay lại đây bấm Chốt & gửi.")).assertExists()
+        compose.onNode(hasText("Chưa gửi hóa đơn nào. Thêm tài khoản để phụ huynh quét mã VietQR, rồi quay lại đây bấm ${if (confirm == "Chốt") cta else confirm}.")).assertExists()
     }
 
-    private fun issue(cta: String) {
+    private fun issue(cta: String, confirm: String = "Chốt & gửi") {
         tap(cta)
         waitFor(hasText("$cta?"))
-        tap("Chốt & gửi")
+        tap(confirm)
     }
 
     /** Mở thẳng form, không qua danh sách. */
@@ -210,6 +210,17 @@ class PayoutShortcutFlowTest {
         waitFor(hasText("Kỳ này"))
         compose.onNode(hasText(ADDED)).assertDoesNotExist()
     }
+
+    @Test
+    fun hoa_don_0_dong_bi_chan_thi_nhac_dung_nhan_nut_chot() {
+        api.settled = true
+        show()
+        compose.onNode(hasText("Học viên 00") and hasClickAction()).performClick()
+        issueBlocked("Chốt hóa đơn này", "Chốt")
+        openForm()
+        addAccount()
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
+    }
 }
 
 /** Kỳ 12/2026 có 30 bản nháp, `i0` thay cho `a0` đã hủy. Chốt bị từ chối khi [hasPayout] sai, như server. */
@@ -218,6 +229,10 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
 
     @Volatile
     private var issued = false
+
+    /** Hóa đơn thay thế 0 đ: số dư kỳ trước trả đủ. */
+    @Volatile
+    var settled = false
     val pages = CopyOnWriteArrayList<Int>()
     val issueKeys = CopyOnWriteArrayList<String>()
 
@@ -240,8 +255,11 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
     }
 
     override suspend fun invoice(id: String): InvoiceDto {
-        val lines = listOf(InvoiceLineDto("s", "session", "Buổi 1", 1_000_000))
-        val inv = InvoiceDto(id, "2026-12-01", null, status, "Học viên 00", 1_000_000, dueDate = due, periodId = "p1", lines = lines)
+        val lines = listOfNotNull(
+            InvoiceLineDto("s", "session", "Buổi 1", 1_000_000),
+            InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -1_000_000).takeIf { settled },
+        )
+        val inv = InvoiceDto(id, "2026-12-01", null, status, "Học viên 00", lines.sumOf { it.amount }, dueDate = due, periodId = "p1", lines = lines)
         return if (id == "a0") inv.copy(status = "void", replacementInvoiceId = "i0") else inv.copy(replacesInvoiceId = "a0")
     }
 
