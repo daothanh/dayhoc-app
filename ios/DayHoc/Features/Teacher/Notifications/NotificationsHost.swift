@@ -48,10 +48,15 @@ struct NotificationsHost: View {
     }
 }
 
+extension EnvironmentValues {
+    /// `AppModel.coverCloses`; màn chi tiết dùng làm `id` của `.task` tải dữ liệu.
+    @Entry var coverCloses = 0
+}
+
 extension View {
     /// Màn Thông báo phủ lên mọi thứ đang mở (hóa đơn, điểm danh, lần báo đang gửi…), đóng thì về đúng chỗ cũ.
     func notificationsCover(app: AppModel, context: FeesContext, isPresented: Binding<Bool>) -> some View {
-        fullScreenCover(isPresented: isPresented) {
+        fullScreenCover(isPresented: isPresented, onDismiss: { app.coverCloses += 1 }) {
             NavigationStack { NotificationsHost(app: app, context: context, onClose: { isPresented.wrappedValue = false }) }
                 .overlay(alignment: .bottom) { AppToast(model: app) }
         }

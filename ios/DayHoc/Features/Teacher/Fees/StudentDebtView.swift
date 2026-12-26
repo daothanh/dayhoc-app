@@ -113,6 +113,7 @@ struct StudentDebtHost: View {
 /// gửi lời nhắc (T11f). Hóa đơn còn lần ghi chưa rõ kết quả: chỉ gửi lại, hoặc đối chiếu ở mục Khoản thu (L16b).
 /// Tải lại mỗi lần hiện ra, kể cả quay về từ T10a. Cùng màn với `StudentDebtScreen` bên Android.
 struct StudentDebtView: View {
+    @Environment(\.coverCloses) private var coverCloses
     let model: StudentDebtModel
     let name: String
     let timeZone: TimeZone
@@ -152,7 +153,7 @@ struct StudentDebtView: View {
                 }
             }
         }
-        .task { await model.refresh() }
+        .task(id: coverCloses) { await model.refresh() }
     }
 
     @ViewBuilder private var dialog: some View {

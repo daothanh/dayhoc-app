@@ -65,6 +65,8 @@ final class AppModel {
     @ObservationIgnored private var pushRegistration = PushRegistrationState()
     /// Đếm push đến khi app đang mở: không gian phụ huynh theo dõi để tải lại huy hiệu Thông báo.
     private(set) var foregroundPushes = 0
+    /// Đếm số lần đóng màn Thông báo phủ lên: màn bên dưới không ẩn rồi hiện lại nên phải tự tải lại theo số này.
+    var coverCloses = 0
     @ObservationIgnored private var expiryListener: Task<Void, Never>?
 
     init(env: AppEnvironment, push: PushController = .shared) {

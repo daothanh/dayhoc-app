@@ -82,6 +82,7 @@ struct TransferClaimView: View {
     let onBack: () -> Void
     let onOpenDebt: (_ studentId: String, _ name: String) -> Void
 
+    @Environment(\.coverCloses) private var coverCloses
     @State private var viewing = false
 
     var body: some View {
@@ -106,7 +107,9 @@ struct TransferClaimView: View {
                 )
             }
         }
-        .task { await model.refresh() }
+        // Lần báo không còn thì ảnh đang phóng to cũng đóng, không để lại màn trống.
+        .onChange(of: model.notFound) { _, gone in if gone { viewing = false } }
+        .task(id: coverCloses) { await model.refresh() }
     }
 
     @ViewBuilder private var content: some View {

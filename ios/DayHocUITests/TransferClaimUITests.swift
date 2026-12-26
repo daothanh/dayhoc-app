@@ -121,6 +121,20 @@ final class TransferClaimUITests: XCTestCase {
         XCTAssertFalse(app.buttons["transfer.close.confirm"].exists)
     }
 
+    func testClaimGoneWhileViewingPhotoClosesTheViewer() {
+        let app = openFromInvoice("gone")
+        tap(app, app.buttons["transfer.debt"])
+        see(app, "HÓA ĐƠN CÒN NỢ (2)")
+        app.buttons["Quay lại"].tap()
+        // Lượt tải lại đang bay, máy chủ trả 404 sau vài giây.
+        tap(app, app.buttons["Xem ảnh lớn"])
+        see(app, "Biên lai · Học viên Một")
+        gone(app.staticTexts["Biên lai · Học viên Một"], timeout: 15)
+        see(app, "Không tìm thấy lần báo này.")
+        // Cover rỗng vẫn để lọt chữ bên dưới vào cây trợ năng: phải chạm được mới là đã đóng.
+        XCTAssertTrue(app.staticTexts["Không tìm thấy lần báo này."].isHittable)
+    }
+
     // MARK: - Lối vào
 
     func testSectionCollapsesOpensClaimAndUpdatesAfterResolving() {
@@ -188,6 +202,16 @@ final class TransferClaimUITests: XCTestCase {
         // Quay về không tự mở lại.
         XCTAssertFalse(app.staticTexts["Bằng số còn nợ"].waitForExistence(timeout: 2))
         backTo(app, "Hóa đơn · Học viên Một")
+    }
+
+    /// Chỉ có ở iOS: màn Thông báo phủ lên, `.task` của hóa đơn bên dưới không tự chạy lại khi nó đóng.
+    func testConfirmFromPushRefreshesTheInvoiceBelow() {
+        let app = openInvoice("push")
+        confirm(app)
+        see(app, "Đã ghi thu 1.200.000 đ. Phụ huynh có tài khoản sẽ nhận biên nhận.")
+        backTo(app, "Hóa đơn · Học viên Một")
+        gone(app.buttons["transfer.open"], timeout: 10)
+        XCTAssertFalse(app.staticTexts["Chờ giáo viên xác nhận"].exists)
     }
 
     /// Chỉ có ở iOS: push tới lúc đang xem một lần báo mở thêm lớp trên, không đóng việc đang làm.

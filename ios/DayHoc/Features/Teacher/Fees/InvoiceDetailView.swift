@@ -82,6 +82,7 @@ private struct TeacherInvoiceScreen: View {
 /// Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
 /// Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại, nút chốt riêng.
 struct TeacherInvoiceView: View {
+    @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: TeacherInvoiceModel
     let timeZone: TimeZone
     let onToast: (String) -> Void
@@ -135,7 +136,7 @@ struct TeacherInvoiceView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .dhScreen()
-        .task { await model.reload() }
+        .task(id: coverCloses) { await model.reload() }
     }
 
     private func subtitle(_ inv: TeacherInvoiceDTO) -> String {

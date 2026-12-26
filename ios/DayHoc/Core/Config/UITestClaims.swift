@@ -4,7 +4,7 @@ import UIKit
 /// Máy chủ giả của mode `fees-claims`: "Học viên Một", hóa đơn `i1` 1.200.000 đ chờ xác nhận lần báo `c1`. Cùng dữ liệu với `ClaimServer` bên Android.
 /// Biến thể theo `scenario`: `split` (khai 1.700.000 đ, còn hóa đơn `i2` 500.000 đ), `over` (khai 1.700.000 đ), `elsewhere` (máy khác ghi 700.000 đ trước),
 /// `lost` (ghi xong rồi mất phản hồi, lần tải ngay sau đó cũng lỗi), `settled` / `carried` (hóa đơn đã thu đủ / nợ đã sang kỳ sau),
-/// `date` (từ chối ngày thu một lần), `many` (thêm bốn lần báo), `failed` (công nợ và lần báo lỗi ở lần tải đầu), `none` (tổng nợ 0),
+/// `date` (từ chối ngày thu một lần), `many` (thêm bốn lần báo), `failed` (công nợ và lần báo lỗi ở lần tải đầu), `none` (tổng nợ 0), `gone` (như `split`, từ lần tải thứ hai lần báo không còn, trả lời chậm),
 /// `push` / `push-other` (chạm push của lần báo / của không gian khác khi mở hóa đơn), `push-claim` / `push-sheet` (chạm push khi đang xem lần báo / đang mở sheet Chưa nhận được).
 /// Gọi trong `lock` của `UITestBackend`.
 struct UITestClaimServer {
@@ -20,6 +20,7 @@ struct UITestClaimServer {
     private var offlineNext = false
     private var failures: Set<String> = []
     private var pushed = false
+    private var claimLoads = 0
     private var read = false
 
     init() {
@@ -32,7 +33,7 @@ struct UITestClaimServer {
         }
     }
 
-    private var claimed: Int { ["split", "over"].contains(scenario) ? 1_700_000 : total }
+    private var claimed: Int { ["split", "over", "gone"].contains(scenario) ? 1_700_000 : total }
     private var left: Int { max(total - paid - carried, 0) }
     private var invoiceStatus: String {
         status == "pending" ? "pending_confirmation" : paid >= total ? "paid" : paid > 0 ? "partially_paid" : "issued"
@@ -69,6 +70,12 @@ struct UITestClaimServer {
                 ? (1...4).reversed().map { pendingRow("x\($0)", "ix\($0)", 100_000 * $0, instant(60 * $0), "Học viên Khác \($0)", "2026-10-01") } : []
             return ok(["items": others + mine, "total": others.count + mine.count])
         case "/v1/invoices/i1/payment-claims":
+            claimLoads += 1
+            if scenario == "gone", claimLoads > 1 {
+                var missing = UITestStub.error(404, "NOT_FOUND")
+                missing.delay = 6
+                return missing
+            }
             var claim: [String: Any] = ["id": "c1", "status": status, "amount": claimed, "note": "Lời nhắn giả", "receiptFileId": "f1",
                                         "claimedBy": ["id": "p1", "name": "Phụ huynh Một"], "createdAt": now]
             if status != "pending" {
@@ -91,7 +98,7 @@ struct UITestClaimServer {
                        "dueDate": day(5), "issuedAt": instant(-5 * 86_400), "lines": [Any](), "clampedAmount": 0, "createdAt": instant(-5 * 86_400)])
         case "/v1/receivables/s1":
             var invoices: [[String: Any]] = [debtRow("i1", "TH-GIA1", "2026-11-01", invoiceStatus, total, paid, left)]
-            if scenario == "split" { invoices.append(debtRow("i2", "TH-GIA2", "2026-10-01", "issued", 500_000, 0, 500_000)) }
+            if ["split", "gone"].contains(scenario) { invoices.append(debtRow("i2", "TH-GIA2", "2026-10-01", "issued", 500_000, 0, 500_000)) }
             let owed = invoices.reduce(0) { $0 + ($1["remainingAmount"] as? Int ?? 0) }
             return ok(["studentId": "s1", "studentName": "Học viên Một", "outstandingAmount": owed, "invoiceOutstandingAmount": owed, "ledgerBalanceAmount": 0,
                        "oldestDueDate": day(5), "overdueDays": 0, "tenantDunningEnabled": true, "dunningEnabled": true,

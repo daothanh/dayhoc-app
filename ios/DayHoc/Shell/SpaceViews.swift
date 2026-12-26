@@ -403,6 +403,7 @@ struct TeacherSpaceView: View {
                 .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
             }
         )
+        .environment(\.coverCloses, app.coverCloses)
     }
 
     /// Màn Thông báo đang mở thì nó tự nhận push. Đang ở màn đẩy khác thì phủ lên, không đóng việc đang làm.

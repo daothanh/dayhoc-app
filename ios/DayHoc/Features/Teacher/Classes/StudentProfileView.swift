@@ -42,6 +42,7 @@ struct StudentProfileHost: View {
 /// học phí và công nợ, lớp đang học, lịch sử trạng thái. Chỉ đọc, trừ mời / gửi lại link phụ huynh.
 /// shortcut: [T07a] đổi trạng thái học, thêm phụ huynh thứ 2 và card Chuyên cần chờ backend bổ sung API.
 struct StudentProfileView: View {
+    @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: StudentProfileModel
     let onBack: () -> Void
     /// Công nợ của học sinh (T11d); nhận tên học sinh.
@@ -67,7 +68,7 @@ struct StudentProfileView: View {
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
-        .task { await model.refresh() }
+        .task(id: coverCloses) { await model.refresh() }
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
