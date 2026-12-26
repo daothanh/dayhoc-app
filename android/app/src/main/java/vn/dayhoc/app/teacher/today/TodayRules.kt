@@ -31,7 +31,7 @@ data class TodaySession(
     val kind: SessionKind,
     val enrolled: Int?,
     val location: String?,
-    /** Chỉ có khi buổi đã điểm danh và lấy được số liệu; `null` thì chip không kèm số. */
+    /** Số em có mặt (đi muộn tính là có mặt). Chỉ có khi buổi đã điểm danh và lấy được số liệu; `null` thì chip không kèm số. */
     val attended: Int?,
     val total: Int?,
     /** Trạng thái server (`planned`, `taught`, `cancelled`) để tính lại [kind] khi giờ trôi qua. */
