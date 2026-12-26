@@ -552,13 +552,6 @@ private struct FeeBlock: View {
     ]
     private static let maxInstallments = 12
 
-    private var amountBinding: Binding<String> {
-        Binding(
-            get: { thousands(model.fields.amount) },
-            set: { model.setAmount(typedAmount($0, shown: thousands(model.fields.amount))) }
-        )
-    }
-
     private var amountLabel: LocalizedStringKey {
         switch model.fields.feeType {
         case FeeTypes.monthly: "onboarding.feeAmountMonthly"
@@ -603,15 +596,14 @@ private struct FeeBlock: View {
             error: model.errors.contains(.amount) ? .amount : nil,
             helper: amountHelper
         ) {
-            DhTextField(
+            DhMoneyField(
                 label: nil,
-                text: amountBinding,
+                digits: { model.fields.amount },
                 prompt: "0",
                 identifier: "classForm.amount",
-                suffix: "đ",
-                invalid: model.errors.contains(.amount)
+                invalid: model.errors.contains(.amount),
+                onInput: model.setAmount
             )
-            .keyboardType(.numberPad)
         }
         .id(FormError.amount)
         switch f.feeType {

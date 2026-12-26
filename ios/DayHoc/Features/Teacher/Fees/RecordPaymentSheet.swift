@@ -128,19 +128,18 @@ struct RecordPaymentSheet: View {
                 .dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
         }
         DhSegmented(options: [String(localized: "record.full"), String(localized: "record.part")], selectedIndex: form.full ? 0 : 1) { model.setFull($0 == 0) }
-        DhTextField(
+        DhMoneyField(
             label: "record.amount",
-            text: Binding(
-                get: { thousands(form.full ? String(form.invoice.remainingAmount) : form.typed) },
-                set: { model.setAmount(typedAmount($0, shown: thousands(form.typed))) }
-            ),
+            digits: {
+                let form = model.record ?? form
+                return form.full ? String(form.invoice.remainingAmount) : form.typed
+            },
             prompt: "0",
             helper: error == nil ? note.flatMap(amountText).map { LocalizedStringKey(String(localized: $0)) } : nil,
             error: error.map { LocalizedStringKey(String(localized: $0)) },
             identifier: "record.amount",
-            suffix: "đ"
+            onInput: model.setAmount
         )
-        .keyboardType(.numberPad)
         .focused($amountFocused)
         .disabled(form.full)
         .id(Anchor.amount)
@@ -236,7 +235,7 @@ struct RecordPaymentSheet: View {
             )
         } footer: {
             if a.resendable {
-                ResendButton(sending: sending) { Task { await model.resend(id) } }
+                ResendButton(identifier: "unsure.resend", sending: sending) { Task { await model.resend(id) } }
                 DhTextButton(title: "unsure.view.payments", action: onViewPayments).frame(maxWidth: .infinity).disabled(sending)
                     .accessibilityIdentifier("unsure.viewPayments")
             } else {
@@ -261,11 +260,12 @@ struct LiveBanner: View {
 }
 
 struct ResendButton: View {
+    let identifier: String
     let sending: Bool
     let action: () -> Void
 
     var body: some View {
-        DhPrimaryButton(title: "unsure.resend", loadingTitle: "unsure.resending", isLoading: sending, identifier: "unsure.resend", action: action)
+        DhPrimaryButton(title: "unsure.resend", loadingTitle: "unsure.resending", isLoading: sending, identifier: identifier, action: action)
     }
 }
 

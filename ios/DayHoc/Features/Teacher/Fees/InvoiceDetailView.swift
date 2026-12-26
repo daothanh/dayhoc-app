@@ -501,15 +501,14 @@ private struct AdjustSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSheetHeader(title: type == .discount ? "fees.adjust.titleDiscount" : "fees.adjust.titleSurcharge", onClose: model.dismissAdjust)
-                DhTextField(
+                DhMoneyField(
                     label: "fees.adjust.amount",
-                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount(typedAmount($0, shown: thousands(model.amount))) }),
+                    digits: { model.amount },
                     prompt: "fees.adjust.amountHint",
                     error: problemKey(model.problems[.amount], .amount, 0),
                     identifier: "adjust.amount",
-                    suffix: "đ"
+                    onInput: model.setAmount
                 )
-                .keyboardType(.numberPad)
                 DhTextField(
                     label: "fees.adjust.description",
                     text: Binding(get: { model.description }, set: { model.setDescription($0) }),

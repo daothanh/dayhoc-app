@@ -398,12 +398,12 @@ private struct UnsureActions: View {
         let sending = model.resending == id
         LiveBanner(title: refused ? "unsure.refused.title" : "unsure.card.title \(formatVnd(attempt.body.amount))", text: text(refused))
         if attempt.resendable, !refused {
-            ResendButton(sending: sending) { Task { await model.resend(id) } }
+            ResendButton(identifier: "unsure.resend.\(id)", sending: sending) { Task { await model.resend(id) } }
         } else {
-            DhPrimaryButton(title: "unsure.view.payments", loadingTitle: "unsure.resending", isLoading: sending, identifier: "unsure.viewPayments", action: onViewPayments)
+            DhPrimaryButton(title: "unsure.view.payments", loadingTitle: "unsure.resending", isLoading: sending, identifier: "unsure.viewPayments.\(id)", action: onViewPayments)
             if attempt.resendable {
                 DhTextButton(title: "unsure.resend") { Task { await model.resend(id) } }.frame(maxWidth: .infinity).disabled(sending)
-                    .accessibilityIdentifier("unsure.resend")
+                    .accessibilityIdentifier("unsure.resend.\(id)")
             }
         }
     }
@@ -429,7 +429,7 @@ private struct ReconcileCard: View {
         DhCard {
             if !listed {
                 if let problem = attempt.problem { DialogText(text: problemReason(problem)).announced(problemReason(problem)).id(problemReason(problem)) }
-                if attempt.resendable { ResendButton(sending: model.resending == id) { Task { await model.resend(id) } } }
+                if attempt.resendable { ResendButton(identifier: "unsure.resend.\(id)", sending: model.resending == id) { Task { await model.resend(id) } } }
             }
             Text("unsure.question \(formatVnd(attempt.body.amount)) \(attempt.mark.invoiceCode ?? "")")
                 .dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
