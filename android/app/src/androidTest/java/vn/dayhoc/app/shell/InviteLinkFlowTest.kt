@@ -5,8 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -40,6 +44,7 @@ import vn.dayhoc.app.AppContainer
 import vn.dayhoc.app.DayHocApp
 import vn.dayhoc.app.InviteLinkActivity
 import vn.dayhoc.app.MainActivity
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -73,6 +78,9 @@ class InviteLinkFlowTest {
 
     private lateinit var container: AppContainer
 
+    /** Giả một form bên dưới đang gửi. */
+    private var formSaving by mutableStateOf(false)
+
     @Before
     fun setUp() {
         LocalStore(context, PREFIX + "key").rememberUser("u1")
@@ -87,7 +95,10 @@ class InviteLinkFlowTest {
     private fun launch(signedIn: Boolean = true) {
         container = AppContainer(context, api.url, MemoryTokens(if (signedIn) Tokens("a", "r") else null), LocalStore(context, PREFIX + "key"), MemoryDataStore())
         runBlocking { container.push.markPermissionAsked() }
-        compose.setContent { TeachHubTheme { AppRoot(container) } }
+        compose.setContent {
+            UnsavedChanges.Report(unsaved = formSaving, saving = formSaving)
+            TeachHubTheme { AppRoot(container) }
+        }
     }
 
     private fun openLink(link: String = LINK) = InstrumentationRegistry.getInstrumentation().runOnMainSync { container.invites.open(link) }
@@ -248,7 +259,55 @@ class InviteLinkFlowTest {
         assertEquals(0, api.accepts.size)
         tap("Kết nối")
         waitForText("Nguyễn Nam ▾")
+        // Màn phụ huynh cũ (sắp hủy) không được nuốt lời báo của màn mới.
+        waitForText("Đã thêm Nguyễn Nam")
         assertSecretNotStored()
+    }
+
+    /** Máy dùng chung: chưa biết đang đăng nhập bằng tài khoản nào thì chưa cho kết nối. */
+    @Test
+    fun chua_tai_duoc_tai_khoan_thi_khoa_Ket_noi_va_cho_thu_lai() {
+        api.meCode = 500
+        launch()
+        waitTeacher()
+        openLink()
+        waitForText("Chưa tải được tài khoản")
+        compose.onNode(hasText("Kết nối") and hasClickAction()).assertIsNotEnabled()
+        api.meCode = 200
+        tap("Thử lại")
+        waitForText("ph@example.com")
+        tap("Kết nối")
+        waitForText("Nguyễn Nam ▾")
+        assertEquals(1, api.accepts.size)
+    }
+
+    @Test
+    fun form_ben_duoi_dang_gui_thi_cho_xong_moi_cho_ket_noi() {
+        launch()
+        waitTeacher()
+        formSaving = true
+        openLink()
+        waitForText("ph@example.com")
+        compose.onNode(hasText("Chờ lưu xong…") and hasClickAction()).assertIsNotEnabled()
+        assertFalse(shown("Bỏ thay đổi?"))
+        formSaving = false
+        waitForText("Kết nối")
+        tap("Kết nối")
+        waitForText("Nguyễn Nam ▾")
+    }
+
+    /** Lỗi lúc mở app đã qua: có lời mời thì tự tải lại tài khoản. */
+    @Test
+    fun co_loi_moi_thi_tu_tai_lai_tai_khoan() {
+        api.meCode = 500
+        launch()
+        waitTeacher()
+        compose.waitUntil(TIMEOUT_MS) { "auth/me" in api.calls }
+        compose.waitForIdle()
+        api.meCode = 200
+        openLink()
+        waitForText("ph@example.com")
+        compose.onNode(hasText("Kết nối") and hasClickAction()).assertIsEnabled()
     }
 
     @Test
@@ -279,6 +338,7 @@ class InviteLinkFlowTest {
                 assertNull(main.intent.data)
                 main.finish()
             }
+            assertSecretNotStored()
         } finally {
             instrumentation.removeMonitor(monitor)
             instrumentation.runOnMainSync(invites::close)
@@ -291,6 +351,7 @@ private class InviteServer {
     @Volatile var roles = listOf(TEACHER)
     @Volatile var consented = true
     @Volatile var previewCode = 200
+    @Volatile var meCode = 200
     @Volatile var dropPreview = false
 
     /** Nhận xong rồi đứt kết nối trước khi trả lời. */
@@ -325,7 +386,7 @@ private class InviteServer {
         return when (path) {
             "auth/otp/send" -> MockResponse.Builder().code(204).build()
             "auth/login" -> json(200, """{"access_token":"a","refresh_token":"r","expires_in":900,"user":$USER}""")
-            "auth/me" -> json(200, USER)
+            "auth/me" -> if (meCode == 200) json(200, USER) else json(meCode, """{"code":"INTERNAL_ERROR"}""")
             "me/memberships" -> json(200, """{"items":[${roles.joinToString(",")}],"lastMembershipId":null}""")
             // Hôm nay tải được để bên dưới thẻ không có nút "Thử lại" thứ hai.
             "sessions" -> json(200, """{"items":[]}""")

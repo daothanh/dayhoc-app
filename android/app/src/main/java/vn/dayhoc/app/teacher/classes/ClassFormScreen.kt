@@ -121,7 +121,7 @@ fun ClassFormScreen(viewModel: ClassFormViewModel, onClose: () -> Unit, onDone: 
     val close: () -> Unit = {
         if (dirty && !s.saving) confirmDiscard = true else if (!s.saving) onClose()
     }
-    UnsavedChanges.Report(s.saving || dirty)
+    UnsavedChanges.Report(dirty, saving = s.saving)
     BackHandler(enabled = s.saving || dirty) { close() }
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }) {

@@ -313,19 +313,20 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
 
     val activeMembership by container.membershipStore.state.collectAsState()
     var email by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(activeMembership) {
-        if (!activeMembership.loaded) {
-            email = null
-        } else if (email == null) {
-            email = try {
-                container.authRepository.me().email
-            } catch (e: ApiError) {
-                // Chỉ để hiện; đổi vai trò hoặc tải lại vai trò thì thử lại.
-                null
-            }
+    var emailFailed by remember { mutableStateOf(false) }
+    var emailTry by remember { mutableIntStateOf(0) }
+    val invite by container.invites.state.collectAsState()
+    // Đổi vai trò, tải lại vai trò hoặc có lời mời mới thì thử lại.
+    LaunchedEffect(activeMembership, invite?.id, emailTry) {
+        if (!activeMembership.loaded) email = null
+        if (!activeMembership.loaded || email != null) return@LaunchedEffect
+        emailFailed = false
+        try {
+            email = container.authRepository.me().email
+        } catch (e: ApiError) {
+            emailFailed = true
         }
     }
-    val invite by container.invites.state.collectAsState()
     CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
@@ -557,10 +558,12 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
                 OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
             }
-            composable<ParentRoute> {
+            composable<ParentRoute> { entry ->
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
                 val childAdded by container.childAdded.collectAsState()
                 LaunchedEffect(childAdded) {
+                    // Nhận lời mời khi đang ở đây thì màn cũ còn hiện tới hết hiệu ứng chuyển: để màn mới báo.
+                    if (nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
                     childAdded?.let(parentVm::childAdded)
                     container.childAdded.value = null
                 }
@@ -609,7 +612,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
         entry?.destination?.let { !it.hasRoute<SplashRoute>() && !it.hasRoute<LoginRoute>() } == true
     invite?.takeIf { inside }?.let { i ->
         val connected = i.connected
-        if (connected == null) InviteDialog(container.invites, i, email)
+        if (connected == null) InviteDialog(container.invites, i, email, emailFailed, onRetryEmail = { emailTry++ })
         LaunchedEffect(connected) {
             if (connected == null) return@LaunchedEffect
             container.childAdded.value = connected

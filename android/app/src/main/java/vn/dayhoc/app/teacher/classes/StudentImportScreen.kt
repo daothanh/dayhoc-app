@@ -96,7 +96,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val openFile = { pick.launch(arrayOf(XLSX, "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain")) }
 
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    UnsavedChanges.Report(s.saving || s.rows.isNotEmpty() && s.done == null)
+    UnsavedChanges.Report(s.rows.isNotEmpty() && s.done == null, saving = s.saving)
     BackHandler(enabled = s.saving) {}
     val preview = s.preview
     val fileName = s.fileName

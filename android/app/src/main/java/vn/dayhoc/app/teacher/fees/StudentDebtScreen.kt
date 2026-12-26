@@ -461,7 +461,7 @@ private fun VoidPaymentDialog(p: ReceivablePaymentDto, s: StudentDebtUiState, au
     val reasonFocus = remember { FocusRequester() }
     val errorView = remember { BringIntoViewRequester() }
     LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
-    UnsavedChanges.Report(s.sending || s.voidReason.isNotBlank())
+    UnsavedChanges.Report(s.voidReason.isNotBlank(), saving = s.sending)
     DhDialog(vm::dismissVoid, buttons = {
         DhDialogButtons(
             stringResource(R.string.debt_void_keep),

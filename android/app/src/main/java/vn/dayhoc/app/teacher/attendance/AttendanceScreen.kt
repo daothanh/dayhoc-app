@@ -71,7 +71,7 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: Zone
     val canLeaveFreely = !s.dirty || s.readOnly != null
     // Đang lưu/bỏ: không rời màn (lô đang gửi hoặc đang xóa phải xong trước).
     val back = { if (s.saving) Unit else if (canLeaveFreely) onClose() else viewModel.askDiscard() }
-    UnsavedChanges.Report(s.saving || !canLeaveFreely, DiscardPrompt.Attendance)
+    UnsavedChanges.Report(!canLeaveFreely, saving = s.saving, DiscardPrompt.Attendance)
     BackHandler(enabled = s.saving || !canLeaveFreely) { back() }
     LaunchedEffect(s.done) { if (s.done) onClose() }
 

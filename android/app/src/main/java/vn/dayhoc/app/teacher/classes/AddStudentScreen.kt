@@ -145,7 +145,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
-    UnsavedChanges.Report(locked || s.unsaved)
+    UnsavedChanges.Report(form.enrollFailed || s.unsaved, saving = form.busy || s.savingAll)
     BackHandler(enabled = locked || s.unsaved) { leave() }
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }) {

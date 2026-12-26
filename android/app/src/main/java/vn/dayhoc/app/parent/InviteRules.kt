@@ -11,12 +11,15 @@ data class InviteLink(val token: String?) {
     override fun toString() = "InviteLink"
 }
 
+/** App khác có thể gửi link dài tùy ý: chặn trước khi chạy regex. */
+private const val MAX_LINK = 2048
 private val APP_LINK = Regex("https://dayhoc\\.app/i/(?:\\?[^#]*)?(?:#(.*))?")
 private val FRAGMENT_TOKEN = Regex("(?:.*&)?t=([A-Za-z0-9_-]{1,128})(?:&.*)?")
 
 /** Chỉ nhận `https://dayhoc.app/i/`, khớp cả chuỗi; `null` = không phải link mời, bỏ qua. */
 fun parseInviteLink(link: String?): InviteLink? {
-    val fragment = APP_LINK.matchEntire(link ?: return null)?.groupValues?.get(1) ?: return null
+    if (link == null || link.length > MAX_LINK) return null
+    val fragment = APP_LINK.matchEntire(link)?.groupValues?.get(1) ?: return null
     return InviteLink(FRAGMENT_TOKEN.matchEntire(fragment)?.groupValues?.get(1))
 }
 

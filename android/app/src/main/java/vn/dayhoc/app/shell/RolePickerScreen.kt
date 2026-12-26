@@ -357,7 +357,7 @@ fun CenterWaitlistScreen(viewModel: CenterWaitlistViewModel, onBack: () -> Unit)
             viewModel.failureShown()
         }
     }
-    UnsavedChanges.Report(!state.sent && (state.busy || state.centerName.isNotBlank() || state.teacherCount.isNotBlank()))
+    UnsavedChanges.Report(!state.sent && (state.centerName.isNotBlank() || state.teacherCount.isNotBlank()), saving = state.busy)
     Scaffold(
         topBar = {
             TopAppBar(

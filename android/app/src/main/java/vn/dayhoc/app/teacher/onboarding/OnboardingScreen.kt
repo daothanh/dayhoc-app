@@ -120,7 +120,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: () -> Unit) {
     // Sang bước khác: bỏ snackbar cũ để không che nút của bước mới.
     LaunchedEffect(state.step) { snackbar.currentSnackbarData?.dismiss() }
 
-    UnsavedChanges.Report(state.hasInput)
+    UnsavedChanges.Report(state.hasInput, saving = state.saving || state.students.busy)
     Scaffold(
         topBar = {
             DhAppBar(

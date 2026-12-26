@@ -3,7 +3,10 @@ package vn.dayhoc.app.core
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.setValue
 import vn.dayhoc.app.R
 
 /** Chữ của hộp thoại bỏ thay đổi có sẵn ở từng màn. */
@@ -20,13 +23,25 @@ object UnsavedChanges {
     /** `null` = không có gì để mất. */
     val prompt: DiscardPrompt? get() = open.lastOrNull()
 
-    /** Khai báo trong form: [unsaved] = rời màn lúc này sẽ mất dữ liệu hoặc cắt ngang lệnh đang lưu. */
+    private var savingForms by mutableIntStateOf(0)
+
+    /** Có form đang gửi: chờ xong hẵng thay màn, vì chưa biết dữ liệu có được lưu không. */
+    val saving: Boolean get() = savingForms > 0
+
+    /** Khai báo trong form: [unsaved] = rời màn lúc này sẽ mất dữ liệu; [saving] = đang gửi lên server. */
     @Composable
-    fun Report(unsaved: Boolean, prompt: DiscardPrompt = DiscardPrompt.Form) {
-        if (!unsaved) return
-        DisposableEffect(prompt) {
-            open.add(prompt)
-            onDispose { open.remove(prompt) }
+    fun Report(unsaved: Boolean, saving: Boolean, prompt: DiscardPrompt = DiscardPrompt.Form) {
+        if (unsaved) {
+            DisposableEffect(prompt) {
+                open.add(prompt)
+                onDispose { open.remove(prompt) }
+            }
+        }
+        if (saving) {
+            DisposableEffect(Unit) {
+                savingForms++
+                onDispose { savingForms-- }
+            }
         }
     }
 }

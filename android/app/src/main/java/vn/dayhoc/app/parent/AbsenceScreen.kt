@@ -65,7 +65,7 @@ fun AbsenceScreen(vm: AbsenceViewModel, studentName: String, onClose: () -> Unit
     val snackbar = remember { SnackbarHostState() }
     var discard by rememberSaveable { mutableStateOf(false) }
     val close: () -> Unit = { if (s.hasInput && !s.sending) discard = true else if (!s.sending) onClose() }
-    UnsavedChanges.Report(s.hasInput || s.sending, DiscardPrompt.Absence)
+    UnsavedChanges.Report(s.hasInput, saving = s.sending, DiscardPrompt.Absence)
     BackHandler(enabled = s.hasInput || s.sending) { close() }
     LaunchedEffect(s.consentRequired) { if (s.consentRequired) onClose() }
 

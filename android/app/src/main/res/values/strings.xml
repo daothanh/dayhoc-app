@@ -753,9 +753,11 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invite_body">mời anh/chị theo dõi việc học của %1$s.</string>
     <string name="invite_expiry">Hạn kết nối</string>
     <string name="invite_signed_in">Đang đăng nhập</string>
+    <string name="invite_account_failed">Chưa tải được tài khoản</string>
     <string name="invite_wrong_account">Không phải tài khoản này? Bấm Để sau, đăng xuất rồi mở lại link.</string>
     <string name="invite_connect">Kết nối</string>
     <string name="invite_connecting">Đang kết nối…</string>
+    <string name="invite_wait_saving">Chờ lưu xong…</string>
     <string name="invite_later">Để sau</string>
     <string name="invite_invalid_title">Link mời không dùng được</string>
     <string name="invite_invalid_body">Link đã hết hạn, đã được dùng hoặc không đúng. Nhờ giáo viên gửi link mới. Nếu đã kết nối trước đó, mở vai trò Phụ huynh để xem con.</string>
@@ -764,7 +766,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invite_failed_generic">Thử lại sau ít phút. Lời mời vẫn được giữ khi app còn mở.</string>
     <string name="invite_not_connected">Chưa kết nối được. Thử lại.</string>
     <string name="invite_unsure">Chưa rõ đã kết nối chưa. Bấm Kết nối để kiểm tra lại.</string>
-    <string name="invite_not_opened">Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Kiểm tra mạng rồi bấm lại.</string>
+    <string name="invite_not_opened">Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Bấm Kết nối để thử lại.</string>
     <string name="invite_rate_limited">Bạn thao tác quá nhanh, thử lại sau.</string>
     <string name="parent_week_title">Tuần này</string>
     <string name="parent_week_attended">Có mặt %1$d/%2$d</string>

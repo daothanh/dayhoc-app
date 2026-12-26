@@ -54,6 +54,14 @@ class InviteRulesTest {
     }
 
     @Test
+    fun `link dai hon 2048 ky tu thi bo qua`() {
+        val base = "https://dayhoc.app/i/?x=#t=abc"
+        val longest = base.replace("x=", "x=" + "a".repeat(2048 - base.length))
+        assertEquals(InviteLink("abc"), parseInviteLink(longest))
+        assertNull(parseInviteLink(longest.replace("x=", "x=a")))
+    }
+
+    @Test
     fun `ma moi khong lo khi in ra`() {
         assertEquals("InviteLink", parseInviteLink("https://dayhoc.app/i/#t=bimat").toString())
     }

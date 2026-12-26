@@ -73,11 +73,11 @@ data class OnboardingUiState(
     /** Bước 3: học phí Trọn khóa đang chờ lịch của lớp này (nhắc giáo viên: bỏ qua thì chưa ghi học phí). */
     val pendingCourseFee: Long? = null,
 ) {
-    /** Đang lưu, hoặc bước hiện tại có phần đã gõ mà chưa gửi. */
+    /** Bước hiện tại có phần đã gõ mà chưa gửi. */
     val hasInput: Boolean
-        get() = saving || when (step) {
+        get() = when (step) {
             OnboardingStep.CreateClass -> classItem == null && classForm != ClassForm()
-            OnboardingStep.AddStudents -> students.busy || students.name.isNotBlank() || students.phone.isNotBlank()
+            OnboardingStep.AddStudents -> students.name.isNotBlank() || students.phone.isNotBlank()
             OnboardingStep.SetSchedule -> classItem != null && rows.map { Triple(it.weekday, it.start, it.duration) } !=
                 initialRules(classItem).map { Triple(it.weekday, it.startTime, it.durationMin) }
             null -> false

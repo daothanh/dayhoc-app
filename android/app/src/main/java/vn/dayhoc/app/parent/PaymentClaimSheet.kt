@@ -132,7 +132,7 @@ fun PaymentClaimSheet(vm: PaymentClaimViewModel, pickPhoto: () -> Unit) {
             },
         )
     }
-    UnsavedChanges.Report(s.sending || s.photo != null || s.note.isNotBlank())
+    UnsavedChanges.Report(s.photo != null || s.note.isNotBlank(), saving = s.sending)
     ModalBottomSheet(onDismissRequest = vm::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())

@@ -51,6 +51,7 @@ import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonBar
 import vn.dayhoc.app.core.designsystem.DhSkeletonRow
+import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
@@ -59,7 +60,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
  * nhận xong. "Kết nối" khi bên dưới còn nội dung chưa lưu thì hỏi trước bằng hộp thoại của chính màn đó.
  */
 @Composable
-fun InviteDialog(flow: InviteFlow, state: InviteUiState, email: String?) {
+fun InviteDialog(flow: InviteFlow, state: InviteUiState, email: String?, emailFailed: Boolean, onRetryEmail: () -> Unit) {
     LaunchedEffect(state.id) { flow.load() }
     var askDiscard by remember(state.id) { mutableStateOf(false) }
     var discardAgreed by remember(state.id) { mutableStateOf(false) }
@@ -77,7 +78,7 @@ fun InviteDialog(flow: InviteFlow, state: InviteUiState, email: String?) {
                 isAppearanceLightNavigationBars = light
             }
         }
-        InviteContent(flow, state, email) {
+        InviteContent(flow, state, email, emailFailed, onRetryEmail) {
             if (UnsavedChanges.prompt != null && !discardAgreed) askDiscard = true else flow.connect()
         }
     }
@@ -100,7 +101,15 @@ fun InviteDialog(flow: InviteFlow, state: InviteUiState, email: String?) {
 }
 
 @Composable
-internal fun InviteContent(flow: InviteFlow, state: InviteUiState, email: String?, onConnect: () -> Unit) {
+private fun InviteContent(
+    flow: InviteFlow,
+    state: InviteUiState,
+    /** `null` = chưa biết đang đăng nhập bằng tài khoản nào: chưa cho kết nối, máy có thể dùng chung. */
+    email: String?,
+    emailFailed: Boolean,
+    onRetryEmail: () -> Unit,
+    onConnect: () -> Unit,
+) {
     val consent = state.phase == InvitePhase.Consent
     Scaffold(
         topBar = {
@@ -113,7 +122,7 @@ internal fun InviteContent(flow: InviteFlow, state: InviteUiState, email: String
         },
         bottomBar = {
             if (state.phase == InvitePhase.Loading || state.phase == InvitePhase.Card) {
-                Actions(state, onLater = flow::close, onConnect)
+                Actions(state, canConnect = email != null, onLater = flow::close, onConnect)
             }
         },
     ) { padding ->
@@ -151,14 +160,14 @@ internal fun InviteContent(flow: InviteFlow, state: InviteUiState, email: String
                 content.verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
             ) {
-                if (state.preview == null) Skeleton() else Card(state.preview, email)
+                if (state.preview == null) Skeleton() else Card(state.preview, email, emailFailed, onRetryEmail)
             }
         }
     }
 }
 
 @Composable
-private fun Card(preview: InvitePreviewDto, email: String?) {
+private fun Card(preview: InvitePreviewDto, email: String?, emailFailed: Boolean, onRetryEmail: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     DhCard {
         Column(
@@ -173,13 +182,16 @@ private fun Card(preview: InvitePreviewDto, email: String?) {
         }
     }
     val expiry = formatInviteExpiry(preview.expiresAt, ZoneId.systemDefault())
-    if (expiry != null || email != null) {
-        DhListGroup {
-            if (expiry != null) {
-                DhListRow(stringResource(R.string.invite_expiry), trailing = { Text(expiry, style = TeachHubText.bodyBold, color = colors.onSurface) })
-            }
-            if (email != null) DhListRow(stringResource(R.string.invite_signed_in), subtitle = email)
+    DhListGroup {
+        if (expiry != null) {
+            DhListRow(stringResource(R.string.invite_expiry), trailing = { Text(expiry, style = TeachHubText.bodyBold, color = colors.onSurface) })
         }
+        val failed = email == null && emailFailed
+        DhListRow(
+            stringResource(R.string.invite_signed_in),
+            subtitle = email ?: stringResource(if (failed) R.string.invite_account_failed else R.string.loading),
+            trailing = if (failed) ({ DhTextButton(stringResource(R.string.retry), onRetryEmail) }) else null,
+        )
     }
     Text(stringResource(R.string.invite_wrong_account), style = TeachHubText.caption, color = colors.onSurfaceVariant)
 }
@@ -196,13 +208,14 @@ private fun Skeleton() {
 }
 
 @Composable
-private fun Actions(state: InviteUiState, onLater: () -> Unit, onConnect: () -> Unit) = DhBottomActionBar {
+private fun Actions(state: InviteUiState, canConnect: Boolean, onLater: () -> Unit, onConnect: () -> Unit) = DhBottomActionBar {
     DhPrimaryButton(
         stringResource(R.string.invite_connect),
         onConnect,
-        enabled = state.phase == InvitePhase.Card,
-        loading = state.connecting,
-        loadingText = stringResource(R.string.invite_connecting),
+        enabled = canConnect && state.phase == InvitePhase.Card,
+        // Màn bên dưới đang gửi dữ liệu: chờ xong mới biết còn gì chưa lưu để hỏi.
+        loading = state.connecting || UnsavedChanges.saving,
+        loadingText = stringResource(if (state.connecting) R.string.invite_connecting else R.string.invite_wait_saving),
     )
     state.error?.let {
         Text(
