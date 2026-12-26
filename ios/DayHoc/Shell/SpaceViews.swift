@@ -259,6 +259,8 @@ struct TeacherSpaceView: View {
                     if tab == 2 { await classes.refresh() }
                     if tab == 3 { await fees.refresh() }
                     if tab == 4 { await more.refresh() }
+                    // Vào thẳng tab khác (mở từ màn Xóa tài khoản): chuông và nhãn đồng bộ ở mọi tab đọc từ Hôm nay.
+                    if tab != 0, today.data == nil, !Task.isCancelled { await today.refresh() }
                 }
                 .task { app.attendance.requestSync() }
                 // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.

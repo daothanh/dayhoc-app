@@ -36,10 +36,21 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
     // MARK: Mở CSDL
 
     /// Người có dữ liệu phải dọn mà chưa dọn xong; lưu bền để app bị tắt giữa chừng cũng không sót.
-    private var pendingWipes: Set<String> {
-        get { Set(defaults.stringArray(forKey: "localdb.pendingWipes") ?? []) }
-        set { newValue.isEmpty ? defaults.removeObject(forKey: "localdb.pendingWipes") : defaults.set(newValue.sorted(), forKey: "localdb.pendingWipes") }
+    private nonisolated var pendingWipes: Set<String> { Set(defaults.stringArray(forKey: "localdb.pendingWipes") ?? []) }
+
+    /// `recordWipe` gọi từ ngoài actor nên đọc rồi ghi phải có khóa.
+    private static let wipesLock = NSLock()
+
+    private nonisolated func updatePendingWipes(_ change: (inout Set<String>) -> Void) {
+        Self.wipesLock.withLock {
+            var users = pendingWipes
+            change(&users)
+            users.isEmpty ? defaults.removeObject(forKey: "localdb.pendingWipes") : defaults.set(users.sorted(), forKey: "localdb.pendingWipes")
+        }
     }
+
+    /// Ghi bền là phải dọn dữ liệu của `userId`, không đợi CSDL: app bị tắt trước khi `wipe` chạy xong cũng không sót.
+    nonisolated func recordWipe(userId: String?) { updatePendingWipes { $0.insert(userId ?? "") } }
 
     private var exists: Bool { db != nil || FileManager.default.fileExists(atPath: path) }
 
@@ -63,7 +74,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
                 try ready.run("DELETE FROM outbox_batches WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
             }
-            pendingWipes = []
+            updatePendingWipes { $0.subtract(left) }
         }
         return ready
     }
@@ -88,6 +99,8 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
               sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
               cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
             """)
+        // Tệp hỏng một phần vẫn mở được: đọc thử để `open` thấy lỗi mà tạo lại.
+        _ = try opened.query("SELECT count(*) FROM outbox_batches") { $0.int(0) }
         // Bản sao lưu iCloud/máy tính không được mang tên học sinh đi.
         for suffix in ["", "-wal", "-shm"] {
             var url = URL(fileURLWithPath: path + suffix)
@@ -110,8 +123,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
     /// khóa cho họ, không thì xóa cả hai. Dọn lỗi thì cũng giữ, không ném: lần mở sau dọn bù trước khi cho dùng.
     /// Gọi sau khi đã hủy việc đồng bộ nền.
     func wipe(userId: String?) {
-        // Ghi tên trước khi dọn nên app bị tắt giữa chừng cũng không sót.
-        pendingWipes.insert(userId ?? "")
+        recordWipe(userId: userId)
         if exists {
             do {
                 let left = try open().query("SELECT count(*) FROM outbox_batches") { $0.int(0) }.first ?? 0
@@ -123,7 +135,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
         }
         removeFiles()
         key.delete()
-        pendingWipes = []
+        updatePendingWipes { $0 = [] }
         changes.send([])
     }
 

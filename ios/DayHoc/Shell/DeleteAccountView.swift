@@ -19,6 +19,7 @@ struct DeleteAccountHost: View {
             onSignInAgain: app.dropSession
         )
         .task { await model.load() }
+        .onDisappear { model.close() }
         .onChange(of: app.deletion.sessionLost) { _, lost in if lost { model.sessionExpired() } }
     }
 }

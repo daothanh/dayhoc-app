@@ -168,16 +168,21 @@ final class DeleteAccountModel {
         case .warning, .unconfirmed: return false
         default: break
         }
-        checkTask?.cancel()
-        otp.close()
+        close()
         step = .warning
         failure = nil
-        checking = false
         syncFailed = false
         drop = nil
         unsendable = 0
         rejected = false
         return true
+    }
+
+    /// Màn đóng: dừng kiểm tra để không gửi mã cho người đã chọn giữ tài khoản. Lệnh xóa đã gửi vẫn chạy tiếp.
+    func close() {
+        checkTask?.cancel()
+        otp.close()
+        checking = false
     }
 
     private func check(flush: Bool) async {
