@@ -122,8 +122,8 @@ class ReceivablesFlowTest {
                                 }
                             }
                         }
-                        teacherInvoice(nav, api) {}
-                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
+                        teacherInvoice(nav, api, MutableStateFlow(null)) {}
+                        studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
                     }
                 }
             }
@@ -294,8 +294,8 @@ class ReceivablesFlowTest {
                     val nav = rememberNavController()
                     NavHost(nav, startDestination = "home") {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
-                        teacherInvoice(nav, api) {}
-                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
+                        teacherInvoice(nav, api, MutableStateFlow(null)) {}
+                        studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
                         studentProfile(nav, classes)
                     }
                 }
@@ -497,7 +497,7 @@ class ReceivablesFlowTest {
     @Test
     fun hoa_don_cho_xac_nhan_co_banner_khong_co_nut_nhac() {
         showFrom(StudentDebtRoute("s1", "Học viên Một"), DebtFlowApi().apply { status = "pending_confirmation" })
-        waitFor(hasText("Chưa ghi thu hoặc nhắc được cho tới khi bạn xác nhận lần báo này."))
+        waitFor(hasText("Chưa ghi thu hoặc nhắc được cho tới khi bạn xử lý lần báo này."))
         compose.onNode(hasText("Gửi lời nhắc")).assertDoesNotExist()
         compose.onNode(hasText("Đánh dấu đã thu")).assertDoesNotExist()
     }

@@ -38,6 +38,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import vn.dayhoc.app.AppContainer
@@ -99,6 +100,7 @@ import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
+import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
@@ -106,6 +108,10 @@ import vn.dayhoc.app.teacher.fees.ReceivablesApi
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
 import vn.dayhoc.app.teacher.fees.StudentDebtScreen
 import vn.dayhoc.app.teacher.fees.StudentDebtViewModel
+import vn.dayhoc.app.teacher.fees.TransferClaimApi
+import vn.dayhoc.app.teacher.fees.TransferClaimScreen
+import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
+import vn.dayhoc.app.core.files.ImageLoader
 
 @Serializable
 data object SplashRoute
@@ -178,6 +184,10 @@ data class TeacherInvoiceRoute(val invoiceId: String, val replaced: Boolean = fa
 /** [T11d] Công nợ của học sinh; [studentName] hiện trên thanh đầu khi đang tải. */
 @Serializable
 data class StudentDebtRoute(val studentId: String, val studentName: String)
+
+/** [T11c]. Không có [claimId] thì mở lần báo đang chờ của hóa đơn. */
+@Serializable
+data class TransferClaimRoute(val invoiceId: String, val claimId: String? = null)
 
 /** [P03] Chi tiết hóa đơn của phụ huynh. */
 @Serializable
@@ -452,8 +462,10 @@ fun AppRoot(container: AppContainer) {
                 }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
-            teacherInvoice(nav, container.feesApi) { inv -> container.invoiceChanged.update { it + inv } }
-            studentDebt(nav, container.receivablesApi, container.localStore, container::currentOwner)
+            val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
+            teacherInvoice(nav, container.feesApi, container.claimDone, invoiceChanged)
+            studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
+            transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current
                 val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
@@ -609,7 +621,7 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
  * [T10a]. Không launchSingleTop khi đi giữa hóa đơn cũ và hóa đơn thay thế: cùng đích nên sẽ giữ ViewModel của hóa đơn đang mở.
  * Hủy xong thì hóa đơn thay thế thế chỗ hóa đơn cũ; link sang hóa đơn nằm ngay dưới trong back stack thì quay về nó.
  */
-internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, onChanged: (InvoiceDto) -> Unit) {
+internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, claimDone: MutableStateFlow<ClaimDone?>, onChanged: (InvoiceDto) -> Unit) {
     composable<TeacherInvoiceRoute> { entry ->
         val route = entry.toRoute<TeacherInvoiceRoute>()
         val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, onChanged) }
@@ -630,15 +642,43 @@ internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi
                     else -> nav.navigate(TeacherInvoiceRoute(id))
                 }
             },
-            onOpenDebt = { studentId, name ->
-                // Đã mở từ T11d của học sinh này (có thể cách vài hóa đơn): quay về, không chồng thêm màn.
-                val open = runCatching { nav.getBackStackEntry<StudentDebtRoute>() }.getOrNull()
-                when {
-                    !isTop() -> Unit
-                    open?.toRoute<StudentDebtRoute>()?.studentId == studentId -> nav.popBackStack<StudentDebtRoute>(inclusive = false)
-                    else -> nav.navigate(StudentDebtRoute(studentId, name))
-                }
+            onOpenDebt = { studentId, name -> if (isTop()) nav.openDebt(studentId, name) },
+            onOpenClaim = { if (isTop()) nav.navigate(TransferClaimRoute(route.invoiceId)) },
+            claimDone = claimDone,
+        )
+    }
+}
+
+/** Đã mở từ T11d của học sinh này (có thể cách vài màn): quay về, không chồng thêm màn. */
+private fun NavHostController.openDebt(studentId: String, name: String) {
+    val open = runCatching { getBackStackEntry<StudentDebtRoute>() }.getOrNull()
+    if (open?.toRoute<StudentDebtRoute>()?.studentId == studentId) popBackStack<StudentDebtRoute>(inclusive = false) else navigate(StudentDebtRoute(studentId, name))
+}
+
+/** [T11c]. Xử lý xong thì về màn trước, màn đó báo kết quả qua [claimDone]. */
+internal fun NavGraphBuilder.transferClaim(
+    nav: NavHostController,
+    api: TransferClaimApi,
+    images: ImageLoader,
+    claimDone: MutableStateFlow<ClaimDone?>,
+    onChanged: (InvoiceDto) -> Unit,
+) {
+    composable<TransferClaimRoute> { entry ->
+        val route = entry.toRoute<TransferClaimRoute>()
+        val zone = LocalTenantZone.current
+        val closeReason = stringResource(R.string.transfer_close_reason)
+        val vm = viewModel { TransferClaimViewModel(api, images, route.invoiceId, route.claimId, Clock.system(zone), closeReason) }
+        val isTop = { nav.currentBackStackEntry?.id == entry.id }
+        TransferClaimScreen(
+            vm,
+            zone,
+            onBack = { if (isTop()) nav.popBackStack() },
+            onDone = { done ->
+                vm.state.value.data?.invoice?.let(onChanged)
+                claimDone.value = done
+                if (isTop()) nav.popBackStack()
             },
+            onOpenDebt = { studentId, name -> if (isTop()) nav.openDebt(studentId, name) },
         )
     }
 }
@@ -657,19 +697,34 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
 }
 
 /** [T11d]. Hóa đơn nằm ngay dưới trong back stack thì quay về nó, như [teacherInvoice]. */
-internal fun NavGraphBuilder.studentDebt(nav: NavHostController, api: ReceivablesApi, attempts: PaymentAttemptStore, owner: suspend () -> OutboxOwner?) {
+internal fun NavGraphBuilder.studentDebt(
+    nav: NavHostController,
+    api: ReceivablesApi,
+    claimDone: MutableStateFlow<ClaimDone?>,
+    attempts: PaymentAttemptStore,
+    owner: suspend () -> OutboxOwner?,
+) {
     composable<StudentDebtRoute> { entry ->
         val route = entry.toRoute<StudentDebtRoute>()
         val zone = LocalTenantZone.current
         val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone)) }
-        StudentDebtScreen(vm, route.studentName, zone, onBack = { nav.popBackStack() }, onOpenInvoice = { id ->
-            val below = nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<TeacherInvoiceRoute>() }
-            when {
-                nav.currentBackStackEntry?.id != entry.id -> Unit
-                below?.toRoute<TeacherInvoiceRoute>()?.invoiceId == id -> nav.popBackStack()
-                else -> nav.navigate(TeacherInvoiceRoute(id))
-            }
-        })
+        val isTop = { nav.currentBackStackEntry?.id == entry.id }
+        StudentDebtScreen(
+            vm,
+            route.studentName,
+            zone,
+            onBack = { nav.popBackStack() },
+            onOpenInvoice = { id ->
+                val below = nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<TeacherInvoiceRoute>() }
+                when {
+                    !isTop() -> Unit
+                    below?.toRoute<TeacherInvoiceRoute>()?.invoiceId == id -> nav.popBackStack()
+                    else -> nav.navigate(TeacherInvoiceRoute(id))
+                }
+            },
+            onOpenClaim = { id -> if (isTop()) nav.navigate(TransferClaimRoute(id)) },
+            claimDone = claimDone,
+        )
     }
 }
 
