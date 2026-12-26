@@ -17,7 +17,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.payout.PayoutAccountDto
+import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
+import vn.dayhoc.app.teacher.payout.PayoutApi
 
 private val ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
 
@@ -27,6 +31,12 @@ class MoreTest {
     private var reply: suspend () -> PlanUsageDto = { PlanUsageDto(PlanDto()) }
     private val api = object : MoreApi {
         override suspend fun planUsage(): PlanUsageDto { calls++; return reply() }
+    }
+
+    private var payouts: suspend () -> List<PayoutAccountDto> = { emptyList() }
+    private var banks: suspend () -> List<BankDto> = { listOf(BankDto("970436", "Vietcombank")) }
+    private val payoutApi = object : PayoutApi {
+        override suspend fun list() = PayoutAccountListDto(payouts())
     }
 
     @Before
@@ -54,11 +64,11 @@ class MoreTest {
     @Test
     fun `tai loi thi bao loi, thu lai duoc`() = runTest {
         reply = { throw ApiError.Network }
-        val vm = MoreViewModel(api, ZONE)
+        val vm = MoreViewModel(api, ZONE, payoutApi) { banks() }
         vm.refresh()
         assertEquals(MoreUiState(), vm.state.value)
         runCurrent()
-        assertEquals(MoreUiState(failed = true), vm.state.value)
+        assertEquals(MoreUiState(failed = true, payout = PayoutRow.Missing), vm.state.value)
         reply = { PlanUsageDto(PlanDto()) }
         vm.refresh()
         assertTrue(!vm.state.value.failed)
@@ -70,7 +80,7 @@ class MoreTest {
     fun `dang tai thi khong tai them, da co goi thi giu khi tai lai loi`() = runTest {
         val gate = CompletableDeferred<PlanUsageDto>()
         reply = { gate.await() }
-        val vm = MoreViewModel(api, ZONE)
+        val vm = MoreViewModel(api, ZONE, payoutApi) { banks() }
         vm.refresh()
         vm.refresh()
         runCurrent()
@@ -81,6 +91,43 @@ class MoreTest {
         reply = { throw ApiError.Http("X", 500) }
         vm.refresh()
         runCurrent()
-        assertEquals(MoreUiState(PlanView(PlanKind.Pro)), vm.state.value)
+        assertEquals(MoreUiState(PlanView(PlanKind.Pro), payout = PayoutRow.Missing), vm.state.value)
+    }
+
+    @Test
+    fun `dong tai khoan nhan tien, co, chua co, loi, chua tra duoc ten ngan hang`() = runTest {
+        val vm = MoreViewModel(api, ZONE, payoutApi) { banks() }
+        assertEquals(PayoutRow.Loading, vm.state.value.payout)
+        payouts = { listOf(PayoutAccountDto("a", "970436", "******6789", "LAN", true)) }
+        vm.refresh()
+        runCurrent()
+        assertEquals(PayoutRow.Primary("Vietcombank", "970436", "6789"), vm.state.value.payout)
+        banks = { throw ApiError.Network }
+        vm.refresh()
+        runCurrent()
+        assertEquals(PayoutRow.Primary(null, "970436", "6789"), vm.state.value.payout)
+        payouts = { throw ApiError.Network }
+        vm.refresh()
+        runCurrent()
+        assertEquals(PayoutRow.Failed, vm.state.value.payout)
+        payouts = { emptyList() }
+        vm.refresh()
+        runCurrent()
+        assertEquals(PayoutRow.Missing, vm.state.value.payout)
+    }
+
+    @Test
+    fun `vua doi tai khoan ve thi lan tai cu ve muon khong ghi de`() = runTest {
+        val slow = CompletableDeferred<List<PayoutAccountDto>>()
+        payouts = { slow.await() }
+        val vm = MoreViewModel(api, ZONE, payoutApi) { banks() }
+        vm.refresh()
+        runCurrent()
+        payouts = { emptyList() }
+        vm.refresh()
+        runCurrent()
+        slow.complete(listOf(PayoutAccountDto("a", "970436", "******6789", "LAN", true)))
+        runCurrent()
+        assertEquals(PayoutRow.Missing, vm.state.value.payout)
     }
 }

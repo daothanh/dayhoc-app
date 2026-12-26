@@ -99,6 +99,8 @@ import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.core.notifications.NotificationsScreen
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
+import vn.dayhoc.app.teacher.payout.PayoutScreen
+import vn.dayhoc.app.teacher.payout.PayoutViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
@@ -137,6 +139,10 @@ data object DeleteAccountRoute
 
 @Serializable
 data object TeacherRoute
+
+/** [T17] Tài khoản nhận tiền. Không mang tham số: số tài khoản không được nằm trong route. */
+@Serializable
+data object PayoutRoute
 
 @Serializable
 data object NotificationsRoute
@@ -423,7 +429,7 @@ fun AppRoot(container: AppContainer) {
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
-                    more = viewModel { MoreViewModel(container.moreApi, zone) },
+                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.bankCatalog::get) },
                     openClassesTab = container.openClassesTab,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
@@ -447,9 +453,23 @@ fun AppRoot(container: AppContainer) {
                     onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                    onOpenPayout = { nav.navigate(PayoutRoute) { launchSingleTop = true } },
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                 )
+            }
+            composable<PayoutRoute> { entry ->
+                val vm = viewModel {
+                    PayoutViewModel(
+                        api = container.payoutApi,
+                        writeApi = container.payoutWriteApi,
+                        sender = container.payoutSender,
+                        loadBanks = container.bankCatalog::get,
+                        loadEmail = container::accountEmail,
+                        sendOtp = container.authRepository::sendPayoutOtp,
+                    )
+                }
+                PayoutScreen(vm, onClose = { if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack() })
             }
             composable<AttendanceRoute> { entry ->
                 val route = entry.toRoute<AttendanceRoute>()
@@ -554,7 +574,7 @@ fun AppRoot(container: AppContainer) {
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
-                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() }, loadBanks = container.bankCatalog::get)
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()
