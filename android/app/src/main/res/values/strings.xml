@@ -1216,6 +1216,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="delete_syncing">Đang đồng bộ…</string>
     <string name="delete_sync_failed">Chưa đồng bộ được. Kiểm tra mạng rồi thử lại.</string>
     <string name="delete_unsendable">Điểm danh của %1$d buổi đã hủy hoặc quá hạn sửa nên không gửi được.</string>
+    <string name="delete_unsendable_recheck">Điểm danh của %1$d buổi đã hủy hoặc quá hạn sửa nên không gửi được. Bấm Kiểm tra lại để tiếp tục.</string>
     <string name="delete_drop_title">Bỏ điểm danh của %1$d buổi?</string>
     <string name="delete_drop_body">Máy chủ không nhận điểm danh của %1$d buổi. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo.</string>
     <string name="delete_drop_body_upgrade">Điểm danh của %1$d buổi đang chờ nâng cấp Pro nên chưa gửi được. Nếu bỏ, điểm danh này mất hẳn và phụ huynh không được báo.</string>

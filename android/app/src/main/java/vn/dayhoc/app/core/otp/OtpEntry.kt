@@ -30,8 +30,10 @@ data class OtpUiState(
     val email: String? = null,
     val code: String = "",
     val sending: Boolean = false,
-    /** Đã có mã trong hộp thư: cho nhập. */
+    /** Có thể đã có mã trong hộp thư: cho nhập. */
     val codeSent: Boolean = false,
+    /** Chắc chắn đã gửi mã từ màn này: mới hiện "đã gửi tới". */
+    val sentHere: Boolean = false,
     val resendIn: Int = 0,
     val lockedFor: Int = 0,
     val error: OtpError? = null,
@@ -104,15 +106,15 @@ class OtpEntry(
                 val email = _state.value.email ?: loadEmail().also { e -> _state.update { it.copy(email = e) } }
                 send(email)
                 sentAt = now()
-                _state.update { it.copy(sending = false, codeSent = true, code = "") }
+                _state.update { it.copy(sending = false, codeSent = true, sentHere = true, code = "") }
                 startResend(RESEND_AFTER_SEC)
             } catch (e: ApiError) {
                 val wait = (e as? ApiError.Http)?.takeIf { it.httpStatus == 429 }?.let { it.retryAfterSec ?: RESEND_AFTER_SEC }
                 _state.update {
                     when {
                         wait == null -> it.copy(sending = false, error = OtpError.SendFailed)
-                        // Chờ ngắn = vừa gửi một mã xong; chỉ chắc là đã gửi khi chính màn này từng gửi được.
-                        wait <= RESEND_AFTER_SEC -> it.copy(sending = false, codeSent = sentAt != null)
+                        // Chờ ngắn = thường là vừa gửi một mã xong (vd mở lại màn): cho nhập, nhưng chỉ ghi "đã gửi" khi màn này từng gửi được.
+                        wait <= RESEND_AFTER_SEC -> it.copy(sending = false, codeSent = true, sentHere = sentAt != null)
                         else -> it.copy(sending = false, error = OtpError.SendLimited)
                     }
                 }

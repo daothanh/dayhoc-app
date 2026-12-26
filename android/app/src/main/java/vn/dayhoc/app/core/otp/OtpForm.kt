@@ -40,7 +40,7 @@ fun OtpForm(title: String, state: OtpUiState, busy: Boolean, onCodeChange: (Stri
         val email = state.email
         when {
             state.sending -> Note(stringResource(R.string.login_sending))
-            state.codeSent && email != null -> Note(stringResource(R.string.otp_sent_to, email))
+            state.sentHere && email != null -> Note(stringResource(R.string.otp_sent_to, email))
         }
         DhOtpField(
             code = state.code,

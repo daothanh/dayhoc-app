@@ -167,7 +167,7 @@ fun DeleteAccountScreen(
                     loading = state.checking || leaving,
                     loadingText = if (step.signedIn) stringResource(R.string.delete_checking) else null,
                     error = when {
-                        state.unsendable > 0 -> stringResource(R.string.delete_unsendable, state.unsendable)
+                        state.unsendable > 0 -> stringResource(R.string.delete_unsendable_recheck, state.unsendable)
                         state.syncFailed -> stringResource(R.string.delete_sync_failed)
                         else -> null
                     },

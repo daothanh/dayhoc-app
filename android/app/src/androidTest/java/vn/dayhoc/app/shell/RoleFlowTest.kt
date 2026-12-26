@@ -226,8 +226,11 @@ class RoleFlowTest {
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Chủ trung tâm").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
-        compose.onNodeWithText("Đăng xuất").assertExists()
-        compose.onNodeWithText("Xóa tài khoản").assertExists()
+        // Hai nút dưới thẻ cuối và cuộn tới được, kể cả khi màn thấp.
+        val card = compose.onNode(hasText("Chủ trung tâm") and hasClickAction()).fetchSemanticsNode()
+        val logout = compose.onNodeWithText("Đăng xuất").fetchSemanticsNode()
+        assertTrue(logout.positionInRoot.y >= card.positionInRoot.y + card.size.height)
+        compose.onNodeWithText("Xóa tài khoản").performScrollTo().assertIsDisplayed()
     }
 
     @Test

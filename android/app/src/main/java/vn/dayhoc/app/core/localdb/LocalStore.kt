@@ -3,6 +3,7 @@ package vn.dayhoc.app.core.localdb
 import android.content.Context
 import android.util.Base64
 import androidx.room.Room
+import java.io.IOException
 import java.security.InvalidKeyException
 import java.security.SecureRandom
 import java.util.UUID
@@ -35,10 +36,14 @@ import vn.dayhoc.app.teacher.attendance.RosterCache
  * [wipe] xóa dữ liệu của người đăng xuất hoặc xóa tài khoản (mã thiết bị giữ theo lần cài đặt).
  * Chủ dữ liệu ([owner]) lưu bền để tác vụ nền (app chưa mở) biết lô nào được gửi.
  */
-class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider {
+class LocalStore(
+    context: Context,
+    /** Test dùng khóa riêng để không đụng khóa của app trên máy. */
+    keyAlias: String = KEY_ALIAS,
+) : OutboxStore, RosterCache, DeviceIdProvider {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val cipher = KeystoreCipher(KEY_ALIAS)
+    private val cipher = KeystoreCipher(keyAlias)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _owner = MutableStateFlow(readOwner())
@@ -48,7 +53,11 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
         override var pendingWipes: Set<String>
             get() = prefs.getStringSet(PENDING_WIPES, null).orEmpty().toSet()
             set(value) {
-                prefs.edit().putStringSet(PENDING_WIPES, value).commit()
+                val old = pendingWipes
+                if (prefs.edit().putStringSet(PENDING_WIPES, value).commit()) return
+                // commit() hỏng vẫn đổi bản trong bộ nhớ: trả lại tên cũ để không coi là đã dọn.
+                prefs.edit().putStringSet(PENDING_WIPES, old + value).apply()
+                throw IOException("Không ghi được danh sách cần dọn")
             }
 
         override fun exists() = app.getDatabasePath(DB_NAME).exists()

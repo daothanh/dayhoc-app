@@ -4,12 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -159,52 +161,58 @@ fun RolePickerScreen(
             }
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Dimens.spacingPage, vertical = Dimens.spacingSection),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
-        ) {
-            Text(stringResource(R.string.role_who_are_you), style = MaterialTheme.typography.headlineLarge)
-            Text(
-                stringResource(R.string.role_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            state.roles.forEach { role ->
-                val selected = state.selected == role
-                RoleCard(
-                    title = stringResource(roleNameRes(role)),
-                    caption = stringResource(roleDescRes(role)),
-                    selected = selected,
-                    tag = when {
-                        selected -> stringResource(R.string.role_selected)
-                        role in state.owned -> stringResource(R.string.role_owned)
-                        else -> null
-                    },
-                    onClick = { viewModel.select(role) },
-                )
-            }
-            RoleCard(
-                title = stringResource(R.string.role_center_owner),
-                caption = stringResource(R.string.role_center_owner_desc),
-                comingSoon = stringResource(R.string.role_coming_soon),
-                onClick = onCenterOwner,
-            )
-            // Lần đầu chưa vào không gian nào nên đây là chỗ duy nhất để đăng xuất, xóa tài khoản (M03).
-            if (onBack == null && state.owned.isEmpty()) {
-                LocalAccountEmail.current?.let {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            // Cao ít nhất bằng màn để phần tài khoản nằm sát thanh đáy; chữ lớn thì cả khối cuộn, không đè lên thẻ.
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(start = Dimens.spacingPage, end = Dimens.spacingPage, top = Dimens.spacingSection, bottom = Dimens.spacingControl),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                    Text(stringResource(R.string.role_who_are_you), style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        stringResource(R.string.account_signed_in_as, it),
-                        Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
+                        stringResource(R.string.role_intro),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                    )
+                    state.roles.forEach { role ->
+                        val selected = state.selected == role
+                        RoleCard(
+                            title = stringResource(roleNameRes(role)),
+                            caption = stringResource(roleDescRes(role)),
+                            selected = selected,
+                            tag = when {
+                                selected -> stringResource(R.string.role_selected)
+                                role in state.owned -> stringResource(R.string.role_owned)
+                                else -> null
+                            },
+                            onClick = { viewModel.select(role) },
+                        )
+                    }
+                    RoleCard(
+                        title = stringResource(R.string.role_center_owner),
+                        caption = stringResource(R.string.role_center_owner_desc),
+                        comingSoon = stringResource(R.string.role_coming_soon),
+                        onClick = onCenterOwner,
                     )
                 }
-                AccountTextButtons(onLogout, onDeleteAccount)
+                // Lần đầu chưa vào không gian nào nên đây là chỗ duy nhất để đăng xuất, xóa tài khoản (M03).
+                if (onBack == null && state.owned.isEmpty()) {
+                    Column(Modifier.padding(top = Dimens.spacingContent)) {
+                        LocalAccountEmail.current?.let {
+                            Text(
+                                stringResource(R.string.account_signed_in_as, it),
+                                Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        AccountTextButtons(onLogout, onDeleteAccount)
+                    }
+                }
             }
         }
     }

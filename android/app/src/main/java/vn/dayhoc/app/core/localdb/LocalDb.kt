@@ -1,5 +1,8 @@
 package vn.dayhoc.app.core.localdb
 
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -10,10 +13,11 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 
 /** Tệp CSDL, khóa và prefs của máy; test thay bằng bản giả. */
 interface LocalDbFiles {
-    /** Người có dữ liệu phải dọn mà chưa dọn xong; lưu bền. */
+    /** Người có dữ liệu phải dọn mà chưa dọn xong; lưu bền. Ghi hỏng thì giữ cả tên cũ lẫn mới trong bộ nhớ rồi ném [IOException]. */
     var pendingWipes: Set<String>
 
     fun exists(): Boolean
@@ -40,9 +44,21 @@ class LocalDb(private val files: LocalDbFiles) {
         e is Exception
     }
 
-    /** Dọn bù phần chưa xong trước khi cho dùng; dọn không được thì ném lỗi, lần gọi sau thử lại. */
-    private suspend fun ready(): LocalDao {
-        val dao = (db ?: files.open().also { db = it }).dao
+    /**
+     * Chỉ khi chắc chắn tệp hỏng (khóa vẫn tốt) mới xóa và tạo lại một lần, nếu không máy không bao giờ lưu được điểm danh nữa.
+     * Lỗi khác (hết chỗ, đọc đĩa, Keystore) thì ném và giữ tệp, lần gọi sau thử lại.
+     */
+    private suspend fun ready(): LocalDao = try {
+        prepare()
+    } catch (e: SQLiteException) {
+        if (e !is SQLiteNotADatabaseException && e !is SQLiteDatabaseCorruptException) throw e
+        destroy()
+        prepare()
+    }
+
+    /** Mở và dọn bù phần chưa xong trước khi cho dùng. */
+    private suspend fun prepare(): LocalDao {
+        val dao = (db ?: openChecked().also { db = it }).dao
         val left = files.pendingWipes
         if (left.isNotEmpty()) {
             left.forEach {
@@ -54,13 +70,31 @@ class LocalDb(private val files: LocalDbFiles) {
         return dao
     }
 
+    /** Room mở tệp trễ: đọc thử để lỗi tệp lộ ra ngay ở đây. */
+    private suspend fun openChecked(): OpenDb {
+        val opened = files.open()
+        try {
+            opened.dao.batchCount()
+        } catch (e: Exception) {
+            opened.close()
+            throw e
+        }
+        return opened
+    }
+
+    private fun destroy() {
+        db?.close?.invoke()
+        db = null
+        files.destroy()
+    }
+
     /**
      * Xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh của người khác thì giữ CSDL và khóa cho họ, không thì xóa cả hai.
      * Dọn lỗi thì cũng giữ, không ném: [ready] dọn bù ở lần mở sau. Ghi tên trước khi dọn nên app bị tắt giữa chừng cũng không sót.
      */
     suspend fun wipe(userId: String?): Unit = lock.withLock {
         withContext(Dispatchers.IO) {
-            files.pendingWipes += userId.orEmpty()
+            savePending(files.pendingWipes + userId.orEmpty())
             val othersLeft = exists() && try {
                 ready().batchCount() > 0
             } catch (e: CancellationException) {
@@ -69,11 +103,16 @@ class LocalDb(private val files: LocalDbFiles) {
                 return@withContext
             }
             if (othersLeft) return@withContext
-            db?.close?.invoke()
-            db = null
-            files.destroy()
-            files.pendingWipes = emptySet()
+            destroy()
+            savePending(emptySet())
         }
+    }
+
+    /** Ghi hỏng thì bỏ qua: [LocalDbFiles.pendingWipes] vẫn giữ tên trong bộ nhớ, [ready] sẽ dọn và ghi lại. */
+    private fun savePending(users: Set<String>) = try {
+        files.pendingWipes = users
+    } catch (e: IOException) {
+        // Như trên.
     }
 
     private companion object {

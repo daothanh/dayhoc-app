@@ -166,19 +166,21 @@ class OtpEntryTest {
     }
 
     @Test
-    fun `cho ngan khi chua tung gui duoc thi khong ghi da gui, chi dem nguoc`() = case { otp ->
+    fun `cho ngan khi chua tung gui duoc thi van cho nhap ma, khong ghi da gui`() = case { otp ->
         sendError = limited(40)
         otp.open()
         runCurrent()
-        assertFalse(otp.now.codeSent)
-        assertFalse(otp.now.inputEnabled)
+        assertTrue(otp.now.inputEnabled)
+        assertFalse(otp.now.sentHere)
         assertNull(otp.now.error)
         assertEquals(40, otp.now.resendIn)
+        otp.onCodeChange("123456")
+        assertTrue(otp.now.canSubmit)
         sendError = null
         advanceTimeBy(40_001)
         otp.sendCode()
         runCurrent()
-        assertTrue(otp.now.inputEnabled)
+        assertTrue(otp.now.sentHere)
     }
 
     @Test
