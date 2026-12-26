@@ -56,15 +56,11 @@ func replacementBanner(_ periods: [BillingPeriodDTO]) -> ReplacementBanner? {
 /// Trạng thái một dòng hóa đơn; giá trị lạ coi như đã phát hành (contract).
 func rowStatus(_ wire: String) -> InvoiceStatus { InvoiceStatus(rawValue: wire) ?? .issued }
 
-/// Lỗi "Chốt & gửi" → thông báo cho giáo viên. `.network`: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
+/// Lỗi "Chốt & gửi" → thông báo cho giáo viên. `.network`: mất mạng, hết giờ, 5xx, 2xx không giải mã được — chưa rõ server đã nhận chưa.
 enum IssueError: Equatable { case network, payoutMissing, stale, inProgress, rateLimited, notFound, generic }
 
 func issueError(_ e: APIError) -> IssueError {
-    switch e.kind {
-    case .offline, .timeout: return .network
-    case .invalidResponse: return .generic
-    case .http: break
-    }
+    guard e.kind == .http else { return .network }
     switch (e.code, e.status) {
     case ("PAYOUT_ACCOUNT_MISSING", _): return .payoutMissing
     case ("CONFLICT_STALE", _): return .stale
