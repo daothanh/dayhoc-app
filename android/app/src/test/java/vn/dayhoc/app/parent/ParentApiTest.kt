@@ -12,10 +12,11 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.auth.InMemoryTokenStore
 import vn.dayhoc.app.core.auth.Tokens
+import vn.dayhoc.app.core.billing.BankDto
+import vn.dayhoc.app.core.billing.payoutBankName
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.Network
 import vn.dayhoc.app.core.network.apiCall
-import vn.dayhoc.app.core.billing.bankLabel
 
 /** Giải mã đúng ví dụ của contract (dayhoc-backend/contracts/openapi.json) và lỗi 403 CONSENT_REQUIRED. */
 class ParentApiTest {
@@ -194,7 +195,12 @@ class ParentApiTest {
         assertEquals(100_000_000_000L, inv.totalAmount)
         assertEquals(-100_000L, inv.lines[1].amount)
         assertNull(inv.lines[1].className)
-        assertEquals("970436", bankLabel(inv.payout!!))
+        val payout = inv.payout!!
+        val banks = listOf(BankDto("970436", "Vietcombank"))
+        assertEquals("Vietcombank", payoutBankName(payout, banks))
+        assertNull(payoutBankName(payout, null))
+        assertNull(payoutBankName(payout.copy(bankBin = "111111"), banks))
+        assertEquals("VCB", payoutBankName(payout.copy(bankName = "VCB"), banks))
         assertEquals("/v1/family/invoices/i1", server.takeRequest().url.encodedPath)
 
         enqueue(
