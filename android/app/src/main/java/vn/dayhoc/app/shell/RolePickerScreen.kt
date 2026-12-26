@@ -6,6 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -342,6 +343,8 @@ fun CenterWaitlistScreen(viewModel: CenterWaitlistViewModel, onBack: () -> Unit)
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // Báo đã chừa thanh điều hướng, nếu không imePadding chừa thêm lần nữa.
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(Dimens.spacingPage),

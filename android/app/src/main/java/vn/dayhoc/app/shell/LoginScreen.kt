@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -180,9 +181,11 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
     if (state.sentTo == null) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
             Column(
+                // Báo đã chừa thanh điều hướng, nếu không imePadding chừa thêm lần nữa.
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(Dimens.spacingPage),

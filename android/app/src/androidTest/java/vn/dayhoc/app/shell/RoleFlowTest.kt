@@ -48,6 +48,7 @@ import vn.dayhoc.app.core.session.SessionApi
 
 private const val TIMEOUT_MS = 10_000L
 private val TEACHER = MembershipDto("m1", Roles.TEACHER, "Giáo viên · Cô Lan")
+private val PARENT = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
 private val STUDENT = MembershipDto("m3", Roles.STUDENT, "Học sinh")
 
 /** D1-13, D1-14: chip vai trò (C20) → T00 → "Thêm vai trò" (T01c), nối như AppRoot vì AppRoot cần AppContainer thật. */
@@ -99,6 +100,20 @@ class RoleFlowTest {
         waitForText("Bạn là…?")
         compose.onNodeWithText("Đang có").assertExists()
         compose.onNodeWithText("Phụ huynh").assertExists()
+        compose.onNodeWithText("Học sinh").assertDoesNotExist()
+    }
+
+    @Test
+    fun phu_huynh_cham_chip_toi_duoc_Them_vai_tro() {
+        launch("space", PARENT)
+
+        compose.onNodeWithContentDescription("Vai trò Phụ huynh").assertHasClickAction().performClick()
+        waitForText("Chuyển vai trò")
+        compose.onNodeWithText("Thêm vai trò").performClick()
+
+        waitForText("Bạn là…?")
+        compose.onNode(hasText("Phụ huynh") and hasText("Đang có")).assertExists()
+        compose.onNodeWithText("Giáo viên").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
     }
 
@@ -242,7 +257,7 @@ private object SignedIn : TokenStore {
     override suspend fun clear() = Unit
 }
 
-private class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
+internal class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
     override suspend fun memberships() = response
     override suspend fun setActive(body: ActiveMembershipRequest) = Unit
     override suspend fun createWorkspace(key: String, body: JsonObject) = Unit
