@@ -20,6 +20,9 @@ sealed interface EditResult {
     /** [reinvite]: người có link vừa hết hiệu lực vì đổi SĐT hoặc email. */
     data class Saved(val reinvite: List<String>) : EditResult
 
+    /** Lưu xong ở màn khác ([T07e]), kèm câu báo. */
+    data class Done(val snack: Snack) : EditResult
+
     /** Chưa rõ đã lưu chưa, hoặc hồ sơ không còn: chỉ tải lại, để T07 cho biết. */
     data object Unknown : EditResult
 }
