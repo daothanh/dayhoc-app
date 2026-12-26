@@ -23,16 +23,35 @@ struct FeesView: View {
             }
         }
         .overlay {
-            if model.confirming {
-                DhDialog(onDismiss: { model.confirming = false }) {
-                    Text("fees.issue.title \(issueCount(model.period))").dhText(TeachHubTokens.Typo.h3)
-                    Text("fees.issue.body \(formatVnd(model.period?.draftTotalAmount ?? 0))").dhText(TeachHubTokens.Typo.body)
-                    HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                        DhSecondaryButton(title: "fees.issue.review") { model.confirming = false }
-                        DhPrimaryButton(title: "fees.issue.confirm", identifier: "fees.confirm") { Task { await model.issue() } }
-                    }
-                    .padding(.top, TeachHubTokens.Dimens.spacingInline)
-                }
+            if let period = model.confirmPeriod { IssueAllDialog(period: period, model: model, today: dayString(Date(), timeZone)) }
+        }
+        // Rời tab lúc hộp thoại đang mở rồi quay lại: số trong hộp có thể đã cũ.
+        .onAppear { model.dismissIssue() }
+    }
+}
+
+/// [T10b] Xác nhận chốt mọi bản nháp của kỳ (Figma IR15): số hóa đơn thay thế, tổng tiền, cảnh báo hạn đã qua.
+private struct IssueAllDialog: View {
+    let period: BillingPeriodDTO
+    let model: FeesModel
+    let today: String
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhDialog(onDismiss: model.dismissIssue, buttons: {
+            DhDialogButtons(dismissTitle: "fees.issue.review", onDismiss: model.dismissIssue, confirmTitle: "fees.issue.confirm",
+                            onConfirm: { Task { await model.issue() } }, confirmIdentifier: "fees.confirm")
+        }) {
+            Text("fees.issue.title \(issueCount(period))")
+                .dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            Group {
+                if period.replacementDraftCount > 0 { Text("fees.issue.replacements \(period.replacementDraftCount)") }
+                Text("fees.issue.body \(formatVnd(period.draftTotalAmount))")
+            }
+            .dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            if duePassed(period.dueDate, today: today) {
+                DhInfoBanner(title: "fees.duePassed.title \(invoiceDayMonth(period.dueDate))", description: String(localized: "fees.issue.duePassed"), warning: true)
             }
         }
     }
@@ -43,6 +62,7 @@ private struct FeesPeriodTab: View {
     let timeZone: TimeZone
     let onOpenInvoice: ((String) -> Void)?
 
+    @State private var opening: Task<Void, Never>?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -62,7 +82,14 @@ private struct FeesPeriodTab: View {
             VStack(spacing: 0) {
                 ScrollView {
                     LazyVStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-                        if let skipped = model.skipped { SkippedBanner(summary: skipped) }
+                        if let skipped = skippedSummary(model.skipped) { SkippedBanner(summary: skipped) }
+                        if let banner = model.replacement {
+                            PendingReplacementBanner(banner: banner, enabled: !model.openingReplacement) {
+                                opening = Task {
+                                    if let id = await model.openReplacement(), !Task.isCancelled { onOpenInvoice?(id) }
+                                }
+                            }
+                        }
                         if let period = model.period {
                             PeriodCard(period: period)
                             chips
@@ -98,6 +125,8 @@ private struct FeesPeriodTab: View {
                 .refreshable { await model.refresh() }
                 issueBar
             }
+            // Rời tab hoặc mở màn khác trong lúc tìm hóa đơn thay thế thì thôi, không tự mở sau đó.
+            .onDisappear { opening?.cancel() }
         }
     }
 
@@ -143,7 +172,7 @@ private struct FeesPeriodTab: View {
     }
 }
 
-/// Thẻ kỳ (T10): tháng, chip Bản nháp / Đã gửi, ngày chốt và hạn, tổng phải thu, số hóa đơn.
+/// Thẻ kỳ (T10): tháng, chip Bản nháp / Đã chốt, ngày chốt và hạn, tổng phải thu, số hóa đơn.
 private struct PeriodCard: View {
     let period: BillingPeriodDTO
 
@@ -188,7 +217,7 @@ private struct InvoiceRow: View {
     var body: some View {
         DhListRow(
             title: "\(invoice.studentName)",
-            subtitle: statusText,
+            subtitle: invoice.replacesInvoiceId == nil ? statusText : String(localized: "fees.row.replacement \(statusText)"),
             onTap: onOpen.map { open in { open(invoice.id) } },
             highlighted: highlighted,
             leading: { DhAvatar(name: invoice.studentName) },
@@ -225,20 +254,54 @@ private struct SkippedBanner: View {
     }
 }
 
-/// Chữ toast cho kết quả "Chốt & gửi".
+/// Hóa đơn thay thế chưa chốt mà nút chốt tất cả không gồm (Figma IR16, IR25).
+private struct PendingReplacementBanner: View {
+    let banner: ReplacementBanner
+    let enabled: Bool
+    let onOpen: () -> Void
+
+    var body: some View {
+        let period = invoicePeriod(banner.periodMonth)
+        let description = if banner.count > 1 {
+            String(localized: "fees.pending.bodyMany")
+        } else if let name = banner.studentName {
+            String(localized: "fees.pending.body \(period) \(name)")
+        } else {
+            String(localized: "fees.pending.bodyUnnamed \(period)")
+        }
+        DhInfoBanner(
+            title: "fees.pending.title \(banner.count)",
+            description: description,
+            actionTitle: "fees.pending.open",
+            onAction: onOpen,
+            warning: true,
+            actionDescription: banner.studentName.map { String(localized: "fees.pending.openLabel \($0) \(period)") }
+                ?? String(localized: "fees.pending.openLabelUnnamed \(period)"),
+            actionEnabled: enabled
+        )
+    }
+}
+
+/// Chữ toast cho kết quả "Chốt & gửi" và "Mở" hóa đơn thay thế.
 func feesNoticeText(_ n: FeesNotice) -> String {
     switch n {
     case .sent(let count): String(localized: "fees.issue.sent \(count)")
     case .nothingToIssue: String(localized: "fees.nothingToIssue")
-    case .failed(let e):
-        switch e {
-        case .network: String(localized: "fees.error.network")
-        case .payoutMissing: String(localized: "fees.error.payout")
-        case .stale: String(localized: "fees.error.stale")
-        case .inProgress: String(localized: "fees.error.inProgress")
-        case .rateLimited: String(localized: "fees.error.rate")
-        case .notFound: String(localized: "fees.error.notFound")
-        case .generic: String(localized: "fees.error.generic")
-        }
+    case .replacementOpenFailed: String(localized: "fees.pending.failed")
+    case .replacementGone: String(localized: "fees.replacement.notDraft")
+    case .failed(let e): issueErrorText(e)
+    }
+}
+
+/// Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a).
+func issueErrorText(_ e: IssueError) -> String {
+    switch e {
+    case .network: String(localized: "fees.error.network")
+    case .payoutMissing: String(localized: "fees.error.payout")
+    case .stale: String(localized: "fees.error.stale")
+    case .inProgress: String(localized: "fees.error.inProgress")
+    case .rateLimited: String(localized: "fees.error.rate")
+    case .notFound: String(localized: "fees.error.notFound")
+    case .generic: String(localized: "fees.error.generic")
     }
 }

@@ -32,6 +32,8 @@ struct DhTabs: View {
                 }
             }
             .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+            // Spacer trong nhãn không được giãn theo chỗ trống của màn.
+            .fixedSize(horizontal: false, vertical: true)
             Rectangle().fill(colors.outlineVariant).frame(height: 1)
         }
         .background(colors.scaffoldBackground)

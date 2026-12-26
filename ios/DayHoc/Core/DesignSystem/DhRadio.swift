@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Nút chọn một của DS (Figma Design System): chọn thì nền lime và chấm mực, chưa chọn thì viền outline.
+/// Nút chọn một của DS (Figma Design System): chọn thì nền lime và chấm `onPrimary`, chưa chọn thì viền outline.
 /// Vẽ 20x20; vùng chạm 44 do hàng bao ngoài lo.
 struct DhRadio: View {
     let selected: Bool
@@ -16,7 +16,7 @@ struct DhRadio: View {
                 let dot: CGFloat = 8
                 ctx.fill(
                     Path(ellipseIn: CGRect(x: (d - dot) / 2, y: (d - dot) / 2, width: dot, height: dot)),
-                    with: .color(colors.onSurface)
+                    with: .color(colors.onPrimary)
                 )
             } else {
                 ctx.stroke(

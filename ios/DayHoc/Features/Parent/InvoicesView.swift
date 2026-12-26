@@ -212,6 +212,8 @@ private struct InvoiceBody: View {
                 switch status {
                 case .pendingConfirmation:
                     DhInfoBanner(title: "invoice.pending.title", description: String(localized: "invoice.pending.body"))
+                case .paid where settledWithoutPayment(invoice):
+                    DhInfoBanner(title: "invoice.paidZero.title", description: String(localized: "invoice.paidZero.body"))
                 case .paid:
                     DhInfoBanner(
                         title: "invoice.paid.title \(invoice.teacherName) \(formatVnd(invoice.paidAmount))",

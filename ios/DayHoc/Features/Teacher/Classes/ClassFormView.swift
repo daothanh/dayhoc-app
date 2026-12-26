@@ -209,14 +209,12 @@ struct ArchiveDialog: View {
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        DhDialog(onDismiss: onDismiss) {
+        DhDialog(onDismiss: onDismiss, buttons: {
+            DhDialogButtons(dismissTitle: "classArchive.later", onDismiss: onDismiss, confirmTitle: "classArchive.confirm", onConfirm: onConfirm,
+                            dismissIdentifier: "classArchive.later", confirmIdentifier: "classArchive.confirm")
+        }) {
             Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
             Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                DhSecondaryButton(title: "classArchive.later", identifier: "classArchive.later", action: onDismiss)
-                DhPrimaryButton(title: "classArchive.confirm", identifier: "classArchive.confirm", action: onConfirm)
-            }
-            .padding(.top, TeachHubTokens.Dimens.spacingInline)
         }
     }
 }

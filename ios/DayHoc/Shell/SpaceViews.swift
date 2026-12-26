@@ -342,7 +342,7 @@ struct TeacherSpaceView: View {
                         source: FeesAPI(api: app.api),
                         invoiceId: route.invoiceId,
                         timeZone: today.timeZone,
-                        onChanged: { id in Task { await fees.markChanged(id) } },
+                        onChanged: { invoice in Task { await fees.markChanged(invoice) } },
                         onToast: { app.toast = $0 },
                         onClose: { invoiceRoute = nil }
                     )

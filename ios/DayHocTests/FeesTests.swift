@@ -2,9 +2,11 @@ import Foundation
 import Testing
 @testable import DayHoc
 
-func period(status: String = "drafting", draftCount: Int = 3, issuedCount: Int = 0) -> BillingPeriodDTO {
-    BillingPeriodDTO(id: "p1", periodMonth: "2026-11-01", closeDate: "2026-11-30", dueDate: "2026-12-05", status: status,
-                     draftCount: draftCount, issuedCount: issuedCount, draftTotalAmount: draftCount * 1_000_000, issuedTotalAmount: issuedCount * 1_000_000)
+func period(id: String = "p1", month: String = "2026-11-01", status: String = "drafting", draftCount: Int = 3, issuedCount: Int = 0, voidCount: Int = 0,
+            draftTotal: Int? = nil, replacements: Int = 0) -> BillingPeriodDTO {
+    BillingPeriodDTO(id: id, periodMonth: month, closeDate: "2026-11-30", dueDate: "2026-12-05", status: status,
+                     draftCount: draftCount, issuedCount: issuedCount, voidCount: voidCount, draftTotalAmount: draftTotal ?? draftCount * 1_000_000,
+                     issuedTotalAmount: issuedCount * 1_000_000, replacementDraftCount: replacements)
 }
 
 private func skip(_ id: String, _ name: String, _ reason: String) -> IssueSkippedDTO {
@@ -118,14 +120,40 @@ final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var periodsGate: FeesGate?
     var detailGate: FeesGate?
 
-    func latestPeriod() async throws -> BillingPeriodDTO? {
+    /// Bản nháp của kỳ khi tìm hóa đơn thay thế (`pageSize` 100), theo id kỳ; lần gọi ghi ở `draftCalls`.
+    var drafts: [String: [InvoiceSummaryDTO]] = [:]
+    var draftCalls: [String] = []
+    var failDrafts: APIError?
+    var draftsGate: FeesGate?
+    /// Số tính lại của kỳ; `nil` = như danh sách kỳ.
+    var totals: BillingPeriodDTO?
+    var totalsCalls: [String] = []
+    var failTotals: APIError?
+    var totalsGate: FeesGate?
+
+    func periods() async throws -> [BillingPeriodDTO] {
         periodsCalls += 1
         if let periodsGate { await periodsGate.wait() }
         if let failPeriods { throw failPeriods }
-        return periods.first
+        return periods
     }
 
-    func invoices(periodId: String, page: Int, status: String?) async throws -> InvoicePageDTO {
+    func periodTotals(id: String) async throws -> BillingPeriodDTO {
+        totalsCalls.append(id)
+        let snapshot = totals ?? periods.first { $0.id == id }
+        if let totalsGate { await totalsGate.wait() }
+        if let failTotals { throw failTotals }
+        return try #require(snapshot)
+    }
+
+    func invoices(periodId: String, page: Int, status: String?, pageSize: Int) async throws -> InvoicePageDTO {
+        if pageSize == feesMaxPageSize {
+            draftCalls.append("\(periodId) \(status ?? "")")
+            let snapshot = drafts[periodId] ?? []
+            if let draftsGate { await draftsGate.wait() }
+            if let failDrafts { throw failDrafts }
+            return InvoicePageDTO(items: snapshot, total: snapshot.count, page: page)
+        }
         detailCalls.append((page, status))
         if let detailGate { await detailGate.wait() }
         if let failDetail { throw failDetail }
@@ -147,11 +175,23 @@ final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var adjustQueue: [APIError] = []
     var adjustKeys: [String] = []
     var adjustBodies: [AdjustmentRequest] = []
-    var voidQueue: [APIError] = []
+    var voidQueue: [Result<VoidInvoiceResultDTO, APIError>] = []
     var voidKeys: [String] = []
     var voidBodies: [VoidInvoiceRequest] = []
+    /// Hóa đơn khác `detail` (hóa đơn đã hủy mà nó thay thế), theo id.
+    var others: [String: TeacherInvoiceDTO] = [:]
+    var otherCalls: [String] = []
+    var failOther: APIError?
+    var otherGate: FeesGate?
+    var issuePeriods: [String] = []
 
     func invoice(id: String) async throws -> TeacherInvoiceDTO {
+        if let other = others[id] {
+            otherCalls.append(id)
+            if let otherGate { await otherGate.wait() }
+            if let failOther { throw failOther }
+            return other
+        }
         invoiceCalls += 1
         let snapshot = detail
         if let invoiceGate { await invoiceGate.wait() }
@@ -173,17 +213,21 @@ final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
         voidKeys.append(key)
         voidBodies.append(body)
         if let writeGate { await writeGate.wait() }
-        if !voidQueue.isEmpty { throw voidQueue.removeFirst() }
+        if !voidQueue.isEmpty { return try voidQueue.removeFirst().get() }
+        let replacement = body.createReplacementDraft == true ? "b1" : nil
         detail.status = "void"
         detail.remainingAmount = 0
         detail.voidedAt = "2026-12-02T09:00:00+07:00"
         detail.voidReason = body.reason
-        return VoidInvoiceResultDTO(invoice: detail)
+        detail.replacementInvoiceId = replacement
+        return VoidInvoiceResultDTO(invoice: detail, replacementInvoiceId: replacement)
     }
 
     func issue(periodId: String, _ body: IssueRequest, key: String) async throws -> IssueResultDTO {
         issueKeys.append(key)
         issueBodies.append(body)
+        issuePeriods.append(periodId)
+        if let writeGate { await writeGate.wait() }
         let next = issueQueue.isEmpty ? .success(IssueResultDTO(issuedCount: 3, totalAmount: 3_000_000)) : issueQueue.removeFirst()
         return try next.get()
     }
@@ -196,6 +240,11 @@ struct FeesModelTests {
         let model = FeesModel(source: source)
         await model.refresh()
         return model
+    }
+
+    private func confirmIssue(_ model: FeesModel) async {
+        await model.askIssue()
+        await model.issue()
     }
 
     @Test func loadsLatestPeriodAndPages() async {
@@ -246,26 +295,27 @@ struct FeesModelTests {
         #expect(!model.confirming)
         #expect(!model.sending)
         #expect(model.notice == .sent(3))
-        #expect(model.skipped == nil)
+        #expect(model.skipped.isEmpty)
         #expect(source.issueBodies == [IssueRequest(invoiceIds: nil)])
-        // askIssue tải lại kỳ một lần, chốt xong tải lại thêm một lần.
-        #expect(source.periodsCalls == 3)
+        // Hộp thoại đọc số tính lại của đúng kỳ, chốt xong tải lại danh sách kỳ.
+        #expect(source.totalsCalls == ["p1"])
+        #expect(source.periodsCalls == 2)
     }
 
     @Test func skippedInvoicesShowBanner() async {
         let source = FakeFeesSource()
         source.issueQueue = [.success(IssueResultDTO(issuedCount: 2, skipped: [skip("x", "Học viên X", "ZERO_AMOUNT")], totalAmount: 2_000_000))]
         let model = await loaded(source)
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .sent(2))
-        #expect(model.skipped == SkippedSummary(count: 1, names: ["Học viên X"], more: 0, reason: .zeroAmount))
+        #expect(skippedSummary(model.skipped) == SkippedSummary(count: 1, names: ["Học viên X"], more: 0, reason: .zeroAmount))
     }
 
     @Test func payoutMissingFailsWithoutReload() async {
         let source = FakeFeesSource()
         source.issueQueue = [.failure(APIError(kind: .http, status: 422, code: "PAYOUT_ACCOUNT_MISSING"))]
         let model = await loaded(source)
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .failed(.payoutMissing))
         #expect(!model.sending)
         #expect(source.periodsCalls == 1)
@@ -275,12 +325,12 @@ struct FeesModelTests {
         let source = FakeFeesSource()
         source.issueQueue = [.failure(APIError(kind: .offline))]
         let model = await loaded(source)
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .failed(.network))
         // Chưa rõ đã gửi chưa: tải lại kỳ ngầm.
         #expect(source.periodsCalls == 2)
         model.noticeShown()
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .sent(3))
         #expect(source.issueKeys.count == 2)
         #expect(source.issueKeys[0] == source.issueKeys[1])
@@ -290,10 +340,10 @@ struct FeesModelTests {
         let source = FakeFeesSource()
         source.issueQueue = [.failure(APIError(kind: .http, status: 409, code: "CONFLICT_STALE"))]
         let model = await loaded(source)
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .failed(.stale))
         #expect(source.periodsCalls == 2)
-        await model.issue()
+        await confirmIssue(model)
         #expect(source.issueKeys.count == 2)
         #expect(source.issueKeys[0] != source.issueKeys[1])
     }
@@ -302,9 +352,9 @@ struct FeesModelTests {
         let source = FakeFeesSource()
         source.issueQueue = [.failure(APIError(kind: .http, status: 409, code: "IDEMPOTENCY_IN_PROGRESS"))]
         let model = await loaded(source)
-        await model.issue()
+        await confirmIssue(model)
         #expect(model.notice == .failed(.inProgress))
-        await model.issue()
+        await confirmIssue(model)
         #expect(source.issueKeys[0] == source.issueKeys[1])
     }
 
@@ -343,7 +393,7 @@ struct FeesModelTests {
         let model = await loaded(source)
         let gate = FeesGate()
         source.periodsGate = gate
-        let issuing = Task { await model.issue() }
+        let issuing = Task { await confirmIssue(model) }
         while gate.waiting < 1 { await Task.yield() }
         #expect(model.notice == .sent(3))
         #expect(!canIssue(model.period, sending: model.sending))
