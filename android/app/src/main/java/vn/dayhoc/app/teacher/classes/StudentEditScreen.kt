@@ -178,7 +178,7 @@ private fun ProblemBanner(s: StudentEditUiState, vm: StudentEditViewModel) {
             actionEnabled = !s.locked,
         )
         SaveProblem.Unsure -> DhInfoBanner(stringResource(R.string.student_edit_unsure), null, live, warning = true)
-        SaveProblem.RateLimited -> DhInfoBanner(stringResource(R.string.student_edit_rate_limited), null, live, warning = true)
+        SaveProblem.RateLimited -> DhInfoBanner(stringResource(R.string.invite_rate_limited), null, live, warning = true)
         SaveProblem.Generic -> DhInfoBanner(stringResource(R.string.onboarding_error_generic), null, live, warning = true)
     }
 }

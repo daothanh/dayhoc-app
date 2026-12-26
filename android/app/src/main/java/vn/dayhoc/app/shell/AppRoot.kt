@@ -97,6 +97,8 @@ import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
 import vn.dayhoc.app.teacher.classes.ParentNoticesScreen
 import vn.dayhoc.app.teacher.classes.EditResult
+import vn.dayhoc.app.teacher.classes.InviteAllScreen
+import vn.dayhoc.app.teacher.classes.InviteAllViewModel
 import vn.dayhoc.app.teacher.classes.StudentEditScreen
 import vn.dayhoc.app.teacher.classes.StudentEditViewModel
 import vn.dayhoc.app.teacher.classes.StudentProfileScreen
@@ -176,6 +178,10 @@ data class StudentImportRoute(val classId: String)
 /** [T07] Hồ sơ học sinh. */
 @Serializable
 data class StudentProfileRoute(val studentId: String)
+
+/** Mời phụ huynh cả lớp. Link mời không được nằm trong route. */
+@Serializable
+data class InviteAllRoute(val classId: String, val className: String)
 
 /** [T07f] Sửa hồ sơ, con của [StudentProfileRoute]: sửa đúng bản T07 vừa tải. */
 @Serializable
@@ -586,6 +592,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     },
                     onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
+                    onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
                 )
             }
             composable<ParentNoticesRoute> { entry ->
@@ -596,6 +603,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
             }
             studentProfile(nav, container.classesApi, container.connectivity.online)
+            inviteAll(nav, container.classesApi, container.connectivity.online)
             composable<StudentImportRoute> { entry ->
                 val id = entry.toRoute<StudentImportRoute>().classId
                 val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
@@ -864,6 +872,20 @@ internal fun NavGraphBuilder.teacherNotifications(
                 if (n.claim != null && nav.currentBackStackEntry?.id == entry.id) nav.navigate(TransferClaimRoute(n.claim.invoiceId, n.claim.claimId))
             },
             snackbar = snackbar,
+        )
+    }
+}
+
+internal fun NavGraphBuilder.inviteAll(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>) {
+    composable<InviteAllRoute> { entry ->
+        val route = entry.toRoute<InviteAllRoute>()
+        val vm = viewModel { InviteAllViewModel(api, route.classId, online = { online.value }) }
+        InviteAllScreen(
+            vm,
+            route.className,
+            online,
+            onBack = rememberWhenTop(nav, entry) { nav.popBackStack() },
+            onOpenStudent = { id -> nav.navigate(StudentProfileRoute(id)) { launchSingleTop = true } },
         )
     }
 }

@@ -58,6 +58,8 @@ import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
+import vn.dayhoc.app.core.designsystem.DhListGroup
+import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSpinner
@@ -92,6 +94,8 @@ fun ClassDetailScreen(
     onOpenStudent: (String) -> Unit,
     /** Mở màn Thông báo cho phụ huynh ([T06i], Figma I18). */
     onNotices: () -> Unit,
+    /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
+    onInviteAll: (className: String) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -170,7 +174,7 @@ fun ClassDetailScreen(
                             )
                         }
                         if (tab == 0) {
-                            studentsTab(s, viewModel, editable(d), onOpenStudent) { addSheet = true }
+                            studentsTab(s, viewModel, editable(d), onOpenStudent, { onInviteAll(d.name) }) { addSheet = true }
                         } else if (tab == 2) {
                             item {
                                 ClassSettingsTab(
@@ -313,6 +317,7 @@ private fun LazyListScope.studentsTab(
     vm: ClassDetailViewModel,
     editable: Boolean,
     onOpenStudent: (String) -> Unit,
+    onInviteAll: () -> Unit,
     onAdd: () -> Unit,
 ) {
     if (s.rows.isEmpty()) {
@@ -341,6 +346,16 @@ private fun LazyListScope.studentsTab(
                 DhFilterPill(stringResource(R.string.class_detail_filter_all, s.rows.size), !s.notActivatedOnly) { vm.setNotActivatedOnly(false) }
                 DhFilterPill(stringResource(R.string.class_detail_filter_not_activated, s.notActivatedCount), s.notActivatedOnly) {
                     vm.setNotActivatedOnly(true)
+                }
+            }
+            if (s.inviteAllCount > 0) {
+                DhListGroup {
+                    DhListRow(
+                        stringResource(R.string.invite_all_entry),
+                        subtitle = stringResource(R.string.invite_all_entry_sub, s.inviteAllCount),
+                        onClick = onInviteAll,
+                        trailing = { DhChevron() },
+                    )
                 }
             }
         }

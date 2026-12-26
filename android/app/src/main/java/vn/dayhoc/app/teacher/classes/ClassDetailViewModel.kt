@@ -44,6 +44,9 @@ data class ClassDetailUiState(
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
+
+    /** Lối vào "Mời phụ huynh cả lớp": 0 = ẩn. Lớp chỉ đọc không mời được. */
+    val inviteAllCount get() = if (detail?.readOnly != false || query.isNotBlank()) 0 else rows.sumOf { it.pendingGuardians }
 }
 
 /**

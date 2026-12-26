@@ -81,6 +81,7 @@ internal fun ClassesHarness(
     notice: MutableStateFlow<ClassFormDone?>,
     onArchived: () -> Unit = {},
     onFormVm: (ClassFormViewModel) -> Unit = {},
+    online: MutableStateFlow<Boolean> = MutableStateFlow(true),
 ) = TeachHubTheme {
     val nav = rememberNavController()
     NavHost(nav, startDestination = start) {
@@ -102,7 +103,12 @@ internal fun ClassesHarness(
                 onArchived = onArchived,
                 onOpenStudent = {},
                 onNotices = { nav.navigate("notices") },
+                onInviteAll = { nav.navigate("invites") },
             )
+        }
+        composable("invites") {
+            val vm = viewModel { InviteAllViewModel(api, CLASS_ID, { online.value }) }
+            InviteAllScreen(vm, "Toán 9A", online, onBack = { nav.popBackStack() }, onOpenStudent = {})
         }
         composable("notices") { entry ->
             // Như AppRoot: dùng chung ViewModel của chi tiết lớp nằm dưới trong back stack.

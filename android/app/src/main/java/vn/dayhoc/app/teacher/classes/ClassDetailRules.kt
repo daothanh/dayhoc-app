@@ -43,6 +43,8 @@ data class StudentRow(
     /** Đã mời: số ngày từ lúc tạo lời mời (= hạn − 7 ngày); 0 = trong 24 giờ qua. */
     val invitedDaysAgo: Long?,
     val action: InviteAction?,
+    /** Số phụ huynh chưa kích hoạt của em. */
+    val pendingGuardians: Int,
 )
 
 /** Lời mời sống 7 ngày (server): ngày tạo = hạn − 7 ngày, roster không trả ngày tạo. */
@@ -63,7 +65,7 @@ fun toStudentRow(d: RosterItemDto, now: Instant): StudentRow {
                 ?: InviteAction.NoGuardian
         else -> null
     }
-    return StudentRow(d.studentId, d.fullName, state, d.studentStatus == "paused", d.feeOverride != null, daysAgo, action)
+    return StudentRow(d.studentId, d.fullName, state, d.studentStatus == "paused", d.feeOverride != null, daysAgo, action, d.guardians.count { it.inviteStatus != "activated" })
 }
 
 /** [T07] Việc nút "Mời"/"Gửi lại" phải làm với một phụ huynh; `null` = đã kích hoạt, không còn nút. */

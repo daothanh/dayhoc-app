@@ -194,7 +194,14 @@ data class NotificationSettingsDto(
 data class LatestInviteDto(val id: String, val expiresAt: String)
 
 @Serializable
-data class RosterGuardianDto(val id: String, val fullName: String, val inviteStatus: String, val latestInvite: LatestInviteDto? = null)
+data class RosterGuardianDto(
+    val id: String,
+    val fullName: String,
+    val inviteStatus: String,
+    val latestInvite: LatestInviteDto? = null,
+    /** `father` | `mother` | `guardian`. */
+    val relation: String = "guardian",
+)
 
 @Serializable
 data class RosterItemDto(
