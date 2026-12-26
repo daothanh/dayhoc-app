@@ -128,6 +128,8 @@ data class InvoiceDto(
     val replacesInvoiceId: String? = null,
     /** Hóa đơn thay thế, khi hóa đơn này đã hủy kèm tạo lại. */
     val replacementInvoiceId: String? = null,
+    /** `null` = server cũ: ẩn dòng mở Công nợ của học sinh. */
+    val studentId: String? = null,
 )
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */

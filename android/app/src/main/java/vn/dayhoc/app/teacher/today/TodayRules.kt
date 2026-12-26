@@ -107,12 +107,6 @@ fun skippedSetupSteps(onboarding: OnboardingDto): List<OnboardingStep> =
         onboarding.steps.any { it.step == step.wire && it.status == "skipped" }
     }
 
-data class Overdue(val count: Int, val total: Long)
-
-/** Học viên có hóa đơn quá hạn: số dòng và tổng nợ của các dòng đó. */
-fun overdueSummary(rows: List<ReceivableRow>): Overdue =
-    rows.filter { it.overdueDays > 0 }.let { Overdue(it.size, it.sumOf { r -> r.outstandingAmount }) }
-
 /** Buổi `planned` sớm nhất trong danh sách (cho dòng "Buổi tiếp theo" của Empty). */
 fun earliestPlanned(sessions: List<SessionDto>): SessionDto? =
     sessions.filter { it.status == "planned" && toInstantOrNull(it.startsAt) != null }.minByOrNull { toInstant(it.startsAt) }

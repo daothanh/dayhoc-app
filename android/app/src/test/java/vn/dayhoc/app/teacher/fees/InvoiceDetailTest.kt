@@ -386,6 +386,32 @@ class InvoiceDetailViewModelTest {
     }
 
     @Test
+    fun `hien lai man thi tai lai, dang ghi thi khong`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(2, api.detailCallsById)
+        vm.openAdjust(AdjustType.Discount)
+        vm.fill()
+        vm.saveAdjust()
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(2, api.detailCallsById)
+        assertEquals(1_100_000L, vm.state.value.invoice?.totalAmount)
+    }
+
+    @Test
+    fun `dong Cong no cua hoc sinh an khi nhap hoac thieu studentId`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        val inv = vm.state.value.invoice!!.copy(studentId = "s1")
+        assertNull(debtStudentId(inv.copy(status = "draft")))
+        assertEquals(listOf("s1", "s1"), listOf("issued", "void").map { debtStudentId(inv.copy(status = it)) })
+        assertNull(debtStudentId(inv.copy(status = "issued", studentId = null)))
+    }
+
+    @Test
     fun `GET cu ve muon khong de ket qua ghi moi`() = runTest {
         api.adjustQueue += ApiError.Network
         val vm = vm()

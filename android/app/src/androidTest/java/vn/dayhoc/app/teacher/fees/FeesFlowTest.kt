@@ -60,7 +60,7 @@ class FeesFlowTest {
                     DhNavItem("Thêm", R.drawable.ic_nav_widget, R.drawable.ic_nav_widget_bold),
                 )
                 Box(Modifier.fillMaxSize()) {
-                    if (tab == 3) FeesContent(vm, ZONE, snackbar) else Text("Trang khác")
+                    if (tab == 3) FeesContent(vm, ZONE, snackbar, remember { mutableIntStateOf(0) }, {}) else Text("Trang khác")
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
                     DhBottomNav(items, tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
                 }

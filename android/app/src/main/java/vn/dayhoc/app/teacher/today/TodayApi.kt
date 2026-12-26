@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.teacher.fees.ReceivablesDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (sessions, classes, receivables, notifications).
@@ -19,8 +20,9 @@ interface TodayApi {
     @GET("classes")
     suspend fun classes(@Query("status") status: String = "active", @Query("pageSize") pageSize: Int = 100): ClassInfoPage
 
+    /** Chỉ dùng `summary.overdue`: cùng luật và đơn vị đếm với chip Quá hạn của T11. */
     @GET("receivables")
-    suspend fun receivables(@Query("pageSize") pageSize: Int = 100): ReceivablePage
+    suspend fun receivables(@Query("pageSize") pageSize: Int = 1): ReceivablesDto
 
     @GET("notifications")
     suspend fun notifications(@Query("limit") limit: Int = 1): NotificationInfo
@@ -56,12 +58,6 @@ data class ClassInfoDto(
     val location: String? = null,
     val enrolledCount: Int = 0,
 )
-
-@Serializable
-data class ReceivablePage(val items: List<ReceivableRow>)
-
-@Serializable
-data class ReceivableRow(val outstandingAmount: Long, val overdueDays: Int)
 
 @Serializable
 data class NotificationInfo(val unreadCount: Int = 0)

@@ -23,12 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,15 +68,26 @@ import vn.dayhoc.app.core.format.formatVnd
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
 
+/** Vị trí của mục Công nợ trong tab Học phí. */
+const val DEBTS_SECTION = 1
+
 private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: date
 
 /**
- * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
+ * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ ([debts], T11) · Tổng quan (làm ở PR kế, tạm hiện "đang hoàn thiện").
+ * [section] do nơi gọi giữ để đổi tab rồi quay lại vẫn đúng mục, và để Hôm nay mở thẳng [DEBTS_SECTION].
  * Nơi gọi tự gọi `refresh()` khi mở tab; kết quả "Chốt & gửi" và lỗi làm mới báo qua [snackbar] của không gian giáo viên.
  * [onOpenInvoice] mở T10a; `null` = dòng không chạm được.
  */
 @Composable
-fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, onOpenInvoice: ((String) -> Unit)? = null) {
+fun FeesContent(
+    vm: FeesViewModel,
+    zone: ZoneId,
+    snackbar: SnackbarHostState,
+    section: MutableIntState,
+    debts: @Composable () -> Unit,
+    onOpenInvoice: ((String) -> Unit)? = null,
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     val notice = s.notice
     val noticeText = notice?.let { n -> feesNoticeText(n).let { (res, count) -> if (count != null) stringResource(res, count) else stringResource(res) } }
@@ -96,17 +106,17 @@ fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, on
             snackbar.showSnackbar(refreshFailed)
         }
     }
-    var sub by rememberSaveable { mutableIntStateOf(0) }
+    var sub by section
     Column(Modifier.fillMaxSize()) {
         DhTabs(
             listOf(stringResource(R.string.fees_tab_period), stringResource(R.string.fees_tab_debts), stringResource(R.string.fees_tab_overview)),
             sub,
             { sub = it },
         )
-        if (sub == 0) {
-            PeriodTab(s, vm, zone, onOpenInvoice)
-        } else {
-            DhEmptyState(
+        when (sub) {
+            0 -> PeriodTab(s, vm, zone, onOpenInvoice)
+            DEBTS_SECTION -> debts()
+            else -> DhEmptyState(
                 title = stringResource(R.string.coming_soon),
                 description = null,
                 actionText = null,

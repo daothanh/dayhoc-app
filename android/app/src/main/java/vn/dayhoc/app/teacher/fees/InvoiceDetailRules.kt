@@ -95,6 +95,9 @@ fun adjustmentCount(inv: InvoiceDto): Int = inv.lines.count {
 
 fun isDraft(inv: InvoiceDto): Boolean = InvoiceStatus.fromWire(inv.status) == InvoiceStatus.Draft
 
+/** Học viên để mở Công nợ từ T10a; `null` = bản nháp hoặc server cũ, ẩn dòng. */
+fun debtStudentId(inv: InvoiceDto): String? = inv.studentId?.takeIf { !isDraft(inv) }
+
 /** Nút [+ Giảm trừ] [+ Phụ thu] hiện ở bản nháp. */
 fun showAdjust(inv: InvoiceDto): Boolean = isDraft(inv)
 

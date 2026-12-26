@@ -75,7 +75,7 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
 /**
  * Nội dung dưới App Bar của [T03] Hôm nay. Chạm thẻ → [onSession] (sheet T05a), nút "Điểm danh" và thẻ đã điểm danh → [onAttendance] (T04).
- * Các màn đích còn lại chưa có nên [onComingSoon] báo "đang hoàn thiện".
+ * [onOverdue]: dòng "Học sinh quá hạn" → Công nợ, chip Quá hạn (T11).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +83,7 @@ fun TodayContent(
     state: TodayUiState,
     zone: ZoneId,
     onRefresh: () -> Unit,
-    onComingSoon: () -> Unit,
+    onOverdue: () -> Unit,
     onSession: (TodaySession) -> Unit,
     onAttendance: (TodaySession) -> Unit,
     onOpenSchedule: () -> Unit,
@@ -129,14 +129,15 @@ fun TodayContent(
                     val setup = bannerSteps(data.setupSteps, sessions.isEmpty(), data.next)
                     if (setup.isNotEmpty()) item { SetupBanner(setup, onContinueSetup) }
                     val overdue = data.overdue
-                    if (overdue != null && overdue.count > 0) {
+                    if (overdue != null && overdue.studentCount > 0) {
                         item { Section(stringResource(R.string.today_section_todo)) }
                         item {
                             DhListRow(
                                 title = stringResource(R.string.today_overdue_title),
-                                subtitle = stringResource(R.string.today_overdue_total, formatVnd(overdue.total)),
-                                onClick = onComingSoon,
-                                trailing = { DhChip(overdue.count.toString(), style = DhChipStyle.Counter) },
+                                subtitle = stringResource(R.string.today_overdue_total, formatVnd(overdue.totalAmount)),
+                                description = stringResource(R.string.today_overdue_a11y, overdue.studentCount, formatVnd(overdue.totalAmount).removeSuffix(" đ")),
+                                onClick = onOverdue,
+                                trailing = { DhChip(overdue.studentCount.toString(), style = DhChipStyle.Counter) },
                             )
                         }
                     }

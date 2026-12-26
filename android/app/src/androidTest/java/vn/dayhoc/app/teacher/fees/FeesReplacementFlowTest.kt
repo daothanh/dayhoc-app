@@ -8,6 +8,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
@@ -63,7 +64,7 @@ class FeesReplacementFlowTest {
                             // Scaffold như RoleSpaceScaffold của app: nền theo theme, snackbar nằm trên Bottom Nav.
                             Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = DhBottomNavHeight)) }) { padding ->
                                 Box(Modifier.padding(padding)) {
-                                    FeesContent(fees, ZONE, snackbar) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
+                                    FeesContent(fees, ZONE, snackbar, remember { mutableIntStateOf(0) }, {}) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
                                 }
                             }
                         }

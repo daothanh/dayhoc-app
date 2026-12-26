@@ -125,6 +125,12 @@ class InvoiceDetailViewModel(
         }
     }
 
+    /** Màn hiện lại (quay về từ T11d). Đang ghi hoặc sắp chốt thì thôi: bản đọc trước lúc ghi về sau sẽ đè kết quả. */
+    fun reload() {
+        val s = _state.value
+        if (!s.saving && !s.voiding && !s.issuing && !s.confirmingIssue) load()
+    }
+
     /** Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái hoặc các dòng đã đổi (vd. lệnh trước mất phản hồi). */
     private fun accept(invoice: InvoiceDto) {
         val before = _state.value.invoice

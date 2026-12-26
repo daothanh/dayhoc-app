@@ -7,6 +7,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,11 +56,11 @@ class InvoiceDetailFlowTest {
                 Box(Modifier.fillMaxSize()) {
                     val id = open
                     if (id == null) {
-                        FeesContent(fees, ZONE, snackbar) { open = it }
+                        FeesContent(fees, ZONE, snackbar, remember { mutableIntStateOf(0) }, {}) { open = it }
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding())
                     } else {
                         val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = { fees.markChanged(listOf(it)) }) }
-                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it })
+                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it }, onOpenDebt = { _, _ -> })
                     }
                 }
             }

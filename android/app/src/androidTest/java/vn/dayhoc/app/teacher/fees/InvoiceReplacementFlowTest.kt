@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.fees
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -50,7 +51,7 @@ class InvoiceReplacementFlowTest {
                         composable("fees") {
                             val fees = viewModel { FeesViewModel(api) }
                             LaunchedEffect(Unit) { fees.refresh() }
-                            FeesContent(fees, ZONE, remember { SnackbarHostState() }) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
+                            FeesContent(fees, ZONE, remember { SnackbarHostState() }, remember { mutableIntStateOf(0) }, {}) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
                         }
                         teacherInvoice(nav, api) {}
                     }

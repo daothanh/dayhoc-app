@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
+import vn.dayhoc.app.teacher.fees.ReceivablesDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 import vn.dayhoc.app.teacher.schedule.CancelRequest
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
@@ -35,7 +36,6 @@ import vn.dayhoc.app.teacher.today.AttendanceInfo
 import vn.dayhoc.app.teacher.today.ClassInfoDto
 import vn.dayhoc.app.teacher.today.ClassInfoPage
 import vn.dayhoc.app.teacher.today.NotificationInfo
-import vn.dayhoc.app.teacher.today.ReceivablePage
 import vn.dayhoc.app.teacher.today.SessionDto
 import vn.dayhoc.app.teacher.today.SessionList
 import vn.dayhoc.app.teacher.today.TodayApi
@@ -141,7 +141,7 @@ private object FakeTodayApi : TodayApi {
     override suspend fun sessions(from: String, to: String) = sessionList()
     override suspend fun classes(status: String, pageSize: Int) = classPage()
     override suspend fun onboarding(): OnboardingDto = throw ApiError.Network
-    override suspend fun receivables(pageSize: Int): ReceivablePage = throw ApiError.Network
+    override suspend fun receivables(pageSize: Int): ReceivablesDto = throw ApiError.Network
     override suspend fun notifications(limit: Int) = NotificationInfo()
     override suspend fun attendance(sessionId: String): AttendanceInfo = throw ApiError.Network
 }

@@ -44,6 +44,7 @@ import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
+import vn.dayhoc.app.teacher.fees.ReceivablesApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -109,6 +110,8 @@ class AppContainer(context: Context) {
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
+
+    val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
 
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
