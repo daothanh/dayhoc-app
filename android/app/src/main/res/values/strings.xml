@@ -95,6 +95,7 @@
     <string name="role_chip_action">mở để chuyển hoặc thêm vai trò</string>
     <string name="role_switch_title">Chuyển vai trò</string>
     <string name="role_add">Thêm vai trò</string>
+    <string name="role_removed">Bạn không còn vai trò %1$s.</string>
     <string name="role_switched_to">Đang ở vai trò %1$s</string>
 
     <!-- [T01d] Đăng ký sớm Chủ trung tâm -->
@@ -189,6 +190,18 @@
     <string name="today_retry">Thử lại</string>
     <string name="today_offline_title">Đang ngoại tuyến</string>
     <string name="today_offline_body">Bạn vẫn điểm danh được. Dữ liệu tự đồng bộ khi có mạng.</string>
+    <string name="saved_stale_title">Chưa làm mới được</string>
+    <string name="saved_stale_body">Đang hiện dữ liệu đã lưu. Bạn vẫn điểm danh được.</string>
+    <string name="saved_updated">Cập nhật lúc %1$s</string>
+    <string name="saved_date_updated">%1$s · Cập nhật lúc %2$s</string>
+    <string name="saved_none_title">Chưa có lịch trên máy</string>
+    <string name="saved_none_body">Cần có mạng để tải lịch dạy.</string>
+    <string name="saved_day_missing">Cần có mạng để xem ngày này</string>
+    <string name="today_saved_footer">Cần có mạng để xem hóa đơn quá hạn và việc cần xử lý.</string>
+    <string name="session_no_roster">Chưa có danh sách</string>
+    <string name="session_chip_needs_network">Cần mạng</string>
+    <string name="session_needs_network">Cần có mạng để tải danh sách học sinh của buổi này.</string>
+    <string name="session_sheet_locked">Cần có mạng để dời, hủy hoặc tạo buổi bù.</string>
     <string name="today_refresh_failed">Không làm mới được, thử lại sau.</string>
     <string name="coming_soon">Tính năng đang hoàn thiện</string>
 

@@ -1,5 +1,6 @@
 package vn.dayhoc.app.shell
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +24,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -57,6 +62,7 @@ import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
 import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.core.session.isVersionBelow
+import vn.dayhoc.app.core.session.roleNameRes
 import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
@@ -190,21 +196,32 @@ internal fun spaceRoute(role: String): Any = when (role) {
 }
 
 /**
- * Hệ điều hành tắt tiến trình khi app ở "Bạn là…?": Navigation khôi phục màn này nhưng [store] rỗng nên thiếu vai trò đã có.
- * Khi đó đi lại từ Splash. Màn khác khôi phục như thường, để điểm danh dở vẫn mở lại được khi mất mạng.
- * shortcut: màn khác khôi phục khi [store] còn rỗng thì thiếu chip vai trò, tới khi có cache vai trò (APP-4).
+ * Mọi màn cần token và vai trò. Hệ điều hành tắt tiến trình rồi mở lại từ Recents thì Navigation khôi phục thẳng màn đang mở,
+ * nên chưa nạp lại phiên ([start], mất mạng thì từ bản lưu) thì chưa dựng [content]. Vẫn đúng vai trò cũ thì về màn cũ; hết phiên
+ * hoặc vai trò đã đổi thì bỏ các màn cũ, đi lại từ Splash.
  */
 @Composable
-internal fun rememberSessionNavController(store: MembershipStore): NavHostController {
-    var onRolePicker by rememberSaveable { mutableStateOf(false) }
+internal fun SessionGate(store: MembershipStore, start: () -> SplashViewModel, content: @Composable (NavHostController) -> Unit) {
+    var inSession by rememberSaveable { mutableStateOf(false) }
+    var membershipId by rememberSaveable { mutableStateOf<String?>(null) }
     var generation by rememberSaveable { mutableIntStateOf(0) }
+    fun restored(): Int = with(store.state.value) { if (loaded && active?.id == membershipId) generation else generation + 1 }
+    var current by remember { mutableStateOf(if (!inSession) generation else if (store.state.value.loaded) restored() else null) }
+
+    val open = current
+    if (open == null) {
+        // Khóa riêng: màn Splash của Navigation có ViewModel của nó.
+        SplashScreen(viewModel(key = "restore") { start() }) { current = restored() }
+        return
+    }
+    SideEffect { generation = open }
     // Khóa mới thì `rememberSaveable` bên trong không thấy trạng thái cũ, nên không màn cũ nào kịp vẽ.
-    val current = remember { if (onRolePicker && !store.state.value.loaded) generation + 1 else generation }
-    SideEffect { generation = current }
-    val nav = key(current) { rememberNavController() }
+    val nav = key(open) { rememberNavController() }
     val entry by nav.currentBackStackEntryAsState()
-    LaunchedEffect(entry) { entry?.let { onRolePicker = it.destination.hasRoute<RolePickerRoute>() } }
-    return nav
+    val roles by store.state.collectAsState()
+    LaunchedEffect(entry) { entry?.let { inSession = !it.destination.hasRoute<SplashRoute>() && !it.destination.hasRoute<LoginRoute>() } }
+    LaunchedEffect(roles.active?.id) { membershipId = roles.active?.id }
+    content(nav)
 }
 
 /** Hỏi trước khi đăng xuất: máy còn [count] buổi chưa đồng bộ (`null` = không đọc được nên không rõ) và [attempts] lần ghi thu chưa rõ kết quả. */
@@ -228,7 +245,12 @@ internal suspend fun unsyncedPrompt(unsynced: suspend () -> OutboxSessions, atte
  */
 @Composable
 fun AppRoot(container: AppContainer) {
-    val nav = rememberSessionNavController(container.membershipStore)
+    val start = { SplashViewModel(container.tokenStore, container.membershipStore) }
+    SessionGate(container.membershipStore, start) { nav -> AppNavigation(container, nav, start) }
+}
+
+@Composable
+private fun AppNavigation(container: AppContainer, nav: NavHostController, start: () -> SplashViewModel) {
     var unsynced by remember { mutableStateOf<UnsyncedPrompt?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -249,6 +271,21 @@ fun AppRoot(container: AppContainer) {
         // Đang ở Đăng nhập thì giữ nguyên, không mất email đang nhập.
         if (nav.currentDestination?.hasRoute<LoginRoute>() != true) nav.resetTo(LoginRoute)
         container.sessionExpired.value = false
+    }
+
+    // Vào app bằng vai trò đã lưu: có mạng thì tải lại, kể cả khi quay lại app.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { container.membershipStore.keepFresh(container.connectivity.online) }
+    }
+    val removedRole by container.membershipStore.removed.collectAsState()
+    val context = LocalContext.current
+    val removedText = removedRole?.let { stringResource(R.string.role_removed, stringResource(roleNameRes(it.role))) }
+    LaunchedEffect(removedRole) {
+        if (removedRole == null) return@LaunchedEffect
+        container.membershipStore.removed.value = null
+        Toast.makeText(context, removedText, Toast.LENGTH_LONG).show()
+        nav.resetTo(container.membershipStore.state.value.active?.let { spaceRoute(it.role) } ?: RolePickerRoute())
     }
 
     val accountDeleted by container.accountDeletion.completed.collectAsState()
@@ -290,7 +327,7 @@ fun AppRoot(container: AppContainer) {
     CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
-                val vm = viewModel { SplashViewModel(container.tokenStore, container.membershipStore) }
+                val vm = viewModel { start() }
                 SplashScreen(vm) { dest ->
                     nav.resetTo(
                         when (dest) {
@@ -401,9 +438,9 @@ fun AppRoot(container: AppContainer) {
                     push = container.push,
                     store = container.membershipStore,
                     onboardingApi = container.onboardingApi,
-                    today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
+                    today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions, offline = container.offlineSchedule) },
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
-                    schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
+                    schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions, offline = container.offlineSchedule) },
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     more = viewModel { MoreViewModel(container.moreApi, zone) },
@@ -411,6 +448,7 @@ fun AppRoot(container: AppContainer) {
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
                     onOpenStudentDebt = { id, name -> nav.navigate(StudentDebtRoute(id, name)) { launchSingleTop = true } },
+                    online = container.connectivity.online,
                     attendanceNotice = container.attendanceNotice,
                     syncEvents = container.syncEngine.events,
                     loadRepeat = { classId ->
@@ -436,6 +474,10 @@ fun AppRoot(container: AppContainer) {
                 val route = entry.toRoute<AttendanceRoute>()
                 val zone = LocalTenantZone.current
                 val vm = viewModel {
+                    // "Hoàn tác" chỉ một lần: khôi phục sau khi app bị tắt thì lô đã bỏ rồi, không làm lại.
+                    val handle = createSavedStateHandle()
+                    val undoKey = route.undoKey.takeIf { handle.get<Boolean>("undone") == null }
+                    handle["undone"] = true
                     AttendanceViewModel(
                         sessionId = route.sessionId,
                         api = container.attendanceApi,
@@ -447,7 +489,7 @@ fun AppRoot(container: AppContainer) {
                         ownerProvider = container::currentOwner,
                         notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
                         onEnqueued = container::onOutboxEnqueued,
-                        undoKey = route.undoKey,
+                        undoKey = undoKey,
                     )
                 }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })

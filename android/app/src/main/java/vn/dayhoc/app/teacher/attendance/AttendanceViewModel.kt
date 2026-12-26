@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
@@ -116,17 +117,19 @@ class AttendanceViewModel(
         viewModelScope.launch {
             var fromCache = false
             val owner = ownerProvider()
+            val cached = owner?.let { savedRoster(it) }
             val dto = try {
-                apiCall { api.get(sessionId) }.also {
+                // Đã có bản chụp thì không chờ server im lặng quá lâu.
+                val fresh = if (cached == null) apiCall { api.get(sessionId) }
+                else withTimeoutOrNull(ApiError.CACHE_WAIT_MS) { apiCall { api.get(sessionId) } } ?: throw ApiError.Timeout
+                fresh.also {
                     if (owner != null) roster.put(sessionId, owner, Json.encodeToString(SessionAttendanceDto.serializer(), it))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Mất mạng: mở bằng bản chụp lần mở trước (nếu có) để vẫn điểm danh được.
-                val offline = e == ApiError.Network || e == ApiError.Timeout
-                val cached = if (offline && owner != null) roster.get(sessionId, owner)?.let { runCatching { Json.decodeFromString(SessionAttendanceDto.serializer(), it) }.getOrNull() } else null
-                if (cached == null) {
+                // Mất mạng, server lỗi: mở bằng bản chụp đã tải trước hoặc của lần mở trước (nếu có) để vẫn điểm danh được.
+                if (cached == null || e !is ApiError || !e.allowsCache) {
                     _state.update { it.copy(loading = false, loadFailed = true) }
                     return@launch
                 }
@@ -186,6 +189,15 @@ class AttendanceViewModel(
             // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
             if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && _state.value.readOnly == null) resend()
         }
+    }
+
+    /** Không đọc được thì coi như chưa có. */
+    private suspend fun savedRoster(owner: OutboxOwner): SessionAttendanceDto? = try {
+        roster.get(sessionId, owner)?.let { Json.decodeFromString(SessionAttendanceDto.serializer(), it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     fun toggle(studentId: String) {

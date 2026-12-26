@@ -101,10 +101,9 @@ fun TodayContent(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (state.offline) {
-            DhOfflineBanner(stringResource(R.string.today_offline_title), stringResource(R.string.today_offline_body))
-        }
+        SavedDataBanner(state.offline, state.stale)
         when {
+            data == null && state.nothingSaved -> NothingSaved(onRefresh)
             data == null && state.failed -> DhEmptyState(
                 title = stringResource(R.string.today_load_failed),
                 description = null,
@@ -118,10 +117,13 @@ fun TodayContent(
                     contentPadding = PaddingValues(Dimens.spacingPage).plusBottom(DhBottomNavHeight),
                     verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
                 ) {
-                    item { Caption(formatDateLine(data.date)) }
+                    item {
+                        val line = formatDateLine(data.date)
+                        Caption(if (state.usingSaved) stringResource(R.string.saved_date_updated, line, formatUpdatedAt(data.updatedAt, now, zone)) else line)
+                    }
                     val sessions = arrange(data.sessions, now, state.pending, state.syncFailed, state.awaitingUpgrade)
                     if (sessions.isEmpty()) {
-                        item { EmptyToday(data.next, onOpenSchedule) { onContinueSetup(OnboardingStep.SetSchedule) } }
+                        item { EmptyToday(data.next, canCreate = !state.usingSaved, onOpenSchedule) { onContinueSetup(OnboardingStep.SetSchedule) } }
                     } else {
                         item { Section(stringResource(R.string.today_section_sessions, sessions.size)) }
                         items(sessions, key = { it.id }) { SessionCard(it, zone, onSession, onAttendance) }
@@ -141,11 +143,24 @@ fun TodayContent(
                             )
                         }
                     }
+                    if (state.usingSaved) item { Caption(stringResource(R.string.today_saved_footer)) }
                 }
             }
         }
     }
 }
+
+/** Banner khi đang hiện dữ liệu lưu (Figma M22): mất mạng, hoặc có mạng mà server lỗi hay chậm. */
+@Composable
+internal fun SavedDataBanner(offline: Boolean, stale: Boolean) {
+    if (offline) DhOfflineBanner(stringResource(R.string.today_offline_title), stringResource(R.string.today_offline_body))
+    else if (stale) DhOfflineBanner(stringResource(R.string.saved_stale_title), stringResource(R.string.saved_stale_body))
+}
+
+/** Mất mạng mà máy chưa lưu lịch. */
+@Composable
+internal fun NothingSaved(onRetry: () -> Unit) =
+    DhEmptyState(stringResource(R.string.saved_none_title), stringResource(R.string.saved_none_body), stringResource(R.string.retry), onRetry)
 
 private fun PaddingValues.plusBottom(extra: androidx.compose.ui.unit.Dp) =
     PaddingValues(start = calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr), top = calculateTopPadding(),
@@ -175,11 +190,15 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
         SessionKind.Teaching, SessionKind.Missed -> DhCardStyle.Emphasis
         SessionKind.Upcoming -> DhCardStyle.Default
         SessionKind.Taught, SessionKind.Cancelled -> DhCardStyle.Muted
-    }
+    }.let { if (s.needsNetwork && it == DhCardStyle.Emphasis) DhCardStyle.Default else it }
     val subtitle = buildList {
         add(formatTimeRange(s.start, s.end, zone))
-        s.enrolled?.let { add(stringResource(R.string.today_students, it)) }
-        s.location?.let { add(it) }
+        if (s.needsNetwork) {
+            add(stringResource(R.string.session_no_roster))
+        } else {
+            s.enrolled?.let { add(stringResource(R.string.today_students, it)) }
+            s.location?.let { add(it) }
+        }
     }.joinToString(" · ")
     DhCard(style = style, onClick = { if (s.kind == SessionKind.Taught) onAttendance(s) else onSession(s) }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
@@ -188,7 +207,8 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
                 Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
             }
             if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
-            when (s.kind) {
+            if (s.needsNetwork) DhChip(stringResource(R.string.session_chip_needs_network))
+            else when (s.kind) {
                 SessionKind.Teaching -> DhChip(stringResource(R.string.today_chip_teaching), style = DhChipStyle.Filled)
                 SessionKind.Missed -> DhChip(stringResource(R.string.today_chip_missed), style = DhChipStyle.Filled)
                 SessionKind.Upcoming -> DhChip(stringResource(R.string.today_chip_upcoming))
@@ -224,8 +244,9 @@ private fun SetupBanner(steps: List<OnboardingStep>, onContinue: (OnboardingStep
     )
 }
 
+/** [canCreate] `false` (mất mạng): không mời tạo lịch. */
 @Composable
-private fun EmptyToday(next: NextSession?, onOpenSchedule: () -> Unit, onCreateSchedule: () -> Unit) {
+private fun EmptyToday(next: NextSession?, canCreate: Boolean, onOpenSchedule: () -> Unit, onCreateSchedule: () -> Unit) {
     val title = stringResource(R.string.today_empty_title)
     when (emptyVariant(next)) {
         EmptyVariant.NextSession -> DhEmptyState(
@@ -236,8 +257,8 @@ private fun EmptyToday(next: NextSession?, onOpenSchedule: () -> Unit, onCreateS
         )
         EmptyVariant.NoSchedule -> DhEmptyState(
             title,
-            stringResource(R.string.today_empty_none),
-            stringResource(R.string.today_empty_create),
+            stringResource(R.string.today_empty_none).takeIf { canCreate },
+            stringResource(R.string.today_empty_create).takeIf { canCreate },
             onCreateSchedule,
             illustration = DhIllustrationType.CalendarPlus,
         )

@@ -3,6 +3,8 @@ package vn.dayhoc.app
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.auth.AuthApi
 import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.KeystoreTokenStore
+import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.files.FileUploader
 import vn.dayhoc.app.core.files.FilesApi
 import vn.dayhoc.app.core.files.OkHttpBlobPutter
@@ -47,6 +50,7 @@ import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.schedule.OfflineSchedule
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
@@ -67,8 +71,15 @@ internal suspend fun adoptThenSync(owner: OutboxOwner, adopt: suspend (OutboxOwn
 }
 
 /** DI thủ công: một instance cho cả app, tạo ở [DayHocApp]. */
-class AppContainer(context: Context) {
-    val tokenStore = KeystoreTokenStore(context)
+class AppContainer(
+    context: Context,
+    // Test thay để không đụng dữ liệu của app trên máy.
+    apiUrl: String = BuildConfig.API_URL,
+    val tokenStore: TokenStore = KeystoreTokenStore(context),
+    /** CSDL cục bộ mã hóa: outbox điểm danh, lần ghi thu chưa rõ kết quả, danh sách học sinh, bản lưu để mở khi mất mạng, mã thiết bị, chủ dữ liệu. */
+    val localStore: LocalStore = LocalStore(context),
+    private val sessionPrefs: DataStore<Preferences> = context.applicationContext.sessionDataStore,
+) {
 
     /** Việc chạy nền không gắn với màn nào (báo vai trò đang mở lên server). */
     private val appScope = CoroutineScope(
@@ -79,7 +90,7 @@ class AppContainer(context: Context) {
     private val sessionMutex = Mutex()
 
     private val network = Network(
-        apiUrl = BuildConfig.API_URL,
+        apiUrl = apiUrl,
         tokenStore = tokenStore,
         clientInfo = "teachhub-app/${BuildConfig.VERSION_NAME} (android)",
         httpLogging = BuildConfig.DEBUG && BuildConfig.HTTP_LOGGING,
@@ -91,9 +102,6 @@ class AppContainer(context: Context) {
 
     /** Mã một lần từ deep link `dayhoc://auth/apple/callback`; màn đăng nhập lấy rồi đặt lại `null`. */
     val appleCallbackCode = MutableStateFlow<String?>(null)
-
-    /** CSDL cục bộ mã hóa: outbox điểm danh, lần ghi thu chưa rõ kết quả, bản chụp danh sách học sinh, mã thiết bị, chủ dữ liệu. */
-    val localStore = LocalStore(context)
 
     val authRepository = AuthRepository(
         network.retrofit.create(AuthApi::class.java), tokenStore, sessionMutex, onUser = localStore::rememberUser,
@@ -111,9 +119,11 @@ class AppContainer(context: Context) {
 
     val sessionApi: SessionApi = network.retrofit.create(SessionApi::class.java)
 
-    private val sessionPrefs = context.applicationContext.sessionDataStore
-
-    val membershipStore = MembershipStore(sessionApi, sessionPrefs, appScope)
+    val membershipStore = MembershipStore(
+        sessionApi, sessionPrefs, appScope, localStore,
+        signedIn = { tokenStore.tokens != null },
+        onUnauthorized = { if (tokenStore.tokens != null) sessionExpired.value = true },
+    )
 
     val onboardingApi: OnboardingApi = network.retrofit.create(OnboardingApi::class.java)
 
@@ -155,6 +165,9 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val attendanceApi: AttendanceApi = network.retrofit.create(AttendanceApi::class.java)
+
+    /** Lịch và danh sách học sinh lưu sẵn trên máy (D2, D3). */
+    val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
 
     val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
 

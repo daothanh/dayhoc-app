@@ -226,6 +226,7 @@ class ReceivablesFlowTest {
                     invoiceChanged = remember { MutableStateFlow(emptyList()) },
                     onOpenInvoice = {},
                     onOpenStudentDebt = { _, _ -> },
+                    online = MutableStateFlow(true),
                     attendanceNotice = remember { MutableStateFlow(null) },
                     syncEvents = emptyFlow(),
                     loadRepeat = { null },

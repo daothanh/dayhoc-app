@@ -597,6 +597,28 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `server loi hoac im lang qua 5 giay thi mo bang ban chup`() = runTest {
+        vm()
+        listOf<() -> SessionAttendanceDto>({ throw ApiError.Http("INTERNAL_ERROR", 500) }, { throw ApiError.Timeout }).forEach { reply ->
+            api.attendance = reply
+            val vm = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
+            advanceUntilIdle()
+            assertEquals(3, vm.state.value.rows.size)
+        }
+        val silent = object : AttendanceApi by api {
+            override suspend fun get(sessionId: String): SessionAttendanceDto = kotlinx.coroutines.awaitCancellation()
+        }
+        val vm = AttendanceViewModel("sess-1", silent, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
+        advanceUntilIdle()
+        assertEquals(3, vm.state.value.rows.size)
+
+        api.attendance = { throw ApiError.Http("NOT_FOUND", 404) }
+        val gone = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
+        advanceUntilIdle()
+        assertTrue(gone.state.value.loadFailed)
+    }
+
+    @Test
     fun `tai loi mang thi mo bang ban chup, khong co ban chup thi bao loi`() = runTest {
         val first = vm()
         assertTrue(roster.map.containsKey("sess-1"))
@@ -805,7 +827,7 @@ class AttendanceViewModelTest {
     @Test
     fun `hoan tac ma tai T04 loi thi khong bo lo, lo van cho gui`() = runTest {
         val key = saveOfflineForUndo()
-        api.attendance = { throw ApiError.Http("INTERNAL_ERROR", 500) }
+        api.attendance = { throw ApiError.Http("FORBIDDEN", 403) }
         val vm = AttendanceViewModel(
             "sess-1", api, outbox, roster, FixedDevice(), engine, net, { owner }, { notices += it }, { enqueued++ }, clock, { "id-${++seq}" },
             undoKey = key,
