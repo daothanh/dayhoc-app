@@ -27,15 +27,19 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.parseDay
@@ -46,7 +50,8 @@ import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
-import vn.dayhoc.app.core.designsystem.DhConfirmDialog
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
@@ -110,16 +115,25 @@ fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, on
             )
         }
     }
-    if (s.confirming) {
-        val p = s.period
-        DhConfirmDialog(
-            title = stringResource(R.string.fees_issue_title, issueCount(p)),
-            body = stringResource(R.string.fees_issue_body, formatVnd(p?.draftTotalAmount ?: 0)),
-            dismissText = stringResource(R.string.fees_issue_review),
-            onDismiss = vm::dismissIssue,
-            confirmText = stringResource(R.string.fees_issue_confirm),
-            onConfirm = vm::issue,
-        )
+    s.confirmPeriod?.let { IssueAllDialog(it, zone, vm) }
+}
+
+/** [T10b] Xác nhận chốt mọi bản nháp của kỳ (Figma IR15): số hóa đơn thay thế, tổng tiền, cảnh báo hạn đã qua. */
+@Composable
+private fun IssueAllDialog(p: BillingPeriodDto, zone: ZoneId, vm: FeesViewModel) {
+    DhDialog(vm::dismissIssue, buttons = {
+        DhDialogButtons(stringResource(R.string.fees_issue_review), vm::dismissIssue, stringResource(R.string.fees_issue_confirm), vm::issue)
+    }) {
+        DialogTitle(stringResource(R.string.fees_issue_title, issueCount(p)))
+        if (p.replacementDraftCount > 0) Text(stringResource(R.string.fees_issue_replacements, p.replacementDraftCount), style = TeachHubText.body)
+        Text(stringResource(R.string.fees_issue_body, formatVnd(p.draftTotalAmount)), style = TeachHubText.body)
+        if (duePassed(p.dueDate, LocalDate.now(zone))) {
+            DhInfoBanner(
+                stringResource(R.string.fees_due_passed_title, dayMonth(p.dueDate)),
+                stringResource(R.string.fees_issue_due_passed_body),
+                warning = true,
+            )
+        }
     }
 }
 
@@ -127,6 +141,9 @@ fun FeesContent(vm: FeesViewModel, zone: ZoneId, snackbar: SnackbarHostState, on
 @Composable
 private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInvoice: ((String) -> Unit)?) {
     val listState = rememberLazyListState()
+    // Rời tab hoặc mở màn khác trong lúc tìm hóa đơn thay thế thì thôi, không tự mở sau đó.
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val nearEnd by remember { derivedStateOf { listState.isNearEnd() } }
     LaunchedEffect(nearEnd, s.invoices.size) { if (nearEnd) vm.loadMore() }
     when {
@@ -149,7 +166,17 @@ private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInv
                     contentPadding = PaddingValues(Dimens.spacingPage),
                     verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
                 ) {
-                    s.skipped?.let { item { SkippedBanner(it) } }
+                    skippedSummary(s.skipped)?.let { item { SkippedBanner(it) } }
+                    s.replacement?.let { banner ->
+                        item {
+                            PendingReplacementBanner(banner, enabled = !s.openingReplacement) {
+                                scope.launch {
+                                    val id = vm.openReplacement() ?: return@launch
+                                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onOpenInvoice?.invoke(id)
+                                }
+                            }
+                        }
+                    }
                     if (period == null) {
                         item {
                             DhEmptyState(
@@ -204,7 +231,7 @@ private fun LazyListState.isNearEnd(): Boolean {
     return last >= info.totalItemsCount - 3
 }
 
-/** Thẻ kỳ (T10): tháng, chip Bản nháp / Đã gửi, ngày chốt và hạn, tổng phải thu, số hóa đơn. */
+/** Thẻ kỳ (T10): tháng, chip Bản nháp / Đã chốt, ngày chốt và hạn, tổng phải thu, số hóa đơn. */
 @Composable
 private fun PeriodCard(p: BillingPeriodDto) {
     val colors = MaterialTheme.colorScheme
@@ -263,7 +290,7 @@ private fun InvoiceRow(inv: InvoiceSummaryDto, highlighted: Boolean, onOpen: ((S
     val updated = stringResource(R.string.fees_row_updated)
     DhListRow(
         title = inv.studentName,
-        subtitle = status,
+        subtitle = if (inv.replacesInvoiceId != null) stringResource(R.string.fees_row_replacement, status) else status,
         singleLine = true,
         highlighted = highlighted,
         state = if (highlighted) updated else null,
@@ -288,6 +315,30 @@ private fun SkippedBanner(sum: SkippedSummary) {
     DhInfoBanner(stringResource(R.string.fees_skipped_title, sum.count), stringResource(R.string.fees_skipped_body, who, reason), warning = true)
 }
 
+/** Hóa đơn thay thế chưa chốt mà nút chốt tất cả không gồm (Figma IR16, IR25). */
+@Composable
+private fun PendingReplacementBanner(b: ReplacementBanner, enabled: Boolean, onOpen: () -> Unit) {
+    val period = periodLabel(b.periodMonth)
+    val name = b.studentName
+    DhInfoBanner(
+        title = stringResource(R.string.fees_pending_replacement_title, b.count),
+        description = when {
+            b.count > 1 -> stringResource(R.string.fees_pending_replacement_body_many)
+            name != null -> stringResource(R.string.fees_pending_replacement_body, period, name)
+            else -> stringResource(R.string.fees_pending_replacement_body_unnamed, period)
+        },
+        actionText = stringResource(R.string.fees_pending_replacement_open),
+        onAction = onOpen,
+        warning = true,
+        actionDescription = if (name != null) {
+            stringResource(R.string.fees_pending_replacement_open_a11y, name, period)
+        } else {
+            stringResource(R.string.fees_pending_replacement_open_a11y_unnamed, period)
+        },
+        actionEnabled = enabled,
+    )
+}
+
 /** Nút "Chốt & gửi N hóa đơn" dính đáy, phía sau Bottom Nav nổi. */
 @Composable
 private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
@@ -309,6 +360,8 @@ private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
 private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?> = when (n) {
     is FeesNotice.Sent -> R.string.fees_issue_sent to n.count
     FeesNotice.NothingToIssue -> R.string.fees_nothing_to_issue to null
+    FeesNotice.ReplacementOpenFailed -> R.string.fees_pending_replacement_failed to null
+    FeesNotice.ReplacementGone -> R.string.fees_replacement_not_draft to null
     is FeesNotice.Failed -> issueErrorRes(n.error) to null
 }
 

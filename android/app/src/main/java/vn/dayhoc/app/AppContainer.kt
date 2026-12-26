@@ -43,6 +43,7 @@ import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
+import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -109,8 +110,8 @@ class AppContainer(context: Context) {
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
-    /** T10a vừa lưu điều chỉnh hoặc hủy hóa đơn (id): T10 tô dòng và tải lại, rồi đặt lại `null`. */
-    val invoiceChanged = MutableStateFlow<String?>(null)
+    /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
+    val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
 
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)

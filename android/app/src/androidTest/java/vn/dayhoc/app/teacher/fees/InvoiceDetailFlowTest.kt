@@ -58,7 +58,7 @@ class InvoiceDetailFlowTest {
                         FeesContent(fees, ZONE, snackbar) { open = it }
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding())
                     } else {
-                        val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = fees::markChanged) }
+                        val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = { fees.markChanged(listOf(it)) }) }
                         InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it })
                     }
                 }
@@ -191,6 +191,8 @@ private class DetailFlowApi : FeesApi {
             1,
         )
     }
+
+    override suspend fun periodTotals(id: String, pageSize: Int) = periods(1, 1).items.first { it.id == id }
 
     override suspend fun period(id: String, page: Int, status: String?, pageSize: Int): BillingPeriodDetailDto {
         val items = invoices.values.filter { status == null || it.status == status }.map { InvoiceSummaryDto(it.id, it.code, it.status, "s-${it.id}", it.studentName, it.totalAmount) }

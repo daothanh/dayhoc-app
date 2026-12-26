@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
@@ -20,6 +21,12 @@ sealed interface FeesNotice {
 
     /** Kiểm lại trước khi mở T10b thì không còn bản nháp nào để gửi. */
     data object NothingToIssue : FeesNotice
+
+    /** "Mở" ở banner hóa đơn thay thế: không tìm được hóa đơn để mở. */
+    data object ReplacementOpenFailed : FeesNotice
+
+    /** "Mở" ở banner nhưng các hóa đơn thay thế vừa được chốt hoặc hủy ở nơi khác. */
+    data object ReplacementGone : FeesNotice
 }
 
 data class FeesUiState(
@@ -47,16 +54,20 @@ data class FeesUiState(
     val loadMoreFailed: Boolean = false,
     /** Đang tải lại kỳ trước khi mở T10b (số N, tổng tiền phải là số hiện tại). */
     val checking: Boolean = false,
-    /** Hộp thoại T10b đang mở. */
-    val confirming: Boolean = false,
+    /** Hộp thoại T10b đang mở: kỳ sẽ chốt với số vừa tính lại, không đổi theo lần tải danh sách. */
+    val confirmPeriod: BillingPeriodDto? = null,
     val sending: Boolean = false,
     val notice: FeesNotice? = null,
     /** Hóa đơn bị bỏ qua ở lần chốt gần nhất (banner). */
-    val skipped: SkippedSummary? = null,
+    val skipped: List<IssueSkippedDto> = emptyList(),
+    /** Hóa đơn thay thế chưa chốt ở kỳ cũ, hoặc ở kỳ mới nhất đã chốt. */
+    val replacement: ReplacementBanner? = null,
+    val openingReplacement: Boolean = false,
     /** Hóa đơn vừa sửa hoặc hủy ở T10a: dòng tô nổi (Figma A14) tới khi đổi chip hoặc sửa hóa đơn khác. */
     val highlightId: String? = null,
 ) {
     val hasMore: Boolean get() = invoices.size < total
+    val confirming: Boolean get() = confirmPeriod != null
 }
 
 /** [T10] Tab Học phí, mục Kỳ này: kỳ mới nhất, hóa đơn của kỳ (phân trang, lọc theo trạng thái), "Chốt & gửi" (T10b). */
@@ -68,6 +79,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private val keys = IdempotencyKeys()
     private var job: Job? = null
     private var moreJob: Job? = null
+    private var nameJob: Job? = null
 
     /** Mở tab, Thử lại. Đang tải thì bỏ qua. */
     fun refresh() = load(force = false)
@@ -81,13 +93,16 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
             job?.cancel()
         }
         moreJob?.cancel()
+        nameJob?.cancel()
         val chip = _state.value.chip
         _state.update {
             it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
         }
         job = viewModelScope.launch {
             try {
-                val period = apiCall { api.periods() }.items.firstOrNull()
+                val periods = apiCall { api.periods() }.items
+                val period = periods.firstOrNull()
+                val banner = replacementBanner(periods)
                 val page = period?.let { p -> apiCall { api.period(p.id, 1, chipStatus(chip)) }.invoices }
                 _state.update {
                     if (it.chip != chip) {
@@ -102,9 +117,12 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                             loaded = true,
                             listLoading = false,
                             refreshing = false,
+                            // Cùng kỳ, cùng số: giữ tên đang hiện trong lúc tải lại tên.
+                            replacement = banner?.copy(studentName = it.replacement?.takeIf { old -> old.copy(studentName = null) == banner }?.studentName),
                         )
                     }
                 }
+                if (banner != null) loadReplacementName(banner.periodId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
@@ -121,9 +139,57 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
     }
 
-    /** T10a vừa lưu điều chỉnh hoặc hủy [invoiceId]: tô dòng, tải lại thẻ kỳ và danh sách. */
-    fun markChanged(invoiceId: String) {
-        _state.update { it.copy(highlightId = invoiceId) }
+    /** Tên trên banner; lỗi thì banner bỏ tên, phần còn lại của T10 không ảnh hưởng. */
+    private fun loadReplacementName(periodId: String) {
+        nameJob = viewModelScope.launch {
+            val name = try {
+                findReplacement(periodId)?.studentName
+            } catch (e: ApiError) {
+                null
+            }
+            _state.update { it.copy(replacement = it.replacement?.copy(studentName = name)) }
+        }
+    }
+
+    /**
+     * Hóa đơn thay thế chốt được của kỳ. Tổng > 0 thì chắc chắn chốt được; chỉ còn bản 0 đ thì đọc từng hóa đơn, bỏ qua bản không có
+     * phát sinh (mở nó thì banner không bao giờ hết).
+     * shortcut: chỉ đọc 100 bản nháp đầu của kỳ, thêm phân trang khi có kỳ cũ còn hơn 100 bản nháp.
+     */
+    private suspend fun findReplacement(periodId: String): InvoiceSummaryDto? {
+        val drafts = apiCall { api.period(periodId, 1, InvoiceStatus.Draft.wire, FeesApi.MAX_PAGE_SIZE) }.invoices.items.filter { it.replacesInvoiceId != null }
+        return drafts.firstOrNull { it.totalAmount > 0 }
+            ?: drafts.firstOrNull { issueMode(apiCall { api.invoice(it.id) }) != IssueMode.Blocked }
+    }
+
+    /** "Mở" ở banner: tải lại rồi trả id hóa đơn thay thế cần mở; `null` = đang tìm hoặc không mở được (đã báo qua `notice`). */
+    suspend fun openReplacement(): String? {
+        if (_state.value.openingReplacement) return null
+        _state.update { it.copy(openingReplacement = true) }
+        try {
+            val banner = replacementBanner(apiCall { api.periods() }.items)
+            val found = banner?.let { findReplacement(it.periodId) }
+            if (found != null) return found.id
+            _state.update { it.copy(notice = if (banner == null) FeesNotice.ReplacementGone else FeesNotice.ReplacementOpenFailed) }
+            if (banner == null) load(force = true)
+        } catch (e: ApiError) {
+            _state.update { it.copy(notice = FeesNotice.ReplacementOpenFailed) }
+        } finally {
+            _state.update { it.copy(openingReplacement = false) }
+        }
+        return null
+    }
+
+    /** T10a vừa điều chỉnh, chốt hoặc hủy [invoices] (cũ trước): tô dòng cuối cùng, tải lại thẻ kỳ và danh sách. */
+    fun markChanged(invoices: List<InvoiceDto>) {
+        _state.update {
+            it.copy(
+                highlightId = invoices.lastOrNull()?.id ?: it.highlightId,
+                skipped = invoices.fold(it.skipped, ::dropSkipped),
+                // Số trong hộp thoại lấy trước khi hóa đơn đổi.
+                confirmPeriod = null,
+            )
+        }
         load(force = true)
     }
 
@@ -163,19 +229,27 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     }
 
     /**
-     * Chạm "Chốt & gửi N hóa đơn": tải lại kỳ rồi mới mở T10b, vì `invoiceIds: null` chốt mọi bản nháp đang có lúc gửi.
+     * Chạm "Chốt & gửi N hóa đơn": tính lại số liệu của kỳ rồi mới mở T10b, vì `invoiceIds: null` chốt mọi bản nháp đang có lúc gửi.
      * Không còn bản nháp thì báo và tải lại; lỗi tải thì báo làm mới lỗi, không mở hộp thoại.
      */
     fun askIssue() {
         val s = _state.value
-        if (!canIssue(s.period, s.sending || s.checking)) return
+        val period = s.period ?: return
+        if (!canIssue(period, s.sending || s.checking)) return
         _state.update { it.copy(checking = true) }
         viewModelScope.launch {
             try {
-                val fresh = apiCall { api.periods() }.items.firstOrNull()
+                val fresh = apiCall { api.periodTotals(period.id) }
                 val ok = issueCount(fresh) > 0
-                _state.update { it.copy(checking = false, period = fresh, confirming = ok, notice = if (ok) it.notice else FeesNotice.NothingToIssue) }
-                if (!ok || fresh?.id != s.period?.id) load(force = true)
+                _state.update {
+                    when {
+                        // Danh sách vừa tải lại đã sang kỳ mới: không mở hộp thoại của kỳ cũ.
+                        it.period?.id != fresh.id -> it.copy(checking = false)
+                        ok -> it.copy(checking = false, period = fresh, confirmPeriod = fresh)
+                        else -> it.copy(checking = false, period = fresh, notice = FeesNotice.NothingToIssue)
+                    }
+                }
+                if (!ok) load(force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
@@ -184,25 +258,26 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         }
     }
 
-    fun dismissIssue() = _state.update { it.copy(confirming = false) }
+    fun dismissIssue() = _state.update { it.copy(confirmPeriod = null) }
 
     /** "Chốt & gửi" trong T10b: chốt mọi bản nháp của kỳ rồi tải lại. */
     fun issue() {
         val s = _state.value
-        val period = s.period ?: return
+        val period = s.confirmPeriod ?: return
         if (!canIssue(period, s.sending)) return
-        _state.update { it.copy(confirming = false, sending = true, skipped = null) }
+        _state.update { it.copy(confirmPeriod = null, sending = true, skipped = emptyList()) }
         viewModelScope.launch {
             val body = IssueRequest(invoiceIds = null)
             try {
-                val result = keys.run("issue:${period.id}", body) { key -> apiCall { api.issue(period.id, key, body) } }
+                // Khóa gắn với số liệu trong hộp thoại: lần trước mất phản hồi rồi kỳ đổi (hủy kèm hóa đơn thay thế) thì không được nhận kết quả cũ.
+                val result = keys.run("issue:${period.id}", body to period) { key -> apiCall { api.issue(period.id, key, body) } }
                 _state.update {
                     it.copy(
                         // Hết bản nháp ngay trên máy: nút tắt cho tới khi tải lại xong.
                         period = it.period?.copy(draftCount = 0),
                         sending = false,
                         notice = if (result.issuedCount > 0) FeesNotice.Sent(result.issuedCount) else null,
-                        skipped = skippedSummary(result.skipped),
+                        skipped = result.skipped,
                     )
                 }
                 load(force = true)

@@ -85,8 +85,8 @@ class FeesFlowTest {
         compose.onNode(hasText("Tổng 3.000.000 đ", substring = true)).assertExists()
         compose.onNode(hasText("Chốt & gửi") and hasClickAction()).performClick()
 
-        compose.waitForText("Đã gửi 3 hóa đơn kèm VietQR")
-        compose.waitForText("Đã gửi")
+        compose.waitForText("Đã chốt 3 hóa đơn")
+        compose.waitForText("Đã chốt")
         compose.waitFor(hasText("Chưa trả") and !hasClickAction())
         compose.runOnIdle {
             assertEquals(listOf(IssueRequest(null)), api.issueBodies)
@@ -115,6 +115,8 @@ private class FlowFeesApi(var periods: List<BillingPeriodDto> = listOf(draftPeri
     val issueBodies = mutableListOf<IssueRequest>()
 
     override suspend fun periods(page: Int, pageSize: Int) = BillingPeriodPage(periods, periods.size)
+
+    override suspend fun periodTotals(id: String, pageSize: Int) = periods.first { it.id == id }
 
     override suspend fun period(id: String, page: Int, status: String?, pageSize: Int): BillingPeriodDetailDto {
         val st = if (issued) "issued" else "draft"

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhBottomNav
@@ -56,6 +57,7 @@ import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.schedule.SessionChangeScreen
 import vn.dayhoc.app.teacher.fees.FeesContent
 import vn.dayhoc.app.teacher.fees.FeesViewModel
+import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
@@ -76,8 +78,8 @@ fun TeacherSpace(
     classes: ClassesViewModel,
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
-    /** T10a vừa sửa / hủy hóa đơn: tô dòng ở T10 và tải lại. */
-    invoiceChanged: MutableStateFlow<String?>,
+    /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
+    invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
     syncEvents: Flow<SyncEvent>,
@@ -133,10 +135,9 @@ fun TeacherSpace(
         if (tab == 2) classes.refresh()
         if (tab == 3) fees.refresh()
     }
-    val changedInvoice by invoiceChanged.collectAsStateWithLifecycle()
-    LaunchedEffect(changedInvoice) {
-        changedInvoice?.let(fees::markChanged)
-        invoiceChanged.value = null
+    val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
+    LaunchedEffect(changedInvoices) {
+        invoiceChanged.getAndUpdate { emptyList() }.takeIf { it.isNotEmpty() }?.let(fees::markChanged)
     }
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()

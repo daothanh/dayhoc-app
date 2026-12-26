@@ -209,7 +209,7 @@ class InvoiceDetailViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = InvoiceDetailViewModel(api, "i0") { changed += it }
+    private fun vm() = InvoiceDetailViewModel(api, "i0") { changed += it.id }
 
     private fun InvoiceDetailViewModel.fill(amount: String = "100000", description: String = "Giảm học phí", reason: String = "Học bổng") {
         setAmount(amount)
@@ -490,7 +490,7 @@ class InvoiceDetailViewModelTest {
         val fees = FeesViewModel(api).also { it.refresh() }
         advanceUntilIdle()
         val before = api.periodsCalls
-        fees.markChanged("i1")
+        fees.markChanged(listOf(detailInvoice().copy(id = "i1")))
         advanceUntilIdle()
         assertEquals("i1", fees.state.value.highlightId)
         assertEquals(before + 1, api.periodsCalls)

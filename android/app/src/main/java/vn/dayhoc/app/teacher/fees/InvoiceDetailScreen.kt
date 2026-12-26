@@ -438,7 +438,7 @@ private fun IssueDialog(inv: InvoiceDto, missing: Int, zone: ZoneId, vm: Invoice
 }
 
 @Composable
-private fun DialogTitle(text: String) {
+internal fun DialogTitle(text: String) {
     Text(text, Modifier.semantics { heading() }, style = TeachHubText.h3)
 }
 

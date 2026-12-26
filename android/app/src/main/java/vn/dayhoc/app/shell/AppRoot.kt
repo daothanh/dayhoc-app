@@ -30,6 +30,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import vn.dayhoc.app.AppContainer
@@ -85,6 +86,7 @@ import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
 import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
+import vn.dayhoc.app.teacher.fees.InvoiceDto
 
 @Serializable
 data object SplashRoute
@@ -313,7 +315,7 @@ fun AppRoot(container: AppContainer) {
                 }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
-            teacherInvoice(nav, container.feesApi) { container.invoiceChanged.value = it }
+            teacherInvoice(nav, container.feesApi) { inv -> container.invoiceChanged.update { it + inv } }
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current
                 val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
@@ -465,7 +467,7 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
  * [T10a]. Không launchSingleTop khi đi giữa hóa đơn cũ và hóa đơn thay thế: cùng đích nên sẽ giữ ViewModel của hóa đơn đang mở.
  * Hủy xong thì hóa đơn thay thế thế chỗ hóa đơn cũ; link sang hóa đơn nằm ngay dưới trong back stack thì quay về nó.
  */
-internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, onChanged: (String) -> Unit) {
+internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi, onChanged: (InvoiceDto) -> Unit) {
     composable<TeacherInvoiceRoute> { entry ->
         val route = entry.toRoute<TeacherInvoiceRoute>()
         val vm = viewModel { TeacherInvoiceViewModel(api, route.invoiceId, route.replaced, onChanged) }

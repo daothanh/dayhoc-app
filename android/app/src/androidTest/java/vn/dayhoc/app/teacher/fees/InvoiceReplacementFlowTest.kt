@@ -216,6 +216,8 @@ private class ReplacementFlowApi(
     override suspend fun periods(page: Int, pageSize: Int) =
         BillingPeriodPage(listOf(BillingPeriodDto("p1", "2026-12-01", "2026-12-31", due, "closed", 0, 1, 0, 0, 830_000)), 1)
 
+    override suspend fun periodTotals(id: String, pageSize: Int) = periods(1, 1).items.first { it.id == id }
+
     override suspend fun period(id: String, page: Int, status: String?, pageSize: Int): BillingPeriodDetailDto {
         val items = listOf(invoices.values.last()).map { InvoiceSummaryDto(it.id, it.code, it.status, "s1", it.studentName, it.totalAmount) }
         return BillingPeriodDetailDto(InvoicePage(items, items.size, page))

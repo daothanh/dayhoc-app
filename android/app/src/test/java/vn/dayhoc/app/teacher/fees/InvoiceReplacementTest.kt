@@ -163,7 +163,7 @@ class InvoiceReplacementViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm(replaced: Boolean = false) = InvoiceDetailViewModel(api, "i0", replaced) { changed += it }
+    private fun vm(replaced: Boolean = false) = InvoiceDetailViewModel(api, "i0", replaced) { changed += it.id }
 
     private fun TestScope.voiding(choice: VoidChoice? = VoidChoice.Replace, reason: String = "Sai số buổi"): InvoiceDetailViewModel {
         api.detail = detailInvoice(status = "issued")
@@ -532,6 +532,37 @@ class InvoiceReplacementViewModelTest {
         send(ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422))
         assertNotEquals(api.issueKeys[1], api.issueKeys[2])
         assertEquals(InvoiceNotice.IssueFailed(IssueError.PayoutMissing), vm.state.value.notice)
+        assertTrue(vm.state.value.canIssue)
+    }
+
+    @Test
+    fun `luu dieu chinh mat phan hoi, tai lai thay dong moi thi bao T10`() = runTest {
+        val vm = replacement()
+        assertTrue(changed.isEmpty())
+        api.detail = replacementInvoice(line("s", "session", 700_000), line("u", "surcharge", 50_000))
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(listOf("i0"), changed)
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(listOf("i0"), changed)
+    }
+
+    @Test
+    fun `dang mo sheet dieu chinh thi khong chot, luu xong nut chot khong bi treo`() = runTest {
+        val vm = replacement()
+        vm.openAdjust(AdjustType.Surcharge)
+        api.invoiceGate = CompletableDeferred()
+        vm.askIssue()
+        testScheduler.runCurrent()
+        vm.setAmount("50000")
+        vm.setDescription("Tài liệu")
+        vm.setReason("Phụ thu tài liệu")
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.checkingIssue)
+        assertFalse(vm.state.value.confirmingIssue)
+        assertNull(vm.state.value.adjusting)
         assertTrue(vm.state.value.canIssue)
     }
 
