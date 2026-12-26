@@ -200,16 +200,18 @@ final class TransferClaimUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Xác nhận đã nhận 1.000.000 đồng"].waitForExistence(timeout: 5), "Số đang nhập phải còn")
     }
 
-    /// Chỉ có ở iOS: sheet đang mở thì push chờ, không đóng sheet; đóng sheet rồi mới mở.
-    func testPushWaitsForTheOpenSheet() {
+    /// Chỉ có ở iOS: màn của push thay chỗ sheet đang mở; quay về thì lý do đang nhập phải còn.
+    func testPushOverOpenSheetKeepsTheReason() {
         let app = openFromInvoice("push-sheet")
         tap(app, app.buttons["transfer.reject"])
         tap(app, app.buttons["Chưa thấy tiền về tài khoản"])
-        Thread.sleep(forTimeInterval: 12)
-        XCTAssertTrue(app.buttons["transfer.reject.submit"].isHittable)
-        app.buttons["Đóng"].firstMatch.tap()
+        XCTAssertTrue(contains(app, "27/300"))
+        gone(app.buttons["transfer.reject.submit"], timeout: 20)
         XCTAssertTrue(app.buttons[confirmTitle].waitForExistence(timeout: 10))
         backTo(app, "Phụ huynh báo đã chuyển khoản")
+        backTo(app, "Báo chuyển khoản")
+        if !app.buttons["transfer.reject.submit"].waitForExistence(timeout: 2) { tap(app, app.buttons["transfer.reject"]) }
+        XCTAssertTrue(contains(app, "27/300"))
     }
 
     func testPushOfAnotherSpaceStaysOnNotifications() {
@@ -304,8 +306,8 @@ final class TransferClaimUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch.waitForExistence(timeout: 10)
     }
 
-    private func gone(_ element: XCUIElement) {
+    private func gone(_ element: XCUIElement, timeout: TimeInterval = 5) {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed)
     }
 }

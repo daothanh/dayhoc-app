@@ -47,6 +47,10 @@ struct SignedImagesTests {
             Issue.record("phải lỗi")
         } catch { #expect((error as? APIError)?.code == "NOT_FOUND") }
         #expect(server2.requests.count == 1)
+
+        let (server3, dropped) = images([Stub(failure: URLError(.networkConnectionLost))])
+        await #expect(throws: (any Error).self) { try await dropped.download(fileId: "f1") }
+        #expect(server3.requests.count == 2)
     }
 
     @Test func stopsBeyondTenMegabytes() async throws {

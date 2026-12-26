@@ -62,7 +62,7 @@ struct UITestClaimServer {
                 ["studentId": "s1", "studentName": "Học viên Một", "classNames": ["Toán 9A"], "outstandingAmount": owed, "oldestDueDate": day(5), "overdueDays": 0],
             ]
             return ok(["items": rows, "total": rows.count, "page": 1, "pageSize": 100,
-                       "summary": ["totalAmount": owed, "buckets": [Any](), "overdue": ["studentCount": 0, "totalAmount": 0]]])
+                       "summary": ["totalAmount": owed, "buckets": [["agingBucket": "0-30", "studentCount": owed == 0 ? 0 : 1, "totalAmount": owed]], "overdue": ["studentCount": 0, "totalAmount": 0]]])
         case "/v1/payment-claims":
             let mine: [[String: Any]] = status == "pending" ? [pendingRow("c1", "i1", claimed, now, "Học viên Một", "2026-11-01")] : []
             let others = scenario == "many"
