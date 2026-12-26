@@ -15,8 +15,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.notifications.NotificationTarget
 
 enum class ParentPhase { Loading, Consent, Failed, Ready }
+
+/** Thứ mở từ thông báo không còn xem được. */
+sealed interface Gone {
+    data class Child(val name: String?) : Gone
+
+    /** [studentId]: em của hóa đơn, để lọc tab Học phí. */
+    data class Invoice(val studentId: String?) : Gone
+}
 
 data class ParentUiState(
     val phase: ParentPhase = ParentPhase.Loading,
@@ -46,6 +55,8 @@ data class ParentUiState(
     val lockedUntil: Instant? = null,
     /** Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi [ParentViewModel.addedShown]. */
     val added: String? = null,
+    /** Màn báo một lần rồi gọi [ParentViewModel.goneShown]. */
+    val gone: Gone? = null,
 ) {
     val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
 }
@@ -71,6 +82,9 @@ class ParentViewModel(
 
     private val consent = ConsentSender(api)
 
+    /** Em phải mở theo thông báo, chờ danh sách con tải xong. */
+    private var opening: NotificationTarget.Child? = null
+
     /** `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server. */
     private var inviteKey: String? = null
     private var lastCode: String? = null
@@ -86,14 +100,17 @@ class ParentViewModel(
         job = viewModelScope.launch {
             try {
                 val children = apiCall { api.students() }.items
-                val keep = selectedChild.value?.takeIf { id -> children.any { it.id == id } }
-                val selected = keep ?: children.firstOrNull()?.id
+                val target = opening
+                opening = null
+                val wanted = target?.let { childToOpen(it.studentIds, children, selectedChild.value) }
+                val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
                 // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
                 ensureActive()
                 selectedChild.value = selected
                 _state.update {
                     it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null)
                 }
+                if (target != null && wanted == null && target.studentIds.isNotEmpty()) _state.update { it.copy(gone = Gone.Child(target.name)) }
                 selected?.let(::loadWeek)
             } catch (e: CancellationException) {
                 throw e
@@ -103,6 +120,17 @@ class ParentViewModel(
             }
         }
     }
+
+    /** Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ. */
+    fun openChild(target: NotificationTarget.Child) {
+        opening = target
+        load()
+    }
+
+    /** Hóa đơn mở từ thông báo trả 404. */
+    fun invoiceGone(studentId: String?) = _state.update { it.copy(gone = Gone.Invoice(studentId)) }
+
+    fun goneShown() = _state.update { it.copy(gone = null) }
 
     /** Chọn con ở sheet C18. */
     fun select(id: String) {

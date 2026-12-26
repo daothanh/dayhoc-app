@@ -160,6 +160,22 @@
     <string name="notif_payment_reminder">Nhắc đóng học phí của %1$s</string>
     <string name="notif_remaining_due_sub">Còn %1$s · hạn %2$s</string>
     <string name="notif_claim_rejected">Giáo viên chưa xác nhận khoản chuyển của bạn</string>
+    <string name="notif_session_reminder">Sắp đến giờ học lớp %1$s</string>
+    <string name="notif_weekly_digest">Tuần này của %1$s</string>
+    <string name="notif_weekly_digest_sub">Có mặt %1$s/%2$s buổi · %3$s</string>
+    <string name="notif_class_transferred">%1$s chuyển sang %2$s</string>
+    <string name="notif_class_transferred_sub">Từ %1$s, thay cho %2$s · %3$s</string>
+    <string name="notif_class_transfer_cancelled">Hủy chuyển lớp của %1$s</string>
+    <string name="notif_class_transfer_cancelled_sub">Vẫn học %1$s như cũ · %2$s</string>
+    <string name="notif_unknown">Có thông báo mới</string>
+    <string name="notif_unknown_sub">Cập nhật app để xem đầy đủ</string>
+    <string name="notif_invoice_gone">Hóa đơn này không còn xem được</string>
+    <string name="notif_child_gone">Không còn xem được thông tin của %1$s</string>
+    <string name="notif_child_gone_unknown">Không còn xem được thông tin của em này</string>
+    <string name="notif_session_gone">Buổi học này không còn xem được</string>
+    <string name="push_switch_title">Chuyển sang vai trò %1$s?</string>
+    <string name="push_switch_body">Thông báo vừa chạm dành cho vai trò %1$s. Nếu chuyển, những gì bạn vừa nhập sẽ không được lưu.</string>
+    <string name="push_switch_confirm">Bỏ và chuyển</string>
     <string name="notif_parent_empty_body">Điểm danh, lịch học và học phí của con sẽ hiện ở đây.</string>
     <!-- DhAvatar lấy chữ đầu hai từ: "Dạy Học" → "DH". -->
     <string name="notif_avatar_fallback">Dạy Học</string>

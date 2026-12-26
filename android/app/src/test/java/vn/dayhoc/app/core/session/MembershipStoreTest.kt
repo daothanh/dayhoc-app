@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.launch
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
 
@@ -51,6 +52,27 @@ class MembershipStoreTest {
         // Mở lại app: máy nhớ vai trò đã chọn (ưu tiên hơn lần dùng gần nhất trên server).
         val reopened = MembershipStore(api, prefs, backgroundScope)
         assertEquals("m2", reopened.load().active?.id)
+    }
+
+    @Test
+    fun `cho bao vai tro len server xong ke ca khi loi`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : SessionApi by api {
+            override suspend fun setActive(body: ActiveMembershipRequest) {
+                gate.await()
+                throw ApiError.Network
+            }
+        }
+        val store = MembershipStore(slow, prefs, backgroundScope)
+        store.awaitReported()
+        store.select(MembershipDto("m2", Roles.PARENT, "Phụ huynh"))
+        var done = false
+        val wait = launch { store.awaitReported(); done = true }
+        runCurrent()
+        assertFalse(done)
+        gate.complete(Unit)
+        wait.join()
+        assertTrue(done)
     }
 
     @Test

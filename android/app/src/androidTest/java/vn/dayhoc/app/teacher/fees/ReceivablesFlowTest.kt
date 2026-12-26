@@ -229,7 +229,7 @@ class ReceivablesFlowTest {
                     onOpenClaim = { _, _ -> },
                     claimDone = remember { MutableStateFlow(null) },
                     more = viewModel { MoreViewModel(unused(), ZONE, unused()) { emptyList() } },
-                    openClassesTab = remember { MutableStateFlow(false) },
+                    landing = remember { MutableStateFlow(null) },
                     onOpenPayout = {},
                     onAddPayout = {},
                     payoutAdded = remember { MutableStateFlow(false) },

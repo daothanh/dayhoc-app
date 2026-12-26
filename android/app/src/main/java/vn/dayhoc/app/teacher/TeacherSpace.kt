@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -65,6 +66,14 @@ import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
 
+internal const val TAB_TODAY = 0
+internal const val TAB_CLASSES = 2
+internal const val TAB_FEES = 3
+internal const val TAB_MORE = 4
+
+/** Tab mở theo yêu cầu từ ngoài; [periodId] = kỳ ở tab Học phí, [notice] = câu báo một lần. */
+data class TeacherLanding(val tab: Int, val periodId: String? = null, @StringRes val notice: Int? = null)
+
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
  * Thiết lập lớp học là bắt buộc nên còn bước dở thì tự mở lại.
@@ -83,8 +92,8 @@ fun TeacherSpace(
     debts: ReceivablesViewModel,
     claims: PendingClaimsViewModel,
     more: MoreViewModel,
-    /** `true` = mở tab Lớp (xóa tài khoản bị chặn vì còn lớp); mở rồi đặt lại `false`. */
-    openClassesTab: MutableStateFlow<Boolean>,
+    /** Tab phải mở; mở rồi đặt lại `null`. */
+    landing: MutableStateFlow<TeacherLanding?>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
@@ -165,8 +174,6 @@ fun TeacherSpace(
             }
         }
     }
-    val openClasses by openClassesTab.collectAsStateWithLifecycle()
-    LaunchedEffect(openClasses) { if (openClassesTab.compareAndSet(expect = true, update = false)) tab = 2 }
     val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
     LaunchedEffect(changedInvoices) {
         invoiceChanged.getAndUpdate { emptyList() }.takeIf { it.isNotEmpty() }?.let(fees::markChanged)
@@ -176,6 +183,22 @@ fun TeacherSpace(
     val snackbar = remember { SnackbarHostState() }
     ClaimDoneEffect(claimDone, snackbar)
     val comingSoon = stringResource(R.string.coming_soon)
+    val land by landing.collectAsStateWithLifecycle()
+    val landNotice = land?.notice?.let { stringResource(it) }
+    LaunchedEffect(land) {
+        val to = land ?: return@LaunchedEffect
+        landing.value = null
+        tab = to.tab
+        if (to.tab == TAB_FEES) {
+            feesSection.intValue = 0
+            fees.showPeriod(to.periodId)
+        }
+        // Đặt lại `null` đổi khóa của effect này: báo ở scope của màn.
+        if (landNotice != null) scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(landNotice)
+        }
+    }
     val showComingSoon: () -> Unit = {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -344,7 +367,14 @@ fun TeacherSpace(
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
-        DhBottomNav(items, tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
+        DhBottomNav(
+            items, tab,
+            {
+                // Tự mở tab thì về kỳ mới nhất, không giữ kỳ của thông báo cũ.
+                if (it == TAB_FEES && tab != TAB_FEES) fees.showPeriod(null)
+                tab = it
+            },
+            Modifier.align(Alignment.BottomCenter))
     }
 }
 

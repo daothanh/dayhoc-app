@@ -18,7 +18,7 @@ data class NotificationsUiState(
     val items: List<NotificationItem> = emptyList(),
     val nextCursor: String? = null,
     val unreadCount: Int = 0,
-    /** Mã tin chưa đọc mà app không hiển thị (type lạ): server vẫn đếm trong [unreadCount], "Đọc hết" phải gửi cả các mã này. */
+    /** Mã tin chưa đọc mà app không hiển thị (giờ hỏng): server vẫn đếm trong [unreadCount], "Đọc hết" phải gửi cả các mã này. */
     val hiddenUnreadIds: Set<String> = emptySet(),
     /** Lần tải đầu, chưa có dữ liệu: skeleton. */
     val loading: Boolean = true,
@@ -42,20 +42,27 @@ class NotificationsViewModel(
     private val api: NotificationsApi,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val onError: (ApiError) -> Unit = {},
+    /** Server trả tin theo vai trò nó biết là đang mở: vừa đổi vai trò thì chờ nó biết rồi mới tải ([MembershipStore.awaitReported]). */
+    private val ready: suspend () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(NotificationsUiState())
     val state: StateFlow<NotificationsUiState> = _state.asStateFlow()
 
     private var job: Job? = null
 
-    /** Tin của push vừa chạm, chờ trang đầu tải xong. */
+    /** Tin của push vừa chạm, chờ tải xong. */
     private var pushed: String? = null
 
-    /** Chạm push: tải lại trang đầu rồi mở tin [id]. Không thấy tin (của không gian khác, đã cũ) thì ở lại danh sách. */
+    /** Chạm push: tải lại từ đầu tới khi thấy tin [id] (tối đa [PUSH_PAGES] trang) rồi mở. Không thấy (quá cũ, của tài khoản khác) thì ở lại danh sách. */
     fun openPushed(id: String) {
         pushed = id
         job?.cancel()
         refresh()
+    }
+
+    /** Người dùng đã đi chỗ khác: tin của push tải xong muộn không được tự mở màn. */
+    fun forgetPushed() {
+        pushed = null
     }
 
     fun opened() = _state.update { it.copy(open = null) }
@@ -67,23 +74,32 @@ class NotificationsViewModel(
         _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
         job = viewModelScope.launch {
             try {
-                val page = apiCall { api.list() }
-                val items = page.items.mapNotNull { d -> toNotificationItem(d, zone) }
-                val open = items.firstOrNull { it.id == pushed && it.claim != null }
+                ready()
+                var page = apiCall { api.list() }
+                val unread = page.unreadCount
+                var dtos = page.items
+                var pages = 1
+                while (pushed != null && dtos.none { it.id == pushed } && page.nextCursor != null && pages++ < PUSH_PAGES) {
+                    page = apiCall { api.list(page.nextCursor) }
+                    dtos = (dtos + page.items).distinctBy { it.id }
+                }
+                val items = dtos.mapNotNull { d -> toNotificationItem(d, zone) }
+                val tapped = items.firstOrNull { it.id == pushed }
+                val open = tapped?.takeIf { it.target != null }
                 pushed = null
                 _state.update {
                     NotificationsUiState(
                         items = items,
                         // Tin trước chưa kịp mở thì giữ.
                         open = open ?: it.open,
-                        hiddenUnreadIds = hiddenUnread(page),
+                        hiddenUnreadIds = hiddenUnread(dtos),
                         nextCursor = page.nextCursor,
-                        unreadCount = page.unreadCount,
+                        unreadCount = unread,
                         loading = false,
                         loaded = true,
                     )
                 }
-                open?.let { markRead(it.id) }
+                tapped?.let { markRead(it.id) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -107,7 +123,7 @@ class NotificationsViewModel(
                     val known = cur.items.map { it.id }.toSet()
                     cur.copy(
                         items = cur.items + page.items.mapNotNull { d -> toNotificationItem(d, zone) }.filter { it.id !in known },
-                        hiddenUnreadIds = cur.hiddenUnreadIds + hiddenUnread(page),
+                        hiddenUnreadIds = cur.hiddenUnreadIds + hiddenUnread(page.items),
                         nextCursor = page.nextCursor,
                         unreadCount = page.unreadCount,
                         loadingMore = false,
@@ -124,7 +140,7 @@ class NotificationsViewModel(
 
     /**
      * Chạm dòng: đánh dấu đã đọc ngay (lạc quan); server lỗi thì trả dòng về chưa đọc, không báo gì.
-     * Màn đích theo loại do nơi gọi mở (`NotificationsList.onOpen`): hóa đơn của phụ huynh, lần báo chuyển khoản của giáo viên đã có; shortcut: kỳ học phí, buổi học chưa có màn đích.
+     * Màn đích ([NotificationItem.target]) do nơi gọi mở (`NotificationsList.onOpen`).
      */
     fun markRead(id: String) {
         if (_state.value.items.none { it.id == id && it.unread }) return
@@ -163,8 +179,8 @@ class NotificationsViewModel(
         }
     }
 
-    private fun hiddenUnread(page: NotificationPageDto) =
-        page.items.filter { it.readAt == null && toNotificationItem(it, zone) == null }.map { it.id }.toSet()
+    private fun hiddenUnread(dtos: List<NotificationDto>) =
+        dtos.filter { it.readAt == null && toNotificationItem(it, zone) == null }.map { it.id }.toSet()
 
     private fun setRead(ids: List<String>, read: Boolean) = _state.update { s ->
         val set = ids.toSet()
@@ -177,5 +193,8 @@ class NotificationsViewModel(
 
     private companion object {
         const val MAX_IDS = 100
+
+        /** shortcut: tin của push nằm sau chừng này trang thì không tìm nữa, bỏ giới hạn khi server có `GET /notifications/{id}`. */
+        const val PUSH_PAGES = 5
     }
 }

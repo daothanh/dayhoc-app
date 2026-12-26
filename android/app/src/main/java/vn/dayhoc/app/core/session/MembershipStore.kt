@@ -8,6 +8,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -162,11 +163,18 @@ class MembershipStore(
         return stateOf(res, _state.value.active?.id ?: savedId()).copy(stale = true)
     }
 
+    private var reporting: Job? = null
+
+    /** Chờ lần báo vai trò đang mở lên server xong (kể cả lỗi): `GET /notifications` lọc theo vai trò server biết. */
+    suspend fun awaitReported() {
+        reporting?.join()
+    }
+
     suspend fun select(membership: MembershipDto) {
         _state.update { it.copy(active = membership) }
         orNull { prefs.edit { it[ACTIVE_ID] = membership.id } }
-        // Chỉ để máy khác mở đúng vai trò; lỗi bỏ qua.
-        appScope.launch { orNull { apiCall { api.setActive(ActiveMembershipRequest(membership.id)) } } }
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn.
+        reporting = appScope.launch { orNull { apiCall { api.setActive(ActiveMembershipRequest(membership.id)) } } }
     }
 
     /** Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`. */
