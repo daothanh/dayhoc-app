@@ -132,6 +132,16 @@ class FeesReplacementViewModelTest {
     }
 
     @Test
+    fun `danh sach co issuable thi chon theo no, khong doc tung hoa don`() = runTest {
+        oldPeriodPending()
+        api.drafts["p0"] = listOf(draft("an", "Học viên An", 0).copy(issuable = false), draft("chi", "Học viên Chi", 0).copy(issuable = true))
+        val vm = loaded()
+        assertEquals("Học viên Chi", vm.state.value.replacement?.studentName)
+        assertEquals("chi", vm.openReplacement())
+        assertEquals(0, api.detailCallsById)
+    }
+
+    @Test
     fun `tai ky cu loi thi T10 van hien, banner bo ten, Mo thi bao`() = runTest {
         oldPeriodPending()
         api.failDrafts = ApiError.Network
