@@ -27,4 +27,33 @@ final class ParentSpaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Có mặt 1/1"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["nav.1"].isEnabled, "Tab Lịch khóa")
     }
+
+    /// C18 có 4 con: nút cuối hiện ngay, không phải cuộn.
+    func testPickerWithFourChildrenShowsAddChild() {
+        let app = openPicker(children: 4)
+        let add = app.buttons["parent.addChild"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5) && add.isHittable, "Nút Kết nối thêm con phải thấy ngay")
+        XCTAssertLessThanOrEqual(add.frame.maxY, app.windows.firstMatch.frame.maxY)
+    }
+
+    /// C18 có 15 con: cuộn tới được nút cuối và bấm được.
+    func testPickerWithManyChildrenScrollsToAddChild() {
+        let app = openPicker(children: 15)
+        let add = app.buttons["parent.addChild"]
+        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.isHittable, "Phải cuộn tới được nút Kết nối thêm con")
+        add.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["parent.invite.input"].firstMatch.waitForExistence(timeout: 10), "Phải mở ô nhập mã mời")
+    }
+
+    private func openPicker(children: Int) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", "children-\(children)"]
+        app.launch()
+        let header = app.buttons["parent.child.header"]
+        XCTAssertTrue(header.waitForExistence(timeout: 20), "Phải vào tab Con")
+        header.tap()
+        XCTAssertTrue(app.staticTexts["Chọn con"].waitForExistence(timeout: 10), "Phải mở sheet Chọn con")
+        return app
+    }
 }

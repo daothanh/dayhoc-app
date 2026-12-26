@@ -237,7 +237,7 @@ private struct InvoiceBody: View {
                 section("invoice.section.details")
                 DhListGroup {
                     ForEach(Array(invoice.lines.enumerated()), id: \.offset) { _, line in
-                        DhListRow(title: "\(line.description)", subtitle: line.className) { amount(signedVnd(line.amount)) }
+                        DhListRow(title: "\(lineDescription(kind: line.kind, line.description))", subtitle: line.className) { amount(signedVnd(line.amount)) }
                     }
                     DhListRow(title: "invoice.total") { amount(formatVnd(invoice.totalAmount), bold: true) }
                     if invoice.paidAmount > 0 { DhListRow(title: "invoice.paid") { amount(formatVnd(invoice.paidAmount)) } }

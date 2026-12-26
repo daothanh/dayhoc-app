@@ -65,6 +65,14 @@ func bankLabel(_ p: PayoutDTO) -> String {
     return p.bankBin
 }
 
+/// Mô tả dòng hóa đơn để hiện: dòng buổi server ghi "Buổi 2026-12-19 (không tính)" → "Buổi 19/12 (không tính)".
+/// Dòng khác giữ nguyên vì mô tả có thể do giáo viên gõ.
+/// shortcut: sửa trong chuỗi vì `FamilyInvoiceLine` chưa có `sessionDate`; có thì định dạng theo trường đó.
+func lineDescription(kind: String, _ description: String) -> String {
+    guard kind == "session" else { return description }
+    return description.replacing(/\b\d{4}-(\d{2})-(\d{2})\b/) { "\($0.output.2)/\($0.output.1)" }
+}
+
 /// `bankName` `nil` khi BIN không có trong bảng của server: hiện BIN.
 struct PayoutDTO: Decodable, Equatable, Sendable {
     let bankBin: String
