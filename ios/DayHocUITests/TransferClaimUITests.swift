@@ -224,17 +224,19 @@ final class TransferClaimUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Xác nhận đã nhận 1.000.000 đồng"].waitForExistence(timeout: 5), "Số đang nhập phải còn")
     }
 
-    /// Chỉ có ở iOS: màn của push thay chỗ sheet đang mở; quay về thì lý do đang nhập phải còn.
+    /// Chỉ có ở iOS: màn của push phủ lên sheet đang mở; quay về thì sheet và lý do đang nhập phải còn.
     func testPushOverOpenSheetKeepsTheReason() {
         let app = openFromInvoice("push-sheet")
         tap(app, app.buttons["transfer.reject"])
         tap(app, app.buttons["Chưa thấy tiền về tài khoản"])
         XCTAssertTrue(contains(app, "27/300"))
-        gone(app.buttons["transfer.reject.submit"], timeout: 20)
-        XCTAssertTrue(app.buttons[confirmTitle].waitForExistence(timeout: 10))
+        let submit = app.buttons["transfer.reject.submit"]
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: submit)
+        XCTAssertEqual(XCTWaiter().wait(for: [covered], timeout: 25), .completed, "Màn của push phải phủ lên sheet")
         backTo(app, "Phụ huynh báo đã chuyển khoản")
-        backTo(app, "Báo chuyển khoản")
-        if !app.buttons["transfer.reject.submit"].waitForExistence(timeout: 2) { tap(app, app.buttons["transfer.reject"]) }
+        app.buttons["Quay lại"].firstMatch.tap()
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: submit)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 10), .completed, "Sheet phải còn mở")
         XCTAssertTrue(contains(app, "27/300"))
     }
 
