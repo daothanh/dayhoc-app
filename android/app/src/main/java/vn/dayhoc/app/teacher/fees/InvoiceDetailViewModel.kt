@@ -71,9 +71,10 @@ data class InvoiceDetailUiState(
 ) {
     val originalPending: Boolean get() = invoice?.replacesInvoiceId != null && original == null && !originalFailed
 
+    /** Đang mở sheet điều chỉnh thì không chốt: lưu điều chỉnh hủy lượt tải của [InvoiceDetailViewModel.askIssue], nút chốt sẽ treo. */
     val canIssue: Boolean
         get() = invoice != null && showIssue(invoice) && issueMode(invoice) != IssueMode.Blocked &&
-            !originalPending && !checkingIssue && !issuing && !saving
+            !originalPending && !checkingIssue && !issuing && !saving && adjusting == null
 
     /** Khoản tay của hóa đơn cũ chưa thêm lại; rỗng khi chưa tải được hóa đơn cũ. */
     val missing: List<InvoiceLineDto>

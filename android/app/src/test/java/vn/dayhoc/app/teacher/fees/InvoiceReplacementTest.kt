@@ -549,6 +549,24 @@ class InvoiceReplacementViewModelTest {
     }
 
     @Test
+    fun `dang mo sheet dieu chinh thi khong chot, luu xong nut chot khong bi treo`() = runTest {
+        val vm = replacement()
+        vm.openAdjust(AdjustType.Surcharge)
+        api.invoiceGate = CompletableDeferred()
+        vm.askIssue()
+        testScheduler.runCurrent()
+        vm.setAmount("50000")
+        vm.setDescription("Tài liệu")
+        vm.setReason("Phụ thu tài liệu")
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.checkingIssue)
+        assertFalse(vm.state.value.confirmingIssue)
+        assertNull(vm.state.value.adjusting)
+        assertTrue(vm.state.value.canIssue)
+    }
+
+    @Test
     fun `dang kiem hoac dang chot thi khong mo dieu chinh`() = runTest {
         val vm = replacement()
         vm.askIssue()
