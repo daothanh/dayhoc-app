@@ -34,7 +34,7 @@ private fun student(guardians: List<GuardianDto> = listOf(MOM, DAD), classes: Li
         id = "s1", fullName = "Trần Bình", dob = "2012-05-12", school = "THCS Mẫu", schoolClass = "9A", status = "active", guardians = guardians,
         enrollments = statuses.mapIndexed { i, st -> StudentProfileEnrollmentDto("e$i", "c$i", "Lớp $i", "Toán", "offline", st, "2026-12-01") },
         receivables = StudentReceivableHistoryDto(
-            "s1", "Trần Bình", 0, 0, 0,
+            "s1", "Trần Bình", 0, 0, 0, dunningEnabled = classes.any { it.second },
             enrollments = classes.mapIndexed { i, (name, on) -> ReceivableEnrollmentDto("e${i + 1}", "c${i + 1}", name, on) },
         ),
     )
@@ -369,9 +369,9 @@ class StudentProfileActionsTest {
         vm.setDunning(true)
         advanceUntilIdle()
         assertEquals(listOf("profile:s1", "dunning:e1:false", "dunning:e2:false"), api.calls)
-        assertFalse(dunningOn(vm.s.profile!!))
+        assertFalse(vm.s.profile!!.receivables.dunningEnabled)
         assertEquals(R.string.student_dunning_done_off, vm.s.snack!!.res)
-        assertNull(vm.s.dunningProblem)
+        assertEquals(DunningSwitch(), vm.s.dunning)
     }
 
     @Test
@@ -381,15 +381,15 @@ class StudentProfileActionsTest {
         api.fail = { if (it.startsWith("dunning:e2")) ApiError.Http("", 500) else null }
         vm.setDunning(false)
         advanceUntilIdle()
-        assertEquals(listOf("Lý 9"), (vm.s.dunningProblem as DunningProblem.Partial).left.map { it.className })
-        assertTrue(dunningOn(vm.s.profile!!))
+        assertEquals(listOf("Lý 9"), vm.s.dunning.unsaved.map { it.className })
+        assertTrue(vm.s.profile!!.receivables.dunningEnabled)
         assertNull(vm.s.snack)
         api.fail = { null }
         api.calls.clear()
-        vm.setDunning(false, (vm.s.dunningProblem as DunningProblem.Partial).left)
+        vm.setDunning(vm.s.dunning.on)
         advanceUntilIdle()
         assertEquals(listOf("dunning:e2:false"), api.calls)
-        assertNull(vm.s.dunningProblem)
+        assertEquals(DunningSwitch(), vm.s.dunning)
         assertEquals(R.string.student_dunning_done_off, vm.s.snack!!.res)
     }
 
@@ -397,7 +397,7 @@ class StudentProfileActionsTest {
     fun `mat phan hoi nhung da vao thi bao xong, moi lop loi thi bao chua doi`() = runTest {
         val vm = StudentProfileViewModel(api, "s1")
         advanceUntilIdle()
-        api.failAfter = { ApiError.Timeout }
+        api.failAfter = { if (it == "dunning:e2:false") ApiError.Timeout else null }
         vm.setDunning(false)
         advanceUntilIdle()
         assertEquals(R.string.student_dunning_done_off, vm.s.snack!!.res)
@@ -406,8 +406,9 @@ class StudentProfileActionsTest {
         vm.setDunning(true)
         advanceUntilIdle()
         assertEquals(R.string.student_dunning_failed, vm.s.snack!!.res)
-        assertNull(vm.s.dunningProblem)
-        assertFalse(dunningOn(vm.s.profile!!))
+        assertFalse(vm.s.dunning.busy)
+        assertTrue(vm.s.dunning.unsaved.isEmpty())
+        assertFalse(vm.s.profile!!.receivables.dunningEnabled)
     }
 
     @Test
@@ -417,16 +418,16 @@ class StudentProfileActionsTest {
         api.fail = { ApiError.Network }
         vm.setDunning(false)
         advanceUntilIdle()
-        assertEquals(DunningProblem.Unknown(false), vm.s.dunningProblem)
+        assertTrue(vm.s.dunning.unknown)
         api.calls.clear()
         vm.setDunning(false)
         advanceUntilIdle()
         assertEquals(emptyList<String>(), api.calls)
         api.fail = { null }
-        api.profile = withDunning(api.profile!!, setOf("e1"), false)
+        api.profile = api.profile!!.let { it.copy(receivables = it.receivables.withDunning(setOf("e1"), false)) }
         vm.refresh()
         advanceUntilIdle()
-        assertEquals(listOf("Lý 9"), (vm.s.dunningProblem as DunningProblem.Partial).left.map { it.className })
+        assertEquals(listOf("Lý 9"), vm.s.dunning.unsaved.map { it.className })
     }
 
     @Test

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -37,12 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
@@ -61,10 +57,8 @@ import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
-import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
-import vn.dayhoc.app.core.designsystem.DhSwitch
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -261,62 +255,8 @@ private fun FeeCard(p: StudentProfileDto, s: StudentProfileUiState, online: Bool
     val r = p.receivables
     CardBox {
         DhSectionLabel(stringResource(R.string.student_section_fee))
-        DunningRow(p, s, online, vm)
+        StudentDunningRow(r, s.dunning, online, vm::setDunning, vm::refresh, locked = s.busy, reloading = s.refreshing)
         DebtLine(r.outstandingAmount, onOpenDebt)
-    }
-}
-
-/** Công tắc nhắc nợ của cả em (Figma V05): cả hàng là một nút, đổi xong mới kết luận theo server. */
-@Composable
-private fun DunningRow(p: StudentProfileDto, s: StudentProfileUiState, online: Boolean, vm: StudentProfileViewModel) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val on = dunningOn(p)
-    val title = stringResource(R.string.debt_auto_dunning)
-    if (p.receivables.enrollments.isEmpty()) {
-        InfoRow(title, stringResource(if (on) R.string.debt_auto_dunning_on else R.string.debt_auto_dunning_off))
-        Text(stringResource(R.string.student_dunning_no_class), style = TeachHubText.caption, color = muted)
-        return
-    }
-    val enabled = online && !s.busy && s.dunningProblem !is DunningProblem.Unknown
-    val spoken = stringResource(R.string.student_dunning_a11y, p.fullName)
-    val spokenState = stringResource(if (on) R.string.student_dunning_state_on else R.string.student_dunning_state_off)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(on, enabled = enabled, role = Role.Switch) { vm.setDunning(it) }
-            .semantics {
-                contentDescription = spoken
-                stateDescription = spokenState
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = TeachHubText.body)
-            Text(stringResource(R.string.student_dunning_sub, p.fullName), style = TeachHubText.caption, color = muted)
-        }
-        if (s.dunningSending) DhSpinner(small = true) else DhSwitch(on, null, enabled = enabled)
-    }
-    if (p.receivables.tenantDunningEnabled == false) {
-        Text(stringResource(R.string.student_dunning_tenant_off), style = TeachHubText.caption, color = muted)
-    }
-    val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    when (val problem = s.dunningProblem) {
-        null -> Unit
-        is DunningProblem.Unknown -> DhInfoBanner(
-            stringResource(R.string.student_dunning_unknown), null, live,
-            actionText = stringResource(R.string.student_dunning_reload), onAction = vm::refresh, warning = true, actionEnabled = !s.refreshing,
-        )
-        is DunningProblem.Partial -> {
-            val classes = problem.left.joinToString(", ") { it.className }
-            DhInfoBanner(
-                stringResource(if (problem.on) R.string.student_dunning_partial_on_title else R.string.student_dunning_partial_off_title),
-                if (problem.on) stringResource(R.string.student_dunning_partial_on_body, classes) else stringResource(R.string.student_dunning_partial_off_body, classes, p.fullName),
-                live,
-                actionText = stringResource(R.string.retry), onAction = { vm.setDunning(problem.on, problem.left) }, warning = true, actionEnabled = online && !s.busy,
-            )
-        }
     }
 }
 

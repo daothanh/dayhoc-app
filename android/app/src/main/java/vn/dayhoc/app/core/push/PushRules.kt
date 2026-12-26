@@ -13,8 +13,11 @@ object PushChannels {
 const val EXTRA_NOTIFICATION_ID = "notificationId"
 const val EXTRA_TYPE = "type"
 
-/** Chạm thông báo (khay hệ thống hoặc thông báo cục bộ) mang `notificationId` trong extras thì mở màn Thông báo. */
-fun opensNotifications(extra: (String) -> String?): Boolean = !extra(EXTRA_NOTIFICATION_ID).isNullOrBlank()
+/** Push vừa chạm: chỉ có mã tin và loại, nội dung lấy ở `GET /notifications`. [type] `null` = không rõ. */
+data class PushTap(val id: String, val type: String?)
+
+/** Chạm thông báo (khay hệ thống hoặc thông báo cục bộ) mang `notificationId` trong extras; không có thì `null`. */
+fun pushTap(extra: (String) -> String?): PushTap? = extra(EXTRA_NOTIFICATION_ID)?.takeIf { it.isNotBlank() }?.let { PushTap(it, extra(EXTRA_TYPE)) }
 
 /** Xin quyền POST_NOTIFICATIONS (API 33+) đúng một lần mỗi bản cài, không xin lại sau khi đã bị từ chối. */
 fun shouldAskNotificationPermission(sdk: Int, granted: Boolean, alreadyAsked: Boolean): Boolean =

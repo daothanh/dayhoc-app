@@ -1,13 +1,8 @@
 package vn.dayhoc.app.shell
 
 import android.content.ComponentName
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,100 +12,31 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.runBlocking
-import mockwebserver3.Dispatcher
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
-import mockwebserver3.SocketEffect
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.AppContainer
 import vn.dayhoc.app.DayHocApp
 import vn.dayhoc.app.InviteLinkActivity
 import vn.dayhoc.app.MainActivity
 import vn.dayhoc.app.core.UnsavedChanges
-import vn.dayhoc.app.core.auth.TokenStore
-import vn.dayhoc.app.core.auth.Tokens
-import vn.dayhoc.app.core.designsystem.TeachHubTheme
-import vn.dayhoc.app.core.localdb.LocalStore
+import vn.dayhoc.app.core.push.PushTap
 import vn.dayhoc.app.core.scrollAndClick
 
-private const val TIMEOUT_MS = 20_000L
-private const val PREFIX = "invite_link_test_"
 private const val SECRET = "biMat-invite_token-9f3k2"
 private const val LINK = "https://dayhoc.app/i/#t=$SECRET"
 
 /** APP-5 ở mức app: [AppRoot] với [AppContainer], Retrofit thật; server giả trong máy, dữ liệu riêng của test. */
-class InviteLinkFlowTest {
-    @get:Rule
-    val compose = createComposeRule()
-
-    private val target = InstrumentationRegistry.getInstrumentation().targetContext
-    private val context = object : ContextWrapper(target) {
-        override fun getApplicationContext(): Context = this
-        override fun getDatabasePath(name: String): File = super.getDatabasePath(PREFIX + File(name).name.removePrefix(PREFIX))
-        override fun deleteDatabase(name: String) = super.deleteDatabase(PREFIX + name)
-        override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences(PREFIX + name, mode)
-    }
-    private val api = InviteServer()
-
-    private class MemoryTokens(override var tokens: Tokens?) : TokenStore {
-        override suspend fun load() = tokens
-        override suspend fun save(tokens: Tokens) { this.tokens = tokens }
-        override suspend fun clear() { tokens = null }
-    }
-
-    private lateinit var container: AppContainer
-
-    /** Giả một form bên dưới đang gửi. */
-    private var formSaving by mutableStateOf(false)
-
-    @Before
-    fun setUp() {
-        LocalStore(context, PREFIX + "key").rememberUser("u1")
-    }
-
-    @After
-    fun clean() {
-        api.close()
-        runBlocking { LocalStore(context, PREFIX + "key").wipe("u1") }
-    }
-
-    private fun launch(signedIn: Boolean = true) {
-        container = AppContainer(context, api.url, MemoryTokens(if (signedIn) Tokens("a", "r") else null), LocalStore(context, PREFIX + "key"), MemoryDataStore())
-        runBlocking { container.push.markPermissionAsked() }
-        compose.setContent {
-            UnsavedChanges.Report(unsaved = formSaving, saving = formSaving)
-            TeachHubTheme { AppRoot(container) }
-        }
-    }
-
+class InviteLinkFlowTest : AppFlowHarness() {
     private fun openLink(link: String = LINK) = InstrumentationRegistry.getInstrumentation().runOnMainSync { container.invites.open(link) }
-
-    private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitForText(text: String) = compose.waitUntil(TIMEOUT_MS) { shown(text) }
-    private fun waitGone(text: String) = compose.waitUntil(TIMEOUT_MS) { !shown(text) }
-    private fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
-    /** Bấm qua semantics vì bàn phím có thể đang đẩy bố cục. */
-    private fun press(text: String) = compose.onNode(hasText(text) and hasClickAction()).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
-    private fun waitTeacher() = compose.waitUntil(TIMEOUT_MS) { teacherChip() }
-    private fun teacherChip() = compose.onAllNodes(hasContentDescription("Vai trò Giáo viên")).fetchSemanticsNodes().isNotEmpty()
 
     /** Mã mời không nằm trong file nào của app (kể cả CSDL và prefs), cũng không trong log của tiến trình. */
     private fun assertSecretNotStored() {
@@ -249,7 +175,7 @@ class InviteLinkFlowTest {
     /** E2: dán link ở P05a đi qua cùng thẻ, sheet dán link đóng lại. */
     @Test
     fun dan_link_o_khong_gian_phu_huynh_di_qua_the() {
-        api.roles = listOf(InviteServer.PARENT)
+        api.roles = listOf(AppServer.PARENT)
         launch()
         waitForText("Chưa kết nối với lớp nào")
         tap("Dán link hoặc nhập mã mời")
@@ -298,9 +224,9 @@ class InviteLinkFlowTest {
         waitForText("Nguyễn Nam ▾")
     }
 
-    /** Push mở màn Thông báo chồng lên form: form không còn trên màn hình nhưng vẫn mất nếu nhận lời mời. */
+    /** Push chạm khi form dở: ở lại thì form còn nguyên, link mời sau đó vẫn hỏi. */
     @Test
-    fun form_bi_man_thong_bao_che_van_hoi_truoc_khi_bo() {
+    fun form_do_o_lai_khi_cham_push_thi_loi_moi_van_hoi_truoc_khi_bo() {
         launch()
         waitTeacher()
         compose.onNode(hasText("Lớp") and hasClickAction()).performClick()
@@ -308,8 +234,10 @@ class InviteLinkFlowTest {
         tap("Tạo lớp")
         waitForText("Tạo lớp mới")
         compose.onNode(hasSetTextAction() and hasText("VD: Toán 9A")).performTextInput("Hóa 10 nâng cao")
-        container.push.openNotifications.value = true
-        waitGone("Hóa 10 nâng cao")
+        container.push.tap.value = PushTap("n1", null)
+        waitForText("Bỏ thay đổi?")
+        tap("Tiếp tục sửa")
+        waitGone("Bỏ thay đổi?")
 
         openLink()
         waitForText("ph@example.com")
@@ -318,7 +246,6 @@ class InviteLinkFlowTest {
         tap("Tiếp tục sửa")
         waitGone("Lời mời từ")
         assertEquals(0, api.accepts.size)
-        compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
         waitForText("Hóa 10 nâng cao")
     }
 
@@ -410,99 +337,5 @@ class InviteLinkFlowTest {
             instrumentation.removeMonitor(monitor)
             instrumentation.runOnMainSync(invites::close)
         }
-    }
-}
-
-/** Trả lời theo đường dẫn; đường khác 404. */
-private class InviteServer {
-    @Volatile var roles = listOf(TEACHER)
-    @Volatile var consented = true
-    @Volatile var previewCode = 200
-    @Volatile var meCode = 200
-    @Volatile var dropPreview = false
-
-    /** Nhận xong rồi đứt kết nối trước khi trả lời. */
-    @Volatile var dropAcceptResponse = false
-
-    val calls = CopyOnWriteArrayList<String>()
-    val previews = CopyOnWriteArrayList<String>()
-
-    /** (Idempotency-Key, mã). */
-    val accepts = CopyOnWriteArrayList<Pair<String?, String>>()
-
-    @Volatile private var linked = false
-    private val server = MockWebServer()
-    val url get() = "http://localhost:${server.port}/v1"
-
-    init {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) = answer(request)
-        }
-        server.start()
-    }
-
-    fun close() = server.close()
-
-    private fun json(code: Int, body: String) = MockResponse.Builder().code(code).setHeader("Content-Type", "application/json").body(body).build()
-    private fun drop() = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
-    private fun token(r: RecordedRequest) = Regex("\"token\":\"([^\"]*)\"").find(r.body!!.utf8())!!.groupValues[1]
-
-    private fun answer(r: RecordedRequest): MockResponse {
-        val path = r.url.encodedPath.removePrefix("/v1/")
-        calls += path
-        return when (path) {
-            "auth/otp/send" -> MockResponse.Builder().code(204).build()
-            "auth/login" -> json(200, """{"access_token":"a","refresh_token":"r","expires_in":900,"user":$USER}""")
-            "auth/me" -> if (meCode == 200) json(200, USER) else json(meCode, """{"code":"INTERNAL_ERROR"}""")
-            "me/memberships" -> json(200, """{"items":[${roles.joinToString(",")}],"lastMembershipId":null}""")
-            // Hôm nay tải được để bên dưới thẻ không có nút "Thử lại" thứ hai.
-            "sessions" -> json(200, """{"items":[]}""")
-            "classes" -> json(200, """{"items":[],"total":0}""")
-            "billing-periods" -> json(200, """{"items":[$PERIOD],"total":1}""")
-            "billing-periods/p1" -> json(
-                200,
-                PERIOD.dropLast(1) + ""","invoices":{"items":[{"id":"i1","status":"draft","studentId":"s9","studentName":"Học viên Một","totalAmount":1000000}],"total":1,"page":1}}""",
-            )
-            "billing-periods/p1/issue" -> json(422, """{"code":"PAYOUT_ACCOUNT_MISSING"}""")
-            "banks" -> json(200, """{"items":[{"bin":"970436","shortName":"Vietcombank","name":"Ngân hàng giả","transferSupported":true}]}""")
-            "payout-accounts" -> if (r.method == "POST") json(201, "{}") else json(200, """{"items":[]}""")
-            "invites/preview" -> {
-                previews += token(r)
-                when {
-                    dropPreview -> drop()
-                    previewCode != 200 -> json(previewCode, """{"code":"INVITE_INVALID"}""")
-                    else -> json(200, """{"teacherName":"Cô Minh Hạnh","studentGivenName":"Nam","expiresAt":"${EXPIRES}"}""")
-                }
-            }
-            "invites/accept" -> when {
-                !consented -> json(403, """{"code":"CONSENT_REQUIRED","details":{"termsVersion":"2026-12-01"}}""").also { accepts += r.headers["Idempotency-Key"] to token(r) }
-                else -> {
-                    accepts += r.headers["Idempotency-Key"] to token(r)
-                    linked = true
-                    if (PARENT !in roles) roles = roles + PARENT
-                    if (dropAcceptResponse) drop() else json(200, """{"membershipId":"m2","studentId":"s1","studentName":"Nguyễn Nam"}""")
-                }
-            }
-            "consents" -> {
-                consented = true
-                json(201, """{"id":"c1","termsVersion":"2026-12-01"}""")
-            }
-            "family/students" -> json(
-                200,
-                if (linked) """{"items":[{"id":"s1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}""" else """{"items":[]}""",
-            )
-            else -> MockResponse.Builder().code(404).build()
-        }
-    }
-
-    companion object {
-        const val TEACHER = """{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"""
-        const val PARENT = """{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"""
-        private const val PERIOD =
-            """{"id":"p1","periodMonth":"2099-12-01","closeDate":"2099-12-31","dueDate":"2099-12-31","status":"drafting","draftCount":1,"issuedCount":0,"draftTotalAmount":1000000,"issuedTotalAmount":0}"""
-        private const val USER = """{"id":"u1","email":"ph@example.com","displayName":null,"permissions":[]}"""
-
-        /** 17:30 ngày 16/11/2099 theo múi giờ của máy chạy test. */
-        private val EXPIRES = java.time.LocalDateTime.of(2099, 11, 16, 17, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toString()
     }
 }

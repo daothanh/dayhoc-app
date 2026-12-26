@@ -193,4 +193,19 @@ class ClassEditFlowsTest {
         // Ngày kết thúc vẫn sửa được.
         compose.onNode(hasText("Chưa chọn") and hasClickAction()).assertIsEnabled()
     }
+
+    /** W21: mở lớp tiểu học chưa xác nhận thì hỏi; "Sửa lớp" mở J02, lưu xong hỏi lại, "Tôi đã hiểu" thì thôi. */
+    @Test
+    fun mo_lop_tieu_hoc_hoi_thong_tu_29() {
+        val api = fakeApi(classDetail().copy(name = "Toán 4", grade = 4, warnings = listOf(ClassWarningDto(TT29, false))))
+        compose.setContent { ClassesHarness(api, "detail", MutableStateFlow(null)) }
+        compose.waitForText("Lớp tiểu học môn văn hóa bị hạn chế")
+        compose.onNode(hasText("Sửa lớp") and hasClickAction()).performClick()
+        compose.waitForText("Lưu thay đổi")
+        compose.onNodeWithText("Lưu thay đổi").performClick()
+        compose.waitForText("Lớp tiểu học môn văn hóa bị hạn chế")
+        compose.onNode(hasText("Tôi đã hiểu") and hasClickAction()).performClick()
+        compose.waitGone("Lớp tiểu học môn văn hóa bị hạn chế")
+        compose.runOnIdle { assertEquals(1, api.ackKeys.size) }
+    }
 }

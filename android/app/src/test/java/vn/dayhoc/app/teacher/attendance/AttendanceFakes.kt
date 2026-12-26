@@ -73,6 +73,15 @@ class FakeAttendanceApi : AttendanceApi {
     }
     override suspend fun classDetail(classId: String) = ClassDetailDto()
 
+    /** Trang lịch sử sửa theo cursor. */
+    var historyPages: (String?) -> AttendanceHistoryDto = { AttendanceHistoryDto() }
+    val historyCursors = mutableListOf<String?>()
+
+    override suspend fun history(sessionId: String, cursor: String?, limit: Int): AttendanceHistoryDto {
+        historyCursors += cursor
+        return historyPages(cursor)
+    }
+
     companion object {
         fun okResult(req: SyncRequestDto, parents: Int = 0, results: List<MutationResultDto>? = null) = SyncResultDto(
             req.sessionId, "taught",

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +51,18 @@ fun DhInfoBanner(
     val colors = MaterialTheme.colorScheme
     val tone = if (warning) LocalWarningColor.current else colors.onSurface
     val shape = RoundedCornerShape(Dimens.cardRadius)
+    val stacked = LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE
+    val action: (@Composable () -> Unit)? = actionText?.let { text ->
+        {
+            DhSecondaryButton(
+                text,
+                onAction,
+                if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
+                enabled = actionEnabled,
+                small = true,
+            )
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -74,16 +88,14 @@ fun DhInfoBanner(
         Column(Modifier.weight(1f)) {
             Text(title, style = TeachHubText.bodyBold, color = colors.onSurface)
             if (description != null) Text(description, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            if (stacked && action != null) {
+                Spacer(Modifier.height(Dimens.spacingControl))
+                action()
+            }
         }
-        if (actionText != null) {
+        if (!stacked && action != null) {
             Spacer(Modifier.width(Dimens.spacingContent))
-            DhSecondaryButton(
-                actionText,
-                onAction,
-                if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
-                enabled = actionEnabled,
-                small = true,
-            )
+            action()
         }
     }
 }

@@ -15,6 +15,8 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
+import vn.dayhoc.app.teacher.classes.ClassWarningDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (tag onboarding, classes, students).
 // Json của app không ghi giá trị mặc định: trường bắt buộc không được có default.
@@ -40,6 +42,9 @@ interface OnboardingApi {
     /** `POST /classes` chưa nhận học phí; đặt bằng `PATCH`, Trọn khóa cần lịch đã lưu. */
     @PATCH("classes/{id}")
     suspend fun setFee(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: FeePatch): ClassDto
+
+    @POST("classes/{id}/warning-acknowledgements")
+    suspend fun acknowledgeWarning(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AcknowledgeRequest)
 
     @PUT("classes/{id}/schedule-rules")
     suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: RulesRequest)
@@ -109,6 +114,7 @@ data class ClassDto(
     val feeType: String? = null,
     val feeAmount: Long? = null,
     val scheduleRules: List<RuleDto> = emptyList(),
+    val warnings: List<ClassWarningDto> = emptyList(),
 )
 
 @Serializable

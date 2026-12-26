@@ -8,8 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.push.EXTRA_NOTIFICATION_ID
-import vn.dayhoc.app.core.push.EXTRA_TYPE
-import vn.dayhoc.app.core.push.opensNotifications
+import vn.dayhoc.app.core.push.pushTap
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.shell.AppRoot
 
@@ -44,21 +43,15 @@ class MainActivity : ComponentActivity() {
         handlePushTap(intent)
     }
 
-    /** Chạm thông báo push (khay hệ thống: data nằm trong extras): đã đăng nhập thì mở màn Thông báo, chưa thì mở app như thường. */
+    /** Chạm thông báo push (khay hệ thống: data nằm trong extras): đã đăng nhập thì mở tin, chưa thì mở app như thường. */
     private fun handlePushTap(intent: Intent) {
-        if (!opensNotifications(intent::getStringExtra)) return
+        val tap = pushTap(intent::getStringExtra) ?: return
         // Mở lại từ danh sách ứng dụng gần đây: hệ thống đưa lại intent cũ, không phải lần chạm mới.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val type = intent.getStringExtra(EXTRA_TYPE)
-        val id = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
         intent.removeExtra(EXTRA_NOTIFICATION_ID)
         val container = (application as DayHocApp).container
         lifecycleScope.launch {
-            if (container.tokenStore.tokens != null || container.tokenStore.load() != null) {
-                container.push.openNotificationsType.value = type
-                container.push.openNotificationId.value = id
-                container.push.openNotifications.value = true
-            }
+            if (container.tokenStore.tokens != null || container.tokenStore.load() != null) container.push.tap.value = tap
         }
     }
 

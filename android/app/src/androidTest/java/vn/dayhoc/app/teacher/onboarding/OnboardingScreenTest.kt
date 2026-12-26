@@ -37,6 +37,8 @@ import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.scrollAndClick
+import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
+import vn.dayhoc.app.teacher.classes.ClassWarningDto
 
 /**
  * Test UI/E2E luồng onboarding giáo viên (T02, Figma B07–B09). Hermetic: dựng trực tiếp
@@ -112,7 +114,7 @@ class OnboardingScreenTest {
         lateinit var view: View
         compose.setContent {
             view = LocalView.current
-            TeachHubTheme { OnboardingScreen(vm) {} }
+            TeachHubTheme { OnboardingScreen(vm, {}) }
         }
         waitForText("Tạo lớp đầu tiên")
 
@@ -169,6 +171,20 @@ class OnboardingScreenTest {
         waitForText("Thêm học sinh")
         compose.onNodeWithText("Bước 2/3").assertIsDisplayed()
         compose.runOnIdle { assertTrue(api.stepCalls.contains("create_class" to "done")) }
+    }
+
+    @Test
+    fun lop_tieu_hoc_thi_hoi_Thong_tu_29_roi_sang_buoc_2() {
+        api.onboarding = onboardingDto("create_class")
+        api.warnings = listOf(ClassWarningDto("TT29_PRIMARY_ACADEMIC", false))
+        val vm = launch()
+        waitForText("Tạo lớp đầu tiên")
+        fillClassForm(vm)
+        compose.onNodeWithText("Tiếp tục").performClick()
+        waitForText("Lớp tiểu học môn văn hóa bị hạn chế")
+        compose.onNodeWithText("Tôi đã hiểu").performClick()
+        waitForText("Thêm học sinh")
+        compose.onNodeWithText("Bước 2/3").assertIsDisplayed()
     }
 
     // ───────────────────────────── Bước 2 ─────────────────────────────
@@ -398,7 +414,11 @@ internal class FakeOnboardingApi : OnboardingApi {
     }
 
     override suspend fun createClass(key: String, body: CreateClassRequest): ClassDto =
-        ClassDto(body.id, body.name, body.startDate).also { classes += it }
+        ClassDto(body.id, body.name, body.startDate, warnings = warnings).also { classes += it }
+
+    var warnings = emptyList<ClassWarningDto>()
+
+    override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) = Unit
 
     override suspend fun setFee(id: String, key: String, body: FeePatch): ClassDto = classes.first { it.id == id }
 

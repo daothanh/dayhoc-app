@@ -651,6 +651,7 @@ class AttendanceViewModelTest {
         val gone = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
         advanceUntilIdle()
         assertTrue(gone.state.value.loadFailed)
+        assertTrue(gone.state.value.notFound)
     }
 
     @Test
@@ -669,6 +670,7 @@ class AttendanceViewModelTest {
         val none = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
         advanceUntilIdle()
         assertTrue(none.state.value.loadFailed)
+        assertFalse(none.state.value.notFound)
     }
 
     @Test

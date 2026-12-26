@@ -35,13 +35,10 @@ class PushManager(
     /** Có thông báo đến lúc app đang mở: màn Hôm nay tải lại để chấm đỏ của chuông đúng. */
     val bellRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** Chạm thông báo khi đã đăng nhập: gốc điều hướng mở màn Thông báo rồi đặt lại `false`. */
-    val openNotifications = MutableStateFlow(false)
+    /** Push vừa chạm khi đã đăng nhập: gốc điều hướng đưa về đúng vai trò (`PushTapEffect`), không gian đó nhận rồi đặt lại `null`. */
+    val tap = MutableStateFlow<PushTap?>(null)
 
-    /** `type` của push vừa chạm (đặt trước [openNotifications]); `null` = không rõ. */
-    val openNotificationsType = MutableStateFlow<String?>(null)
-
-    /** `notificationId` của push vừa chạm (đặt trước [openNotifications]); màn Thông báo tìm tin rồi đặt lại `null`. */
+    /** Mã tin màn Thông báo của giáo viên cần mở (từ [tap]); màn tìm tin rồi đặt lại `null`. */
     val openNotificationId = MutableStateFlow<String?>(null)
 
     private var loggedSkip = false

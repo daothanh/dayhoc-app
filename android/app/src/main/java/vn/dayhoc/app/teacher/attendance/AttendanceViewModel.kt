@@ -45,6 +45,8 @@ data class SaveError(val code: String?, val retry: Boolean)
 data class AttendanceUiState(
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
+    /** 404: buổi không còn, hoặc không còn quyền xem. */
+    val notFound: Boolean = false,
     val className: String? = null,
     val startsAt: Instant? = null,
     val rows: List<AttRow> = emptyList(),
@@ -113,7 +115,7 @@ class AttendanceViewModel(
     }
 
     fun load() {
-        _state.update { it.copy(loading = true, loadFailed = false) }
+        _state.update { it.copy(loading = true, loadFailed = false, notFound = false) }
         viewModelScope.launch {
             var fromCache = false
             val owner = ownerProvider()
@@ -130,7 +132,7 @@ class AttendanceViewModel(
             } catch (e: Exception) {
                 // Mất mạng, server lỗi: mở bằng bản chụp đã tải trước hoặc của lần mở trước (nếu có) để vẫn điểm danh được.
                 if (cached == null || e !is ApiError || !e.allowsCache) {
-                    _state.update { it.copy(loading = false, loadFailed = true) }
+                    _state.update { it.copy(loading = false, loadFailed = true, notFound = (e as? ApiError.Http)?.httpStatus == 404) }
                     return@launch
                 }
                 fromCache = true
