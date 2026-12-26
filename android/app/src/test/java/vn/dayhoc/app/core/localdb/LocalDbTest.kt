@@ -125,6 +125,31 @@ class LocalDbTest {
     }
 
     @Test
+    fun `da ghi can don ma app bi tat truoc khi don thi lan mo sau don bu`() = runTest {
+        seed("A", "B")
+        db().markWipe("B")
+        assertEquals(setOf("B"), files.pendingWipes)
+        db().dao()
+        assertEquals(listOf("A"), dao.batches.map { it.ownerUserId })
+        assertTrue(files.pendingWipes.isEmpty())
+    }
+
+    @Test
+    fun `mo CSDL trong luc cho don thi chua xoa dau, ghi muon van duoc don`() = runTest {
+        seed("A", "B")
+        val db = db()
+        db.markWipe("B")
+        db.dao().insertBatch(batch("muộn", "B"))
+        assertEquals(setOf("B"), files.pendingWipes)
+        db.wipe("B")
+        assertEquals(listOf("A"), dao.batches.map { it.ownerUserId })
+        assertTrue(files.pendingWipes.isEmpty())
+        // Đăng nhập lại sau đó thì dữ liệu mới được giữ.
+        db.dao().insertBatch(batch("mới", "B"))
+        assertEquals(2, db.dao().batches().size)
+    }
+
+    @Test
     fun `don khong chen vao giua mot lan ghi`() = runTest {
         seed("B")
         val db = db()

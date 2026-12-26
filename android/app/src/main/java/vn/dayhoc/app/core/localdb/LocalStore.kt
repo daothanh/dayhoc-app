@@ -214,6 +214,9 @@ class LocalStore(
     /** Số lần ghi thu chưa rõ kết quả của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
     suspend fun paymentAttemptCountOf(userId: String): Int = if (db.exists()) dao().paymentAttemptCountOf(userId) else 0
 
+    /** Gọi ngay khi chắc chắn phải [wipe], trước mọi việc phải chờ: app bị tắt lúc đó thì lần mở CSDL sau dọn bù. */
+    suspend fun markWipe(userId: String?) = db.markWipe(userId)
+
     /**
      * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId], xem [LocalDb.wipe]. Gọi sau khi đã hủy việc đồng bộ nền.
      * Hết phiên thì không gọi (giữ lô).

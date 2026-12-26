@@ -276,6 +276,7 @@ class AppContainer(
         // Trước khi thu hồi phiên (cần access token); best effort, không chặn đăng xuất.
         push.unregister()
         authRepository.logout()
+        localStore.markWipe(userId)
         forgetSession()
         wipeUserData(userId)
     }
@@ -298,6 +299,7 @@ class AppContainer(
             Log.w("DayHocApp", "Dọn sau khi xóa tài khoản, $what: ${e.javaClass.simpleName}")
         }
         withContext(NonCancellable) {
+            step("ghi dấu cần dọn") { localStore.markWipe(userId) }
             step("token") { authRepository.forgetTokens() }
             sessionExpired.value = false
             step("phiên") { forgetSession() }
