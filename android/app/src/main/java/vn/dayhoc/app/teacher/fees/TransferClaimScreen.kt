@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.fees
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -208,7 +209,10 @@ private fun ClaimBody(
 ) {
     val mode = data.mode
     val amountFocus = remember { FocusRequester() }
+    val dateFocus = remember { FocusRequester() }
+    val dateView = remember { BringIntoViewRequester() }
     val reasonFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     val banner = data.debt?.let { claimBanner(form, it, data.claim.amount) }
     val bannerView: (@Composable () -> Unit)? = when {
         s.unsure -> ({ DhInfoBanner(stringResource(R.string.transfer_unsure_title), stringResource(R.string.transfer_unsure_body), Live, warning = true) })
@@ -250,6 +254,7 @@ private fun ClaimBody(
                         DhInfoBanner(stringResource(R.string.transfer_settled_title), stringResource(R.string.transfer_settled_body), Live)
                         DhInfoBanner(stringResource(R.string.transfer_twice_title), stringResource(R.string.transfer_twice_body), warning = true)
                     }
+                    ClaimMode.Carried -> DhInfoBanner(stringResource(R.string.transfer_carried_title), stringResource(R.string.transfer_carried_body), Live, warning = true)
                     ClaimMode.InvoiceVoid -> DhInfoBanner(stringResource(R.string.transfer_void_title), stringResource(R.string.transfer_void_body), Live)
                     ClaimMode.Confirmed, ClaimMode.Rejected -> Unit
                 }
@@ -262,7 +267,7 @@ private fun ClaimBody(
                 Section(stringResource(R.string.transfer_receipt))
                 PhotoCard(data, s.photo, zone, vm::loadPhoto, onViewPhoto)
                 if (mode == ClaimMode.Open) {
-                    AmountForm(form, data.debt, zone, s.locked, amountFocus, vm)
+                    AmountForm(form, data.debt, zone, s.locked, amountFocus, dateFocus, dateView, vm)
                     if (banner is ClaimBanner.SplitOther) debtRow()
                     if (!s.unsure) {
                         Section(stringResource(R.string.transfer_not_arrived), Modifier.padding(top = Dimens.spacingContent))
@@ -276,7 +281,7 @@ private fun ClaimBody(
                         )
                     }
                 }
-                if (mode == ClaimMode.Settled) {
+                if (mode.closable) {
                     Section(stringResource(R.string.transfer_close))
                     ReasonField(s.closeReason, vm::setCloseReason, s.reasonProblem, !s.locked, reasonFocus)
                     Caption(stringResource(R.string.transfer_close_notice))
@@ -284,16 +289,20 @@ private fun ClaimBody(
                 if (compact) bannerView?.invoke()
                 // Cách thanh đáy ít nhất 24, tránh bấm nhầm.
                 Spacer(Modifier.height(Dimens.spacingContent))
-                if (mode != ClaimMode.Open && mode != ClaimMode.Settled) Spacer(Modifier.navigationBarsPadding())
+                if (mode != ClaimMode.Open && !mode.closable) Spacer(Modifier.navigationBarsPadding())
             }
-            if (mode == ClaimMode.Open || mode == ClaimMode.Settled) {
+            if (mode == ClaimMode.Open || mode.closable) {
                 DhBottomActionBar {
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                         if (!compact) bannerView?.invoke()
                         if (!s.rejecting) s.error?.let { ErrorView(it) }
                         when {
                             s.unsure -> DhPrimaryButton(stringResource(R.string.record_reload), vm::refresh, loading = s.loading)
-                            mode == ClaimMode.Open -> ConfirmButton(form, s, vm) { amountFocus.requestFocus() }
+                            mode == ClaimMode.Open -> ConfirmButton(form, s, vm, focusAmount = { amountFocus.requestFocus() }) {
+                                dateFocus.requestFocus()
+                                // Đang focus sẵn thì requestFocus không cuộn.
+                                scope.launch { dateView.bringIntoView() }
+                            }
                             else -> SendButton(R.string.transfer_close, s.sending != null, enabled = !s.locked) {
                                 vm.askClose()
                                 if (vm.state.value.reasonProblem != null) reasonFocus.requestFocus()
@@ -307,7 +316,7 @@ private fun ClaimBody(
 }
 
 @Composable
-private fun ConfirmButton(form: RecordForm, s: TransferClaimUiState, vm: TransferClaimViewModel, focusAmount: () -> Unit) {
+private fun ConfirmButton(form: RecordForm, s: TransferClaimUiState, vm: TransferClaimViewModel, focusAmount: () -> Unit, focusDate: () -> Unit) {
     val text = if (form.amount > 0) stringResource(R.string.transfer_confirm, formatVnd(form.amount)) else stringResource(R.string.transfer_form)
     val spoken = if (form.amount > 0) stringResource(R.string.transfer_confirm_description, formatVnd(form.amount).removeSuffix(" đ")) else text
     val sending = s.sending == ClaimDecision.Confirm
@@ -315,10 +324,10 @@ private fun ConfirmButton(form: RecordForm, s: TransferClaimUiState, vm: Transfe
         text,
         {
             vm.askConfirm()
-            // Bị chặn vì ô tiền: đưa con trỏ về ô.
+            // Bị chặn: đưa về ô sai đầu tiên.
             val now = vm.state.value
             val debt = now.data?.debt
-            if (debt != null && now.form?.let { amountNote(it, debt)?.blocks } == true) focusAmount()
+            if (debt != null && now.form?.let { amountNote(it, debt)?.blocks } == true) focusAmount() else if (now.form?.rejected?.contains(RecordField.PaidOn) == true) focusDate()
         },
         if (sending) Live else Modifier.semantics { contentDescription = spoken },
         enabled = s.canConfirm,
@@ -389,7 +398,7 @@ private fun ClaimCard(data: ClaimData, zone: ZoneId, loading: Boolean, onRetry: 
             BigAmount(claim.amount)
         }
         when (mode) {
-            ClaimMode.Open, ClaimMode.Settled -> DhChip(stringResource(R.string.fees_status_pending), style = DhChipStyle.Dashed)
+            ClaimMode.Open, ClaimMode.Settled, ClaimMode.Carried -> DhChip(stringResource(R.string.fees_status_pending), style = DhChipStyle.Dashed)
             ClaimMode.InvoiceVoid -> DhChip(stringResource(R.string.transfer_chip_void), style = DhChipStyle.Dashed)
             ClaimMode.Rejected -> DhChip(stringResource(R.string.transfer_not_received), Live)
             ClaimMode.Confirmed -> if (voided) {
@@ -411,7 +420,10 @@ private fun ClaimCard(data: ClaimData, zone: ZoneId, loading: Boolean, onRetry: 
             )
         }
         when (mode) {
-            ClaimMode.Open, ClaimMode.Settled -> InfoRow(R.string.transfer_remaining, formatVnd(remaining), bold = true)
+            ClaimMode.Open, ClaimMode.Settled, ClaimMode.Carried -> {
+                if (data.bill.paidAmount > 0) InfoRow(R.string.transfer_paid, formatVnd(data.bill.paidAmount))
+                InfoRow(R.string.transfer_remaining, formatVnd(remaining), bold = true)
+            }
             ClaimMode.Confirmed -> {
                 payment?.let { InfoRow(R.string.record_paid_on, day(it.paidOn, DMY)) }
                 InfoRow(R.string.transfer_confirmed_by, claim.resolvedBy?.name)
@@ -477,9 +489,17 @@ internal fun PhotoFailedCard(body: Int, onRetry: () -> Unit) = DhCard {
 }
 
 @Composable
-private fun AmountForm(form: RecordForm, debt: StudentReceivableHistoryDto?, zone: ZoneId, locked: Boolean, amountFocus: FocusRequester, vm: TransferClaimViewModel) {
+private fun AmountForm(
+    form: RecordForm,
+    debt: StudentReceivableHistoryDto?,
+    zone: ZoneId,
+    locked: Boolean,
+    amountFocus: FocusRequester,
+    dateFocus: FocusRequester,
+    dateView: BringIntoViewRequester,
+    vm: TransferClaimViewModel,
+) {
     val amountView = remember { BringIntoViewRequester() }
-    val dateView = remember { BringIntoViewRequester() }
     var pickDate by remember { mutableStateOf(false) }
     val note = debt?.let { amountNote(form, it) }
     val dateError = RecordField.PaidOn in form.rejected
@@ -506,7 +526,7 @@ private fun AmountForm(form: RecordForm, debt: StudentReceivableHistoryDto?, zon
     )
     Label(stringResource(R.string.record_paid_on))
     val first = firstPayDay(form.invoice, zone)
-    Column(Modifier.bringIntoViewRequester(dateView)) {
+    Column(Modifier.bringIntoViewRequester(dateView).focusRequester(dateFocus).focusable()) {
         SelectInput(DMY.format(form.paidOn), null, dateError, { pickDate = true }, R.drawable.ic_calendar_blank, enabled = !locked)
         if (dateError) ErrorText(first?.let { stringResource(R.string.record_paid_on_range, DMY.format(it)) } ?: stringResource(R.string.fees_field_invalid))
     }

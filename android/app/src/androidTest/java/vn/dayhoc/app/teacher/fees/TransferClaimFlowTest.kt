@@ -3,7 +3,6 @@ package vn.dayhoc.app.teacher.fees
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -145,7 +144,7 @@ class TransferClaimFlowTest {
         compose.onNode(hasText("Báo chưa nhận được") and hasClickAction()).performClick()
         waitFor(hasText("Đã báo chưa nhận được. Phụ huynh có thể báo lại bằng ảnh mới."))
         // Hóa đơn mở lại, ghi thu tay được.
-        waitFor(hasText("Ghi thu") and hasClickAction())
+        waitFor(hasText("Đánh dấu đã thu") and hasClickAction())
         compose.runOnIdle { assertEquals(listOf(ResolveClaimRequest("reject", reason = "Chưa thấy tiền về tài khoản")), server.sent) }
     }
 
@@ -173,7 +172,8 @@ class TransferClaimFlowTest {
         click("Ghi thu")
         waitFor(hasText("Chưa rõ kết quả"))
         compose.onNode(hasText("Chưa nhận được")).assertDoesNotExist()
-        compose.onNode(hasSetTextAction()).assertIsNotEnabled()
+        // Ô khóa thì không còn hành động nhập chữ.
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
         server.offline = false
         click("Tải lại")
         waitFor(hasText("Đã xác nhận"))

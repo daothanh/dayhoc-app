@@ -29,6 +29,8 @@ class FakeTransferClaimApi(claimed: Long = 1_200_000, val total: Long = 1_200_00
     var paymentsFail: ApiError? = null
     /** Khác `null`: `claims` chụp dữ liệu lúc gọi rồi chờ. */
     var gate: CompletableDeferred<Unit>? = null
+    /** Như [gate], cho `studentDebt`. */
+    var debtGate: CompletableDeferred<Unit>? = null
 
     val calls = mutableListOf<Triple<String, String, ResolveClaimRequest>>()
     /** Mỗi lần gửi lấy một phần tử để ném trước khi xử lý. */
@@ -50,6 +52,7 @@ class FakeTransferClaimApi(claimed: Long = 1_200_000, val total: Long = 1_200_00
     }
 
     override suspend fun studentDebt(studentId: String): StudentReceivableHistoryDto {
+        debtGate?.await()
         (fail ?: debtFail)?.let { throw it }
         val open = listOf(debtInvoice("i0", bill.status, bill.remainingAmount, total).copy(carriedAmount = bill.carriedAmount, issuedAt = bill.issuedAt)) +
             if (otherDebt > 0) listOf(debtInvoice("i9", remaining = otherDebt, total = otherDebt)) else emptyList()
@@ -77,7 +80,7 @@ class FakeTransferClaimApi(claimed: Long = 1_200_000, val total: Long = 1_200_00
         val by = PaymentActorDto("t1", "Giáo viên Một")
         if (body.decision == "confirm") {
             if (bill.remainingAmount == 0L) {
-                throw ApiError.Http("INVOICE_NOT_PAYABLE", 409, JsonObject(mapOf("status" to JsonPrimitive("paid"), "remainingAmount" to JsonPrimitive(0))))
+                throw ApiError.Http("INVOICE_NOT_PAYABLE", 409, JsonObject(mapOf("status" to JsonPrimitive(bill.status), "remainingAmount" to JsonPrimitive(0))))
             }
             val amount = checkNotNull(body.amount)
             val left = (bill.remainingAmount - amount).coerceAtLeast(0)

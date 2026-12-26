@@ -8,8 +8,6 @@ import java.time.Clock
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,12 +76,17 @@ data class TransferClaimUiState(
     /** Hộp Đóng lần báo. */
     val closing: Boolean = false,
     val rejectReason: String = "",
-    val closeReason: String = "",
+    /** Lý do điền sẵn khi hóa đơn đã thu đủ. */
+    val closePrefill: String = "",
+    /** Lý do đóng đã sửa tay; `null` = chưa sửa. */
+    val closeTyped: String? = null,
     /** Lỗi của ô lý do đang hiện. */
     val reasonProblem: FieldProblem? = null,
     val error: ClaimError? = null,
     val done: ClaimDone? = null,
 ) {
+    val closeReason: String get() = closeTyped ?: if (data?.mode == ClaimMode.Settled) closePrefill else ""
+
     /** Khóa mọi ô và nút quyết định. */
     val locked: Boolean get() = sending != null || unsure || done != null
 
@@ -104,14 +107,17 @@ class TransferClaimViewModel(
     /** Theo múi giờ tenant. */
     private val clock: Clock,
     /** Lý do điền sẵn khi hóa đơn đã thu đủ. */
-    closeReason: String,
+    closePrefill: String,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(TransferClaimUiState(closeReason = closeReason))
+    private val _state = MutableStateFlow(TransferClaimUiState(closePrefill = closePrefill))
     val state: StateFlow<TransferClaimUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
     private var job: Job? = null
     private var photoJob: Job? = null
+
+    /** Có lần gửi chưa rõ kết quả: lệnh đó còn có thể tới server, nên không lần nào sau được báo là chưa gửi. */
+    private var everUnsure = false
 
     /** Màn gọi mỗi lần hiện ra (mở, quay về từ T11d) và ở các nút Thử lại, Tải lại. */
     fun refresh() {
@@ -128,10 +134,10 @@ class TransferClaimViewModel(
             val data = fetch()
             claimId = data.claim.id
             _state.update { s ->
-                val waiting = data.mode == ClaimMode.Open || data.mode == ClaimMode.Settled
+                val waiting = data.mode == ClaimMode.Open || data.mode.closable
                 s.copy(
                     data = data,
-                    form = s.form?.let { rebase(it, data.bill) } ?: claimForm(data.claim, data.bill, LocalDate.now(clock), clock.zone),
+                    form = s.form?.let { rebaseClaim(it, data.claim, data.bill) } ?: claimForm(data.claim, data.bill, LocalDate.now(clock), clock.zone),
                     loading = false,
                     sending = null,
                     unsure = false,
@@ -156,13 +162,13 @@ class TransferClaimViewModel(
 
     private fun gone() = _state.update { it.copy(data = null, notFound = true, loading = false, sending = null, unsure = false, rejecting = false) }
 
-    /** Hóa đơn trước, lần báo sau: trạng thái lần báo luôn là phần mới nhất. */
-    private suspend fun fetch(): ClaimData = coroutineScope {
+    /** Lần báo tải sau hóa đơn và công nợ: trạng thái của nó luôn là phần mới nhất. */
+    private suspend fun fetch(): ClaimData {
         val invoice = apiCall { api.invoice(invoiceId) }
-        val debt = async { invoice.studentId?.let { id -> orNull { api.studentDebt(id) } } }
+        val debt = invoice.studentId?.let { id -> orNull { api.studentDebt(id) } }
         val claim = pickClaim(apiCall { api.claims(invoiceId) }.items, claimId) ?: throw ApiError.Http("NOT_FOUND", 404)
         val payment = claim.paymentId?.let { id -> orNull { api.payments(invoiceId) }?.items?.firstOrNull { it.id == id } }
-        ClaimData(claim, invoice, claimBill(invoice, debt.await()), debt.await(), payment)
+        return ClaimData(claim, invoice, claimBill(invoice, debt), debt, payment)
     }
 
     private suspend fun <T> orNull(call: suspend () -> T): T? = try {
@@ -228,10 +234,10 @@ class TransferClaimViewModel(
         if (problem != null) _state.update { it.copy(reasonProblem = problem) } else send(ClaimDecision.Reject, ResolveClaimRequest("reject", reason = s.rejectReason.trim()))
     }
 
-    fun setCloseReason(v: String) = _state.update { if (it.locked || it.closing) it else it.copy(closeReason = v, reasonProblem = null, error = null) }
+    fun setCloseReason(v: String) = _state.update { if (it.locked || it.closing) it else it.copy(closeTyped = v, reasonProblem = null, error = null) }
 
     fun askClose() = _state.update { s ->
-        if (s.locked || s.data?.mode != ClaimMode.Settled) return@update s
+        if (s.locked || s.data?.mode?.closable != true) return@update s
         val problem = textProblem(s.closeReason, REASON_MAX)
         s.copy(reasonProblem = problem, closing = problem == null, error = null)
     }
@@ -268,10 +274,13 @@ class TransferClaimViewModel(
                     )
                 }
             } catch (e: ApiError) {
-                if (unsent) _state.update { it.copy(sending = null, error = ClaimError.Offline) } else rejected(e)
+                if (unsent) notSent(ClaimError.Offline) else rejected(e)
             }
         }
     }
+
+    /** Lần này chắc chắn không ghi; lần trước chưa rõ thì vẫn phải tải lại mới biết. */
+    private suspend fun notSent(error: ClaimError) = if (everUnsure) load(ClaimError.StillPending) else _state.update { it.copy(sending = null, error = error) }
 
     /** Trả lời không đọc được, kể cả 4xx không có mã của proxy: chưa rõ kết quả, để [IdempotencyKeys] giữ khóa. */
     private suspend fun resolve(id: String, key: String, body: ResolveClaimRequest, onUnsent: () -> Unit): ResolveClaimResultDto = try {
@@ -294,21 +303,26 @@ class TransferClaimViewModel(
         // Đã được xử lý ở nơi khác: tải lại rồi hiện kết quả thật.
         if (code == ApiError.CONFLICT_STALE) return load(ClaimError.StillPending)
         when (val r = recordRejection(e)) {
-            null -> load(if (code == ApiError.IDEMPOTENCY_IN_PROGRESS) ClaimError.InProgress else ClaimError.StillPending)
+            null -> {
+                everUnsure = true
+                load(if (code == ApiError.IDEMPOTENCY_IN_PROGRESS) ClaimError.InProgress else ClaimError.StillPending)
+            }
             RecordRejection.Stale -> load(ClaimError.StillPending)
-            // Server nói hóa đơn hết nợ, lần báo vẫn chờ: sang nhánh Đóng lần báo.
+            // Server nói hóa đơn hết nợ, lần báo vẫn chờ: sang nhánh đóng lần báo.
             is RecordRejection.Blocked -> _state.update { s ->
-                val bill = s.data?.bill?.copy(status = (e as ApiError.Http).detailString("status") ?: s.data.bill.status, remainingAmount = 0) ?: return@update s
-                s.copy(sending = null, rejecting = false, data = s.data.copy(bill = bill), form = s.form?.let { rebase(it, bill) })
+                val old = s.data?.bill ?: return@update s
+                val status = (e as ApiError.Http).detailString("status")
+                // Trạng thái vẫn thu được mà hết nợ: phần còn lại vừa chuyển sang hóa đơn kỳ sau.
+                val carried = r.why == RecordBlock.Carried || r.why == RecordBlock.ClaimPending
+                val bill = old.copy(status = status ?: old.status, remainingAmount = 0, carriedAmount = old.carriedAmount + if (carried) old.remainingAmount else 0)
+                s.copy(sending = null, rejecting = false, data = s.data.copy(bill = bill), form = s.form?.let { rebaseClaim(it, s.data.claim, bill) })
             }
             RecordRejection.Gone -> gone()
             is RecordRejection.Fields -> _state.update { it.copy(sending = null, form = it.form?.copy(rejected = r.fields)) }
-            is RecordRejection.Failed -> _state.update {
-                when {
-                    "reason" in (e as ApiError.Http).errors -> it.copy(sending = null, reasonProblem = FieldProblem.Invalid)
-                    r.error == RecordError.RateLimited -> it.copy(sending = null, error = ClaimError.RateLimited)
-                    else -> it.copy(sending = null, error = ClaimError.Generic)
-                }
+            is RecordRejection.Failed -> when {
+                "reason" in (e as ApiError.Http).errors -> _state.update { it.copy(sending = null, reasonProblem = FieldProblem.Invalid) }
+                r.error == RecordError.RateLimited -> _state.update { it.copy(sending = null, error = ClaimError.RateLimited) }
+                else -> notSent(ClaimError.Generic)
             }
         }
     }

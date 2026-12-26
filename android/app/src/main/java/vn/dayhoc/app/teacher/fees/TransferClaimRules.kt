@@ -22,26 +22,44 @@ fun pickClaim(claims: List<ClaimDto>, claimId: String?): ClaimDto? =
 fun claimBill(inv: InvoiceDto, debt: StudentReceivableHistoryDto?): ReceivableInvoiceDto = debt?.invoices?.firstOrNull { it.id == inv.id }
     ?: ReceivableInvoiceDto(inv.id, inv.code, inv.periodMonth, inv.status, inv.totalAmount, inv.paidAmount, inv.remainingAmount, inv.dueDate, inv.carriedAmount, inv.issuedAt)
 
-/** [Settled]: lần báo còn chờ mà hóa đơn hết nợ, chỉ còn đóng lần báo (D17). [InvoiceVoid]: không xử lý được (D18). */
-enum class ClaimMode { Open, Settled, InvoiceVoid, Confirmed, Rejected }
+/**
+ * Lần báo còn chờ mà hóa đơn hết nợ thì chỉ còn đóng lần báo: [Settled] đã thu đủ (D17), [Carried] nợ đã sang hóa đơn kỳ sau.
+ * [InvoiceVoid]: không xử lý được (D18).
+ */
+enum class ClaimMode {
+    Open, Settled, Carried, InvoiceVoid, Confirmed, Rejected;
+
+    val closable: Boolean get() = this == Settled || this == Carried
+}
 
 fun claimMode(claim: ClaimDto, bill: ReceivableInvoiceDto): ClaimMode = when {
     claim.status == CLAIM_CONFIRMED -> ClaimMode.Confirmed
     claim.status == CLAIM_REJECTED -> ClaimMode.Rejected
     InvoiceStatus.fromWire(bill.status) == InvoiceStatus.Void -> ClaimMode.InvoiceVoid
-    bill.remainingAmount == 0L -> ClaimMode.Settled
+    bill.remainingAmount == 0L -> if (bill.carriedAmount > 0) ClaimMode.Carried else ClaimMode.Settled
     else -> ClaimMode.Open
 }
 
-/** D8: số nhỏ hơn giữa khai và còn nợ; ngày phụ huynh báo, trong khoảng cho phép. */
+/** Số điền sẵn: nhỏ hơn giữa khai và còn nợ (D8). */
+private fun prefill(claim: ClaimDto, bill: ReceivableInvoiceDto): String = minOf(claim.amount, bill.remainingAmount).takeIf { it > 0 }?.toString().orEmpty()
+
+/** D8: số điền sẵn; ngày phụ huynh báo, trong khoảng cho phép. */
 fun claimForm(claim: ClaimDto, bill: ReceivableInvoiceDto, today: LocalDate, zone: ZoneId): RecordForm {
     val claimedOn = toInstantOrNull(claim.createdAt)?.atZone(zone)?.toLocalDate() ?: today
     return RecordForm(
         bill,
         paidOn = maxOf(claimedOn, firstPayDay(bill, zone) ?: claimedOn).coerceAtMost(today),
         full = false,
-        typed = minOf(claim.amount, bill.remainingAmount).takeIf { it > 0 }?.toString().orEmpty(),
+        typed = prefill(claim, bill),
     )
+}
+
+/** Số mới của hóa đơn về: ô còn nguyên số điền sẵn thì điền lại, giáo viên đã sửa thì giữ. */
+fun rebaseClaim(f: RecordForm, claim: ClaimDto, bill: ReceivableInvoiceDto): RecordForm {
+    val next = rebase(f, bill)
+    val typed = prefill(claim, bill)
+    if (f.typed != prefill(claim, f.invoice) || f.typed == typed) return next
+    return next.copy(typed = typed, missing = false, rejected = f.rejected - RecordField.Amount)
 }
 
 /** Banner trên nút xác nhận. */

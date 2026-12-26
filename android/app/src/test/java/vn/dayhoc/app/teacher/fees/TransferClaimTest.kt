@@ -59,6 +59,9 @@ class TransferClaimRulesTest {
         assertEquals(ClaimMode.Open, claimMode(claim(status = "la"), inv))
         assertEquals(ClaimMode.Settled, claimMode(claim(), inv.copy(status = "paid", remainingAmount = 0)))
         assertEquals(ClaimMode.InvoiceVoid, claimMode(claim(), inv.copy(status = "void", remainingAmount = 0)))
+        assertEquals(ClaimMode.Carried, claimMode(claim(), inv.copy(remainingAmount = 0, carriedAmount = 600_000)))
+        // Đã chuyển một phần, phần còn lại vẫn thu ở đây.
+        assertEquals(ClaimMode.Open, claimMode(claim(), inv.copy(remainingAmount = 200_000, carriedAmount = 400_000)))
         assertEquals(ClaimMode.Confirmed, claimMode(claim(status = "confirmed"), inv.copy(status = "void")))
         assertEquals(ClaimMode.Rejected, claimMode(claim(status = "rejected"), inv))
     }
@@ -78,6 +81,17 @@ class TransferClaimRulesTest {
         // Đồng hồ máy chậm hơn server: không vượt hôm nay.
         assertEquals(TODAY, at("2026-12-08T10:00:00Z"))
         assertEquals(TODAY, at("sai"))
+    }
+
+    @Test
+    fun `no doi thi tinh lai so dien san, so da sua tay thi giu`() {
+        val c = claim(amount = 600_000)
+        val less = inv.copy(remainingAmount = 200_000)
+        assertEquals("200000", rebaseClaim(form(600_000), c, less).typed)
+        assertEquals("600000", rebaseClaim(rebaseClaim(form(600_000), c, less), c, inv).typed)
+        assertEquals("500000", rebaseClaim(form(600_000).copy(typed = "500000"), c, less).typed)
+        // Số server vừa chê đã được thay.
+        assertTrue(rebaseClaim(form(600_000).copy(rejected = RecordField.entries.toSet()), c, less).rejected == setOf(RecordField.PaidOn, RecordField.Note))
     }
 
     @Test
@@ -445,10 +459,10 @@ class TransferClaimViewModelTest {
     fun `loi server chac chan chua ghi thi bao tai cho`() = runTest {
         fun invalid(field: String) = ApiError.Http("VALIDATION_FAILED", 422, errors = JsonObject(mapOf(field to JsonArray(listOf(JsonPrimitive("sai"))))))
         val api = FakeTransferClaimApi().apply {
-            errors += listOf(ApiError.Http("RATE_LIMITED", 429), ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409), ApiError.Http("LA", 400), invalid("paidOn"))
+            errors += listOf(ApiError.Http("RATE_LIMITED", 429), ApiError.Http("LA", 400), ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409), invalid("paidOn"))
         }
         val vm = open(api)
-        for (expected in listOf(ClaimError.RateLimited, ClaimError.InProgress, ClaimError.Generic)) {
+        for (expected in listOf(ClaimError.RateLimited, ClaimError.Generic, ClaimError.InProgress)) {
             confirm(vm)
             assertEquals(expected, vm.now.error)
         }
@@ -507,10 +521,15 @@ class TransferClaimViewModelTest {
         val api = FakeTransferClaimApi()
         val vm = open(api)
         api.gate = CompletableDeferred()
+        api.sendGate = CompletableDeferred()
         vm.refresh()
         advanceUntilIdle()
         reject(vm)
+        // Lượt cũ về lúc đang gửi: không được mở khóa nút.
         api.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ClaimDecision.Reject, vm.now.sending)
+        api.sendGate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals(ClaimDone.Rejected(studying = true), vm.now.done)
         assertFalse(vm.now.loading)
@@ -524,8 +543,76 @@ class TransferClaimViewModelTest {
         api.bill = api.bill.copy(paidAmount = 400_000, remainingAmount = 800_000)
         vm.refresh()
         advanceUntilIdle()
-        assertEquals("1000000", vm.now.form?.typed)
-        assertEquals(800_000L, vm.now.form?.invoice?.remainingAmount)
+        val s = vm.now
+        assertEquals("1000000", s.form?.typed)
+        val banner = claimBanner(s.form!!, s.data!!.debt!!, s.data!!.claim.amount)
+        assertEquals(ClaimBanner.Record(RecordBanner.Changed(1_200_000, 800_000, 200_000)), banner)
+    }
+
+    @Test
+    fun `so con no doi ma o tien chua sua thi dien lai`() = runTest {
+        val api = FakeTransferClaimApi()
+        val vm = open(api)
+        api.bill = api.bill.copy(paidAmount = 400_000, remainingAmount = 800_000)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("800000", vm.now.form?.typed)
+    }
+
+    @Test
+    fun `lan bao tai sau cong no nen luon moi nhat`() = runTest {
+        val api = FakeTransferClaimApi().apply { debtGate = CompletableDeferred() }
+        val vm = open(api)
+        api.apply("c1", ResolveClaimRequest("reject", reason = "Ở máy khác"))
+        api.debtGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ClaimMode.Rejected, vm.now.data?.mode)
+    }
+
+    @Test
+    fun `tung gui chua ro thi mat mang lan sau van la chua ro`() = runTest {
+        val api = FakeTransferClaimApi().apply { errors += listOf(ApiError.Timeout, ConnectException()) }
+        val vm = open(api)
+        confirm(vm)
+        assertEquals(ClaimError.StillPending, vm.now.error)
+        vm.askConfirm()
+        api.fail = ApiError.Network
+        vm.confirm()
+        advanceUntilIdle()
+        assertTrue(vm.now.unsure)
+        assertNull(vm.now.error)
+        // Lệnh đầu tới server muộn: tải lại thấy kết quả thật.
+        api.apply("c1", api.calls.first().third)
+        api.fail = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(ClaimMode.Confirmed, vm.now.data?.mode)
+    }
+
+    @Test
+    fun `no da chuyen sang ky sau thi dong lan bao voi ly do tu nhap`() = runTest {
+        val api = FakeTransferClaimApi().apply { bill = bill.copy(remainingAmount = 0, carriedAmount = 1_200_000) }
+        val vm = open(api)
+        assertEquals(ClaimMode.Carried, vm.now.data?.mode)
+        assertEquals("", vm.now.closeReason)
+        vm.askClose()
+        assertEquals(FieldProblem.Required, vm.now.reasonProblem)
+        vm.setCloseReason("Đã chuyển sang kỳ sau")
+        vm.askClose()
+        vm.close()
+        advanceUntilIdle()
+        assertEquals(ResolveClaimRequest("reject", reason = "Đã chuyển sang kỳ sau"), api.calls.single().third)
+        assertEquals(ClaimDone.Closed, vm.now.done)
+    }
+
+    @Test
+    fun `INVOICE_NOT_PAYABLE vi vua chuyen no thi khong noi da thu du`() = runTest {
+        val api = FakeTransferClaimApi()
+        val vm = open(api)
+        api.bill = api.bill.copy(remainingAmount = 0, carriedAmount = 1_200_000)
+        confirm(vm)
+        assertEquals(ClaimMode.Carried, vm.now.data?.mode)
+        assertEquals("", vm.now.closeReason)
     }
 
     @Test

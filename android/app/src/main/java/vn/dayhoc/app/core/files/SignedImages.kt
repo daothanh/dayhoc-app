@@ -23,6 +23,9 @@ const val IMAGE_BYTES_MAX = 10L * 1024 * 1024
 /** Đủ nét khi phóng to biên lai chụp màn hình, khoảng 15 MB bộ nhớ. */
 private const val IMAGE_PIXELS_MAX = 2560
 
+/** Trên mức này giải mã có thể hết bộ nhớ; ảnh chụp 50 MP vẫn qua. */
+private const val SOURCE_PIXELS_MAX = 64_000_000L
+
 class FileTooLarge : Exception()
 
 /** Ảnh chỉ nằm trong bộ nhớ: [client] trơn, không token, không log, không cache đĩa. */
@@ -51,9 +54,13 @@ class SignedImages(private val api: FilesApi, private val client: OkHttpClient =
     }
 }
 
-/** Giải mã, thu nhỏ để cạnh dài không quá [maxPixels]. Ném khi ảnh hỏng hoặc máy không đọc được định dạng (HEIC). */
-fun decodeScaled(bytes: ByteArray, maxPixels: Int): Bitmap =
+/** Giải mã, thu nhỏ để cạnh dài không quá [maxPixels]. Ném [Exception] khi ảnh hỏng, quá lớn hoặc máy không đọc được định dạng (HEIC). */
+fun decodeScaled(bytes: ByteArray, maxPixels: Int): Bitmap = try {
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        if (info.size.width.toLong() * info.size.height > SOURCE_PIXELS_MAX) throw FileTooLarge()
         val scale = maxPixels.toFloat() / max(info.size.width, info.size.height)
         if (scale < 1f) decoder.setTargetSize(max(1, (info.size.width * scale).toInt()), max(1, (info.size.height * scale).toInt()))
     }
+} catch (e: OutOfMemoryError) {
+    throw FileTooLarge()
+}

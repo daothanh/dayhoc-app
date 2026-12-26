@@ -1324,6 +1324,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="transfer_diff_exact">Bằng số còn nợ</string>
     <string name="transfer_diff_short">Thiếu %1$s so với số còn nợ</string>
     <string name="transfer_diff_over">Thừa %1$s so với số còn nợ</string>
+    <string name="transfer_paid">Đã thu</string>
     <string name="transfer_remaining">Còn nợ hiện tại</string>
     <string name="transfer_student">Học sinh</string>
     <string name="transfer_invoice">Hóa đơn</string>
@@ -1391,6 +1392,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="transfer_rejected_reason">Lý do đã gửi phụ huynh</string>
     <string name="transfer_settled_title">Hóa đơn đã thu đủ</string>
     <string name="transfer_settled_body">Không ghi thêm khoản thu cho lần báo này.</string>
+    <string name="transfer_carried_title">Nợ đã chuyển sang kỳ sau</string>
+    <string name="transfer_carried_body">Ghi khoản thu ở hóa đơn kỳ sau rồi đóng lần báo này.</string>
     <string name="transfer_twice_title">Kiểm tra phụ huynh có trả hai lần</string>
     <string name="transfer_twice_body">Nếu tiền này cũng đã về tài khoản, hãy trả lại phần thừa cho phụ huynh.</string>
     <string name="transfer_close">Đóng lần báo</string>
