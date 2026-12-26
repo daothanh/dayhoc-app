@@ -2,6 +2,9 @@ package vn.dayhoc.app.core.network
 
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -60,6 +63,7 @@ sealed class ApiError : Exception() {
         const val RATE_LIMITED = "RATE_LIMITED"
         const val SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
         const val UNAUTHENTICATED = "UNAUTHENTICATED"
+        const val TOKEN_EXPIRED = "TOKEN_EXPIRED"
         const val VALIDATION_FAILED = "VALIDATION_FAILED"
         const val CONFLICT_STALE = "CONFLICT_STALE"
         const val PLAN_LIMIT_EXCEEDED = "PLAN_LIMIT_EXCEEDED"
@@ -108,3 +112,7 @@ suspend fun <T> apiCall(block: suspend () -> T): T =
     } catch (e: IOException) {
         throw ApiError.Network
     }
+
+/** Request chắc chắn chưa rời máy: không phân giải được tên, không kết nối được, không có đường tới máy chủ. */
+fun neverLeftDevice(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.take(8).any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }

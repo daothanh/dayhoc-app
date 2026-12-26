@@ -1,7 +1,9 @@
 package vn.dayhoc.app.core.network
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Authenticator
@@ -40,6 +42,10 @@ class TokenAuthenticator(
         val fresh = runBlocking { sessionMutex.withLock { freshTokens(sent.removePrefix("Bearer ")) } } ?: return null
         return response.request.newBuilder().header(AUTHORIZATION, "Bearer ${fresh.accessToken}").build()
     }
+
+    /** Làm mới phiên cho nơi gọi tự xử lý 401. `null` = không làm mới được; [tokenStore] rỗng nghĩa là phiên đã hết hẳn. */
+    suspend fun refresh(failedAccessToken: String): Tokens? =
+        withContext(Dispatchers.IO) { sessionMutex.withLock { freshTokens(failedAccessToken) } }
 
     private suspend fun freshTokens(failedAccessToken: String): Tokens? {
         val current = tokenStore.tokens ?: return null

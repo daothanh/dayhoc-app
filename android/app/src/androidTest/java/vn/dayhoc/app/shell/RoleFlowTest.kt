@@ -48,6 +48,7 @@ import vn.dayhoc.app.core.session.SessionApi
 
 private const val TIMEOUT_MS = 10_000L
 private val TEACHER = MembershipDto("m1", Roles.TEACHER, "Giáo viên · Cô Lan")
+private val PARENT = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
 private val STUDENT = MembershipDto("m3", Roles.STUDENT, "Học sinh")
 
 /** D1-13, D1-14: chip vai trò (C20) → T00 → "Thêm vai trò" (T01c), nối như AppRoot vì AppRoot cần AppContainer thật. */
@@ -77,6 +78,8 @@ class RoleFlowTest {
                             onOpened = { nav.navigate("space") },
                             onCenterOwner = {},
                             onBack = if (start == "space") ({ nav.popBackStack() }) else null,
+                            onLogout = {},
+                            onDeleteAccount = {},
                         )
                     }
                 }
@@ -98,7 +101,22 @@ class RoleFlowTest {
 
         waitForText("Bạn là…?")
         compose.onNodeWithText("Đang có").assertExists()
+        compose.onNodeWithText("Xóa tài khoản").assertDoesNotExist()
         compose.onNodeWithText("Phụ huynh").assertExists()
+        compose.onNodeWithText("Học sinh").assertDoesNotExist()
+    }
+
+    @Test
+    fun phu_huynh_cham_chip_toi_duoc_Them_vai_tro() {
+        launch("space", PARENT)
+
+        compose.onNodeWithContentDescription("Vai trò Phụ huynh").assertHasClickAction().performClick()
+        waitForText("Chuyển vai trò")
+        compose.onNodeWithText("Thêm vai trò").performClick()
+
+        waitForText("Bạn là…?")
+        compose.onNode(hasText("Phụ huynh") and hasText("Đang có")).assertExists()
+        compose.onNodeWithText("Giáo viên").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
     }
 
@@ -143,7 +161,7 @@ class RoleFlowTest {
                         }
                     }
                     composable<RolePickerRoute> {
-                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() })
+                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() }, onLogout = {}, onDeleteAccount = {})
                     }
                 }
             }
@@ -208,6 +226,11 @@ class RoleFlowTest {
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Chủ trung tâm").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
+        // Hai nút dưới thẻ cuối và cuộn tới được, kể cả khi màn thấp.
+        val card = compose.onNode(hasText("Chủ trung tâm") and hasClickAction()).fetchSemanticsNode()
+        val logout = compose.onNodeWithText("Đăng xuất").fetchSemanticsNode()
+        assertTrue(logout.positionInRoot.y >= card.positionInRoot.y + card.size.height)
+        compose.onNodeWithText("Xóa tài khoản").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -242,7 +265,7 @@ private object SignedIn : TokenStore {
     override suspend fun clear() = Unit
 }
 
-private class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
+internal class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
     override suspend fun memberships() = response
     override suspend fun setActive(body: ActiveMembershipRequest) = Unit
     override suspend fun createWorkspace(key: String, body: JsonObject) = Unit

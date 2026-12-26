@@ -17,7 +17,8 @@ class HeaderInterceptor(
             .header("x-client-info", clientInfo)
         val path = request.url.encodedPath
         val token = tokenStore.tokens?.accessToken
-        if (token != null && PUBLIC_PATHS.none(path::endsWith)) {
+        // Xóa tài khoản tự gắn token (cần biết chắc token nào đã gửi): giữ nguyên.
+        if (token != null && request.header(AUTHORIZATION) == null && PUBLIC_PATHS.none(path::endsWith)) {
             builder.header(AUTHORIZATION, "Bearer $token")
         }
         return chain.proceed(builder.build())

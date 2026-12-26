@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -35,17 +36,22 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import vn.dayhoc.app.AppContainer
 import vn.dayhoc.app.BuildConfig
 import vn.dayhoc.app.R
-import vn.dayhoc.app.core.designsystem.DhPrimaryButton
-import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
+import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.core.session.LocalAccountEmail
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
@@ -65,7 +71,11 @@ import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.repeatLabel
+import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
+import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
+import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingScreen
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.classes.AddStudentScreen
@@ -85,13 +95,14 @@ import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.core.notifications.NotificationsScreen
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
+import vn.dayhoc.app.teacher.payout.PayoutScreen
+import vn.dayhoc.app.teacher.payout.PayoutViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.FeesViewModel
-import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
-import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
@@ -111,8 +122,16 @@ data class RolePickerRoute(val adding: Boolean = false)
 @Serializable
 data object CenterWaitlistRoute
 
+/** [T16] Xóa tài khoản, mở từ mọi vai trò. */
+@Serializable
+data object DeleteAccountRoute
+
 @Serializable
 data object TeacherRoute
+
+/** [T17] Tài khoản nhận tiền. Không mang tham số: số tài khoản không được nằm trong route. */
+@Serializable
+data object PayoutRoute
 
 @Serializable
 data object NotificationsRoute
@@ -194,6 +213,21 @@ internal fun rememberSessionNavController(store: MembershipStore): NavHostContro
     return nav
 }
 
+/** Hỏi trước khi đăng xuất: máy còn [count] buổi chưa đồng bộ (`null` = không đọc được nên không rõ) và [attempts] lần ghi thu chưa rõ kết quả. */
+internal data class UnsyncedPrompt(val count: Int?, val attempts: Int = 0)
+
+/** `null` = chắc chắn không còn gì, đăng xuất luôn. */
+internal suspend fun unsyncedPrompt(unsynced: suspend () -> OutboxSessions, attempts: suspend () -> Int): UnsyncedPrompt? {
+    val prompt = try {
+        UnsyncedPrompt(unsynced().pending.size, attempts())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        return UnsyncedPrompt(null)
+    }
+    return prompt.takeIf { it != UnsyncedPrompt(0) }
+}
+
 /**
  * Điều hướng gốc: Splash → Đăng nhập | "Bạn là…?" | không gian vai trò đang mở.
  * Hết phiên ở bất kỳ đâu → Đăng nhập. Bản cài thấp hơn mức tối thiểu → chặn bằng màn cập nhật.
@@ -201,7 +235,7 @@ internal fun rememberSessionNavController(store: MembershipStore): NavHostContro
 @Composable
 fun AppRoot(container: AppContainer) {
     val nav = rememberSessionNavController(container.membershipStore)
-    var unsynced by remember { mutableStateOf<Int?>(null) }
+    var unsynced by remember { mutableStateOf<UnsyncedPrompt?>(null) }
     val scope = rememberCoroutineScope()
 
     // Không chờ khi khởi động, lỗi thì bỏ qua: app phải mở được khi mất mạng (NFR-17); lần mở sau kiểm lại.
@@ -212,12 +246,20 @@ fun AppRoot(container: AppContainer) {
     }
 
     val sessionExpired by container.sessionExpired.collectAsState()
-    LaunchedEffect(sessionExpired) {
+    val deleting by container.accountDeletion.pending.collectAsState()
+    LaunchedEffect(sessionExpired, deleting) {
         if (!sessionExpired) return@LaunchedEffect
+        // Đang xóa tài khoản thì hết phiên có thể vì đã xóa xong: màn đó tự báo (M09), không kéo về Đăng nhập.
+        if (deleting && nav.currentDestination?.hasRoute<DeleteAccountRoute>() == true) return@LaunchedEffect
         container.forgetSession()
         // Đang ở Đăng nhập thì giữ nguyên, không mất email đang nhập.
         if (nav.currentDestination?.hasRoute<LoginRoute>() != true) nav.resetTo(LoginRoute)
         container.sessionExpired.value = false
+    }
+
+    val accountDeleted by container.accountDeletion.completed.collectAsState()
+    LaunchedEffect(accountDeleted) {
+        if (accountDeleted && nav.currentDestination?.hasRoute<LoginRoute>() != true) nav.resetTo(LoginRoute)
     }
 
     if (updateRequired) {
@@ -229,14 +271,29 @@ fun AppRoot(container: AppContainer) {
         container.logout()
         nav.resetTo(LoginRoute)
     }
-    // Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ/lỗi thì hỏi trước. Hết phiên không qua đây (giữ lô).
+    // Đăng xuất xóa điểm danh chưa gửi và lần ghi thu chưa rõ của người này trên máy: còn thì hỏi trước. Hết phiên không qua đây (giữ cả hai).
     val logout: suspend () -> Unit = {
-        val n = container.unsyncedSessionCount()
-        if (n > 0) unsynced = n else forceLogout()
+        val prompt = unsyncedPrompt(container::unsyncedSessions, container::unsurePayments)
+        if (prompt != null) unsynced = prompt else forceLogout()
     }
 
+    val openDeleteAccount: () -> Unit = { nav.navigate(DeleteAccountRoute) { launchSingleTop = true } }
+
     val activeMembership by container.membershipStore.state.collectAsState()
-    CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone()) {
+    var email by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeMembership) {
+        if (!activeMembership.loaded) {
+            email = null
+        } else if (email == null) {
+            email = try {
+                container.authRepository.me().email
+            } catch (e: ApiError) {
+                // Chỉ để hiện; đổi vai trò hoặc tải lại vai trò thì thử lại.
+                null
+            }
+        }
+    }
+    CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
                 val vm = viewModel { SplashViewModel(container.tokenStore, container.membershipStore) }
@@ -259,7 +316,16 @@ fun AppRoot(container: AppContainer) {
                     vm.onAppleCallback(code)
                 }
                 // Đăng nhập xong: splash tải vai trò rồi mở đúng nơi.
-                LoginScreen(vm, onLoggedIn = { nav.resetTo(SplashRoute) })
+                LoginScreen(
+                    vm,
+                    onLoggedIn = {
+                        // Đăng nhập trước khi snackbar "Đã xóa tài khoản" kịp tắt: lần sau không báo lại.
+                        container.accountDeletion.completed.value = false
+                        nav.resetTo(SplashRoute)
+                    },
+                    accountDeleted = accountDeleted,
+                    onAccountDeletedShown = { container.accountDeletion.completed.value = false },
+                )
             }
             composable<RolePickerRoute> { entry ->
                 val adding = entry.toRoute<RolePickerRoute>().adding
@@ -269,6 +335,46 @@ fun AppRoot(container: AppContainer) {
                     onOpened = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onCenterOwner = { nav.navigate(CenterWaitlistRoute) },
                     onBack = if (adding) ({ nav.popBackStack() }) else null,
+                    onLogout = logout,
+                    onDeleteAccount = openDeleteAccount,
+                )
+            }
+            composable<DeleteAccountRoute> {
+                val vm = viewModel {
+                    DeleteAccountViewModel(
+                        // Tải thẳng, không qua MembershipStore: chỉ đọc, không đổi vai trò đang mở.
+                        loadRoles = { apiCall { container.sessionApi.memberships() }.items.map { it.role } },
+                        loadEmail = container::accountEmail,
+                        sendOtp = container.authRepository::sendDeleteAccountOtp,
+                        countActiveClasses = { apiCall { container.classesApi.list("active", pageSize = 1) }.total },
+                        unsynced = container::unsyncedSessions,
+                        sync = container::syncAllTenants,
+                        deletion = container.accountDeletion,
+                        sessionExpired = container.sessionExpired,
+                    )
+                }
+                DeleteAccountScreen(
+                    vm,
+                    inTeacherSpace = activeMembership.active?.role == Roles.TEACHER,
+                    onClose = { nav.popBackStack() },
+                    onOpenClasses = {
+                        val store = container.membershipStore
+                        val teacher = store.state.value.items.firstOrNull { it.role == Roles.TEACHER }
+                        container.openClassesTab.value = true
+                        when {
+                            store.state.value.active?.role == Roles.TEACHER -> nav.popBackStack(TeacherRoute, inclusive = false)
+                            teacher != null -> {
+                                store.select(teacher)
+                                nav.resetTo(TeacherRoute)
+                            }
+                            // Vai trò trên máy đã cũ: tải lại từ Splash.
+                            else -> nav.resetTo(SplashRoute)
+                        }
+                    },
+                    onSignInAgain = {
+                        container.dropSession()
+                        nav.resetTo(LoginRoute)
+                    },
                 )
             }
             composable<CenterWaitlistRoute> {
@@ -306,6 +412,8 @@ fun AppRoot(container: AppContainer) {
                     schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions) },
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
+                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.bankCatalog::get) },
+                    openClassesTab = container.openClassesTab,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
                     onOpenStudentDebt = { id, name -> nav.navigate(StudentDebtRoute(id, name)) { launchSingleTop = true } },
@@ -326,8 +434,23 @@ fun AppRoot(container: AppContainer) {
                     onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                    onOpenPayout = { nav.navigate(PayoutRoute) { launchSingleTop = true } },
                     onLogout = logout,
+                    onDeleteAccount = openDeleteAccount,
                 )
+            }
+            composable<PayoutRoute> { entry ->
+                val vm = viewModel {
+                    PayoutViewModel(
+                        api = container.payoutApi,
+                        writeApi = container.payoutWriteApi,
+                        sender = container.payoutSender,
+                        loadBanks = container.bankCatalog::get,
+                        loadEmail = container::accountEmail,
+                        sendOtp = container.authRepository::sendPayoutOtp,
+                    )
+                }
+                PayoutScreen(vm, onClose = { if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack() })
             }
             composable<AttendanceRoute> { entry ->
                 val route = entry.toRoute<AttendanceRoute>()
@@ -350,7 +473,7 @@ fun AppRoot(container: AppContainer) {
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
             teacherInvoice(nav, container.feesApi) { inv -> container.invoiceChanged.update { it + inv } }
-            studentDebt(nav, container.receivablesApi)
+            studentDebt(nav, container.receivablesApi, container.localStore, container::currentOwner)
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current
                 val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
@@ -414,6 +537,7 @@ fun AppRoot(container: AppContainer) {
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                     onLogout = logout,
+                    onDeleteAccount = openDeleteAccount,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
                     notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError) },
                     openNotifications = container.push.openNotifications,
@@ -432,7 +556,7 @@ fun AppRoot(container: AppContainer) {
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
-                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() }, loadBanks = container.bankCatalog::get)
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()
@@ -445,19 +569,38 @@ fun AppRoot(container: AppContainer) {
         }
     }
 
-    unsynced?.let { n ->
-        AlertDialog(
-            onDismissRequest = { unsynced = null },
-            title = { Text(stringResource(R.string.logout_unsynced_title, n)) },
-            text = { Text(stringResource(R.string.logout_unsynced_body)) },
-            dismissButton = { DhTextButton(stringResource(R.string.logout_unsynced_stay), { unsynced = null }) },
-            confirmButton = {
-                DhTextButton(stringResource(R.string.logout_unsynced_confirm), {
-                    unsynced = null
-                    scope.launch { forceLogout() }
-                })
-            },
-        )
+    unsynced?.let { prompt ->
+        LogoutDialog(prompt, onStay = { unsynced = null }) {
+            unsynced = null
+            scope.launch { forceLogout() }
+        }
+    }
+}
+
+/** Một hộp cho cả hai loại dữ liệu sẽ mất khi đăng xuất. */
+@Composable
+internal fun LogoutDialog(prompt: UnsyncedPrompt, onStay: () -> Unit, onLogout: () -> Unit) {
+    val count = prompt.count
+    val attempts = prompt.attempts
+    val title = when {
+        count == null -> stringResource(R.string.logout_unsynced_unknown_title)
+        attempts == 0 -> stringResource(R.string.logout_unsynced_title, count)
+        count == 0 -> stringResource(R.string.logout_attempts_title, attempts)
+        else -> stringResource(R.string.logout_both_title)
+    }
+    val body = listOfNotNull(
+        when {
+            count == null || attempts == 0 -> stringResource(R.string.logout_unsynced_body)
+            count > 0 -> stringResource(R.string.logout_both_body, count)
+            else -> null
+        },
+        if (attempts > 0) stringResource(R.string.logout_attempts_body) else null,
+        // Không đọc được thì có thể cũng còn lần ghi thu.
+        if (attempts > 0 || count == null) stringResource(R.string.logout_attempts_check) else null,
+    )
+    DhDialog(onStay, buttons = { DhDialogButtons(stringResource(R.string.logout_unsynced_stay), onStay, stringResource(R.string.logout_unsynced_confirm), onLogout) }) {
+        Text(title, Modifier.semantics { heading() }, style = TeachHubText.h3)
+        body.forEach { Text(it, style = TeachHubText.body) }
     }
 }
 
@@ -467,8 +610,6 @@ fun AppRoot(container: AppContainer) {
  */
 @Composable
 private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, logout: suspend () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var loggingOut by remember { mutableStateOf(false) }
     RoleSpaceScaffold(
         store = store,
         onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
@@ -479,17 +620,7 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             Text(stringResource(R.string.space_no_invite), style = MaterialTheme.typography.bodyLarge)
-            DhPrimaryButton(
-                text = stringResource(R.string.logout),
-                loading = loggingOut,
-                onClick = {
-                    loggingOut = true
-                    scope.launch {
-                        logout()
-                        loggingOut = false
-                    }
-                },
-            )
+            AccountSection(onLogout = logout, onDelete = { nav.navigate(DeleteAccountRoute) { launchSingleTop = true } })
         }
     }
 }
@@ -546,11 +677,12 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
 }
 
 /** [T11d]. Hóa đơn nằm ngay dưới trong back stack thì quay về nó, như [teacherInvoice]. */
-internal fun NavGraphBuilder.studentDebt(nav: NavHostController, api: ReceivablesApi) {
+internal fun NavGraphBuilder.studentDebt(nav: NavHostController, api: ReceivablesApi, attempts: PaymentAttemptStore, owner: suspend () -> OutboxOwner?) {
     composable<StudentDebtRoute> { entry ->
         val route = entry.toRoute<StudentDebtRoute>()
-        val vm = viewModel { StudentDebtViewModel(api, route.studentId) }
-        StudentDebtScreen(vm, route.studentName, LocalTenantZone.current, onBack = { nav.popBackStack() }, onOpenInvoice = { id ->
+        val zone = LocalTenantZone.current
+        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone)) }
+        StudentDebtScreen(vm, route.studentName, zone, onBack = { nav.popBackStack() }, onOpenInvoice = { id ->
             val below = nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<TeacherInvoiceRoute>() }
             when {
                 nav.currentBackStackEntry?.id != entry.id -> Unit

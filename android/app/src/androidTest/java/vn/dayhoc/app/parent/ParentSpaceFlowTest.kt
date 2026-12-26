@@ -1,6 +1,8 @@
 package vn.dayhoc.app.parent
 
 import android.content.ClipboardManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import android.view.View
 import androidx.compose.ui.platform.LocalView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -58,6 +60,7 @@ import vn.dayhoc.app.core.notifications.NotificationDto
 import vn.dayhoc.app.core.notifications.NotificationPageDto
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
+import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
 import vn.dayhoc.app.core.session.AppConfig
@@ -85,6 +88,7 @@ class ParentSpaceFlowTest {
         val parent = MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")
         val store = MembershipStore(FakeSessionApi(MembershipsResponse(listOf(parent), "m1")), MemoryDataStore(), CoroutineScope(Dispatchers.IO))
         runBlocking { store.load() }
+        var deletes = 0
         compose.setContent {
             TeachHubTheme {
                 ParentSpace(
@@ -93,6 +97,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = { deletes++ },
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = MutableStateFlow(false),
@@ -102,6 +107,8 @@ class ParentSpaceFlowTest {
         }
 
         compose.waitForText("Một bước nữa")
+        val delete = hasText("Xóa tài khoản") and hasClickAction()
+        compose.onNode(delete).performSemanticsAction(SemanticsActions.OnClick)
         val accept = compose.onNode(hasText("Đồng ý & tiếp tục") and hasClickAction())
         accept.assertIsNotEnabled()
         compose.onNode(isToggleable()).performClick()
@@ -113,6 +120,8 @@ class ParentSpaceFlowTest {
         compose.waitForText("Có mặt 1/1")
         compose.onNode(hasContentDescription("T2 14/12: có mặt")).assertExists()
         compose.onNode(hasText("Lịch") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(delete).scrollAndClick()
+        compose.runOnIdle { assertEquals(2, deletes) }
         compose.runOnIdle { assertEquals(listOf("students", "accept", "students", "attendance"), api.calls) }
     }
 
@@ -137,6 +146,7 @@ class ParentSpaceFlowTest {
                             onSwitched = {},
                             onAddRole = {},
                             onLogout = {},
+                            onDeleteAccount = {},
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             openNotifications = MutableStateFlow(false),
@@ -194,6 +204,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = MutableStateFlow(false),
@@ -248,6 +259,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
@@ -286,6 +298,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
@@ -330,6 +343,7 @@ class ParentSpaceFlowTest {
                             onSwitched = {},
                             onAddRole = {},
                             onLogout = {},
+                            onDeleteAccount = {},
                             onReportAbsence = {},
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             openNotifications = MutableStateFlow(false),

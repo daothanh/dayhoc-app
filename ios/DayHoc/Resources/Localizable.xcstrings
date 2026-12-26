@@ -2971,6 +2971,28 @@
         }
       }
     },
+    "role.chipHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mở để chuyển hoặc thêm vai trò"
+          }
+        }
+      }
+    },
+    "role.chipLabel %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai trò %@"
+          }
+        }
+      }
+    },
     "role.comingSoon": {
       "extractionState": "manual",
       "localizations": {
