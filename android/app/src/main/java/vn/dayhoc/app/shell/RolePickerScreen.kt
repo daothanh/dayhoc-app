@@ -62,6 +62,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.CenterWaitlistRequest
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
@@ -77,13 +78,19 @@ data class RolePickerUiState(
     val failed: Boolean = false,
     /** Vai trò đã mở: màn điều hướng sang không gian của nó. */
     val opened: MembershipDto? = null,
+    /** "Đang đăng nhập: …"; không tải được thì ẩn dòng này. */
+    val email: String? = null,
 ) {
     /** Không gian Học sinh chưa dùng được: chỉ người đã có vai trò này mới thấy. */
     val roles get() = Roles.ALL.filter { it != Roles.STUDENT || it in owned }
 }
 
 /** [T01c] Vai trò đã có thì mở luôn; chưa có thì tạo (Giáo viên tạo không gian, US-0.10 AC2). */
-class RolePickerViewModel(private val store: MembershipStore) : ViewModel() {
+class RolePickerViewModel(
+    private val store: MembershipStore,
+    /** `null` khi mở từ "Thêm vai trò" (không hiện email). */
+    loadEmail: (suspend () -> String)? = null,
+) : ViewModel() {
     private val _state = MutableStateFlow(RolePickerUiState(owned = store.state.value.items.map { it.role }.toSet()))
     val state: StateFlow<RolePickerUiState> = _state.asStateFlow()
 
@@ -91,6 +98,17 @@ class RolePickerViewModel(private val store: MembershipStore) : ViewModel() {
         // Thêm vai trò lỗi vẫn có thể đã tải lại danh sách vai trò.
         viewModelScope.launch {
             store.state.collect { s -> _state.update { it.copy(owned = s.items.map { m -> m.role }.toSet()) } }
+        }
+    }
+
+    init {
+        if (loadEmail != null) viewModelScope.launch {
+            try {
+                val email = loadEmail()
+                _state.update { it.copy(email = email) }
+            } catch (e: ApiError) {
+                // Chỉ là dòng nhắc, không chặn chọn vai trò.
+            }
         }
     }
 
@@ -126,6 +144,8 @@ fun RolePickerScreen(
     onOpened: (MembershipDto) -> Unit,
     onCenterOwner: () -> Unit,
     onBack: (() -> Unit)?,
+    onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -188,6 +208,17 @@ fun RolePickerScreen(
                 comingSoon = stringResource(R.string.role_coming_soon),
                 onClick = onCenterOwner,
             )
+            // Lần đầu chưa vào không gian nào nên đây là chỗ duy nhất để đăng xuất, xóa tài khoản (M03).
+            if (onBack == null) {
+                state.email?.let {
+                    Text(
+                        stringResource(R.string.account_signed_in_as, it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AccountTextButtons(onLogout, onDeleteAccount)
+            }
         }
     }
 }

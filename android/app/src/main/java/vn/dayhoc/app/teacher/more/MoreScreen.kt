@@ -1,0 +1,97 @@
+package vn.dayhoc.app.teacher.more
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.BuildConfig
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.DayHocLinks
+import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
+import vn.dayhoc.app.core.designsystem.DhChevron
+import vn.dayhoc.app.core.designsystem.DhListGroup
+import vn.dayhoc.app.core.designsystem.DhListRow
+import vn.dayhoc.app.core.designsystem.DhSectionLabel
+import vn.dayhoc.app.core.designsystem.DhSkeletonBar
+import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.session.AccountSection
+
+private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+/** [T15] Tab Thêm (Figma M01): chỉ mục chạy được. Tài khoản nhận tiền thêm vào khi có màn T17. */
+@Composable
+fun MoreContent(vm: MoreViewModel, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val uri = LocalUriHandler.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage),
+    ) {
+        Block(stringResource(R.string.more_plan_section)) { PlanRow(state, vm::refresh) }
+        Block(stringResource(R.string.more_about_section)) {
+            DhListRow(stringResource(R.string.login_terms_link_terms), onClick = { uri.open(DayHocLinks.TERMS) }, trailing = { DhChevron() })
+            DhListRow(stringResource(R.string.login_terms_link_privacy), onClick = { uri.open(DayHocLinks.PRIVACY) }, trailing = { DhChevron() })
+            DhListRow(stringResource(R.string.more_version), Modifier.semantics(mergeDescendants = true) {}, trailing = { Value(BuildConfig.VERSION_NAME) })
+        }
+        AccountSection(onLogout, onDeleteAccount)
+    }
+}
+
+@Composable
+private fun Block(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+        DhSectionLabel(title)
+        DhListGroup { content() }
+    }
+}
+
+@Composable
+private fun PlanRow(state: MoreUiState, onRetry: () -> Unit) {
+    val plan = state.plan
+    when {
+        plan != null -> DhListRow(
+            stringResource(
+                when (plan.kind) {
+                    PlanKind.Free -> R.string.more_plan_free
+                    PlanKind.Pro -> R.string.more_plan_pro
+                    PlanKind.Trial -> R.string.more_plan_trial
+                },
+            ),
+            Modifier.semantics(mergeDescendants = true) {},
+            subtitle = plan.until?.let { stringResource(R.string.more_plan_until, DMY.format(it)) },
+            trailing = plan.daysLeft?.let { days -> { Value(stringResource(R.string.more_plan_days_left, days)) } },
+        )
+        state.failed -> DhListRow(
+            stringResource(R.string.more_plan_failed),
+            trailing = { DhTextButton(stringResource(R.string.retry), onRetry) },
+        )
+        else -> Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+            DhSkeletonBar(140.dp, 12.dp)
+            DhSkeletonBar(100.dp, 9.dp)
+        }
+    }
+}
+
+@Composable
+private fun Value(text: String) = Text(text, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Máy không có trình duyệt thì bỏ qua, không làm sập app. */
+private fun UriHandler.open(url: String) {
+    runCatching { openUri(url) }
+}

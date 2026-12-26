@@ -78,6 +78,8 @@ class RoleFlowTest {
                             onOpened = { nav.navigate("space") },
                             onCenterOwner = {},
                             onBack = if (start == "space") ({ nav.popBackStack() }) else null,
+                            onLogout = {},
+                            onDeleteAccount = {},
                         )
                     }
                 }
@@ -99,6 +101,7 @@ class RoleFlowTest {
 
         waitForText("Bạn là…?")
         compose.onNodeWithText("Đang có").assertExists()
+        compose.onNodeWithText("Xóa tài khoản").assertDoesNotExist()
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
     }
@@ -158,7 +161,7 @@ class RoleFlowTest {
                         }
                     }
                     composable<RolePickerRoute> {
-                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() })
+                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() }, onLogout = {}, onDeleteAccount = {})
                     }
                 }
             }
@@ -223,6 +226,8 @@ class RoleFlowTest {
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Chủ trung tâm").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
+        compose.onNodeWithText("Đăng xuất").assertExists()
+        compose.onNodeWithText("Xóa tài khoản").assertExists()
     }
 
     @Test
