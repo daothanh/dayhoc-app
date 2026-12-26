@@ -76,7 +76,10 @@ data class RolePickerUiState(
     val failed: Boolean = false,
     /** Vai trò đã mở: màn điều hướng sang không gian của nó. */
     val opened: MembershipDto? = null,
-)
+) {
+    /** Không gian Học sinh chưa dùng được: chỉ người đã có vai trò này mới thấy. */
+    val roles get() = Roles.ALL.filter { it != Roles.STUDENT || it in owned }
+}
 
 /** [T01c] Vai trò đã có thì mở luôn; chưa có thì tạo (Giáo viên tạo không gian, US-0.10 AC2). */
 class RolePickerViewModel(private val store: MembershipStore) : ViewModel() {
@@ -157,7 +160,7 @@ fun RolePickerScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Roles.ALL.forEach { role ->
+            state.roles.forEach { role ->
                 val selected = state.selected == role
                 RoleCard(
                     title = stringResource(roleNameRes(role)),

@@ -83,6 +83,8 @@
     <string name="role_owned">Đang có</string>
     <string name="role_continue">Tiếp tục</string>
     <string name="role_add_failed">Không thêm được vai trò. Vui lòng thử lại.</string>
+    <string name="role_chip_description">Vai trò %1$s</string>
+    <string name="role_chip_action">mở để chuyển hoặc thêm vai trò</string>
     <string name="role_switch_title">Chuyển vai trò</string>
     <string name="role_add">Thêm vai trò</string>
     <string name="role_switched_to">Đang ở vai trò %1$s</string>

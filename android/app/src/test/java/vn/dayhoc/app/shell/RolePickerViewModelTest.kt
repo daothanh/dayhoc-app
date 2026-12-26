@@ -84,7 +84,7 @@ class RolePickerViewModelTest {
         store.load()
         val vm = RolePickerViewModel(store)
 
-        vm.select(Roles.STUDENT)
+        vm.select(Roles.PARENT)
         vm.proceed()
         advanceUntilIdle()
 
@@ -94,6 +94,42 @@ class RolePickerViewModelTest {
 
         vm.failureShown()
         assertFalse(vm.state.value.failed)
+    }
+
+    @Test
+    fun `nguoi chua co vai tro khong thay Hoc sinh`() = runTest {
+        api.memberships = MembershipsResponse(emptyList())
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+
+        assertEquals(listOf(Roles.TEACHER, Roles.PARENT), RolePickerViewModel(store).state.value.roles)
+    }
+
+    @Test
+    fun `them vai tro khi chua co Hoc sinh thi khong thay Hoc sinh`() = runTest {
+        api.memberships = MembershipsResponse(listOf(MembershipDto("m1", Roles.TEACHER, "Giáo viên")))
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+
+        assertEquals(listOf(Roles.TEACHER, Roles.PARENT), RolePickerViewModel(store).state.value.roles)
+    }
+
+    @Test
+    fun `da co Hoc sinh thi van thay va mo duoc, khong tao moi`() = runTest {
+        api.memberships = MembershipsResponse(
+            listOf(MembershipDto("m1", Roles.TEACHER, "Giáo viên"), MembershipDto("m3", Roles.STUDENT, "Học sinh")),
+        )
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+        val vm = RolePickerViewModel(store)
+
+        assertEquals(listOf(Roles.TEACHER, Roles.PARENT, Roles.STUDENT), vm.state.value.roles)
+        vm.select(Roles.STUDENT)
+        vm.proceed()
+        advanceUntilIdle()
+
+        assertEquals("m3", vm.state.value.opened?.id)
+        assertTrue(api.roleCalls.isEmpty())
     }
 
     @Test
