@@ -1191,6 +1191,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="fees_replacement_blocked">Các khoản của kỳ này cộng lại bằng 0 đ nên chưa gửi được. Nếu không thu thì để nguyên, nếu cần thu thì thêm phụ thu.</string>
     <string name="fees_replacement_covered">Phải thu %1$s, đã trừ hết vào tiền trả thừa kỳ trước. Phụ huynh không phải trả thêm.</string>
     <string name="fees_replacement_negative">Các khoản trừ nhiều hơn khoản thu %1$s. Phần này trừ vào nợ cũ hoặc chuyển sang kỳ sau. Phụ huynh không phải trả thêm.</string>
+    <string name="fees_settle_adjusted">Các khoản của kỳ này và điều chỉnh kỳ trước cộng lại bằng 0 đ. Phụ huynh không phải trả gì.</string>
     <string name="fees_replacement_send">Chốt &amp; gửi hóa đơn này</string>
     <string name="fees_replacement_settle">Chốt hóa đơn này</string>
     <string name="fees_replacement_settling">Đang chốt…</string>

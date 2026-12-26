@@ -424,7 +424,7 @@ private fun MissingBanner(missing: List<InvoiceLineDto>) {
     )
 }
 
-/** Vì sao hóa đơn không gửi cho phụ huynh: số dư trả đủ, hoặc kỳ này không có phát sinh. `null` = gửi bình thường. */
+/** Vì sao hóa đơn không gửi cho phụ huynh: số dư hoặc điều chỉnh kỳ trước đã trừ hết, hoặc không có gì để chốt. `null` = gửi bình thường. */
 @Composable
 private fun notSentReason(inv: InvoiceDto): String? {
     val incurred = incurred(inv)
@@ -432,8 +432,11 @@ private fun notSentReason(inv: InvoiceDto): String? {
         IssueMode.Send -> null
         IssueMode.Blocked -> stringResource(R.string.fees_replacement_blocked)
         IssueMode.Settle ->
-            if (incurred > 0) stringResource(R.string.fees_replacement_covered, formatVnd(incurred))
-            else stringResource(R.string.fees_replacement_negative, formatVnd(-incurred))
+            when {
+                incurred > 0 -> stringResource(R.string.fees_replacement_covered, formatVnd(incurred))
+                incurred < 0 -> stringResource(R.string.fees_replacement_negative, formatVnd(-incurred))
+                else -> stringResource(R.string.fees_settle_adjusted)
+            }
     }
 }
 
@@ -493,7 +496,7 @@ private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Un
     }
 }
 
-/** Xác nhận chốt riêng: còn phải thu (kèm cảnh báo hạn đã qua) hoặc 0 đ do số dư trả đủ. [missing] = số khoản chưa thêm lại. */
+/** Xác nhận chốt riêng: còn phải thu (kèm cảnh báo hạn đã qua) hoặc 0 đ, không hủy được sau khi chốt. [missing] = số khoản chưa thêm lại. */
 @Composable
 private fun IssueDialog(inv: InvoiceDto, missing: Int, zone: ZoneId, vm: InvoiceDetailViewModel) {
     val settle = issueMode(inv) == IssueMode.Settle
@@ -510,6 +513,7 @@ private fun IssueDialog(inv: InvoiceDto, missing: Int, zone: ZoneId, vm: Invoice
             Text(stringResource(R.string.fees_replacement_settle_body, inv.studentName), style = TeachHubText.body)
             val incurred = incurred(inv)
             if (incurred < 0) Text(stringResource(R.string.fees_replacement_settle_negative, formatVnd(-incurred)), style = TeachHubText.body)
+            if (incurred == 0L) Text(stringResource(R.string.fees_settle_adjusted), style = TeachHubText.body)
             Text(stringResource(R.string.fees_replacement_settle_final), style = TeachHubText.body)
         } else {
             Text(stringResource(R.string.fees_replacement_send_body, inv.studentName, formatVnd(inv.totalAmount)), style = TeachHubText.body)

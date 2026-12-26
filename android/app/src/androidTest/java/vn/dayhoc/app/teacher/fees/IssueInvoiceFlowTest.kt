@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -182,6 +183,25 @@ class IssueInvoiceFlowTest {
         // Lý do nằm trên nút, không có banner đầu trang (Figma V26).
         compose.onNode(hasText("Hóa đơn 0 đ nên không gửi")).assertDoesNotExist()
         confirm("Chốt hóa đơn này", "Chốt", "Học viên 00 · 0 đ.")
+        waitFor(hasText("Đã chốt hóa đơn của Học viên 00. Phụ huynh không phải trả thêm."))
+        assertEquals(listOf(IssueRequest(listOf("i0"), 0)), api.bodies)
+    }
+
+    @Test
+    fun khong_dong_do_dieu_chinh_ky_truoc_server_cho_chot_thi_chot_duoc() {
+        api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 400_000), InvoiceLineDto("a", "prev_adjustment", "Điều chỉnh kỳ trước", -400_000))
+        api.invoices["i0"] = api.invoices.getValue("i0").copy(issuable = true)
+        open("Học viên 00")
+        val reason = "Các khoản của kỳ này và điều chỉnh kỳ trước cộng lại bằng 0 đ. Phụ huynh không phải trả gì."
+        waitFor(hasText(reason))
+        compose.onNode(hasText("Hóa đơn 0 đ nên không gửi")).assertDoesNotExist()
+        compose.onNode(hasText("Chốt hóa đơn này") and hasClickAction()).performClick()
+        waitFor(hasText("Chốt hóa đơn này?"))
+        compose.onNode(hasText("Hóa đơn chuyển thành Đã thanh toán.", substring = true)).assertIsDisplayed()
+        // Một ở thanh nút, một trong hộp thoại.
+        compose.onAllNodes(hasText(reason)).assertCountEquals(2)
+        compose.onNode(hasText("Sau khi chốt không sửa, không hủy được nữa.")).assertIsDisplayed()
+        compose.onNode(hasText("Chốt") and hasClickAction()).performClick()
         waitFor(hasText("Đã chốt hóa đơn của Học viên 00. Phụ huynh không phải trả thêm."))
         assertEquals(listOf(IssueRequest(listOf("i0"), 0)), api.bodies)
     }

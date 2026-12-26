@@ -348,7 +348,7 @@ class InvoiceDetailViewModel(
                         checkingIssue = false,
                         confirmingIssue = isDraft(fresh) && issueMode(fresh) != IssueMode.Blocked,
                         // Nút sắp biến mất: màn nói vì sao.
-                        changedFrom = if (issueMode(fresh) == IssueMode.Blocked) seen else it.changedFrom,
+                        changedFrom = if (isDraft(fresh) && issueMode(fresh) == IssueMode.Blocked) seen else it.changedFrom,
                         notice = if (isDraft(fresh)) it.notice else InvoiceNotice.IssueNotDraft,
                     )
                 }
