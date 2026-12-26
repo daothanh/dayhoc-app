@@ -65,6 +65,17 @@ class TodayViewModelTest {
     }
 
     @Test
+    fun `diem danh du 7 em, 1 em co mat thi dem 1 tren 7`() = runTest {
+        api.attendance = AttendanceInfo(List(7) { AttendanceRow("$it") }, AttendanceSummary(present = 1))
+        val vm = vm()
+        vm.refresh()
+        advanceUntilIdle()
+
+        val taught = vm.state.value.data!!.sessions.first { it.kind == SessionKind.Taught }
+        assertEquals(1 to 7, taught.attended to taught.total)
+    }
+
+    @Test
     fun `loi attendance, receivables, notifications, onboarding khong lam hong man`() = runTest {
         api.attendanceError = ApiError.Http("X", 500)
         api.receivablesError = ApiError.Http("X", 500)
@@ -222,6 +233,7 @@ private class FakeTodayApi : TodayApi {
     var sessionsError: ApiError? = null
     var sessionsCrash: Exception? = null
     var attendanceError: ApiError? = null
+    var attendance = AttendanceInfo(List(16) { AttendanceRow("st$it") }, AttendanceSummary(present = 14, late = 1))
     var receivablesError: ApiError? = null
     var notificationsError: ApiError? = null
     var onboardingError: ApiError? = null
@@ -273,6 +285,6 @@ private class FakeTodayApi : TodayApi {
 
     override suspend fun attendance(sessionId: String): AttendanceInfo {
         attendanceError?.let { throw it }
-        return AttendanceInfo(List(16) { AttendanceRow("st$it") }, AttendanceSummary(present = 14, late = 1))
+        return attendance
     }
 }
