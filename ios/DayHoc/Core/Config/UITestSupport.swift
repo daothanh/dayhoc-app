@@ -371,7 +371,7 @@ final class UITestBackend: @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/v1/me/memberships"):
             roleLoads += 1
-            let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}"#
+            let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"#
             let parent = #"{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"#
             let (items, last) = switch scenario {
             case "new": ("", "null")
