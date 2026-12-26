@@ -64,6 +64,7 @@ class LocalDb(private val files: LocalDbFiles) {
             left.forEach {
                 dao.deleteBatchesOf(it)
                 dao.deleteRostersOf(it)
+                dao.deletePaymentAttemptsOf(it)
             }
             files.pendingWipes = emptySet()
         }
@@ -89,14 +90,14 @@ class LocalDb(private val files: LocalDbFiles) {
     }
 
     /**
-     * Xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh của người khác thì giữ CSDL và khóa cho họ, không thì xóa cả hai.
+     * Xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh hoặc lần ghi thu chưa rõ của người khác thì giữ CSDL và khóa cho họ, không thì xóa cả hai.
      * Dọn lỗi thì cũng giữ, không ném: [ready] dọn bù ở lần mở sau. Ghi tên trước khi dọn nên app bị tắt giữa chừng cũng không sót.
      */
     suspend fun wipe(userId: String?): Unit = lock.withLock {
         withContext(Dispatchers.IO) {
             savePending(files.pendingWipes + userId.orEmpty())
             val othersLeft = exists() && try {
-                ready().batchCount() > 0
+                ready().let { it.batchCount() > 0 || it.paymentAttemptCount() > 0 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
