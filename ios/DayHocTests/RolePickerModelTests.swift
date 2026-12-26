@@ -9,6 +9,7 @@ import Testing
 /// Ở phạm vi tệp để dùng được trong handler `@Sendable` của `MockServer` (static của kiểu `@MainActor` bị cô lập).
 private let teacherJSON = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan"}"#
 private let parentJSON = #"{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"#
+private let studentJSON = #"{"id":"m3","role":"student","label":"Học sinh"}"#
 
 @MainActor
 struct RolePickerModelTests {
@@ -85,7 +86,7 @@ struct RolePickerModelTests {
         var opened: MembershipDTO?
         let model = RolePickerModel(store: store) { opened = $0 }
 
-        model.select(Roles.student)
+        model.select(Roles.parent)
         await model.proceed()
 
         #expect(model.failed)
@@ -95,6 +96,46 @@ struct RolePickerModelTests {
         // Màn hình báo xong thì hạ cờ để lần sau hiện lại.
         model.failed = false
         #expect(!model.failed)
+    }
+
+    /// D1-14: người mới, và giáo viên mở "Thêm vai trò", không thấy Học sinh.
+    @Test(arguments: ["", teacherJSON])
+    func studentIsHiddenWhenNotOwned(items: String) async throws {
+        let store = makeStore(MockServer { _ in Stub(status: 200, json: #"{"items":[\#(items)]}"#) })
+        try await store.load()
+
+        #expect(RolePickerModel(store: store) { _ in }.roles == [Roles.teacher, Roles.parent])
+    }
+
+    @Test func ownedStudentIsShownAndOpensWithoutCreating() async throws {
+        let server = MockServer { request in
+            request.url?.path == "/v1/me/memberships"
+                ? Stub(status: 200, json: #"{"items":[\#(teacherJSON),\#(studentJSON)]}"#)
+                : .noContent
+        }
+        let store = makeStore(server)
+        try await store.load()
+        var opened: MembershipDTO?
+        let model = RolePickerModel(store: store) { opened = $0 }
+
+        #expect(model.roles == [Roles.teacher, Roles.parent, Roles.student])
+        model.select(Roles.student)
+        await model.proceed()
+
+        #expect(opened?.id == "m3")
+        #expect(server.requests(to: "me/roles").isEmpty)
+        #expect(server.requests(to: "workspaces").isEmpty)
+    }
+
+    /// Danh sách vai trò tới sau khi màn đã dựng: thẻ Học sinh vẫn phải hiện.
+    @Test func rolesFollowStoreAfterPickerIsCreated() async throws {
+        let store = makeStore(MockServer { _ in Stub(status: 200, json: #"{"items":[\#(studentJSON)]}"#) })
+        let model = RolePickerModel(store: store) { _ in }
+        #expect(!model.roles.contains(Roles.student))
+
+        try await store.load()
+
+        #expect(model.roles.contains(Roles.student))
     }
 
     @Test func busyProceedDoesNotSubmitAgain() async throws {
