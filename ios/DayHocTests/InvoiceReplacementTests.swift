@@ -527,6 +527,38 @@ struct InvoiceReplacementModelTests {
         #expect(changed.ids == ["i0"])
     }
 
+    @Test func cannotIssueWhileAdjustSheetOpenThenSaveUnlocksButton() async {
+        let m = await replacement()
+        m.openAdjust(.surcharge)
+        let calls = source.invoiceCalls
+        await m.askIssue()
+        #expect(source.invoiceCalls == calls)
+        #expect(!m.checkingIssue)
+        #expect(!m.confirmingIssue)
+        m.setAmount("50000")
+        m.setDescription("Tài liệu")
+        m.setReason("Phụ thu tài liệu")
+        await m.saveAdjust()
+        #expect(!m.checkingIssue)
+        #expect(!m.confirmingIssue)
+        #expect(m.adjusting == nil)
+        #expect(m.canIssue)
+    }
+
+    /// Riêng iOS: lưu mất phản hồi, tải lại thấy đủ 20 dòng nên sheet tự ẩn; nút chốt không bị khóa theo.
+    @Test func adjustSheetHiddenByReloadDoesNotLockIssue() async {
+        let m = await replacement()
+        m.openAdjust(.surcharge)
+        m.setAmount("50000")
+        m.setDescription("Tài liệu")
+        m.setReason("Phụ thu tài liệu")
+        source.adjustQueue = [APIError(kind: .offline)]
+        source.detail.lines = [line("s", "session", 700_000)] + (1...20).map { line("u\($0)", "surcharge", 1_000) }
+        await m.saveAdjust()
+        #expect(m.invoice.map(canAdjust) == false)
+        #expect(m.canIssue)
+    }
+
     @Test(.timeLimit(.minutes(1))) func cannotOpenAdjustWhileCheckingOrIssuing() async {
         let m = await replacement()
         let read = FeesGate(), write = FeesGate()

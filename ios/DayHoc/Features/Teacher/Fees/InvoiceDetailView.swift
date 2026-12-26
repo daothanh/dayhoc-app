@@ -607,6 +607,8 @@ private struct VoidDialog: View {
             .onChange(of: model.voidChoice) { _, choice in if choice != nil { scroll(proxy, .reason) } }
             .onChange(of: model.voidChoiceMissing) { _, missing in if missing { scroll(proxy, .choice) } }
             .onChange(of: model.writeError) { _, error in if error != nil { scroll(proxy, .error) } }
+            // Bàn phím mở: hệ thống chỉ cuộn đủ thấy con trỏ, viền dưới ô còn bị cắt.
+            .onChange(of: reasonFocused) { _, focused in if focused { scroll(proxy, .reason) } }
         }
     }
 

@@ -64,7 +64,9 @@ final class TeacherInvoiceModel {
 
     var canIssue: Bool {
         guard let invoice, showIssue(invoice), issueMode(invoice) != .blocked else { return false }
-        return !originalPending && !checkingIssue && !issuing && !saving
+        // Sheet điều chỉnh đang mở thì không chốt; tải lại thấy hết điều chỉnh được thì sheet đã tự ẩn, không khóa nút.
+        let adjustOpen = adjusting != nil && canAdjust(invoice)
+        return !originalPending && !checkingIssue && !issuing && !saving && !adjustOpen
     }
 
     /// Khoản tay của hóa đơn cũ chưa thêm lại; rỗng khi chưa tải được hóa đơn cũ.
