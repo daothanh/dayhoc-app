@@ -68,6 +68,7 @@ import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 import vn.dayhoc.app.teacher.classes.StudentProfileDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
+import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
 import vn.dayhoc.app.teacher.onboarding.MemoryDataStore
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
@@ -204,6 +205,9 @@ class ReceivablesFlowTest {
                     schedule = viewModel { ScheduleViewModel(unused(), Clock.system(ZONE)) },
                     fees = viewModel { FeesViewModel(api) },
                     debts = viewModel { ReceivablesViewModel(api) },
+                    more = viewModel { MoreViewModel(unused(), ZONE) },
+                    openClassesTab = remember { MutableStateFlow(false) },
+                    onDeleteAccount = {},
                     invoiceChanged = remember { MutableStateFlow(emptyList()) },
                     onOpenInvoice = {},
                     onOpenStudentDebt = { _, _ -> },
