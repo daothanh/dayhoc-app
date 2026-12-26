@@ -67,3 +67,61 @@ func ledgerNote(_ d: StudentDebtDTO) -> LedgerNote? {
 func autoDunning(_ d: StudentDebtDTO) -> Bool? { d.tenantDunningEnabled.map { $0 && d.dunningEnabled } }
 
 func sentReminders(_ d: StudentDebtDTO) -> [DebtReminderDTO] { d.reminders.filter { $0.status == "sent" } }
+
+/// Giờ gửi các lời nhắc tay của một hóa đơn; so hai lần tải để biết có lời nhắc mới.
+func manualReminderTimes(_ d: StudentDebtDTO, invoiceId: String) -> Set<String> {
+    Set(sentReminders(d).filter { $0.invoiceId == invoiceId && $0.kind == "manual" }.map { $0.sentAt ?? $0.scheduledFor })
+}
+
+// Hủy khoản thu (T11e) và gửi lời nhắc (T11f).
+
+/// Phần trả thừa bị rút khỏi số dư khi hủy khoản `amount` của `inv`: phần giảm đi, không phải toàn bộ phần thừa.
+func overpaidRemoved(_ inv: DebtInvoiceDTO, amount: Int) -> Int {
+    let over = inv.paidAmount - inv.totalAmount
+    return max(over, 0) - max(over - amount, 0)
+}
+
+/// Trạng thái lạ thì không nhắc: có thể là trạng thái phụ huynh không còn phải trả.
+func canRemind(_ inv: DebtInvoiceDTO) -> Bool {
+    inv.remainingAmount > 0 && [.issued, .partiallyPaid].contains(InvoiceStatus(rawValue: inv.status))
+}
+
+/// Server từ chối nhắc, không gửi gì.
+enum RemindRejection: Equatable {
+    /// Mỗi hóa đơn một lời nhắc tay trong 24 giờ; `until` ISO, `nil` khi server không cho biết.
+    case tooSoon(until: String?)
+    case noParentAccount, studentLeft, classDunningDisabled, settled
+    /// Đã thu đủ, đã hủy hoặc chờ xác nhận chuyển khoản.
+    case changed(InvoiceStatus)
+    case other
+}
+
+/// `nil` = lỗi khác, xem `invoiceWriteError`.
+func remindRejection(_ e: APIError) -> RemindRejection? {
+    let details = e.body.flatMap { try? JSONDecoder().decode(RemindErrorBody.self, from: $0) }?.details
+    switch e.code {
+    case "REMINDER_TOO_SOON": return .tooSoon(until: details?.retryAfter)
+    case "INVOICE_NOT_REMINDABLE":
+        switch details?.reason {
+        case "no_parent_account": return .noParentAccount
+        case "student_left": return .studentLeft
+        case "class_dunning_disabled": return .classDunningDisabled
+        case "settled": return .settled
+        case "status":
+            guard let status = details?.status.flatMap(InvoiceStatus.init), [.paid, .void, .pendingConfirmation].contains(status) else { return .other }
+            return .changed(status)
+        default: return .other
+        }
+    default: return nil
+    }
+}
+
+private struct RemindErrorBody: Decodable {
+    struct Details: Decodable {
+        var reason: String?
+        var status: String?
+        var retryAfter: String?
+    }
+
+    var details: Details?
+}

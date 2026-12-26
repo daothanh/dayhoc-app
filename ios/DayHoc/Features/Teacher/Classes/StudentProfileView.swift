@@ -29,7 +29,7 @@ struct StudentProfileHost: View {
         StudentProfileView(
             model: model,
             onBack: onBack,
-            onOpenDebt: { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) },
+            onOpenDebt: { if debt == nil { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) } },
             onMessage: onMessage
         )
         .navigationDestination(item: $debt) { route in

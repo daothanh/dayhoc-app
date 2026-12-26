@@ -267,7 +267,9 @@ final class TeacherInvoiceModel {
         voidChoiceMissing = false
     }
 
+    /// Ô vừa nhận focus, SwiftUI ghi lại đúng chuỗi cũ: chưa sửa gì thì giữ câu lỗi.
     func setVoidReason(_ v: String) {
+        guard v != voidReason else { return }
         voidReason = v
         voidProblem = nil
     }

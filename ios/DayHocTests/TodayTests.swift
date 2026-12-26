@@ -100,6 +100,7 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
         SessionDTO(id: "s1", classId: "c1", className: "Toán 9A", startsAt: "2026-11-09T17:30:00+07:00", endsAt: "2026-11-09T19:00:00+07:00", status: "planned"),
     ]
     var upcoming: [SessionDTO] = []
+    var attendanceResult = AttendanceDTO(items: (0..<16).map { .init(studentId: "st\($0)") }, summary: .init(present: 14, late: 1))
     var sessionCalls: [(String, String)] = []
 
     func onboarding() async throws -> OnboardingDTO {
@@ -134,7 +135,7 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
 
     func attendance(sessionId: String) async throws -> AttendanceDTO {
         if attendanceFails { throw APIError(kind: .http, status: 500) }
-        return AttendanceDTO(items: (0..<16).map { .init(studentId: "st\($0)") }, summary: .init(present: 14, late: 1))
+        return attendanceResult
     }
 }
 
@@ -175,6 +176,16 @@ struct TodayModelTests {
         #expect(d.setupSteps == [.setSchedule])
         #expect(d.next == nil)
         #expect(source.sessionCalls.first?.0 == "2026-11-09" && source.sessionCalls.first?.1 == "2026-11-09")
+    }
+
+    /// Chip ghi số em có mặt, không phải số em đã điểm danh.
+    @Test func attendedCountsPresentNotMarked() async {
+        source.attendanceResult = AttendanceDTO(items: (0..<7).map { .init(studentId: "\($0)") }, summary: .init(present: 1, late: 0))
+        let m = model()
+        await m.refresh()
+        let taught = m.data?.sessions.first { $0.kind == .taught }
+        #expect(taught?.attended == 1 && taught?.total == 7)
+        #expect(String(localized: "today.chip.taughtCount \(1) \(7)") == "Có mặt 1/7")
     }
 
     /// Server cũ không trả số quá hạn: ẩn dòng, không báo lỗi.

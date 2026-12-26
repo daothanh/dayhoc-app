@@ -3329,7 +3329,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã điểm danh %1$lld/%2$lld"
+            "value": "Có mặt %1$lld/%2$lld"
           }
         }
       }
@@ -8020,13 +8020,13 @@
         }
       }
     },
-    "invoice.qr.desc %@": {
+    "invoice.qr.desc %@ %@": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã VietQR chuyển khoản %@"
+            "value": "Mã VietQR chuyển khoản %1$@, nội dung %2$@"
           }
         }
       }
@@ -8400,7 +8400,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới."
+            "value": "Hãy chuyển khoản số còn lại với nội dung bên dưới."
           }
         }
       }
@@ -11144,6 +11144,17 @@
         }
       }
     },
+    "debts.list.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được danh sách."
+          }
+        }
+      }
+    },
     "debts.checkNetwork": {
       "extractionState": "manual",
       "localizations": {
@@ -11602,6 +11613,457 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chỉ hiện %lld lời nhắc gần nhất."
+          }
+        }
+      }
+    },
+    "debt.pending.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh đã báo chuyển khoản"
+          }
+        }
+      }
+    },
+    "debt.pending.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu hoặc nhắc được cho tới khi bạn xác nhận lần báo này."
+          }
+        }
+      }
+    },
+    "debt.void.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy khoản thu"
+          }
+        }
+      }
+    },
+    "debt.void.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ lại"
+          }
+        }
+      }
+    },
+    "debt.void.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy khoản thu %@?"
+          }
+        }
+      }
+    },
+    "debt.void.effect %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn %1$@ (T%2$@) sẽ nợ trở lại số tiền này."
+          }
+        }
+      }
+    },
+    "debt.void.effectOver %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn %1$@ (T%2$@) sẽ được tính lại số còn nợ."
+          }
+        }
+      }
+    },
+    "debt.void.overpaid %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần trả thừa %@ bị rút khỏi số dư của học sinh. Nếu đã trừ vào hóa đơn sau thì thành nợ chưa vào hóa đơn."
+          }
+        }
+      }
+    },
+    "debt.void.effectUnknown %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn %@ sẽ được tính lại số còn nợ. Nếu khoản này có phần trả thừa thì phần đó bị rút khỏi số dư của học sinh; đã trừ vào hóa đơn sau thì thành nợ chưa vào hóa đơn."
+          }
+        }
+      }
+    },
+    "debt.void.parent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh không nhận báo riêng về việc hủy."
+          }
+        }
+      }
+    },
+    "debt.void.parentReminded": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh không nhận báo riêng về việc hủy, nhưng có thể nhận lời nhắc nợ tiếp theo."
+          }
+        }
+      }
+    },
+    "debt.void.final": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không hoàn tác được."
+          }
+        }
+      }
+    },
+    "debt.void.reasonHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ví dụ: ghi nhầm học sinh"
+          }
+        }
+      }
+    },
+    "debt.void.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã hủy chưa do lỗi kết nối. Giữ nguyên lý do rồi thử lại thì không bị hủy hai lần."
+          }
+        }
+      }
+    },
+    "debt.void.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa hủy được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "debt.void.done %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy khoản thu %@"
+          }
+        }
+      }
+    },
+    "debt.void.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn khoản thu này."
+          }
+        }
+      }
+    },
+    "debt.remind": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lời nhắc"
+          }
+        }
+      }
+    },
+    "debt.remind.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lời nhắc cho phụ huynh em %@?"
+          }
+        }
+      }
+    },
+    "debt.remind.body %@ %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn T%1$@ (%2$@) còn nợ %3$@%4$@."
+          }
+        }
+      }
+    },
+    "debt.remind.overdue %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", quá hạn %lld ngày"
+          }
+        }
+      }
+    },
+    "debt.remind.dueToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", đến hạn hôm nay"
+          }
+        }
+      }
+    },
+    "debt.remind.due %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", hạn %@"
+          }
+        }
+      }
+    },
+    "debt.remind.quiet": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trong giờ yên lặng, lời nhắc được gửi khi hết khung giờ."
+          }
+        }
+      }
+    },
+    "debt.remind.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi nhắc"
+          }
+        }
+      }
+    },
+    "debt.remind.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi…"
+          }
+        }
+      }
+    },
+    "debt.remind.network": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã gửi chưa do lỗi kết nối. Thử lại thì không bị gửi hai lần."
+          }
+        }
+      }
+    },
+    "debt.remind.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi được lời nhắc. Thử lại sau."
+          }
+        }
+      }
+    },
+    "debt.remind.done %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã ghi nhận lời nhắc cho phụ huynh em %@"
+          }
+        }
+      }
+    },
+    "debt.remind.rejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi lời nhắc"
+          }
+        }
+      }
+    },
+    "debt.remind.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng"
+          }
+        }
+      }
+    },
+    "debt.remind.tooSoon %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn này vừa được nhắc tay. Nhắc lại được từ %@."
+          }
+        }
+      }
+    },
+    "debt.remind.tooSoonUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn này vừa được nhắc tay. Mỗi hóa đơn chỉ nhắc tay một lần trong 24 giờ."
+          }
+        }
+      }
+    },
+    "debt.remind.noParent %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa phụ huynh nào của em %@ có tài khoản DayHoc để nhận lời nhắc."
+          }
+        }
+      }
+    },
+    "debt.remind.left %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em %@ đã nghỉ học nên không gửi lời nhắc được."
+          }
+        }
+      }
+    },
+    "debt.remind.classOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các lớp của hóa đơn này đã tắt thông báo nhắc nợ."
+          }
+        }
+      }
+    },
+    "debt.remind.settled": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn này không còn nợ."
+          }
+        }
+      }
+    },
+    "debt.remind.changedPaid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã thay đổi: đã thu đủ."
+          }
+        }
+      }
+    },
+    "debt.remind.changedVoid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã thay đổi: đã hủy."
+          }
+        }
+      }
+    },
+    "debt.remind.changedPending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã thay đổi: đang chờ xác nhận chuyển khoản."
+          }
+        }
+      }
+    },
+    "debt.remind.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn này hiện không nhắc được."
           }
         }
       }
