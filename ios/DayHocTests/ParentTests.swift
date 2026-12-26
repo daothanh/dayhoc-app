@@ -17,6 +17,10 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var absenceList: @Sendable (String) throws -> [AbsenceDTO] = { _ in [] }
     var report: @Sendable (AbsenceBody) throws -> AbsenceDTO = { absenceDTO($0.sessionId, reason: $0.reason) }
     var cancel: @Sendable (String) throws -> Void = { _ in }
+    var preview: @Sendable (String) async throws -> InvitePreviewDTO = { _ in
+        InvitePreviewDTO(teacherName: "Cô Minh Hạnh", studentGivenName: "Nam", expiresAt: "2026-12-30T10:30:00Z")
+    }
+    /// Cả mã ngắn lẫn token của link.
     var redeem: @Sendable (InviteInput) throws -> InviteAcceptedDTO = { _ in
         InviteAcceptedDTO(membershipId: "m1", studentId: "new", studentName: "Nguyễn Minh")
     }
@@ -61,13 +65,19 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         lock.withLock { _absenceCalls.append("cancel:\(id)") }
         try cancel(id)
     }
-    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO {
-        switch input {
-        case .code(let c): log("redeem:\(c)")
-        case .token(let t): log("acceptInvite:\(t)")
-        }
+    func redeemCode(_ code: String, key: String) async throws -> InviteAcceptedDTO {
+        log("redeem:\(code)")
         lock.withLock { _inviteKeys.append(key) }
-        return try redeem(input)
+        return try redeem(.code(code))
+    }
+    func previewInvite(token: String) async throws -> InvitePreviewDTO {
+        log("preview:\(token)")
+        return try await preview(token)
+    }
+    func acceptInvite(token: String, key: String) async throws -> InviteAcceptedDTO {
+        log("acceptInvite:\(token)")
+        lock.withLock { _inviteKeys.append(key) }
+        return try redeem(.token(token))
     }
     /// (studentId, cursor) → trang hóa đơn.
     var invoicePage: @Sendable (String?, String?) throws -> FamilyInvoiceListDTO = { _, _ in FamilyInvoiceListDTO(items: [], nextCursor: nil) }
@@ -591,6 +601,41 @@ struct IsoDateTests {
 
 /// #45: đọc ô "Dán link hoặc nhập mã mời", cùng ca với `InviteRulesTest` bên Android.
 struct InviteRulesTests {
+    @Test func appLinkOnlyAcceptsExactSchemeHostAndPath() {
+        #expect(parseInviteLink("https://dayhoc.app/i/#t=q3Zp8mT1_x-V0k") == InviteLink(token: "q3Zp8mT1_x-V0k"))
+        #expect(parseInviteLink("https://dayhoc.app/i/?utm_source=zalo#x=1&t=abc&y=2") == InviteLink(token: "abc"))
+        for other in [
+            nil, "", "http://dayhoc.app/i/#t=abc", "dayhoc://dayhoc.app/i/#t=abc", "https://evil.app/i/#t=abc",
+            "https://dayhoc.app.evil.com/i/#t=abc", "https://dayhoc.app@evil.com/i/#t=abc", "https://x@dayhoc.app/i/#t=abc",
+            "https://dayhoc.app:8443/i/#t=abc", "https://dayhoc.app/i#t=abc", "https://dayhoc.app/i/x#t=abc",
+            "https://dayhoc.app/terms#t=abc", "https://evil.app/#https://dayhoc.app/i/#t=abc",
+        ] { #expect(parseInviteLink(other) == nil, "\(other ?? "nil")") }
+    }
+
+    /// Link của DayHoc nhưng mất hoặc hỏng mã: vẫn nhận để báo không dùng được.
+    @Test func ownLinkWithBrokenTokenIsKept() {
+        for broken in ["", "#", "#t=", "?t=abc", "#t=a%20b", "#t=" + String(repeating: "a", count: 129)] {
+            #expect(parseInviteLink("https://dayhoc.app/i/\(broken)") == InviteLink(token: nil), "\(broken)")
+        }
+    }
+
+    @Test func linkLongerThan2048IsIgnored() {
+        let base = "https://dayhoc.app/i/?x=#t=abc"
+        let longest = base.replacingOccurrences(of: "x=", with: "x=" + String(repeating: "a", count: 2048 - base.count))
+        #expect(parseInviteLink(longest) == InviteLink(token: "abc"))
+        #expect(parseInviteLink(longest.replacingOccurrences(of: "x=", with: "x=a")) == nil)
+    }
+
+    @Test func tokenIsNotPrinted() {
+        let link = parseInviteLink("https://dayhoc.app/i/#t=bimat")
+        #expect(!String(describing: link).contains("bimat") && !String(reflecting: link).contains("bimat"))
+    }
+
+    @Test func expiryUsesDeviceZoneAndHidesBadDate() {
+        #expect(formatInviteExpiry("2026-11-16T10:30:00.000Z", vnZone) == "17:30, 16/11/2026")
+        #expect(formatInviteExpiry("hôm qua", vnZone) == nil)
+    }
+
     @Test func codeNormalizesSpacesDashesCase() {
         #expect(parseInviteInput("7K3QZ9XM") == .code("7K3QZ9XM"))
         #expect(parseInviteInput("  7k3q-z9xm \n") == .code("7K3QZ9XM"))
@@ -661,12 +706,13 @@ struct ParentInviteTests {
         #expect(m.added == nil)
     }
 
-    @Test func linkCallsAcceptWithToken() async {
+    /// Link không nhận thẳng ở đây, phải qua thẻ lời mời.
+    @Test func linkIsNotAcceptedHere() async {
         let source = FakeParentSource()
         let m = model(source, clock: .init(initialState: start))
         await m.load()
-        await m.redeem("https://dayhoc.app/i#t=tok123")
-        #expect(source.calls.filter { $0.hasPrefix("acceptInvite") } == ["acceptInvite:tok123"])
+        await m.redeem("https://dayhoc.app/i/#t=tok123")
+        #expect(source.inviteKeys.isEmpty)
     }
 
     @Test func badFormatDoesNotCallServer() async {
@@ -774,16 +820,26 @@ struct ParentInviteAPITests {
             Stub(status: 200, json: #"{"membershipId":"019a8f3e-9b21-7f66-9d2e-3c4d5e6f7a81","studentId":"st1","studentName":"Nguyễn Minh Anh"}"#)
         }
         let api = ParentAPI(api: server.makeClient(tokenStore: store))
-        let r = try await api.redeemInvite(.code("7K3QZ9XM"), key: "k-4")
+        let r = try await api.redeemCode("7K3QZ9XM", key: "k-4")
         #expect(r.studentName == "Nguyễn Minh Anh")
         let req = try #require(server.requests(to: "invites/redeem-code").first)
         #expect(req.httpMethod == "POST")
         #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "k-4")
         #expect(req.jsonBody == ["code": "7K3QZ9XM"])
 
-        _ = try await api.redeemInvite(.token("q3Zp8mT1"), key: "k-5")
+        #expect(try await api.acceptInvite(token: "q3Zp8mT1", key: "k-5").studentId == "st1")
         let accept = try #require(server.requests(to: "invites/accept").first)
+        #expect(accept.value(forHTTPHeaderField: "Idempotency-Key") == "k-5")
         #expect(accept.jsonBody == ["token": "q3Zp8mT1"])
+    }
+
+    @Test func previewSendsToken() async throws {
+        let server = MockServer { _ in
+            Stub(status: 200, json: #"{"teacherName":"Cô Lan","studentGivenName":"Anh","expiresAt":"2026-12-21T09:00:00+07:00"}"#)
+        }
+        let api = ParentAPI(api: server.makeClient(tokenStore: store))
+        #expect(try await api.previewInvite(token: "q3Zp8mT1").studentGivenName == "Anh")
+        #expect(try #require(server.requests(to: "invites/preview").first).jsonBody == ["token": "q3Zp8mT1"])
     }
 
     @Test func lockedErrorReadsRetryAfter() async {
@@ -792,7 +848,7 @@ struct ParentInviteAPITests {
         }
         let api = ParentAPI(api: server.makeClient(tokenStore: store))
         do {
-            _ = try await api.redeemInvite(.code("7K3QZ9XM"), key: "k-6")
+            _ = try await api.redeemCode("7K3QZ9XM", key: "k-6")
             Issue.record("phải ném lỗi")
         } catch let e as APIError {
             #expect(e.code == ParentAPI.inviteCodeLocked)

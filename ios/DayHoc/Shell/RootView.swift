@@ -27,6 +27,15 @@ struct RootView: View {
             } message: { prompt in
                 Text(verbatim: prompt.body)
             }
+            .windowCover(isPresented: model.inviteShown, level: 2) {
+                if let invite = model.invites.state {
+                    InviteView(
+                        flow: model.invites, state: invite, email: model.accountEmail, emailFailed: model.accountEmailFailed,
+                        loadEmail: model.loadAccountEmail
+                    )
+                    .id(invite.id)
+                }
+            }
             .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
@@ -46,7 +55,7 @@ struct RootView: View {
                     Task { await model.retry() }
                 }
             case .login(let login):
-                LoginView(model: login)
+                LoginView(model: login, inviteWaiting: model.invites.state != nil)
             case .rolePicker(let picker):
                 RolePickerView(model: picker, api: api, onLogout: model.requestLogout, onDeleteAccount: { model.deletingAccount = true })
             case .teacher:
@@ -55,7 +64,7 @@ struct RootView: View {
             case .onboarding(let onboarding):
                 OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
             case .parent:
-                ParentSpaceView(app: model)
+                ParentSpaceView(app: model).id(model.parentSpace)
             case .student:
                 PlaceholderSpaceView(app: model)
             }

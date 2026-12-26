@@ -106,6 +106,13 @@ struct AbsenceListDTO: Decodable, Sendable {
     let items: [AbsenceDTO]
 }
 
+/// Xem trước lời mời trên thẻ P05c.
+struct InvitePreviewDTO: Decodable, Equatable, Sendable {
+    let teacherName: String
+    let studentGivenName: String
+    let expiresAt: String
+}
+
 /// Kết quả `redeem-code` / `accept` (`InviteAccepted`).
 struct InviteAcceptedDTO: Decodable, Equatable, Sendable {
     let membershipId: String
@@ -205,8 +212,11 @@ protocol ParentDataSource: Sendable {
     func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO
     /// 204, gọi lại trên báo vắng đã hủy vẫn 204.
     func cancelAbsence(id: String) async throws
-    /// Nhận lời mời: mã ngắn → `invites/redeem-code`, token của link → `invites/accept`. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
-    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO
+    /// Nhận lời mời bằng mã ngắn. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
+    func redeemCode(_ code: String, key: String) async throws -> InviteAcceptedDTO
+    func previewInvite(token: String) async throws -> InvitePreviewDTO
+    /// Nhận lời mời bằng token của link. Không tự gửi lại: phải phân biệt được chưa gửi với mất phản hồi.
+    func acceptInvite(token: String, key: String) async throws -> InviteAcceptedDTO
     /// Hóa đơn đã phát hành (hoặc đã hủy) của các con, mới phát hành trước. `studentId` `nil` = mọi con.
     func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO
     /// 404 `NOT_FOUND` khi không phải hóa đơn của con đã liên kết (hoặc nháp, không tồn tại).
@@ -254,12 +264,16 @@ struct ParentAPI: ParentDataSource {
         try await api.send("DELETE", "family/absence-requests/\(id)")
     }
 
-    func redeemInvite(_ input: InviteInput, key: String) async throws -> InviteAcceptedDTO {
-        let headers = ["Idempotency-Key": key]
-        switch input {
-        case .code(let code): return try await api.request("POST", "invites/redeem-code", body: ["code": code], headers: headers)
-        case .token(let token): return try await api.request("POST", "invites/accept", body: ["token": token], headers: headers)
-        }
+    func redeemCode(_ code: String, key: String) async throws -> InviteAcceptedDTO {
+        try await api.request("POST", "invites/redeem-code", body: ["code": code], headers: ["Idempotency-Key": key])
+    }
+
+    func previewInvite(token: String) async throws -> InvitePreviewDTO {
+        try await api.request("POST", "invites/preview", body: ["token": token])
+    }
+
+    func acceptInvite(token: String, key: String) async throws -> InviteAcceptedDTO {
+        try await api.postMoney("invites/accept", payload: JSONEncoder().encode(["token": token]), key: key)
     }
 
     func invoices(studentId: String?, cursor: String?) async throws -> FamilyInvoiceListDTO {

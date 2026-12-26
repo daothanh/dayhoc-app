@@ -33,6 +33,24 @@ final class AppModel {
     /// Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con.
     var parentSelectedChild: String?
 
+    /// Lời mời từ link; chỉ trong bộ nhớ, sống qua lần đăng nhập.
+    @ObservationIgnored private(set) lazy var invites: InviteFlow = {
+        let flow = InviteFlow(source: ParentAPI(api: env.api), memberships: memberships) { [weak self] in self?.parentSelectedChild = $0 }
+        flow.onConnected = { [weak self] in self?.inviteConnected($0) }
+        return flow
+    }()
+    /// Đổi mỗi lần nhận xong lời mời: dựng lại không gian phụ huynh để thấy con mới.
+    private(set) var parentSpace = 0
+
+    /// Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
+    var inviteShown: Bool {
+        guard invites.state != nil, !deletingAccount, !updateRequired else { return false }
+        return switch route {
+        case .launching, .login, .failed: false
+        case .rolePicker, .teacher, .onboarding, .parent, .student: true
+        }
+    }
+
     /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
     var deletingAccount = false
     /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ hoặc lần ghi thu chưa rõ kết quả.
@@ -41,6 +59,9 @@ final class AppModel {
     var openClassesTab = false
     /// Email đang đăng nhập, chỉ để hiện; `nil` khi chưa tải được thì ẩn dòng đó.
     private(set) var accountEmail: String?
+    private(set) var accountEmailFailed = false
+    /// Đổi khi hết phiên: email của người cũ về muộn thì bỏ.
+    @ObservationIgnored private var session = 0
     /// Lệnh xóa tài khoản, sống theo phiên app để giữ khóa của lệnh chưa rõ kết quả.
     @ObservationIgnored private(set) lazy var deletion = AccountDeletion.live(
         api: env.api, tokens: env.auth.tokenStore,
@@ -171,9 +192,23 @@ final class AppModel {
         deletingAccount = false
     }
 
-    private func loadAccountEmail() async {
-        guard accountEmail == nil, let me = try? await env.auth.me(), env.auth.hasSession else { return }
-        accountEmail = me.email
+    func loadAccountEmail() async {
+        guard accountEmail == nil else { return }
+        let mine = session
+        accountEmailFailed = false
+        let email = try? await env.auth.me().email
+        guard mine == session, !Task.isCancelled else { return }
+        if let email { accountEmail = email } else if accountEmail == nil { accountEmailFailed = true }
+    }
+
+    /// Nhận xong lời mời: đóng mọi thứ đang mở, sang không gian phụ huynh mới.
+    private func inviteConnected(_ child: String) {
+        invites.close()
+        addingRole = nil
+        toastAction = nil
+        toast = String(localized: "parent.invite.added \(child)")
+        parentSpace += 1
+        route = .parent
     }
 
     /// [T00] Đổi vai trò: không đăng nhập lại, chỉ đổi không gian.
@@ -323,11 +358,14 @@ final class AppModel {
 
     /// Về Đăng nhập và quên mọi trạng thái của phiên trên máy.
     private func showLogin() {
+        invites.sessionEnded()
+        session += 1
         deletion.reset()
         deletingAccount = false
         unsyncedPrompt = nil
         openClassesTab = false
         accountEmail = nil
+        accountEmailFailed = false
         // Học phí Trọn khóa đang chờ thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
         memberships.clear()
         addingRole = nil
