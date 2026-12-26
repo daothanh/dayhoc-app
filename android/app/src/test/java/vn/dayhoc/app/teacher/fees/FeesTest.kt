@@ -298,6 +298,31 @@ class FeesViewModelTest {
     }
 
     @Test
+    fun `quay lai sau khi duyet chuyen khoan thi luot tai bi thay van gom trang dang loi`() = runTest {
+        api.invoiceTotal = 45
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.loadMore()
+        advanceUntilIdle()
+        api.failDetail = null
+        // Tab hiện lại tự tải, rồi hóa đơn vừa đổi buộc tải lại ngay khi lượt đầu còn bay.
+        api.detailGate = CompletableDeferred()
+        vm.refresh()
+        testScheduler.runCurrent()
+        api.detailGate!!.complete(Unit)
+        vm.markChanged(listOf(detailInvoice(status = "issued")))
+        advanceUntilIdle()
+        assertEquals(40, vm.state.value.invoices.size)
+        assertEquals("i0", vm.state.value.highlightId)
+        assertFalse(vm.state.value.loadingMore)
+        // Đổi chip thì về trang đầu.
+        vm.select(FeeChip.Draft)
+        advanceUntilIdle()
+        assertEquals(20, vm.state.value.invoices.size)
+    }
+
+    @Test
     fun `mat mang thi thu lai giu nguyen khoa`() = runTest {
         api.issueQueue += ApiError.Network
         val vm = loaded()

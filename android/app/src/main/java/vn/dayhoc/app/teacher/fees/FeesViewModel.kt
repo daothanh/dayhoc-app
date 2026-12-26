@@ -97,9 +97,10 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         val before = _state.value
         val chip = before.chip
         // Trang kế tải lỗi hoặc đang tải dở: tải lại gồm cả trang đó, kẻo cuối danh sách không còn gì để tải tiếp.
+        // Giữ `loadingMore` trong lúc tải để lượt tải khác thay lượt này vẫn biết.
         val morePending = before.loadMoreFailed || before.loadingMore
         _state.update {
-            it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, refreshError = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
+            it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, refreshError = false, listFailed = false, loadingMore = morePending, loadMoreFailed = false)
         }
         job = viewModelScope.launch {
             try {
@@ -120,6 +121,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                             loaded = true,
                             listLoading = false,
                             refreshing = false,
+                            loadingMore = false,
                             // Cùng kỳ, cùng số: giữ tên đang hiện trong lúc tải lại tên.
                             replacement = banner?.copy(studentName = it.replacement?.takeIf { old -> old.copy(studentName = null) == banner }?.studentName),
                         )
@@ -134,7 +136,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                         it.chip != chip -> it
                         // Đổi chip lỗi: danh sách rỗng không có nghĩa là "không có hóa đơn".
                         it.listLoading -> it.copy(listLoading = false, listFailed = true)
-                        it.loaded -> it.copy(refreshing = false, refreshError = true, loadMoreFailed = morePending)
+                        it.loaded -> it.copy(refreshing = false, refreshError = true, loadingMore = false, loadMoreFailed = morePending)
                         else -> it.copy(loading = false, failed = true)
                     }
                 }
@@ -215,7 +217,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     /** Chọn chip trạng thái: tải lại trang đầu theo bộ lọc mới. */
     fun select(chip: FeeChip) {
         if (chip == _state.value.chip) return
-        _state.update { it.copy(chip = chip, invoices = emptyList(), total = 0, page = 0, listLoading = it.loaded, highlightId = null) }
+        _state.update { it.copy(chip = chip, invoices = emptyList(), total = 0, page = 0, loadingMore = false, loadMoreFailed = false, listLoading = it.loaded, highlightId = null) }
         load(force = true)
     }
 
