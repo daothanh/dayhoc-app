@@ -75,16 +75,18 @@ struct AddStudentSheet: View {
     let onExcel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Text("classDetail.addStudentTitle").dhText(TeachHubTokens.Typo.h2)
-            DhListRow(title: "addStudent.manual", onTap: onManual) { DhChevron() }
-            DhListRow(title: "addStudent.contacts", onTap: onContacts) { DhChevron() }
-            DhListRow(title: "addStudent.excel", subtitle: String(localized: "addStudent.excelHint"), onTap: onExcel) { DhChevron() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                Text("classDetail.addStudentTitle").dhText(TeachHubTokens.Typo.h2)
+                DhListRow(title: "addStudent.manual", onTap: onManual) { DhChevron() }
+                DhListRow(title: "addStudent.contacts", onTap: onContacts) { DhChevron() }
+                DhListRow(title: "addStudent.excel", subtitle: String(localized: "addStudent.excelHint"), onTap: onExcel) { DhChevron() }
+            }
+            .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+            .padding(.vertical, TeachHubTokens.Dimens.spacingSection)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
-        .padding(.top, TeachHubTokens.Dimens.spacingSection)
-        .padding(.bottom, TeachHubTokens.Dimens.spacingSection)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 

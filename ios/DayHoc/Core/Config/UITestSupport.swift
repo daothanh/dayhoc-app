@@ -50,6 +50,9 @@ enum UITestLaunch {
         case feesReplacementList = "fees-replacement-list"
         /// Công nợ (T11, T11d): "Học viên Một" quá hạn 2 ngày với hóa đơn `i1` trả một phần, "Học viên Hai" chưa tới hạn. Biến thể theo `scenario`.
         case feesDebts = "fees-debts"
+        /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
+        /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
+        case account
     }
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
@@ -58,6 +61,8 @@ enum UITestLaunch {
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
+    /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
+    /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử).
     static let scenario = argument("-uiTestScenario")
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -124,7 +129,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .account:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -135,7 +140,17 @@ extension AppEnvironment {
             tokenStore: tokenStore,
             clientInfo: "teachhub-app/uitest (ios)"
         )
-        return AppEnvironment(api: api, tokenStore: tokenStore)
+        let env = AppEnvironment(api: api, tokenStore: tokenStore)
+        if mode == .account, let kind = UITestLaunch.scenario, kind.hasPrefix("attendance-") {
+            let stalled = kind == "attendance-stalled"
+            let batch = OutboxBatch(
+                idempotencyKey: "ui-test-batch", sessionId: "s1", owner: OutboxOwner(userId: "u1", tenantId: "t1"), deviceId: "d",
+                deviceTime: "2026-12-01T17:45:00.000+07:00", mutations: [], markSessionTaught: true, createdAt: 1,
+                attempts: stalled ? maxAttempts : 0, state: stalled ? .failed : .pending, errorCode: stalled ? "MAX_ATTEMPTS" : nil
+            )
+            Task { try? await env.attendance.store.enqueue(batch) }
+        }
+        return env
     }
 }
 
@@ -157,6 +172,10 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
+        if stub.status == UITestStub.lost.status {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
         let url = request.url ?? URL(string: "https://uitest.dayhoc.local")!
         let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -175,13 +194,16 @@ struct UITestStub: Sendable {
     static let noContent = UITestStub(status: 204)
     /// Mất mạng: request lỗi `URLError.notConnectedToInternet`, không có phản hồi.
     static let offline = UITestStub(status: -1)
+    /// Đứt giữa chừng: server có thể đã nhận lệnh.
+    static let lost = UITestStub(status: -2)
 
     static func ok(_ json: String) -> UITestStub { UITestStub(status: 200, json: json) }
 
     static func created(_ json: String) -> UITestStub { UITestStub(status: 201, json: json) }
 
-    static func error(_ status: Int, _ code: String, retryAfterSec: Int? = nil) -> UITestStub {
-        let details = retryAfterSec.map { #","details":{"retryAfterSec":\#($0)}"# } ?? ""
+    static func error(_ status: Int, _ code: String, retryAfterSec: Int? = nil, attemptsLeft: Int? = nil) -> UITestStub {
+        let details = retryAfterSec.map { #","details":{"retryAfterSec":\#($0)}"# }
+            ?? attemptsLeft.map { #","details":{"attemptsLeft":\#($0)}"# } ?? ""
         return UITestStub(status: status, json: #"{"code":"\#(code)","message":"","requestId":"ui-test"\#(details)}"#)
     }
 }
@@ -229,6 +251,10 @@ final class UITestBackend: @unchecked Sendable {
     /// Lý do đã hủy khoản thu p1 (`nil` = chưa hủy), và đã nhắc tay hóa đơn i1 chưa.
     private var debtVoidReason: String?
     private var debtReminded = false
+    /// Mode `account`: số lần tải vai trò (lần hai trở đi = màn xóa tài khoản đã mở), khóa của các lần `DELETE /me`, số lần gửi điểm danh từ lúc đó.
+    private var roleLoads = 0
+    private var deleteKeys: [String] = []
+    private var accountSyncs = 0
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -254,6 +280,7 @@ final class UITestBackend: @unchecked Sendable {
             debtCalls = [:]
             debtVoidReason = nil
             debtReminded = false
+            (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             switch mode {
             case .roleStudent:
                 onboardingCurrent = nil
@@ -267,6 +294,10 @@ final class UITestBackend: @unchecked Sendable {
             case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts:
                 onboardingCurrent = nil
                 classes = []
+            case .account:
+                onboardingCurrent = nil
+                classes = []
+                if UITestLaunch.scenario?.hasPrefix("classes") == true { (managed, rosters) = Self.seedClasses() }
             case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
                 onboardingCurrent = nil
                 classes = []
@@ -282,6 +313,7 @@ final class UITestBackend: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
+        if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if mode == .feesReplacement, let stub = lock.withLock({ replacementRoute(method, path, request) }) { return stub }
@@ -328,6 +360,54 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"items":[]}"#)
         default:
             return .ok("{}")
+        }
+    }
+
+    // MARK: - Tab Thêm, xóa tài khoản (mode `account`)
+
+    /// Gọi trong `lock`.
+    private func accountRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        let scenario = UITestLaunch.scenario ?? ""
+        switch (method, path) {
+        case ("GET", "/v1/me/memberships"):
+            roleLoads += 1
+            let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"#
+            let parent = #"{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"#
+            let (items, last) = switch scenario {
+            case "new": ("", "null")
+            case "student": (#"{"id":"m3","role":"student","label":"Học sinh"}"#, #""m3""#)
+            case "classes-parent": (teacher + "," + parent, #""m2""#)
+            default: (teacher, #""m1""#)
+            }
+            return .ok(#"{"items":[\#(items)],"lastMembershipId":\#(last)}"#)
+        case ("GET", "/v1/plan-usage"):
+            return .ok(#"{"plan":{"code":"pro","status":"trialing","currentPeriodEnd":"2026-12-31T17:30:00Z","daysLeft":6}}"#)
+        case ("GET", "/v1/classes"):
+            return classRoute(method, path, request)
+        case ("POST", "/v1/auth/otp/send"):
+            return Self.body(of: request)["purpose"] as? String == "delete_account" ? .noContent : .error(422, "VALIDATION_FAILED")
+        case ("POST", "/v1/attendance/sync"):
+            guard roleLoads > 1 else { return .offline }
+            accountSyncs += 1
+            switch scenario {
+            case "attendance-refused": return .error(422, "VALIDATION_FAILED")
+            case "attendance-cancelled": return .error(409, "SESSION_CANCELLED")
+            default: return accountSyncs == 1 ? .error(500, "INTERNAL") : .ok(#"{"sessionId":"s1","sessionStatus":"taught","results":[],"parentsToNotify":0}"#)
+            }
+        case ("POST", "/v1/auth/refresh"):
+            return .error(401, "UNAUTHENTICATED")
+        case ("DELETE", "/v1/me"):
+            let otp = Self.body(of: request)["otp"] as? String
+            if otp == "111111" { return .error(401, "OTP_INVALID", attemptsLeft: 4) }
+            guard otp == "999999" || otp == "888888" else { return .noContent }
+            deleteKeys.append(request.value(forHTTPHeaderField: "Idempotency-Key") ?? "")
+            if deleteKeys.count <= 2 { return .lost }
+            if otp == "888888" { return .error(401, "TOKEN_EXPIRED") }
+            return Set(deleteKeys).count == 1 ? .noContent : .error(409, "IDEMPOTENCY_KEY_REUSED")
+        case ("GET", let p) where p.hasPrefix("/v1/family/"):
+            return .error(403, "CONSENT_REQUIRED")
+        default:
+            return nil
         }
     }
 

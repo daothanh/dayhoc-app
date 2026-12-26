@@ -66,7 +66,10 @@ final class ClassesModel {
     }
 
     /// Đang tải thì bỏ qua (kéo làm mới liên tiếp, quay lại màn lúc đang tải).
-    func refresh() async {
+    /// Task riêng: màn ẩn rồi hiện lại ngay thì `.task` cũ bị hủy, lần mới lại bị bỏ qua vì `busy`, danh sách hiện trống.
+    func refresh() async { await Task { await load() }.value }
+
+    private func load() async {
         if busy { return }
         busy = true
         let first = !loaded

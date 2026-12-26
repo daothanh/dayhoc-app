@@ -106,6 +106,27 @@ actor AttendanceSyncEngine {
         return try await flushLocked(own)
     }
 
+    /// Gửi mọi lô của `userId` ở mọi tenant, kể cả khi đang ở vai trò không gắn chủ (trước khi xóa tài khoản).
+    /// Người dùng chủ động bấm nên lô hết lượt thử cũng gửi lại, đúng khóa và nội dung cũ.
+    /// `currentUser` = người đang đăng nhập: đổi người giữa chừng thì dừng, token không còn là của `userId`.
+    /// Trả các buổi có lô bị bỏ (buổi đã hủy, quá hạn sửa, không thấy buổi).
+    func flushAllOf(userId: String, currentUser: @Sendable () -> String?) async throws -> Set<String> {
+        await acquire()
+        defer { release() }
+        let batches = try await outbox.all()
+        let sessions = Dictionary(batches.map { ($0.idempotencyKey, $0.sessionId) }) { a, _ in a }
+        if currentUser() == userId {
+            for var b in batches where b.owner.userId == userId && b.state == .failed && isResendable(b.errorCode) {
+                (b.state, b.errorCode, b.attempts) = (.pending, nil, 0)
+                try await outbox.enqueue(b)
+            }
+        }
+        let report = try await flushLocked(nil, stillValid: { currentUser() == userId }) { $0.userId == userId }
+        return Set(report.outcomes.compactMap { key, outcome in
+            if case .deleted = outcome { sessions[key] } else { nil }
+        })
+    }
+
     /// Ghi outbox rồi gửi trong cùng một lần giữ khóa: không lần flush nào (hay đăng xuất) chen vào giữa.
     func enqueueAndFlush(_ batch: OutboxBatch) async throws -> FlushReport {
         await acquire()
@@ -197,15 +218,19 @@ actor AttendanceSyncEngine {
     private func flushLocked(_ own: String?) async throws -> FlushReport {
         // Chưa có chủ (chưa gắn, hết phiên, đã đăng xuất): không đụng CSDL, không gửi gì.
         guard let me = owner() else { return FlushReport(result: .done) }
+        return try await flushLocked(own, stillValid: { owner() == me }) { $0 == me }
+    }
+
+    private func flushLocked(_ own: String?, stillValid: () -> Bool, mine: (OutboxOwner) -> Bool) async throws -> FlushReport {
         var outcomes: [String: BatchOutcome] = [:]
         var retry = false
         do {
-            let batches = try await outbox.all().filter { $0.owner == me }
+            let batches = try await outbox.all().filter { mine($0.owner) }
             var blocked = Set(batches.filter { $0.state == .failed }.map(\.sessionId))
             for b in batches where b.state == .pending && !blocked.contains(b.sessionId) {
                 let key = b.idempotencyKey
                 // Trước mỗi lần gửi: chủ không đổi và lô còn trong outbox (T04 có thể đã bỏ nó).
-                if owner() != me { return FlushReport(result: .done, outcomes: outcomes) }
+                if !stillValid() { return FlushReport(result: .done, outcomes: outcomes) }
                 let stillQueued = try await outbox.all().contains { $0.idempotencyKey == key }
                 if !stillQueued { continue }
 

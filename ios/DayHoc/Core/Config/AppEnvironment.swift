@@ -19,6 +19,14 @@ struct AppEnvironment: Sendable {
         connectivity = attendance.connectivity
     }
 
+    /// Phản hồi API có tên học sinh, số tiền: không ghi ra Cache.db, nơi không mã hóa và không ai dọn.
+    static func sessionConfiguration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 30
+        configuration.urlCache = nil
+        return configuration
+    }
+
     /// Bản chạy thật: `API_URL` lấy từ Info.plist (giá trị đặt trong `Config/*.xcconfig`).
     @MainActor
     static func live() -> AppEnvironment {
@@ -27,12 +35,12 @@ struct AppEnvironment: Sendable {
             fatalError("Thiếu API_URL trong Info.plist, xem Config/*.xcconfig")
         }
         let version = info["CFBundleShortVersionString"] as? String ?? "0"
-        let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 30
+        // Bản cũ đã ghi phản hồi ra Cache.db.
+        URLCache.shared.removeAllCachedResponses()
         let tokenStore = KeychainTokenStore()
         let api = APIClient(
             baseURL: baseURL,
-            session: URLSession(configuration: configuration),
+            session: URLSession(configuration: sessionConfiguration()),
             tokenStore: tokenStore,
             clientInfo: "teachhub-app/\(version) (ios)"
         )

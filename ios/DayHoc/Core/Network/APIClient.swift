@@ -98,7 +98,8 @@ final class APIClient: Sendable {
         _ url: URL,
         _ body: Data?,
         _ headers: [String: String],
-        token: String?
+        token: String?,
+        delegate: (any URLSessionTaskDelegate)? = nil
     ) async throws -> (data: Data, response: HTTPURLResponse) {
         var request = URLRequest(url: url)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
@@ -110,12 +111,35 @@ final class APIClient: Sendable {
         request.setValue(clientInfo, forHTTPHeaderField: "x-client-info")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: delegate)
             guard let http = response as? HTTPURLResponse else { throw APIError(kind: .invalidResponse) }
             return (data, http)
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
             throw APIError(error)
+        }
+    }
+
+    /// Gửi đúng một lần một lệnh kèm mã xác nhận: không tự làm mới phiên (401 `OTP_INVALID` gửi lại là mất thêm một lượt
+    /// nhập), không gửi lại, không theo chuyển hướng. `nil` = server trả đúng mã `expected`; 2xx khác hay chuyển hướng
+    /// không phải câu trả lời của API nên coi là chưa rõ. Chỉ ném `CancellationError`.
+    /// Cùng luật với `sendOnce` trong `ManualSend.kt` bên Android.
+    func sendOnce(
+        _ method: String, _ path: String, body: any Encodable & Sendable, headers: [String: String], token: String, expected: Int
+    ) async throws -> SendFailure? {
+        do {
+            let payload = try JSONEncoder().encode(body)
+            let result = try await load(method, baseURL.appending(path: path), payload, headers, token: token, delegate: NoRedirect())
+            let status = result.response.statusCode
+            if status == expected { return nil }
+            if (200..<400).contains(status) { return SendFailure(APIError(kind: .invalidResponse)) }
+            _ = try check(result)
+            return nil
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Lỗi lạ sau khi có thể đã gửi: coi như mất phản hồi.
+            return SendFailure(error as? APIError ?? APIError(kind: .invalidResponse))
         }
     }
 
@@ -133,7 +157,8 @@ final class APIClient: Sendable {
 
     /// Access token mới thay cho `failed`. Chạy trong `TokenRefresher` nên các request 401
     /// cùng lúc chỉ gọi `/auth/refresh` một lần.
-    private func refreshedToken(replacing failed: String?) async throws -> String {
+    /// Nơi gửi bằng `sendOnce` tự gọi khi server báo `TOKEN_EXPIRED`.
+    func refreshedToken(replacing failed: String?) async throws -> String {
         try await refresher.run { [self] in
             guard let tokens = tokenStore.load() else { throw expire() }
             // Request khác đã làm mới xong trong lúc request này chờ: dùng luôn token đó.
@@ -167,4 +192,22 @@ final class APIClient: Sendable {
         expiredContinuation.yield()
         return APIError(kind: .http, status: 401, code: "UNAUTHENTICATED")
     }
+}
+
+struct SendFailure: Equatable {
+    let error: APIError
+    /// Phản hồi bị mất hoặc không rõ, server có thể đã làm xong lệnh.
+    let maybeApplied: Bool
+
+    init(_ error: APIError) {
+        self.error = error
+        // 401 và 429 bị chặn trước khi tới lệnh.
+        maybeApplied = error.retryable && !error.neverLeftDevice && error.status != 401 && error.status != 429
+    }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
+    ) async -> URLRequest? { nil }
 }

@@ -21,7 +21,11 @@ actor InMemoryOutbox: OutboxStore {
         if failAll { throw InjectedError() }
         return list
     }
-    func enqueue(_ b: OutboxBatch) { list.append(b); publish() }
+    /// Cùng khóa thì thay tại chỗ như CSDL thật.
+    func enqueue(_ b: OutboxBatch) {
+        if let i = list.firstIndex(where: { $0.idempotencyKey == b.idempotencyKey }) { list[i] = b } else { list.append(b) }
+        publish()
+    }
     func remove(_ key: String) throws {
         if cancelOnRemove { throw CancellationError() }
         if failRemove { throw InjectedError() }

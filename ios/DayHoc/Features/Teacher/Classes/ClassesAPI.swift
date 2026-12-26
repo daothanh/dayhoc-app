@@ -465,6 +465,14 @@ protocol ClassesDataSource: Sendable {
 struct ClassesAPI: ClassesDataSource {
     let api: APIClient
 
+    /// Số lớp đang hoạt động (xóa tài khoản bị chặn khi còn).
+    func activeCount() async throws -> Int {
+        let page: ClassPageDTO = try await api.request("GET", "classes", query: [
+            URLQueryItem(name: "status", value: "active"), URLQueryItem(name: "pageSize", value: "1"),
+        ])
+        return page.total
+    }
+
     func list(status: String) async throws -> ClassPageDTO {
         // shortcut: chỉ tải trang đầu 100 lớp (tối đa của API); thêm phân trang khi có giáo viên vượt mức này.
         try await api.request("GET", "classes", query: [
