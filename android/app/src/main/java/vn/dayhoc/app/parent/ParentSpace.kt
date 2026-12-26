@@ -48,7 +48,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -77,9 +76,12 @@ import vn.dayhoc.app.core.designsystem.LocalSuccessColor
 import vn.dayhoc.app.core.designsystem.LocalWarningColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.notifications.NotificationItem
+import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.NotificationsList
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.notifications.notificationRole
+import vn.dayhoc.app.core.push.PushTap
 import vn.dayhoc.app.core.session.AccountSection
 import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.MembershipDto
@@ -103,24 +105,48 @@ fun ParentSpace(
     /** Mở P04 cho con đang xem. */
     onReportAbsence: (FamilyStudentDto) -> Unit,
     notifications: NotificationsViewModel,
-    /** Chạm push (`PushManager.openNotifications`): chuyển sang tab Thông báo rồi đặt lại `false`. */
-    openNotifications: MutableStateFlow<Boolean>,
-    /** `PushManager.openNotificationsType`: push của vai trò giáo viên thì không chuyển tab. */
-    openNotificationsType: StateFlow<String?> = MutableStateFlow(null),
+    /** `PushManager.tap`: mở tin ở tab Thông báo rồi đặt lại `null`. Push của giáo viên thì để gốc điều hướng đổi vai trò. */
+    pushTap: MutableStateFlow<PushTap?> = MutableStateFlow(null),
     /** `PushManager.bellRefresh`: có push lúc app đang mở thì tải lại cho huy hiệu. */
     bellRefresh: Flow<Unit> = emptyFlow(),
     /** Tab Học phí (P03). */
     invoices: InvoicesViewModel,
-    /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí, chạm thông báo về hóa đơn. */
+    /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí. */
     onOpenInvoice: (String) -> Unit = {},
+    /** Mở hóa đơn của thông báo; không còn xem được thì gọi [ParentViewModel.invoiceGone]. */
+    onOpenNotifiedInvoice: (NotificationTarget.Invoice) -> Unit = {},
+    /** Dán link ở P05a: mở thẻ lời mời với mã trong link ([InviteFlow]). */
+    onInviteLink: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notif by notifications.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(TAB_CHILD) }
-    val pushTap by openNotifications.collectAsStateWithLifecycle()
-    LaunchedEffect(pushTap) { tab = tabAfterPush(openNotifications, openNotificationsType.value, tab) }
     // Chờ biết đã đồng ý điều khoản; rồi tải một lần cho huy hiệu và tải lại mỗi lần mở tab Thông báo.
     val canLoad = state.phase == ParentPhase.Ready || state.phase == ParentPhase.Failed
+    LaunchedEffect(tab) { if (tab != TAB_NOTIFICATIONS) notifications.forgetPushed() }
+    val tapped by pushTap.collectAsStateWithLifecycle()
+    LaunchedEffect(tapped, canLoad) {
+        val tap = tapped?.takeIf { canLoad && notificationRole(it.type) != Roles.TEACHER } ?: return@LaunchedEffect
+        pushTap.value = null
+        tab = TAB_NOTIFICATIONS
+        notifications.openPushed(tap.id)
+    }
+    val openTarget: (NotificationItem) -> Unit = { n ->
+        when (val to = n.target) {
+            is NotificationTarget.Invoice -> onOpenNotifiedInvoice(to)
+            is NotificationTarget.Child -> {
+                tab = TAB_CHILD
+                vm.openChild(to)
+            }
+            // Màn của giáo viên: server lọc theo vai trò nên không tới đây.
+            else -> Unit
+        }
+    }
+    LaunchedEffect(notif.open) {
+        val item = notif.open ?: return@LaunchedEffect
+        notifications.opened()
+        openTarget(item)
+    }
     LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
     LaunchedEffect(canLoad) { if (canLoad) bellRefresh.collect { notifications.refresh() } }
     // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
@@ -147,6 +173,23 @@ fun ParentSpace(
         snackbar.showSnackbar(addedText)
         vm.addedShown()
     }
+    val goneText = when (val gone = state.gone) {
+        is Gone.Child -> gone.name?.let { stringResource(R.string.notif_child_gone, it) } ?: stringResource(R.string.notif_child_gone_unknown)
+        is Gone.Invoice -> stringResource(R.string.notif_invoice_gone)
+        null -> null
+    }
+    LaunchedEffect(state.gone) {
+        val gone = state.gone ?: return@LaunchedEffect
+        if (gone is Gone.Invoice) {
+            tab = TAB_FEES
+            // Chỉ lọc khi có chip để bỏ lọc.
+            invoices.select(gone.studentId.takeIf { id -> state.children.size > 1 && state.children.any { it.id == id } })
+        }
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(goneText.orEmpty())
+        vm.goneShown()
+    }
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
         DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
@@ -169,7 +212,7 @@ fun ParentSpace(
         },
     ) {
         if (consent) {
-            ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
+            ConsentContent(state.termsVersion, state.accepting, state.consentError, vm::accept) { AccountTextButtons(onLogout, onDeleteAccount) }
             return@RoleSpaceScaffold
         }
         if (tab == TAB_NOTIFICATIONS) {
@@ -181,7 +224,7 @@ fun ParentSpace(
                     Modifier.weight(1f),
                     bottomPadding = DhBottomNavHeight,
                     emptyBody = stringResource(R.string.notif_parent_empty_body),
-                    onOpen = { n -> n.invoiceId?.let(onOpenInvoice) },
+                    onOpen = openTarget,
                 )
             }
         } else if (tab == TAB_FEES) {
@@ -206,7 +249,16 @@ fun ParentSpace(
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
                 else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
-                    InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
+                    val redeem = { raw: String ->
+                        when (val input = parseInviteInput(raw)) {
+                            is InviteInput.Token -> {
+                                onDismiss()
+                                onInviteLink(input.token)
+                            }
+                            else -> vm.redeem(raw)
+                        }
+                    }
+                    InviteSheet(state, redeem, vm::clearInviteError, onDismiss)
                 }
             }
         }
@@ -219,16 +271,6 @@ internal const val TAB_CHILD = 0
 internal const val TAB_FEES = 2
 internal const val TAB_NOTIFICATIONS = 3
 
-/**
- * Có lần chạm push đang chờ thì tiêu thụ (đặt lại `false`) và trả tab Thông báo; không thì giữ [current].
- * Push của vai trò giáo viên ([type]) thì để nguyên cho không gian giáo viên mở khi người dùng chuyển vai trò.
- */
-internal fun tabAfterPush(open: MutableStateFlow<Boolean>, type: String?, current: Int): Int = when {
-    !open.value || notificationRole(type) == Roles.TEACHER -> current
-    open.compareAndSet(expect = true, update = false) -> TAB_NOTIFICATIONS
-    else -> current
-}
-
 @Composable
 private fun Skeleton() {
     Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
@@ -240,9 +282,9 @@ private fun Skeleton() {
 /** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+internal fun ConsentContent(termsVersion: String?, accepting: Boolean, error: ConsentError?, onAccept: () -> Unit, footer: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
+    var checked by rememberSaveable(termsVersion) { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -267,7 +309,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 }
                 DhTextButton(stringResource(R.string.parent_consent_details), { details = true })
             }
-            state.consentError?.let { e ->
+            error?.let { e ->
                 Text(
                     stringResource(
                         when (e) {
@@ -285,8 +327,8 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
             Modifier.navigationBarsPadding().padding(Dimens.spacingPage),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         ) {
-            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
-            AccountTextButtons(onLogout, onDeleteAccount)
+            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = accepting)
+            footer()
         }
     }
     if (details) {
@@ -298,7 +340,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 Text(stringResource(R.string.parent_consent_sheet_title), style = TeachHubText.h3, color = colors.onSurface)
                 // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
                 Text(stringResource(R.string.parent_consent_sheet_body), style = TeachHubText.body, color = colors.onSurface)
-                state.termsVersion?.let {
+                termsVersion?.let {
                     Text(stringResource(R.string.parent_consent_version, it), style = TeachHubText.caption, color = colors.onSurfaceVariant)
                 }
             }

@@ -58,6 +58,8 @@ import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
+import vn.dayhoc.app.core.designsystem.DhListGroup
+import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSpinner
@@ -67,6 +69,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhTabs
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
 /**
  * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
@@ -92,6 +95,8 @@ fun ClassDetailScreen(
     onOpenStudent: (String) -> Unit,
     /** Mở màn Thông báo cho phụ huynh ([T06i], Figma I18). */
     onNotices: () -> Unit,
+    /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
+    onInviteAll: (className: String) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -105,15 +110,21 @@ fun ClassDetailScreen(
     // Quay lại từ form sửa: tải lại thông tin lớp.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val saved by notice.collectAsStateWithLifecycle()
-    val savedText = stringResource(R.string.class_form_done_saved)
+    val savedText = stringResource(if (saved == ClassFormDone.Created) R.string.class_form_done_created else R.string.class_form_done_saved)
     LaunchedEffect(saved) {
-        if (saved == ClassFormDone.Saved) {
+        if (saved == ClassFormDone.Saved || saved == ClassFormDone.Created) {
             // Xóa trước để rời màn rồi quay lại không hiện lần hai; hiện trong scope của màn vì xóa đổi khóa và hủy effect này.
             notice.value = null
             scope.launch { snackbar.showSnackbar(savedText) }
         }
     }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
+    WarningDialog(viewModel.warning)
+    LaunchedEffect(s.editInfo) {
+        if (!s.editInfo) return@LaunchedEffect
+        viewModel.editInfoShown()
+        onEdit(ClassSection.Info)
+    }
 
     val d = s.detail
     val res = LocalResources.current
@@ -170,7 +181,7 @@ fun ClassDetailScreen(
                             )
                         }
                         if (tab == 0) {
-                            studentsTab(s, viewModel, editable(d), onOpenStudent) { addSheet = true }
+                            studentsTab(s, viewModel, editable(d), onOpenStudent, { onInviteAll(d.name) }) { addSheet = true }
                         } else if (tab == 2) {
                             item {
                                 ClassSettingsTab(
@@ -249,7 +260,7 @@ fun ClassDetailScreen(
 /** Snackbar từ ViewModel: hiện rồi báo đã hiện; snack mới thay snack đang hiện. */
 @Composable
 internal fun SnackEffect(snack: Snack?, host: SnackbarHostState, onShown: () -> Unit) {
-    val text = snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
+    val text = snack?.let { it.text ?: it.res?.let { r -> stringResource(r, *it.args.toTypedArray()) } }
     LaunchedEffect(snack) {
         if (text != null) {
             host.currentSnackbarData?.dismiss()
@@ -264,7 +275,7 @@ internal fun SnackEffect(snack: Snack?, host: SnackbarHostState, onShown: () -> 
  * (cùng back stack entry) để công tắc, PATCH tuần tự và trả về khi lỗi giống hệt; lỗi PATCH báo snackbar ngay trên màn này.
  */
 @Composable
-fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
+fun ParentNoticesScreen(viewModel: ClassDetailViewModel, quiet: QuietHoursDto?, onBack: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
@@ -277,7 +288,7 @@ fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
             if (d == null) {
                 DhSpinner(Modifier.align(Alignment.Center))
             } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, viewModel::setNotice) }
+                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, quiet, viewModel::setNotice) }
             }
         }
     }
@@ -313,6 +324,7 @@ private fun LazyListScope.studentsTab(
     vm: ClassDetailViewModel,
     editable: Boolean,
     onOpenStudent: (String) -> Unit,
+    onInviteAll: () -> Unit,
     onAdd: () -> Unit,
 ) {
     if (s.rows.isEmpty()) {
@@ -341,6 +353,16 @@ private fun LazyListScope.studentsTab(
                 DhFilterPill(stringResource(R.string.class_detail_filter_all, s.rows.size), !s.notActivatedOnly) { vm.setNotActivatedOnly(false) }
                 DhFilterPill(stringResource(R.string.class_detail_filter_not_activated, s.notActivatedCount), s.notActivatedOnly) {
                     vm.setNotActivatedOnly(true)
+                }
+            }
+            if (s.inviteAllCount > 0) {
+                DhListGroup {
+                    DhListRow(
+                        stringResource(R.string.invite_all_entry),
+                        subtitle = stringResource(R.string.invite_all_entry_sub, s.inviteAllCount),
+                        onClick = onInviteAll,
+                        trailing = { DhChevron() },
+                    )
                 }
             }
         }

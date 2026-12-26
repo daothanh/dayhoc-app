@@ -112,6 +112,89 @@ class PayoutViewModelTest {
 
     private fun newAccount(id: String) = PayoutAccountDto(id, "970436", "******6789", "NGUYEN THI LAN")
 
+    // --- Nội dung chưa lưu, để nhận lời mời hỏi trước khi thay màn ---
+
+    @Test
+    fun `chi co noi dung chua luu khi da nhap, het khi luu xong`() = runTest {
+        val vm = launchVm()
+        assertFalse(vm.hasUnsavedChanges())
+        vm.openAdd()
+        assertFalse("mở form chưa nhập gì", vm.hasUnsavedChanges())
+        vm.onNumber("012")
+        assertTrue(vm.hasUnsavedChanges())
+        vm.back()
+        vm.confirmDiscard()
+        assertFalse(vm.hasUnsavedChanges())
+        fillAdd(vm)
+        assertTrue("đang nhập mã", vm.hasUnsavedChanges())
+        assertFalse(vm.resultUnknown())
+        api.replies += null
+        code(vm)
+        assertEquals(PayoutStep.List, vm.s.step)
+        assertFalse(vm.hasUnsavedChanges())
+    }
+
+    @Test
+    fun `chua ro ket qua thi van con, ke ca khi da lui ve danh sach`() = runTest {
+        val vm = launchVm()
+        fillAdd(vm)
+        api.replies += lost
+        code(vm)
+        assertTrue(vm.resultUnknown())
+        vm.back()
+        runCurrent()
+        assertEquals(PayoutStep.List, vm.s.step)
+        assertTrue(vm.resultUnknown())
+        assertTrue(vm.hasUnsavedChanges())
+        vm.openAdd()
+        api.replies += null
+        vm.submitCode()
+        runCurrent()
+        assertFalse(vm.resultUnknown())
+        assertFalse(vm.hasUnsavedChanges())
+    }
+
+    @Test
+    fun `mo thang man them, dang nhap va chua ro thi con, them xong cho dong man thi het`() = runTest {
+        api.items = { emptyList() }
+        val vm = launchVm(adding = true)
+        assertFalse(vm.hasUnsavedChanges())
+        fillAdd(vm)
+        assertTrue(vm.hasUnsavedChanges())
+        assertFalse(vm.resultUnknown())
+        api.gate = CompletableDeferred()
+        api.replies += lost
+        code(vm)
+        assertTrue(vm.sending())
+        api.gate!!.complete(Unit)
+        runCurrent()
+        assertFalse(vm.sending())
+        assertTrue(vm.resultUnknown())
+        api.replies += null
+        vm.submitCode()
+        runCurrent()
+        assertEquals(true, vm.s.closed)
+        assertFalse(vm.hasUnsavedChanges())
+        assertFalse("đã lưu xong, chỉ chờ đóng màn", vm.sending())
+    }
+
+    @Test
+    fun `doi ten chua ro ket qua thi con toi khi luu lai duoc`() = runTest {
+        val vm = launchVm()
+        vm.openAccount(PRIMARY)
+        vm.onName("Tên Mới")
+        assertFalse(vm.resultUnknown())
+        api.replies += lost
+        vm.submitForm()
+        runCurrent()
+        assertTrue(vm.resultUnknown())
+        api.replies += null
+        vm.submitForm()
+        runCurrent()
+        assertFalse(vm.resultUnknown())
+        assertFalse(vm.hasUnsavedChanges())
+    }
+
     // --- Danh sách ---
 
     @Test

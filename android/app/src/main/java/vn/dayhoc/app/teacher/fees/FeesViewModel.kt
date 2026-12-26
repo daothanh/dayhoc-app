@@ -30,7 +30,7 @@ sealed interface FeesNotice {
 }
 
 data class FeesUiState(
-    /** Kỳ mới nhất; `null` khi chưa có kỳ nào (A30) hoặc chưa tải xong. */
+    /** Kỳ mới nhất, hoặc kỳ mở từ thông báo; `null` khi chưa có kỳ nào (A30) hoặc chưa tải xong. */
     val period: BillingPeriodDto? = null,
     val invoices: List<InvoiceSummaryDto> = emptyList(),
     /** Tổng số hóa đơn của bộ lọc hiện tại (server). */
@@ -81,6 +81,18 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private var moreJob: Job? = null
     private var nameJob: Job? = null
 
+    /** Kỳ mở từ thông báo; `null` = kỳ mới nhất. */
+    private var wanted: String? = null
+
+    /** Xem kỳ [periodId]; không còn trong [FeesApi.PERIODS] kỳ gần nhất thì hiện kỳ mới nhất. `null` = về kỳ mới nhất. */
+    fun showPeriod(periodId: String?) {
+        if (wanted == periodId) return
+        wanted = periodId
+        val shown = _state.value.period?.id
+        if (shown != null && shown != periodId) _state.update { FeesUiState(sending = it.sending) }
+        load(force = true)
+    }
+
     /** Mở tab, Thử lại. Đang tải thì bỏ qua. */
     fun refresh() = load(force = false)
 
@@ -105,7 +117,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         job = viewModelScope.launch {
             try {
                 val periods = apiCall { api.periods() }.items
-                val period = periods.firstOrNull()
+                val period = periods.firstOrNull { it.id == wanted } ?: periods.firstOrNull()
                 val banner = replacementBanner(periods)
                 val page = period?.let { p -> loadPages(p.id, chip, if (p.id == before.period?.id) before.page + (if (morePending) 1 else 0) else 1) }
                 _state.update {
@@ -171,14 +183,14 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     }
 
     /**
-     * Hóa đơn thay thế chốt được của kỳ. Tổng > 0 thì chắc chắn chốt được; chỉ còn bản 0 đ thì đọc từng hóa đơn, bỏ qua bản không có
-     * phát sinh (mở nó thì banner không bao giờ hết).
+     * Hóa đơn thay thế chốt được của kỳ, theo `issuable`; bỏ qua bản không chốt được (mở nó thì banner không bao giờ hết).
+     * Server cũ không trả `issuable`: tổng > 0 thì chắc chắn chốt được, chỉ còn bản 0 đ thì đọc từng hóa đơn.
      * shortcut: chỉ đọc 100 bản nháp đầu của kỳ, thêm phân trang khi có kỳ cũ còn hơn 100 bản nháp.
      */
     private suspend fun findReplacement(periodId: String): InvoiceSummaryDto? {
         val drafts = apiCall { api.period(periodId, 1, InvoiceStatus.Draft.wire, FeesApi.MAX_PAGE_SIZE) }.invoices.items.filter { it.replacesInvoiceId != null }
-        return drafts.firstOrNull { it.totalAmount > 0 }
-            ?: drafts.firstOrNull { issueMode(apiCall { api.invoice(it.id) }) != IssueMode.Blocked }
+        return drafts.firstOrNull { it.issuable ?: (it.totalAmount > 0) }
+            ?: drafts.firstOrNull { it.issuable == null && issueMode(apiCall { api.invoice(it.id) }) != IssueMode.Blocked }
     }
 
     /** "Mở" ở banner: tải lại rồi trả id hóa đơn thay thế cần mở; `null` = đang tìm hoặc không mở được (đã báo qua `notice`). */
@@ -293,7 +305,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 _state.update {
                     it.copy(
                         // Hết bản nháp ngay trên máy: nút tắt cho tới khi tải lại xong.
-                        period = it.period?.copy(draftCount = 0),
+                        period = it.period?.let { p -> if (p.id == period.id) p.copy(draftCount = 0) else p },
                         sending = false,
                         notice = if (result.issuedCount > 0) FeesNotice.Sent(result.issuedCount) else null,
                         skipped = result.skipped,

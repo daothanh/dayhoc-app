@@ -1,0 +1,222 @@
+package vn.dayhoc.app.shell
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import mockwebserver3.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import vn.dayhoc.app.core.push.PushTap
+
+/** F4, F5, F6 ở mức app: chạm push hoặc dòng thông báo thì mở đúng vai trò, đúng màn, đúng em. */
+class PushTapFlowTest : AppFlowHarness() {
+    /** Vai trò server đang biết: tin trả theo vai trò này. */
+    @Volatile private var serverRole = "m1"
+    @Volatile private var kids = listOf("s1" to "Trần Bình", "s2" to "Trần An")
+    private val read = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    private fun item(id: String, type: String, payload: String) =
+        """{"id":"$id","type":"$type","urgency":"normal","payload":$payload,"readAt":${if (id in read) "\"2026-12-27T01:00:00Z\"" else "null"},"createdAt":"2026-12-27T0${id.last()}:00:00Z"}"""
+
+    private val teacherItems get() = listOf(
+        item("t1", "session_reminder", """{"sessionId":"b1","className":"Toán 9A","startsAt":"2026-12-27T10:30:00Z"}"""),
+        item("t2", "billing_ready", """{"periodId":"p1","periodMonth":"2099-12-01","draftCount":1,"draftTotalAmount":1000000}"""),
+        item("t3", "subscription_expiring", """{"offsetDays":7}"""),
+        item("t4", "session_reminder", """{"sessionId":"mat","className":"Lý 9","startsAt":"2026-12-27T10:30:00Z"}"""),
+    )
+    private val parentItems get() = listOf(
+        item("p1", "class_transferred", """{"studentId":"s2","studentName":"Trần An","fromClassName":"Toán 9A","toClassName":"Toán 9B","effectiveOn":"2026-12-28","cancelled":false}"""),
+        item("p2", "payment_reminder", """{"invoiceId":"mat","studentId":"s1","studentName":"Trần Bình","offsetDays":3,"remainingAmount":1200000,"dueDate":"2026-12-05"}"""),
+        item("p3", "weekly_digest", """{"studentId":"s9","studentName":"Lê Khôi","sessionsTotal":3,"sessionsPresent":3}"""),
+        item("p4", "homework_v9", """{"a":1}"""),
+        item("p5", "schedule_changed", """{"className":"Toán 9A","sessionId":"b1","change":"cancelled","sessionStartsAt":"2026-12-28T10:30:00Z"}"""),
+    )
+
+    private fun answer(r: RecordedRequest): String? = when (r.url.encodedPath.removePrefix("/v1/")) {
+        "me/active-membership" -> {
+            // Chậm hơn lượt tải tin: app phải chờ.
+            Thread.sleep(400)
+            serverRole = if ("m2" in r.body!!.utf8()) "m2" else "m1"
+            "{}"
+        }
+        "notifications" -> (if (serverRole == "m1") teacherItems else parentItems).let { """{"items":[${it.joinToString(",")}],"nextCursor":null,"unreadCount":${it.size}}""" }
+        "notifications/read" -> {
+            read += Regex("[tp][0-9]").findAll(r.body!!.utf8().substringAfter("ids")).map { it.value }
+            """{"updated":1,"unreadCount":0}"""
+        }
+        "sessions/b1/attendance" ->
+            """{"sessionId":"b1","classId":"c1","className":"Toán 9A","sessionDate":"2026-12-27","startsAt":"2026-12-27T10:30:00Z","sessionStatus":"planned","canEdit":true,"items":[{"studentId":"s1","fullName":"Trần Bình"}]}"""
+        "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
+        "family/invoices" -> """{"items":[]}"""
+        else -> null
+    }
+
+    @Before
+    fun answers() {
+        api.roles = listOf(AppServer.TEACHER, AppServer.PARENT)
+        api.lastMembership = "m1"
+        api.extra = ::answer
+    }
+
+    private fun push(id: String, type: String?) = compose.runOnIdle { container.push.tap.value = PushTap(id, type) }
+    private fun waitRead(vararg ids: String) = compose.waitUntil(TIMEOUT_MS) { read.toSet() == ids.toSet() }
+
+    private fun openDirtyForm() {
+        compose.onNode(hasText("Lớp") and hasClickAction()).performClick()
+        waitForText("Chưa có lớp nào")
+        tap("Tạo lớp")
+        waitForText("Tạo lớp mới")
+        compose.onNode(hasSetTextAction() and hasText("VD: Toán 9A")).performTextInput("Hóa 10")
+    }
+
+    @Test
+    fun D2_22_push_giao_vien_mo_dung_man() {
+        launch()
+        waitTeacher()
+        push("t1", "session_reminder")
+        waitForText("Trần Bình")
+        waitForText("Toán 9A")
+        waitRead("t1")
+        push("t2", "billing_ready")
+        waitForText("Chốt & gửi 1 hóa đơn")
+        push("t3", "subscription_expiring")
+        waitForText("Điều khoản sử dụng")
+        push("t4", "session_reminder")
+        waitForText("Buổi học này không còn xem được")
+        waitRead("t1", "t2", "t3", "t4")
+    }
+
+    @Test
+    fun D2_22_D2_47_push_phu_huynh_luc_o_vai_tro_giao_vien_doi_vai_tro_va_mo_dung_em() {
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        assertEquals("m2", container.membershipStore.state.value.active?.id)
+        waitRead("p1")
+        // Tin không nói em nào: giữ em đang chọn.
+        push("p5", "schedule_changed")
+        waitRead("p1", "p5")
+        waitForText("Trần An ▾")
+        // Rồi tin của giáo viên đưa về vai trò giáo viên.
+        push("t2", "billing_ready")
+        waitForText("Chốt & gửi 1 hóa đơn")
+        assertEquals("m1", container.membershipStore.state.value.active?.id)
+    }
+
+    @Test
+    fun F4_hoa_don_va_em_khong_con_xem_duoc() {
+        launch()
+        waitTeacher()
+        push("p2", "payment_reminder")
+        waitForText("Hóa đơn này không còn xem được")
+        waitForText("Chưa có hóa đơn")
+        push("p3", "weekly_digest")
+        waitForText("Không còn xem được thông tin của Lê Khôi")
+        waitForText("Trần Bình ▾")
+    }
+
+    /** Máy khác vừa đổi vai trò: server lọc tin theo vai trò kia tới khi app báo lại. */
+    @Test
+    fun D2_22_server_dang_giu_vai_tro_kia_van_mo_dung_man() {
+        launch()
+        waitTeacher()
+        serverRole = "m2"
+        push("t1", "session_reminder")
+        waitForText("Trần Bình")
+        waitRead("t1")
+    }
+
+    @Test
+    fun D2_23_push_vai_tro_khac_luc_dang_nhap_do_thi_hoi() {
+        launch()
+        waitTeacher()
+        openDirtyForm()
+        push("p1", "class_transferred")
+        waitForText("Chuyển sang vai trò Phụ huynh?")
+        compose.onNodeWithText("Thông báo vừa chạm dành cho vai trò Phụ huynh. Nếu chuyển, những gì bạn vừa nhập sẽ không được lưu.").assertIsDisplayed()
+        tap("Tiếp tục sửa")
+        waitGone("Chuyển sang vai trò")
+        compose.onNodeWithText("Hóa 10").assertExists()
+        assertTrue("tin vẫn chưa đọc", read.isEmpty())
+        assertEquals("m1", container.membershipStore.state.value.active?.id)
+        push("p1", "class_transferred")
+        waitForText("Chuyển sang vai trò Phụ huynh?")
+        tap("Bỏ và chuyển")
+        waitForText("Trần An ▾")
+        assertFalse(shown("Hóa 10"))
+    }
+
+    @Test
+    fun F5_cung_vai_tro_ma_form_do_thi_hoi_cau_co_san() {
+        launch()
+        waitTeacher()
+        openDirtyForm()
+        push("t2", "billing_ready")
+        waitForText("Bỏ thay đổi?")
+        tap("Bỏ thay đổi")
+        waitForText("Chốt & gửi 1 hóa đơn")
+        assertFalse(shown("Hóa 10"))
+    }
+
+    @Test
+    fun F5_dang_gui_thi_cho_xong() {
+        launch()
+        waitTeacher()
+        formSaving = true
+        push("p1", "class_transferred")
+        compose.waitForIdle()
+        assertFalse(shown("Chuyển sang vai trò"))
+        assertTrue(teacherChip())
+        formSaving = false
+        waitForText("Trần An ▾")
+    }
+
+    @Test
+    fun F5_tai_khoan_khac_hoac_da_dang_xuat_thi_khong_mo_gi() {
+        api.roles = listOf(AppServer.TEACHER)
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        compose.waitUntil(TIMEOUT_MS) { container.push.tap.value == null }
+        assertTrue(teacherChip())
+        push("t1", null)
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { container.forgetSession() } }
+        assertNull(container.push.tap.value)
+    }
+
+    /** Push chạm lúc app chưa chạy: có trước khi vai trò kịp nạp. */
+    @Test
+    fun push_mo_app_tu_dau() {
+        launch()
+        container.push.tap.value = PushTap("p1", "class_transferred")
+        waitForText("Trần An ▾")
+    }
+
+    @Test
+    fun F6_loai_la_co_dong_khong_mui_ten_cham_chi_danh_dau_da_doc() {
+        launch()
+        waitTeacher()
+        push("p4", "homework_v9")
+        // Loại lạ: không đoán vai trò, mở danh sách của vai trò đang mở.
+        waitForText("Gói Pro còn 7 ngày")
+        assertTrue(read.isEmpty())
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
+        waitForText("Có thông báo mới")
+        waitForText("Trần An chuyển sang Toán 9B")
+        waitForText("Từ 28/12, thay cho Toán 9A")
+        tap("Có thông báo mới")
+        waitRead("p1", "p4")
+        compose.onNodeWithText("Cập nhật app để xem đầy đủ").assertIsDisplayed()
+    }
+}

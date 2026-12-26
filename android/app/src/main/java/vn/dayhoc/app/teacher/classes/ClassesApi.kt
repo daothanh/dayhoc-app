@@ -35,6 +35,10 @@ interface ClassesApi {
     @PUT("classes/{id}/schedule-rules")
     suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String?, @Body body: RulesRequest): ScheduleRulesResultDto
 
+    /** Gửi lại an toàn; 422 khi lớp không còn cảnh báo này. */
+    @POST("classes/{id}/warning-acknowledgements")
+    suspend fun acknowledgeWarning(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AcknowledgeRequest)
+
     @POST("classes/{id}/archive")
     suspend fun archive(@Path("id") id: String, @Header("Idempotency-Key") key: String)
 
@@ -45,6 +49,24 @@ interface ClassesApi {
     /** [T07] Hồ sơ học sinh tổng hợp (US-1.4, US-1.7): thông tin + phụ huynh, ghi danh và học phí riêng, lịch sử trạng thái, công nợ. */
     @GET("students/{id}")
     suspend fun studentProfile(@Path("id") studentId: String): StudentProfileDto
+
+    /**
+     * [T07f] Sửa hồ sơ. Có `guardians` thì server thay CẢ danh sách: người có `id` được sửa, không có `id` là thêm mới, thiếu trong
+     * danh sách là bị gỡ; thiếu `phone`, `email` là xóa. Đổi SĐT, email thì lời mời đang chờ bị thu hồi.
+     */
+    @PATCH("students/{id}")
+    suspend fun updateStudent(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: JsonObject)
+
+    /** Bật/tắt nhắc nợ của một ghi danh đang mở; theo học sinh thì gọi cho từng ghi danh. Gọi lặp cùng giá trị vô hại, không có khóa. */
+    @PUT("enrollments/{id}/dunning")
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
+
+    /**
+     * [T07e] Thay CẢ mức riêng của một ghi danh: trường thiếu là như lớp. Body có `dryRun: true` thì chỉ xem trước; [key] `null` = không
+     * gửi header (chỉ khi xem trước).
+     */
+    @PUT("enrollments/{id}/fee-override")
+    suspend fun putFeeOverride(@Path("id") enrollmentId: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): FeeOverrideResultDto
 
     /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
     @POST("students/{id}/invites")
@@ -128,6 +150,9 @@ data class ClassDetailDto(
     /** Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); [readOnlyReason] `plan_limit` | `null`. */
     val readOnly: Boolean = false,
     val readOnlyReason: String? = null,
+    /** `active` | `archived`. */
+    val status: String = "active",
+    val warnings: List<ClassWarningDto> = emptyList(),
     /** Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `null` ở mọi chỗ khác. */
     val feeChange: FeeChangeDto? = null,
 )
@@ -183,7 +208,14 @@ data class NotificationSettingsDto(
 data class LatestInviteDto(val id: String, val expiresAt: String)
 
 @Serializable
-data class RosterGuardianDto(val id: String, val fullName: String, val inviteStatus: String, val latestInvite: LatestInviteDto? = null)
+data class RosterGuardianDto(
+    val id: String,
+    val fullName: String,
+    val inviteStatus: String,
+    val latestInvite: LatestInviteDto? = null,
+    /** `father` | `mother` | `guardian`. */
+    val relation: String = "guardian",
+)
 
 @Serializable
 data class RosterItemDto(
@@ -200,6 +232,9 @@ data class RosterItemDto(
 
 @Serializable
 data class RosterDto(val items: List<RosterItemDto>)
+
+@Serializable
+data class DunningRequest(val enabled: Boolean)
 
 @Serializable
 data class CreateInviteRequest(val guardianId: String)
@@ -284,7 +319,33 @@ data class StudentProfileEnrollmentDto(
     val feeType: String? = null,
     val classFeeAmount: Long? = null,
     val feeOverrideAmount: Long? = null,
+    /** `null` = lớp chưa có học phí, hoặc server cũ chưa trả (khi đó [feeOverride] cũng thiếu). */
+    val classFeeRules: FeeRulesDto? = null,
+    /** Mức riêng đầy đủ; `null` = như lớp. */
+    val feeOverride: FeeOverrideDto? = null,
 )
+
+/** Mức riêng của một ghi danh; trường `null` = theo lớp. */
+@Serializable
+data class FeeOverrideDto(
+    val feeAmount: Long? = null,
+    val chargeExcused: Boolean? = null,
+    val chargeUnexcused: Boolean? = null,
+    val deductCancelled: Boolean? = null,
+    val installments: Int? = null,
+    val discounts: List<FeeDiscountDto> = emptyList(),
+)
+
+/** [kind] `percent` có [percent]; `amount` có [amount] (đồng, mỗi tháng hoặc mỗi đợt). */
+@Serializable
+data class FeeDiscountDto(val kind: String, val description: String, val percent: Int? = null, val amount: Long? = null)
+
+/**
+ * [refreshedPeriods]: các kỳ `YYYY-MM` có nháp vừa tính lại; [appliesFromMonth]: tháng sớm nhất chưa chốt mà mức mới áp vào, trống =
+ * server cũ.
+ */
+@Serializable
+data class FeeOverrideResultDto(val refreshedPeriods: List<String> = emptyList(), val appliesFromMonth: String = "")
 
 @Serializable
 data class StudentStatusChangeDto(val fromStatus: String, val toStatus: String, val changedAt: String)

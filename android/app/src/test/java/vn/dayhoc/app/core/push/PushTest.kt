@@ -4,6 +4,7 @@ import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,9 +39,10 @@ class PushTest {
 
     @Test
     fun `chi mo man thong bao khi co notificationId`() {
-        assertTrue(opensNotifications(mapOf("notificationId" to "n1")::get))
-        assertFalse(opensNotifications(mapOf("notificationId" to " ")::get))
-        assertFalse(opensNotifications(mapOf("type" to "absence")::get))
+        assertEquals(PushTap("n1", "invoice_issued"), pushTap(mapOf("notificationId" to "n1", "type" to "invoice_issued")::get))
+        assertEquals(PushTap("n1", null), pushTap(mapOf("notificationId" to "n1")::get))
+        assertNull(pushTap(mapOf("notificationId" to " ")::get))
+        assertNull(pushTap(mapOf("type" to "absence")::get))
     }
 
     @Test

@@ -24,6 +24,10 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
+import vn.dayhoc.app.teacher.classes.ClassWarningDto
+import vn.dayhoc.app.teacher.classes.TT29
+import vn.dayhoc.app.teacher.classes.WarningAnswer
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
@@ -38,6 +42,20 @@ class OnboardingViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun vm() = OnboardingViewModel(api, fees) { today }
+
+    @Test
+    fun `chi bao con noi dung chua luu khi da go hoac doi lich`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.hasInput)
+        vm.updateClassForm { it.copy(name = "Toán") }
+        assertTrue(vm.state.value.hasInput)
+
+        val cls = ClassDto("c1", "Toán 9A", "2026-11-23")
+        val schedule = OnboardingUiState(step = OnboardingStep.SetSchedule, classItem = cls, rows = listOf(ScheduleRow(7, 1)))
+        assertFalse(schedule.hasInput)
+        assertTrue(schedule.copy(rows = listOf(ScheduleRow(7, 2))).hasInput)
+    }
 
     @Test
     fun `mo tu banner thi vao dung buoc da bo qua`() = runTest {
@@ -78,6 +96,43 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingStep.AddStudents, vm.state.value.step)
         // PATCH /onboarding/steps bắt buộc Idempotency-Key.
         assertTrue(api.stepKeys.single().isNotBlank())
+    }
+
+    @Test
+    fun `lop tieu hoc thi hoi Thong tu 29 roi moi sang buoc 2`() = runTest {
+        api.warnings = listOf(ClassWarningDto(TT29, false))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.updateClassForm { it.copy(name = "Toán 4", subject = "Toán", grade = 4, feeType = FeeTypes.PER_SESSION, amount = "150000") }
+        vm.createClass()
+        advanceUntilIdle()
+        assertEquals("Toán 4", vm.warning.prompt.value?.className)
+        assertTrue("chưa ghi bước khi chưa trả lời", api.stepCalls.isEmpty())
+        vm.warning.acknowledge()
+        advanceUntilIdle()
+        assertEquals(listOf(api.createCalls.single().second.id to TT29), api.acks)
+        assertEquals(OnboardingStep.AddStudents, vm.state.value.step)
+        assertNull(vm.state.value.editClass)
+    }
+
+    @Test
+    fun `sua lop o hop Thong tu 29 thi mo man sua va van sang buoc 2`() = runTest {
+        api.warnings = listOf(ClassWarningDto(TT29, false))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.updateClassForm { it.copy(name = "Toán 4", subject = "Toán", grade = 4, feeType = FeeTypes.PER_SESSION, amount = "150000") }
+        vm.createClass()
+        advanceUntilIdle()
+        vm.warning.answer(WarningAnswer.Edit)
+        advanceUntilIdle()
+        assertTrue(api.acks.isEmpty())
+        assertEquals(api.createCalls.single().second.id, vm.state.value.editClass)
+        assertEquals(OnboardingStep.AddStudents, vm.state.value.step)
+        vm.editClassShown()
+        api.classes[0] = api.classes[0].copy(name = "Vẽ 4")
+        vm.shown()
+        advanceUntilIdle()
+        assertEquals("Vẽ 4", vm.state.value.classItem?.name)
     }
 
     @Test
@@ -311,6 +366,10 @@ internal class FakeOnboardingApi : OnboardingApi {
     val studentCalls = mutableListOf<CreateStudentRequest>()
     val enrollCalls = mutableListOf<Pair<String, String>>()
 
+    /** Mọi lần gửi ghi danh, kể cả lần lỗi: khóa và nội dung. */
+    val enrollRequests = mutableListOf<Pair<String, EnrollRequest>>()
+    var enrollResult = EnrollmentDto()
+
     override suspend fun get() = onboarding
 
     val stepKeys = mutableListOf<String>()
@@ -332,7 +391,14 @@ internal class FakeOnboardingApi : OnboardingApi {
             if (createdButLost) classes += ClassDto(body.id, body.name, body.startDate)
             throw ApiError.Network
         }
-        return ClassDto(body.id, body.name, body.startDate).also { classes += it }
+        return ClassDto(body.id, body.name, body.startDate, warnings = warnings).also { classes += it }
+    }
+
+    var warnings = emptyList<ClassWarningDto>()
+    val acks = mutableListOf<Pair<String, String>>()
+
+    override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) {
+        acks += id to body.code
     }
 
     override suspend fun setFee(id: String, key: String, body: FeePatch): ClassDto {
@@ -352,9 +418,11 @@ internal class FakeOnboardingApi : OnboardingApi {
         return StudentDto(body.id, body.fullName)
     }
 
-    override suspend fun enroll(classId: String, key: String, body: EnrollRequest) {
+    override suspend fun enroll(classId: String, key: String, body: EnrollRequest): EnrollmentDto {
+        enrollRequests += key to body
         enrollError?.let { throw it }
         enrollCalls += classId to body.studentId
+        return enrollResult.copy(joinedOn = enrollResult.joinedOn ?: body.joinedOn)
     }
 }
 

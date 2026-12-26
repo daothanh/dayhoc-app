@@ -130,6 +130,15 @@ internal class FakeAttendanceApi : AttendanceApi {
     }
     override suspend fun sync(key: String, body: SyncRequestDto): SyncResultDto { syncCalls++; return syncHandler(body) }
     override suspend fun classDetail(classId: String) = ClassDetailDto()
+
+    /** Trang lịch sử sửa theo cursor. */
+    var historyPages: (String?) -> AttendanceHistoryDto = { AttendanceHistoryDto() }
+    val historyCursors = mutableListOf<String?>()
+
+    override suspend fun history(sessionId: String, cursor: String?, limit: Int): AttendanceHistoryDto {
+        historyCursors += cursor
+        return historyPages(cursor)
+    }
 }
 
 /** Server cho Hôm nay và Lịch: một buổi `planned` của lớp [CLASS_NAME] hôm nay. */

@@ -26,6 +26,8 @@ import vn.dayhoc.app.teacher.onboarding.Snack
 /** Kết quả đóng màn: danh sách lớp báo một lần. [Archived] đến từ tab Cài đặt của chi tiết lớp. */
 enum class ClassFormDone { Created, Saved, Archived }
 
+data class CreatedClass(val id: String, val edit: Boolean)
+
 data class ClassFormUiState(
     val fields: ClassFields = ClassFields(),
     /** Màn sửa đang mở; `null` = tạo lớp (đủ ba khối). */
@@ -38,6 +40,8 @@ data class ClassFormUiState(
     val saving: Boolean = false,
     val snack: Snack? = null,
     val done: ClassFormDone? = null,
+    /** Vừa tạo lớp và đã trả lời hộp Thông tư 29: vào lớp đó, [CreatedClass.edit] thì mở luôn J02. */
+    val created: CreatedClass? = null,
     /** Lớp đang mở khác, để cảnh báo trùng giờ. */
     val others: List<ClassDto> = emptyList(),
     /** Lớp đã có buổi điểm danh: khóa ngày bắt đầu (J02, `firstAttendedOn` hoặc 409 `CLASS_HAS_ATTENDANCE`). */
@@ -72,6 +76,10 @@ class ClassFormViewModel(
     val state: StateFlow<ClassFormUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
+
+    /** Thông tư 29 (V16): hỏi sau khi lớp, lịch và học phí đã lưu xong. */
+    val warning = WarningAsk(viewModelScope, api::acknowledgeWarning)
+    private var warnings: List<ClassWarningDto> = emptyList()
     private var nextRowKey = 0
 
     /** Bản đã lưu trên server; so với form để biết phần nào cần gửi. `null` khi tạo mà lớp chưa tồn tại. */
@@ -176,7 +184,7 @@ class ClassFormViewModel(
                 val base = saved ?: createClass(f)
                 val cid = id!!
                 infoPatch(base, f)?.let { body ->
-                    keys.run("info", body) { apiCall { api.update(cid, it, body) } }
+                    keys.run("info", body) { apiCall { api.update(cid, it, body) } }.also { warnings = it.warnings }
                     saved = base.copy(
                         name = f.name, subject = f.subject, grade = f.grade, online = f.online, location = f.location,
                         capacity = f.capacity, startDate = f.startDate, endDate = f.endDate,
@@ -212,6 +220,13 @@ class ClassFormViewModel(
                     keys.run("fee", real) { apiCall { api.update(cid, it, real) } }
                     saved = f
                 }
+                if (!editing && needsAcknowledge(warnings)) {
+                    _state.update { it.copy(saving = false) }
+                    warning.ask(WarningPrompt(cid, f.name.trim(), created = true)) { answer ->
+                        _state.update { it.copy(created = CreatedClass(cid, edit = answer == WarningAnswer.Edit)) }
+                    }
+                    return@launch
+                }
                 _state.update { it.copy(saving = false, done = if (editing) ClassFormDone.Saved else ClassFormDone.Created) }
             } catch (e: ApiError) {
                 if (e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE) {
@@ -230,7 +245,7 @@ class ClassFormViewModel(
         val newId = draftId ?: UUID.randomUUID().toString().also { draftId = it }
         val body = createBody(newId, f)
         try {
-            keys.run("create", body) { apiCall { api.create(it, body) } }
+            warnings = keys.run("create", body) { apiCall { api.create(it, body) } }.warnings
         } catch (e: ApiError) {
             // Lần trước mất mạng nhưng server đã tạo lớp id này; form đã sửa nên body khác → CONFLICT_STALE: coi như đã tạo.
             if (!(retry && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE)) {
@@ -240,7 +255,7 @@ class ClassFormViewModel(
             // Server giữ body cũ: lấy bản server làm mốc để bước sửa gửi đúng phần khác (kể cả trường đã xóa).
             id = newId
             val base = try {
-                fieldsOf(apiCall { api.get(newId) }) { nextRowKey++ }
+                fieldsOf(apiCall { api.get(newId) }.also { warnings = it.warnings }) { nextRowKey++ }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

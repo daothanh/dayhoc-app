@@ -15,6 +15,8 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
+import vn.dayhoc.app.teacher.classes.ClassWarningDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (tag onboarding, classes, students).
 // Json của app không ghi giá trị mặc định: trường bắt buộc không được có default.
@@ -41,6 +43,9 @@ interface OnboardingApi {
     @PATCH("classes/{id}")
     suspend fun setFee(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: FeePatch): ClassDto
 
+    @POST("classes/{id}/warning-acknowledgements")
+    suspend fun acknowledgeWarning(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AcknowledgeRequest)
+
     @PUT("classes/{id}/schedule-rules")
     suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: RulesRequest)
 
@@ -51,7 +56,7 @@ interface OnboardingApi {
     suspend fun createStudent(@Header("Idempotency-Key") key: String, @Body body: CreateStudentRequest): StudentDto
 
     @POST("classes/{id}/enrollments")
-    suspend fun enroll(@Path("id") classId: String, @Header("Idempotency-Key") key: String, @Body body: EnrollRequest)
+    suspend fun enroll(@Path("id") classId: String, @Header("Idempotency-Key") key: String, @Body body: EnrollRequest): EnrollmentDto
 }
 
 /** Ba bước còn lại từ 22/11/2026; server vẫn trả `payout_account`, `compliance_checklist` và app bỏ qua. */
@@ -109,6 +114,7 @@ data class ClassDto(
     val feeType: String? = null,
     val feeAmount: Long? = null,
     val scheduleRules: List<RuleDto> = emptyList(),
+    val warnings: List<ClassWarningDto> = emptyList(),
 )
 
 @Serializable
@@ -139,7 +145,15 @@ data class StudentDto(val id: String, val fullName: String, val guardians: List<
 data class StudentPage(val items: List<StudentDto>)
 
 @Serializable
-data class EnrollRequest(val studentId: String)
+data class EnrollRequest(
+    val studentId: String,
+    /** `null` = hôm nay theo múi giờ tenant. */
+    val joinedOn: String? = null,
+)
+
+/** Em đã ghi danh từ trước thì server trả ghi danh cũ, [joinedOn] có thể khác ngày vừa gửi. */
+@Serializable
+data class EnrollmentDto(val joinedOn: String? = null)
 
 /** Hồ sơ trùng khả nghi trong `details.candidates` của lỗi `STUDENT_POSSIBLE_DUPLICATE`. */
 @Serializable

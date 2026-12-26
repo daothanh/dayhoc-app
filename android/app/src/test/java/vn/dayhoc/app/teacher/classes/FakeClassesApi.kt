@@ -1,6 +1,11 @@
 package vn.dayhoc.app.teacher.classes
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import vn.dayhoc.app.teacher.onboarding.RulesRequest
 
 /** Fake ghi lại lệnh gọi; [fail] ném lỗi cho lệnh có tên trùng (vd "create", "rules", "fee"). */
@@ -63,6 +68,15 @@ open class FakeClassesApi : ClassesApi {
 
     override suspend fun archive(id: String, key: String) = hit("archive")
 
+    /** Khóa của mỗi lần gửi xác nhận Thông tư 29. */
+    val ackKeys = mutableListOf<String>()
+
+    override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) {
+        ackKeys += key
+        hit("ack", body)
+        detail = detail?.let { d -> d.copy(warnings = d.warnings.map { it.copy(acknowledged = true) }) }
+    }
+
     var roster = RosterDto(emptyList())
 
     override suspend fun roster(id: String): RosterDto {
@@ -77,6 +91,65 @@ open class FakeClassesApi : ClassesApi {
         profileIds += studentId
         hit("profile:$studentId")
         return profile!!
+    }
+
+    /** Lệnh đã vào server rồi mới mất phản hồi. */
+    var failAfter: (String) -> Exception? = { null }
+
+    val studentKeys = mutableListOf<String>()
+
+    /** Như server: thay cả danh sách phụ huynh khi body có `guardians`; đổi SĐT, email thì người đang chờ thành chưa mời. */
+    override suspend fun updateStudent(studentId: String, key: String, body: JsonObject) {
+        studentKeys += key
+        hit("student", body)
+        profile = profile?.let { p ->
+            fun text(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+            val guardians = (body["guardians"] as? JsonArray)?.mapIndexed { i, e ->
+                val o = e.jsonObject
+                val old = p.guardians.firstOrNull { it.id == text(o, "id") }
+                val phone = text(o, "phone")
+                val email = text(o, "email")
+                val lost = old?.inviteStatus == "invited" && (old.phone != phone || old.email != email)
+                GuardianDto(
+                    old?.id ?: "new$i", text(o, "fullName")!!, text(o, "relation")!!, phone, email,
+                    if (old == null || lost) "not_invited" else old.inviteStatus, old?.latestInvite,
+                )
+            }
+            p.copy(
+                fullName = text(body, "fullName")!!, dob = text(body, "dob"), school = text(body, "school"),
+                schoolClass = text(body, "schoolClass"), note = text(body, "note"), guardians = guardians ?: p.guardians,
+            )
+        }
+        failAfter("student")?.let { throw it }
+    }
+
+    override suspend fun setDunning(enrollmentId: String, body: DunningRequest) {
+        val name = "dunning:$enrollmentId:${body.enabled}"
+        hit(name)
+        profile = profile?.let { it.copy(receivables = it.receivables.withDunning(setOf(enrollmentId), body.enabled)) }
+        failAfter(name)?.let { throw it }
+    }
+
+    /** Tháng server trả cho học phí riêng; xem trước và lưu thật có thể khác nhau. */
+    var feeResult: (dryRun: Boolean) -> FeeOverrideResultDto = { FeeOverrideResultDto(listOf("2026-12"), "2026-12") }
+    val feeKeys = mutableListOf<String?>()
+    val feeBodies = mutableListOf<JsonObject>()
+
+    /** Như server: thay cả mức riêng, `dryRun` thì không ghi. */
+    override suspend fun putFeeOverride(enrollmentId: String, key: String?, body: JsonObject): FeeOverrideResultDto {
+        val dry = "dryRun" in body
+        val name = if (dry) "override:dry" else "override"
+        feeKeys += key
+        feeBodies += body
+        hit(name)
+        if (!dry) {
+            val o = Json.decodeFromJsonElement(FeeOverrideDto.serializer(), body)
+            profile = profile?.let { p ->
+                p.copy(enrollments = p.enrollments.map { if (it.enrollmentId == enrollmentId) it.copy(feeOverride = o.takeIf { v -> v != FeeOverrideDto() }, feeOverrideAmount = o.feeAmount) else it })
+            }
+        }
+        failAfter(name)?.let { throw it }
+        return feeResult(dry)
     }
 
     val inviteKeys = mutableListOf<String>()
