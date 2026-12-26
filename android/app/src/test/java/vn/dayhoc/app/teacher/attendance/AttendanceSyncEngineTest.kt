@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.network.neverLeftDevice
 
 /** Quy tắc giữ/xóa/failed nằm trong fixtures (`flush_rules.json`); đây là các ca về khóa, thứ tự và lỗi bất ngờ. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -70,6 +71,79 @@ class AttendanceSyncEngineTest {
         try { e.enqueue(batch("k3")); error("phải ném") } catch (_: OwnerMismatchException) {}
         assertTrue(outbox.all().isEmpty())
         assertTrue(api.syncCalls.isEmpty())
+    }
+
+    @Test
+    fun `flushAllOf gui lo cua mot nguoi o moi tenant, khong dung lo cua nguoi khac, khong can gan chu`() = runTest {
+        val outbox = InMemoryOutbox(
+            listOf(
+                batch("k1", "s1"),
+                batch("k2", "s2", owner = OutboxOwner("u1", "t2")),
+                batch("k3", "s3", owner = OutboxOwner("u2", "t1")),
+            ),
+        )
+        owner = null
+        engine(outbox).flushAllOf("u1") { "u1" }
+        assertEquals(listOf("k1", "k2"), api.syncCalls.map { it.first })
+        assertEquals(listOf("k3"), outbox.all().map { it.idempotencyKey })
+    }
+
+    @Test
+    fun `flushAllOf tra cac buoi bi bo vi da huy hoac qua han`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", "s1"), batch("k2", "s1"), batch("k3", "s2"), batch("k4", "s3")))
+        api.syncHandler = { _, req ->
+            when (req.sessionId) {
+                "s1" -> throw ApiError.Http("SESSION_CANCELLED", 409)
+                "s2" -> throw ApiError.Http("VALIDATION_FAILED", 422)
+                else -> FakeAttendanceApi.okResult(req)
+            }
+        }
+        assertEquals(setOf("s1"), engine(outbox).flushAllOf("u1") { "u1" })
+    }
+
+    @Test
+    fun `flushAllOf gui lai lo het luot thu voi dung khoa va noi dung cu, khong gui lai lo bi tu choi that`() = runTest {
+        val outbox = InMemoryOutbox(
+            listOf(
+                batch("k1", "s1", attempts = 9),
+                batch("k2", "s2", state = OutboxState.Failed, errorCode = "HTTP_403"),
+                batch("k3", "s3", state = OutboxState.Failed, errorCode = "FORBIDDEN"),
+                batch("k4", "s4", state = OutboxState.Failed, errorCode = "MAX_ATTEMPTS", owner = OutboxOwner("u2", "t1")),
+            ),
+        )
+        val e = engine(outbox)
+        api.syncHandler = { _, _ -> throw ApiError.Http("INTERNAL", 500) }
+        e.flush()
+        assertEquals("MAX_ATTEMPTS", outbox.all().first { it.idempotencyKey == "k1" }.errorCode)
+
+        // Server vẫn lỗi: gửi thật một lần, lô về chờ gửi và đếm lại từ đầu.
+        e.flushAllOf("u1") { "u1" }
+        assertEquals(listOf("k1", "k1", "k2"), api.syncCalls.map { it.first }.sorted())
+        outbox.all().filter { it.idempotencyKey in setOf("k1", "k2") }.forEach { assertEquals(OutboxState.Pending to 1, it.state to it.attempts) }
+
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req) }
+        e.flushAllOf("u1") { "u1" }
+        assertEquals(1, api.syncCalls.filter { it.first == "k1" }.toSet().size)
+        assertEquals(listOf("k3", "k4"), outbox.all().map { it.idempotencyKey }.sorted())
+        assertTrue(outbox.all().all { it.state == OutboxState.Failed })
+    }
+
+    @Test
+    fun `flushAllOf doi nguoi roi thi khong dong toi lo het luot thu`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = "MAX_ATTEMPTS")))
+        engine(outbox).flushAllOf("u1") { "u2" }
+        assertTrue(api.syncCalls.isEmpty())
+        assertEquals(OutboxState.Failed, outbox.all().single().state)
+    }
+
+    @Test
+    fun `flushAllOf dung khi nguoi dang nhap da doi`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", "s1"), batch("k2", "s2")))
+        var current: String? = "u1"
+        api.syncHandler = { _, req -> current = "u2"; FakeAttendanceApi.okResult(req) }
+        engine(outbox).flushAllOf("u1") { current }
+        assertEquals(listOf("k1"), api.syncCalls.map { it.first })
+        assertEquals(listOf("k2"), outbox.all().map { it.idempotencyKey })
     }
 
     private var seq = 0

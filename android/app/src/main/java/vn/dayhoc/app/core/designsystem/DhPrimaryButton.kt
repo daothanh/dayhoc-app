@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
@@ -65,7 +66,7 @@ fun DhPrimaryButton(
                 Text(loadingText, style = TeachHubText.button)
             }
         } else {
-            Text(text, style = if (small) TeachHubText.buttonSmall else TeachHubText.button)
+            Text(text, style = if (small) TeachHubText.buttonSmall else TeachHubText.button, textAlign = TextAlign.Center)
         }
     }
 }

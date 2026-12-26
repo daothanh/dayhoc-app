@@ -14,7 +14,11 @@ struct DeleteAccountHost: View {
         DeleteAccountView(
             model: model,
             inTeacherSpace: app.memberships.active?.role == Roles.teacher,
-            onClose: { app.deletingAccount = false },
+            onClose: {
+                // Không đợi `onDisappear`: hiệu ứng đóng còn chạy thì mã vẫn có thể gửi đi.
+                model.close()
+                app.deletingAccount = false
+            },
             onOpenClasses: app.openClasses,
             onSignInAgain: app.dropSession
         )

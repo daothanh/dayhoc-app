@@ -19,6 +19,9 @@ final class RolePickerModel: Identifiable {
 
     var owned: Set<String> { Set(store.items.map(\.role)) }
 
+    /// Không gian Học sinh chưa dùng được: chỉ người đã có vai trò này mới thấy.
+    var roles: [String] { Roles.all.filter { $0 != Roles.student || owned.contains($0) } }
+
     func select(_ role: String) {
         guard !busy else { return }
         if selected != role { store.resetPendingAdd() }
@@ -62,7 +65,7 @@ struct RolePickerView: View {
                 VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                     Text("role.whoAreYou").font(.largeTitle.bold())
                     Text("role.intro").foregroundStyle(colors.onSurfaceVariant)
-                    ForEach(Roles.all, id: \.self) { role in
+                    ForEach(model.roles, id: \.self) { role in
                         let selected = model.selected == role
                         RoleCard(
                             title: Roles.name(role),

@@ -32,6 +32,21 @@ class TodayPendingTest {
     }
 
     @Test
+    fun `lo het luot thu van la chua gui, chi tu choi that moi la khong nhan, chip dong bo loi giu nguyen`() {
+        fun f(key: String, session: String, code: String?) = batch(key, session, state = OutboxState.Failed, errorCode = code)
+        val o = outboxSessionsOf(
+            listOf(
+                f("k1", "5xx", "MAX_ATTEMPTS"), f("k2", "proxy", "HTTP_403"), f("k3", "no", "FORBIDDEN"), f("k4", "corrupt", "CORRUPT"),
+                f("k5", "mix", "MAX_ATTEMPTS"), f("k6", "mix", "FORBIDDEN"), f("k7", "old", null),
+                f("k8", "ro", ApiError.READONLY_PLAN_LIMIT),
+            ),
+        )
+        assertEquals(setOf("5xx", "proxy"), o.waiting)
+        assertEquals(setOf("no", "corrupt", "mix", "old", "ro"), o.refused)
+        assertEquals(setOf("5xx", "proxy", "no", "corrupt", "mix", "old"), o.failed)
+    }
+
+    @Test
     fun `lo loi chi do lop chi doc thi cho nang cap, lo loi khac hoac lan lon thi dong bo loi`() {
         val ro = ApiError.READONLY_PLAN_LIMIT
         val o = outboxSessionsOf(
@@ -49,6 +64,7 @@ class TodayPendingTest {
         assertEquals(setOf("ro", "mix", "other", "wait"), o.pending)
         assertEquals(setOf("mix", "other"), o.failed)
         assertEquals(setOf("ro"), o.awaitingUpgrade)
+        assertEquals(setOf("wait"), o.waiting)
 
         val out = mergePending(listOf(s("ro", "planned", -3), s("mix", "planned", -2)), o.pending, o.failed, o.awaitingUpgrade)
         assertEquals(listOf(true to false, false to true), out.map { it.awaitingUpgrade to it.syncFailed })

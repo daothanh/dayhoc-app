@@ -1,6 +1,7 @@
 package vn.dayhoc.app.shell
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,8 +23,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +38,9 @@ import org.junit.Test
 import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
+import vn.dayhoc.app.core.localdb.CachedJson
+import vn.dayhoc.app.core.localdb.JsonCache
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
 import vn.dayhoc.app.core.session.AppConfig
@@ -48,6 +54,7 @@ import vn.dayhoc.app.core.session.SessionApi
 
 private const val TIMEOUT_MS = 10_000L
 private val TEACHER = MembershipDto("m1", Roles.TEACHER, "Giáo viên · Cô Lan")
+private val PARENT = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
 private val STUDENT = MembershipDto("m3", Roles.STUDENT, "Học sinh")
 
 /** D1-13, D1-14: chip vai trò (C20) → T00 → "Thêm vai trò" (T01c), nối như AppRoot vì AppRoot cần AppContainer thật. */
@@ -77,6 +84,8 @@ class RoleFlowTest {
                             onOpened = { nav.navigate("space") },
                             onCenterOwner = {},
                             onBack = if (start == "space") ({ nav.popBackStack() }) else null,
+                            onLogout = {},
+                            onDeleteAccount = {},
                         )
                     }
                 }
@@ -98,7 +107,22 @@ class RoleFlowTest {
 
         waitForText("Bạn là…?")
         compose.onNodeWithText("Đang có").assertExists()
+        compose.onNodeWithText("Xóa tài khoản").assertDoesNotExist()
         compose.onNodeWithText("Phụ huynh").assertExists()
+        compose.onNodeWithText("Học sinh").assertDoesNotExist()
+    }
+
+    @Test
+    fun phu_huynh_cham_chip_toi_duoc_Them_vai_tro() {
+        launch("space", PARENT)
+
+        compose.onNodeWithContentDescription("Vai trò Phụ huynh").assertHasClickAction().performClick()
+        waitForText("Chuyển vai trò")
+        compose.onNodeWithText("Thêm vai trò").performClick()
+
+        waitForText("Bạn là…?")
+        compose.onNode(hasText("Phụ huynh") and hasText("Đang có")).assertExists()
+        compose.onNodeWithText("Giáo viên").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
     }
 
@@ -116,40 +140,65 @@ class RoleFlowTest {
         compose.onNodeWithContentDescription("Vai trò Giáo viên").assertIsDisplayed().assertHasClickAction()
     }
 
-    /** Như AppRoot. [newProcess]: lần khôi phục có [store] rỗng (hệ điều hành đã tắt app); `false` = xoay màn, giữ [store]. */
+    @Volatile
+    private var serverError: ApiError? = null
+
+    /**
+     * Như AppRoot. [newProcess]: lần khôi phục có [store] và token rỗng (hệ điều hành đã tắt app), máy còn bản lưu; `false` = xoay màn.
+     * Mỗi màn ghi lại nếu dựng khi chưa có token và vai trò.
+     */
     private fun launchRestorable(vararg items: MembershipDto, newProcess: Boolean = true): Pair<StateRestorationTester, () -> NavHostController> {
-        fun newStore() = MembershipStore(
-            FakeSessionApi(MembershipsResponse(items.toList(), items.firstOrNull()?.id)),
-            MemoryDataStore(),
-            CoroutineScope(Dispatchers.IO),
-        )
+        val api = object : SessionApi by FakeSessionApi(MembershipsResponse(items.toList(), items.firstOrNull()?.id)) {
+            override suspend fun memberships() = serverError?.let { throw it } ?: MembershipsResponse(current ?: items.toList(), items.firstOrNull()?.id)
+        }
+        val cache = MemoryCache()
+        val prefs = MemoryDataStore()
+        fun newStore() = MembershipStore(api, prefs, CoroutineScope(SupervisorJob() + Dispatchers.IO), cache)
         val kept = newStore()
+        val keptTokens = DiskTokens()
         val tester = StateRestorationTester(compose)
         lateinit var nav: NavHostController
         tester.setContent {
             store = remember { if (newProcess) newStore() else kept }
-            nav = rememberSessionNavController(store)
+            val tokens = remember { if (newProcess) DiskTokens() else keptTokens }
+            val start = { SplashViewModel(tokens, store) }
             TeachHubTheme {
-                NavHost(nav, startDestination = SplashRoute) {
-                    composable<SplashRoute> {
-                        SplashScreen(viewModel { SplashViewModel(SignedIn, store) }) { dest ->
-                            nav.navigate(spaceRoute((dest as SplashDest.Space).role)) { popUpTo(nav.graph.id) { inclusive = true } }
+                SessionGate(store, start) { controller ->
+                    nav = controller
+                    NavHost(nav, startDestination = SplashRoute) {
+                        composable<SplashRoute> {
+                            SplashScreen(viewModel { start() }) { dest ->
+                                nav.navigate(spaceRoute((dest as SplashDest.Space).role)) { popUpTo(nav.graph.id) { inclusive = true } }
+                            }
                         }
-                    }
-                    composable<AttendanceRoute> { Text("Điểm danh") }
-                    composable<TeacherRoute> {
-                        RoleSpaceScaffold(store, onSwitched = {}, onAddRole = { nav.navigate(RolePickerRoute(adding = true)) }) {
-                            Text("Không gian")
+                        composable<StudentDebtRoute> {
+                            val early = remember { tokens.tokens == null || !store.state.value.loaded }
+                            SideEffect { if (early) tooEarly = true }
+                            Text("Công nợ của học sinh")
                         }
-                    }
-                    composable<RolePickerRoute> {
-                        RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() })
+                        listOf(TeacherRoute::class, ParentRoute::class, StudentRoute::class).forEach { route ->
+                            composable(route) {
+                                RoleSpaceScaffold(store, onSwitched = {}, onAddRole = { nav.navigate(RolePickerRoute(adding = true)) }) {
+                                    Text("Không gian")
+                                }
+                            }
+                        }
+                        composable<RolePickerRoute> {
+                            RolePickerScreen(viewModel { RolePickerViewModel(store) }, {}, {}, onBack = { nav.popBackStack() }, onLogout = {}, onDeleteAccount = {})
+                        }
                     }
                 }
             }
         }
         return tester to { nav }
     }
+
+    @Volatile
+    private var tooEarly = false
+
+    /** Vai trò trên server sau khi đổi; `null` = như lúc đầu. */
+    @Volatile
+    private var current: List<MembershipDto>? = null
 
     private fun openAddRole() {
         compose.waitUntil(TIMEOUT_MS) {
@@ -162,13 +211,13 @@ class RoleFlowTest {
     }
 
     @Test
-    fun tien_trinh_bi_tat_o_Them_vai_tro_mo_lai_van_co_chip_va_the_Hoc_sinh() {
+    fun tien_trinh_bi_tat_o_Them_vai_tro_mo_lai_van_thay_vai_tro_da_co() {
         val (tester, _) = launchRestorable(TEACHER, STUDENT)
         openAddRole()
 
         tester.emulateSavedInstanceStateRestore()
 
-        openAddRole()
+        waitForText("Bạn là…?")
         compose.onNode(hasText("Học sinh") and hasText("Đang có")).assertExists()
     }
 
@@ -183,20 +232,60 @@ class RoleFlowTest {
         compose.onNodeWithText("Bạn là…?").assertIsDisplayed()
     }
 
-    @Test
-    fun tien_trinh_bi_tat_o_diem_danh_mo_lai_van_o_diem_danh() {
-        val (tester, nav) = launchRestorable(TEACHER)
+    private fun openDebt(nav: () -> NavHostController) {
         waitForText("Không gian")
-        compose.runOnIdle { nav().navigate(AttendanceRoute("s1", "2026-12-26T19:00:00+07:00")) }
-        waitForText("Điểm danh")
+        compose.runOnIdle { nav().navigate(StudentDebtRoute("s1", "An")) }
+        waitForText("Công nợ của học sinh")
+    }
+
+    @Test
+    fun tien_trinh_bi_tat_o_man_sau_mo_lai_dung_man_sau_khi_nap_phien_ca_khi_mat_mang() {
+        val (tester, nav) = launchRestorable(TEACHER)
+        openDebt(nav)
+        serverError = ApiError.Network
 
         tester.emulateSavedInstanceStateRestore()
 
+        waitForText("Công nợ của học sinh")
+        assertFalse("Màn sâu dựng trước khi có token và vai trò", tooEarly)
         compose.runOnIdle {
-            assertFalse(store.state.value.loaded)
-            assertTrue(nav().currentDestination!!.hasRoute<AttendanceRoute>())
+            assertTrue(store.state.value.stale)
+            nav().popBackStack()
         }
-        compose.onNodeWithText("Điểm danh").assertIsDisplayed()
+        waitForChip("Vai trò Giáo viên")
+    }
+
+    private fun waitForChip(description: String) =
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun restoredSpaceKeepsChip(role: MembershipDto, chip: String) {
+        val (tester, _) = launchRestorable(role)
+        waitForChip(chip)
+        serverError = ApiError.Network
+        tester.emulateSavedInstanceStateRestore()
+        waitForChip(chip)
+        compose.onNodeWithContentDescription(chip).assertHasClickAction()
+    }
+
+    @Test
+    fun khoi_phuc_khong_gian_giao_vien_con_chip() = restoredSpaceKeepsChip(TEACHER, "Vai trò Giáo viên")
+
+    @Test
+    fun khoi_phuc_khong_gian_phu_huynh_con_chip() = restoredSpaceKeepsChip(PARENT, "Vai trò Phụ huynh")
+
+    @Test
+    fun khoi_phuc_khong_gian_hoc_sinh_con_chip() = restoredSpaceKeepsChip(STUDENT, "Vai trò Học sinh")
+
+    @Test
+    fun vai_tro_bi_go_khi_app_dang_tat_thi_khong_ve_man_cu() {
+        val (tester, nav) = launchRestorable(TEACHER, PARENT)
+        openDebt(nav)
+        current = listOf(PARENT)
+
+        tester.emulateSavedInstanceStateRestore()
+
+        waitForChip("Vai trò Phụ huynh")
+        compose.onNodeWithText("Công nợ của học sinh").assertDoesNotExist()
     }
 
     @Test
@@ -208,6 +297,11 @@ class RoleFlowTest {
         compose.onNodeWithText("Phụ huynh").assertExists()
         compose.onNodeWithText("Chủ trung tâm").assertExists()
         compose.onNodeWithText("Học sinh").assertDoesNotExist()
+        // Hai nút dưới thẻ cuối và cuộn tới được, kể cả khi màn thấp.
+        val card = compose.onNode(hasText("Chủ trung tâm") and hasClickAction()).fetchSemanticsNode()
+        val logout = compose.onNodeWithText("Đăng xuất").fetchSemanticsNode()
+        assertTrue(logout.positionInRoot.y >= card.positionInRoot.y + card.size.height)
+        compose.onNodeWithText("Xóa tài khoản").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -235,14 +329,16 @@ class RoleFlowTest {
     }
 }
 
-private object SignedIn : TokenStore {
-    override val tokens = Tokens("a", "r")
-    override suspend fun load() = tokens
+/** Token chỉ có trong bộ nhớ sau khi `load`, như bản thật. */
+private class DiskTokens : TokenStore {
+    @Volatile
+    override var tokens: Tokens? = null
+    override suspend fun load() = Tokens("a", "r").also { tokens = it }
     override suspend fun save(tokens: Tokens) = Unit
     override suspend fun clear() = Unit
 }
 
-private class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
+internal class FakeSessionApi(private val response: MembershipsResponse) : SessionApi {
     override suspend fun memberships() = response
     override suspend fun setActive(body: ActiveMembershipRequest) = Unit
     override suspend fun createWorkspace(key: String, body: JsonObject) = Unit
@@ -251,7 +347,17 @@ private class FakeSessionApi(private val response: MembershipsResponse) : Sessio
     override suspend fun joinCenterWaitlist(key: String, body: CenterWaitlistRequest) = Unit
 }
 
-private class MemoryDataStore : DataStore<Preferences> {
+private class MemoryCache : JsonCache {
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) = Unit
+    private val entries = ConcurrentHashMap<String, CachedJson>()
+    override fun userId() = "u1"
+    override suspend fun cached(kind: String, userId: String, tenantId: String) = entries["$kind/$userId/$tenantId"]
+    override suspend fun cache(kind: String, userId: String, tenantId: String, json: String) {
+        entries["$kind/$userId/$tenantId"] = CachedJson(json, 1)
+    }
+}
+
+internal class MemoryDataStore : DataStore<Preferences> {
     override val data = MutableStateFlow(emptyPreferences())
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =

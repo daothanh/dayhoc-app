@@ -1,9 +1,14 @@
 package vn.dayhoc.app.parent
 
 import android.content.ClipboardManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
@@ -23,6 +28,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -37,6 +44,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -53,6 +61,7 @@ import vn.dayhoc.app.core.notifications.NotificationDto
 import vn.dayhoc.app.core.notifications.NotificationPageDto
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
+import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
 import vn.dayhoc.app.core.session.AppConfig
@@ -80,6 +89,7 @@ class ParentSpaceFlowTest {
         val parent = MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")
         val store = MembershipStore(FakeSessionApi(MembershipsResponse(listOf(parent), "m1")), MemoryDataStore(), CoroutineScope(Dispatchers.IO))
         runBlocking { store.load() }
+        var deletes = 0
         compose.setContent {
             TeachHubTheme {
                 ParentSpace(
@@ -88,6 +98,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = { deletes++ },
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = MutableStateFlow(false),
@@ -97,6 +108,8 @@ class ParentSpaceFlowTest {
         }
 
         compose.waitForText("Một bước nữa")
+        val delete = hasText("Xóa tài khoản") and hasClickAction()
+        compose.onNode(delete).performSemanticsAction(SemanticsActions.OnClick)
         val accept = compose.onNode(hasText("Đồng ý & tiếp tục") and hasClickAction())
         accept.assertIsNotEnabled()
         compose.onNode(isToggleable()).performClick()
@@ -108,6 +121,8 @@ class ParentSpaceFlowTest {
         compose.waitForText("Có mặt 1/1")
         compose.onNode(hasContentDescription("T2 14/12: có mặt")).assertExists()
         compose.onNode(hasText("Lịch") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(delete).scrollAndClick()
+        compose.runOnIdle { assertEquals(2, deletes) }
         compose.runOnIdle { assertEquals(listOf("students", "accept", "students", "attendance"), api.calls) }
     }
 
@@ -132,6 +147,7 @@ class ParentSpaceFlowTest {
                             onSwitched = {},
                             onAddRole = {},
                             onLogout = {},
+                            onDeleteAccount = {},
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             openNotifications = MutableStateFlow(false),
@@ -170,6 +186,60 @@ class ParentSpaceFlowTest {
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
     }
 
+    /** Mở sheet "Chọn con" có [children] con; trả về đáy vùng dùng được (trên thanh điều hướng) tính bằng px. */
+    private fun openChildPicker(children: Int): Int {
+        val api = FlowParentApi(consented = true, children = children)
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            TeachHubTheme {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    store = store,
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                    onDeleteAccount = {},
+                    onReportAbsence = {},
+                    notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                    openNotifications = MutableStateFlow(false),
+                    invoices = viewModel { InvoicesViewModel(api) },
+                )
+            }
+        }
+        compose.waitForText("Nguyễn Nam ▾")
+        compose.onNodeWithText("Nguyễn Nam ▾").performClick()
+        compose.waitForText("Chọn con")
+        compose.waitForIdle()
+        val navBar = ViewCompat.getRootWindowInsets(view)!!.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        return view.rootView.height - navBar
+    }
+
+    /** Đáy nút "Kết nối thêm con", px trong cửa sổ của sheet (cao bằng màn hình). */
+    private fun addChildBottom(): Float {
+        val node = compose.onNode(hasText("Kết nối thêm con") and hasClickAction()).assertIsDisplayed().fetchSemanticsNode()
+        return node.positionInWindow.y + node.size.height
+    }
+
+    @Test
+    fun chon_con_co_4_con_thi_nut_ket_noi_hien_ngay_tren_thanh_dieu_huong() {
+        val limit = openChildPicker(children = 4)
+        assertTrue(addChildBottom() <= limit)
+    }
+
+    @Test
+    fun chon_con_co_nhieu_con_thi_cuon_toi_nut_ket_noi() {
+        val limit = openChildPicker(children = 15)
+        compose.onNode(hasText("Kết nối thêm con") and hasClickAction()).performScrollTo()
+        assertTrue(addChildBottom() <= limit)
+    }
+
     /** #48: chạm push trong không gian phụ huynh → tab Thông báo; huy hiệu "1" trên tab, chạm dòng thì hết huy hiệu. */
     @Test
     fun cham_push_mo_tab_Thong_bao_cham_dong_het_huy_hieu() {
@@ -190,6 +260,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
@@ -228,6 +299,7 @@ class ParentSpaceFlowTest {
                     onSwitched = {},
                     onAddRole = {},
                     onLogout = {},
+                    onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     openNotifications = push,
@@ -272,6 +344,7 @@ class ParentSpaceFlowTest {
                             onSwitched = {},
                             onAddRole = {},
                             onLogout = {},
+                            onDeleteAccount = {},
                             onReportAbsence = {},
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             openNotifications = MutableStateFlow(false),
@@ -371,6 +444,29 @@ class ParentSpaceFlowTest {
         compose.waitForText("Nếu đã chuyển khoản theo hóa đơn này, hãy báo giáo viên trước khi chuyển tiếp.", substring = true)
     }
 
+    /** backend#249: giáo viên ghi thu một phần, tải lại hóa đơn thì mã VietQR và số tiền theo số còn nợ. */
+    @Test
+    fun tra_mot_phan_van_thay_ma_va_so_con_no() {
+        val api = FlowParentApi(consented = true).apply { override = { it.copy(qrAmount = 2_500_000) } }
+        compose.setContent {
+            TeachHubTheme {
+                val claim = viewModel { PaymentClaimViewModel(api, FileUploader(FlowFilesApi(), { _, _, _ -> }), "i1", AlwaysOnline) }
+                val vm = viewModel { InvoiceDetailViewModel(api, "i1") }
+                InvoiceDetailScreen(vm, claim, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = {})
+                reload = vm::load
+            }
+        }
+        compose.waitForText("Hóa đơn T11/2026")
+        compose.onNodeWithContentDescription("Mã VietQR chuyển khoản 2.500.000 đ, nội dung TH 25K7Q9").assertExists()
+
+        api.override = { it.copy(status = "partially_paid", paidAmount = 500_000, remainingAmount = 2_000_000, qrAmount = 2_000_000) }
+        compose.runOnIdle { reload() }
+        compose.waitForText("Đã trả một phần")
+        compose.onNodeWithTag("invoice.qr").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Mã VietQR chuyển khoản 2.000.000 đ, nội dung TH 25K7Q9").assertExists()
+        compose.onNode(hasText("2.000.000 đ") and hasAnySibling(hasText("Số tiền"))).assertExists()
+    }
+
     private var reload: () -> Unit = {}
 }
 
@@ -393,6 +489,8 @@ private class FlowFilesApi : FilesApi {
         calls += "complete:$id"
         return FileRecordDto(id, "ready")
     }
+
+    override suspend fun downloadUrl(id: String) = error("không dùng")
 }
 
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
@@ -402,7 +500,7 @@ private object AlwaysOnline : ConnectivityMonitor {
     override val online = MutableStateFlow(true)
 }
 
-private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true) : ParentApi {
+private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
     val calls = mutableListOf<String>()
     private var claimed = false
 
@@ -447,7 +545,8 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
             throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403, JsonObject(mapOf("termsVersion" to JsonPrimitive("2026-12-01"))))
         }
         if (!linked) return FamilyStudentListDto(emptyList())
-        return FamilyStudentListDto(listOf(FamilyStudentDto("s1", "Nguyễn Nam", listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh")))))
+        val classes = listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh"))
+        return FamilyStudentListDto(List(children) { FamilyStudentDto("s${it + 1}", if (it == 0) "Nguyễn Nam" else "Con ${it + 1}", classes) })
     }
 
     override suspend fun redeemCode(key: String, body: RedeemCodeRequest): InviteAcceptedDto {

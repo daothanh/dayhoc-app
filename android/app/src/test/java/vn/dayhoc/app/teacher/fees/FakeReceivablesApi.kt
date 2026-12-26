@@ -1,7 +1,18 @@
 package vn.dayhoc.app.teacher.fees
 
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import vn.dayhoc.app.core.localdb.PaymentAttempt
+import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
@@ -81,6 +92,42 @@ class FakeReceivablesApi : ReceivablesApi {
         }
     }
 
+    /** (id hóa đơn, khóa, body) của `recordPayment`. */
+    val recordCalls = mutableListOf<Triple<String, String, JsonObject>>()
+
+    /** Như server: phát lại khóa cũ trước mọi kiểm tra, rồi so `expectedRemainingAmount`. */
+    override suspend fun recordPayment(invoiceId: String, key: String, body: JsonObject): PaymentResultDto {
+        recordCalls += Triple(invoiceId, key, body)
+        val id = "pay-$key"
+        val inv = debt.invoices.first { it.id == invoiceId }
+        val expected = body.getValue("expectedRemainingAmount").jsonPrimitive.long
+        if (key !in doneKeys && writeErrors.isEmpty() && expected != inv.remainingAmount) {
+            throw ApiError.Http("CONFLICT_STALE", 409, JsonObject(mapOf("reason" to JsonPrimitive("remaining_changed"), "remainingAmount" to JsonPrimitive(inv.remainingAmount))))
+        }
+        write(key) {
+            pay(invoiceId, id, body.getValue("amount").jsonPrimitive.long)
+        }
+        return PaymentResultDto(RecordedPaymentDto(id))
+    }
+
+    /** Lần gửi thứ [call] tới server sau khi app đã bị tắt. */
+    fun land(call: Int) {
+        val (invoiceId, key, body) = recordCalls[call]
+        if (doneKeys.add(key)) pay(invoiceId, "pay-$key", body.getValue("amount").jsonPrimitive.long)
+    }
+
+    /** Khoản thu vào sổ (từ app này hoặc máy khác). */
+    fun pay(invoiceId: String, id: String, amount: Long) {
+        val inv = debt.invoices.first { it.id == invoiceId }
+        val left = (inv.remainingAmount - amount).coerceAtLeast(0)
+        debt = debt.copy(
+            outstandingAmount = (debt.outstandingAmount - amount).coerceAtLeast(0),
+            invoiceOutstandingAmount = debt.invoiceOutstandingAmount - inv.remainingAmount + left,
+            invoices = debt.invoices.map { if (it.id == invoiceId) it.copy(status = if (left == 0L) "paid" else "partially_paid", paidAmount = it.paidAmount + amount, remainingAmount = left) else it },
+            payments = listOf(debtPayment(id, amount, invoiceId)) + debt.payments,
+        )
+    }
+
     val invoices = mutableMapOf<String, InvoiceDto>()
     override suspend fun invoice(id: String): InvoiceDto = invoices[id] ?: throw ApiError.Network
 }
@@ -115,3 +162,42 @@ fun debt(
 
 fun debtPayment(id: String, amount: Long = 200_000, invoice: String = "i1") =
     ReceivablePaymentDto(id, invoice, amount, "cash", "2026-12-01", recordedAt = "2026-12-01T09:00:00+07:00", invoiceCode = "TH-$invoice")
+
+val VN: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+
+/** 07/12/2026 09:00 giờ Việt Nam; chỉnh [now] để tua thời gian. */
+class TestClock(var now: Instant = Instant.parse("2026-12-07T02:00:00Z")) : Clock() {
+    override fun getZone(): ZoneId = VN
+    override fun withZone(zone: ZoneId): Clock = error("không dùng")
+    override fun instant(): Instant = now
+    fun advance(d: Duration) { now += d }
+}
+
+val OWNER = OutboxOwner("u1", "t1")
+
+/** CSDL trên máy: sống lâu hơn ViewModel. */
+class MemoryAttempts : PaymentAttemptStore {
+    val rows = mutableListOf<Pair<OutboxOwner, PaymentAttempt>>()
+    var readError: Exception? = null
+    var addError: Exception? = null
+    var removeError: Exception? = null
+
+    override suspend fun paymentAttempts(owner: OutboxOwner, studentId: String): List<PaymentAttempt> {
+        readError?.let { throw it }
+        return rows.filter { it.first == owner && it.second.studentId == studentId }.map { it.second }
+    }
+
+    override suspend fun addPaymentAttempt(owner: OutboxOwner, attempt: PaymentAttempt) {
+        addError?.let { throw it }
+        check(rows.none { it.first == owner && it.second.invoiceId == attempt.invoiceId }) { "đã có dấu" }
+        rows += owner to attempt
+    }
+
+    override suspend fun removePaymentAttempt(idempotencyKey: String) {
+        removeError?.let { throw it }
+        rows.removeAll { it.second.idempotencyKey == idempotencyKey }
+    }
+}
+
+fun debtViewModel(api: ReceivablesApi, store: PaymentAttemptStore = MemoryAttempts(), clock: Clock = TestClock(), owner: suspend () -> OutboxOwner? = { OWNER }) =
+    StudentDebtViewModel(api, "s1", store, owner, clock)

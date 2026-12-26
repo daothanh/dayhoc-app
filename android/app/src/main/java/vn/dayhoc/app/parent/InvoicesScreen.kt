@@ -62,6 +62,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.billing.BankDto
+import vn.dayhoc.app.core.billing.payoutBankName
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -86,12 +88,13 @@ import vn.dayhoc.app.core.files.PickedFile
 import vn.dayhoc.app.core.format.formatVnd
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
-import vn.dayhoc.app.core.billing.bankLabel
 import vn.dayhoc.app.core.billing.invoiceBadge
+import vn.dayhoc.app.core.billing.lineDescription
 import vn.dayhoc.app.core.billing.parseDay
 import vn.dayhoc.app.core.billing.periodLabel
 import vn.dayhoc.app.core.billing.signedVnd
 import vn.dayhoc.app.core.billing.vietQrMatrix
+import vn.dayhoc.app.core.network.ApiError
 
 private val DM = DateTimeFormatter.ofPattern("dd/MM")
 
@@ -240,6 +243,8 @@ fun InvoiceDetailScreen(
     onBack: () -> Unit,
     /** Mở bộ chọn ảnh biên lai; E2E thay bằng nguồn ảnh giả. */
     pickReceipt: @Composable (onPicked: (PickedFile?) -> Unit) -> () -> Unit = { rememberPhotoPicker(it) },
+    /** Danh mục ngân hàng, chỉ tải khi hóa đơn không có tên ngân hàng. */
+    loadBanks: suspend () -> List<BankDto> = { emptyList() },
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val c by claim.state.collectAsStateWithLifecycle()
@@ -285,6 +290,15 @@ fun InvoiceDetailScreen(
     }
     val copy: (CopyField) -> Unit = { field -> vm.copy(field)?.let { copyText(context, it) } }
     val inv = s.invoice
+    val needsBanks = inv?.payout?.let { payoutBankName(it, null) == null } == true
+    val banks by produceState<List<BankDto>?>(null, needsBanks) {
+        if (!needsBanks) return@produceState
+        value = try {
+            loadBanks()
+        } catch (e: ApiError) {
+            null
+        }
+    }
     Scaffold(
         topBar = {
             DhAppBar(
@@ -311,7 +325,7 @@ fun InvoiceDetailScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (s.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.invoice_offline_body))
             when {
-                inv != null -> InvoiceBody(inv, zone, onRetryQr = vm::load, onCopy = copy)
+                inv != null -> InvoiceBody(inv, zone, banks, onRetryQr = vm::load, onCopy = copy)
                 s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                     DhSkeletonText()
                     DhSkeletonCard()
@@ -336,7 +350,7 @@ fun InvoiceDetailScreen(
 }
 
 @Composable
-private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Unit, onCopy: (CopyField) -> Unit) {
+private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, banks: List<BankDto>?, onRetryQr: () -> Unit, onCopy: (CopyField) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val status = InvoiceStatus.fromWire(inv.status)
     val today = rememberToday(zone)
@@ -372,11 +386,11 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
                     DhInfoBanner(stringResource(R.string.invoice_partial_title), stringResource(R.string.invoice_partial_body))
             }
         }
-        if (showPaySection(inv)) PaySection(inv, onRetryQr, onCopy)
+        if (showPaySection(inv)) PaySection(inv, banks, onRetryQr, onCopy)
         Section(stringResource(R.string.invoice_section_details))
         DhListGroup {
             inv.lines.forEach { line ->
-                DhListRow(title = line.description, subtitle = line.className, trailing = { Amount(signedVnd(line.amount)) })
+                DhListRow(title = lineDescription(line.kind, line.description), subtitle = line.className, trailing = { Amount(signedVnd(line.amount)) })
             }
             DhListRow(title = stringResource(R.string.invoice_total), trailing = { Amount(formatVnd(inv.totalAmount), bold = true) })
             if (inv.paidAmount > 0) DhListRow(title = stringResource(R.string.invoice_paid), trailing = { Amount(formatVnd(inv.paidAmount)) })
@@ -408,16 +422,16 @@ private fun dayMonthYear(date: String): String = parseDay(date)?.let(DMY::format
 
 /** Khối "Quét để chuyển khoản" (C07): QR, rồi số tài khoản, số tiền, nội dung kèm nút Sao chép. Lỗi tạo QR → banner C23. */
 @Composable
-private fun PaySection(inv: FamilyInvoiceDto, onRetryQr: () -> Unit, onCopy: (CopyField) -> Unit) {
+private fun PaySection(inv: FamilyInvoiceDto, banks: List<BankDto>?, onRetryQr: () -> Unit, onCopy: (CopyField) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val qr = qrToShow(inv)
     val matrix = remember(qr) { qr?.let(::vietQrMatrix) }
     Section(stringResource(R.string.invoice_section_pay))
     if (qr == null) {
-        // Đã trả một phần, chờ xác nhận: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
+        // Chờ xác nhận, số trong mã lệch hoặc server không dựng được: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
     } else if (matrix != null) {
         DhCard {
-            val desc = stringResource(R.string.invoice_qr_desc, inv.transferNote)
+            val desc = stringResource(R.string.invoice_qr_desc, formatVnd(inv.remainingAmount), inv.transferNote)
             // Màu cố định, không lấy token: nền trắng, mô-đun đen ở cả theme tối vì app ngân hàng cần tương phản tối đa để quét.
             // Rộng ≤ 280 dp (≥ 5 dp/mô-đun với VietQR thường gặp).
             Canvas(
@@ -452,7 +466,8 @@ private fun PaySection(inv: FamilyInvoiceDto, onRetryQr: () -> Unit, onCopy: (Co
     }
     DhListGroup {
         inv.payout?.let { p ->
-            CopyRow(stringResource(R.string.invoice_account), "${bankLabel(p)} · ${p.accountNo} · ${p.accountName}") { onCopy(CopyField.Account) }
+            val bank = payoutBankName(p, banks) ?: stringResource(R.string.payout_unknown_bank, p.bankBin)
+            CopyRow(stringResource(R.string.invoice_account), "$bank · ${p.accountNo} · ${p.accountName}") { onCopy(CopyField.Account) }
         }
         CopyRow(stringResource(R.string.invoice_amount), formatVnd(inv.remainingAmount)) { onCopy(CopyField.Amount) }
         CopyRow(stringResource(R.string.invoice_note), inv.transferNote) { onCopy(CopyField.Note) }

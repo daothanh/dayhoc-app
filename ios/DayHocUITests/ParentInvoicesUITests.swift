@@ -30,6 +30,34 @@ final class ParentInvoicesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Đã sao chép nội dung chuyển khoản"].waitForExistence(timeout: 5), "Sao chép xong phải báo toast")
     }
 
+    /// backend#249, cùng ca với `ParentSpaceFlowTest.tra_mot_phan_van_thay_ma_va_so_con_no` bên Android: giáo viên ghi thu một phần, mở lại
+    /// hóa đơn thì mã VietQR và số tiền theo số còn nợ.
+    func testPartialPaymentKeepsQrWithRemainingAmount() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", "partial"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Tuần này"].waitForExistence(timeout: 20), "Phải vào tab Con trước")
+        app.buttons["nav.2"].tap()
+        let card = app.staticTexts["Học phí T11/2026"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let qr = app.descendants(matching: .any)["invoice.qr"]
+        XCTAssertTrue(qr.waitForExistence(timeout: 10), "Phải có mã VietQR")
+        XCTAssertEqual(qr.label, "Mã VietQR chuyển khoản 2.500.000 đ, nội dung TH 25K7Q9")
+
+        app.buttons["Quay lại"].tap()
+        XCTAssertTrue(app.staticTexts["Hóa đơn T11/2026"].waitForNonExistence(timeout: 10))
+        card.tap()
+        XCTAssertTrue(app.staticTexts["Đã trả một phần"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Hãy chuyển khoản số còn lại với nội dung bên dưới."].exists)
+        XCTAssertEqual(qr.label, "Mã VietQR chuyển khoản 2.000.000 đ, nội dung TH 25K7Q9")
+        app.buttons["invoice.copy.amount"].tap()
+        XCTAssertTrue(app.staticTexts["Đã sao chép số tiền"].waitForExistence(timeout: 5))
+        let label = app.staticTexts["Số tiền"].frame
+        let amounts = app.staticTexts.matching(identifier: "2.000.000 đ").allElementsBoundByIndex
+        XCTAssertTrue(amounts.contains { abs($0.frame.minX - label.minX) < 1 }, "Dòng Số tiền phải ghi số còn nợ")
+    }
+
     /// D1-34: hóa đơn cũ không có tên ngân hàng thì tra danh mục theo mã.
     func testOldInvoiceLooksUpBankName() {
         let app = XCUIApplication()

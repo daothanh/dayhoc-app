@@ -2,9 +2,13 @@ package vn.dayhoc.app
 
 import android.content.Context
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -12,15 +16,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.auth.AuthApi
 import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.KeystoreTokenStore
+import vn.dayhoc.app.core.auth.TokenStore
+import vn.dayhoc.app.core.billing.BankCatalog
+import vn.dayhoc.app.core.billing.BanksApi
 import vn.dayhoc.app.core.files.FileUploader
 import vn.dayhoc.app.core.files.FilesApi
+import vn.dayhoc.app.core.files.ImageLoader
 import vn.dayhoc.app.core.files.OkHttpBlobPutter
+import vn.dayhoc.app.core.files.SignedImages
 import vn.dayhoc.app.core.localdb.LocalStore
 import vn.dayhoc.app.core.network.AndroidConnectivityMonitor
 import vn.dayhoc.app.core.network.ApiError
@@ -31,6 +43,9 @@ import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
 import vn.dayhoc.app.parent.ParentApi
+import vn.dayhoc.app.shell.AccountApi
+import vn.dayhoc.app.shell.AccountDeletion
+import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.attendance.AttendanceApi
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -41,10 +56,18 @@ import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.schedule.OfflineSchedule
+import vn.dayhoc.app.teacher.payout.PayoutApi
+import vn.dayhoc.app.teacher.payout.PayoutSender
+import vn.dayhoc.app.teacher.payout.PayoutWriteApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
+import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
+import vn.dayhoc.app.teacher.fees.TransferClaimApi
+import vn.dayhoc.app.teacher.fees.receivablesApi
+import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -53,9 +76,22 @@ import vn.dayhoc.app.teacher.onboarding.PendingFeeStore
 
 private val Context.sessionDataStore by preferencesDataStore(name = "session")
 
+/** Gắn chủ xong thì gửi ngay điểm danh còn lại của người đó trên máy (từ lần đăng nhập trước). */
+internal suspend fun adoptThenSync(owner: OutboxOwner, adopt: suspend (OutboxOwner) -> Unit, requestSync: () -> Unit) {
+    adopt(owner)
+    requestSync()
+}
+
 /** DI thủ công: một instance cho cả app, tạo ở [DayHocApp]. */
-class AppContainer(context: Context) {
-    val tokenStore = KeystoreTokenStore(context)
+class AppContainer(
+    context: Context,
+    // Test thay để không đụng dữ liệu của app trên máy.
+    apiUrl: String = BuildConfig.API_URL,
+    val tokenStore: TokenStore = KeystoreTokenStore(context),
+    /** CSDL cục bộ mã hóa: outbox điểm danh, lần ghi thu chưa rõ kết quả, danh sách học sinh, bản lưu để mở khi mất mạng, mã thiết bị, chủ dữ liệu. */
+    val localStore: LocalStore = LocalStore(context),
+    private val sessionPrefs: DataStore<Preferences> = context.applicationContext.sessionDataStore,
+) {
 
     /** Việc chạy nền không gắn với màn nào (báo vai trò đang mở lên server). */
     private val appScope = CoroutineScope(
@@ -66,7 +102,7 @@ class AppContainer(context: Context) {
     private val sessionMutex = Mutex()
 
     private val network = Network(
-        apiUrl = BuildConfig.API_URL,
+        apiUrl = apiUrl,
         tokenStore = tokenStore,
         clientInfo = "teachhub-app/${BuildConfig.VERSION_NAME} (android)",
         httpLogging = BuildConfig.DEBUG && BuildConfig.HTTP_LOGGING,
@@ -79,18 +115,27 @@ class AppContainer(context: Context) {
     /** Mã một lần từ deep link `dayhoc://auth/apple/callback`; màn đăng nhập lấy rồi đặt lại `null`. */
     val appleCallbackCode = MutableStateFlow<String?>(null)
 
-    /** CSDL cục bộ mã hóa: outbox điểm danh, bản chụp danh sách học sinh, mã thiết bị, chủ dữ liệu. */
-    val localStore = LocalStore(context)
-
     val authRepository = AuthRepository(
         network.retrofit.create(AuthApi::class.java), tokenStore, sessionMutex, onUser = localStore::rememberUser,
     )
 
+    /** Xóa tài khoản; sống theo phiên app để giữ khóa của lệnh chưa rõ kết quả. */
+    val accountDeletion = AccountDeletion(
+        api = network.manualRetrofit.create(AccountApi::class.java),
+        tokens = tokenStore,
+        refresh = network.authenticator::refresh,
+        scope = appScope,
+        userId = localStore::userId,
+        cleanUp = ::cleanUpDeletedAccount,
+    )
+
     val sessionApi: SessionApi = network.retrofit.create(SessionApi::class.java)
 
-    private val sessionPrefs = context.applicationContext.sessionDataStore
-
-    val membershipStore = MembershipStore(sessionApi, sessionPrefs, appScope)
+    val membershipStore = MembershipStore(
+        sessionApi, sessionPrefs, appScope, localStore,
+        signedIn = { tokenStore.tokens != null },
+        onUnauthorized = { if (tokenStore.tokens != null) sessionExpired.value = true },
+    )
 
     val onboardingApi: OnboardingApi = network.retrofit.create(OnboardingApi::class.java)
 
@@ -102,8 +147,13 @@ class AppContainer(context: Context) {
 
     val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
 
+    private val filesApi: FilesApi = network.retrofit.create(FilesApi::class.java)
+
     /** Tải tệp lên kho S3 (biên lai). PUT đi bằng OkHttpClient trơn, không gắn token của app. */
-    val fileUploader = FileUploader(network.retrofit.create(FilesApi::class.java), OkHttpBlobPutter())
+    val fileUploader = FileUploader(filesApi, OkHttpBlobPutter())
+
+    /** Ảnh biên lai cho giáo viên, tải bằng client trơn, chỉ giữ trong bộ nhớ. */
+    val signedImages: ImageLoader = SignedImages(filesApi)
 
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)
@@ -111,10 +161,29 @@ class AppContainer(context: Context) {
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
-    val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
+    val receivablesApi: ReceivablesApi = receivablesApi(network)
+
+    val transferClaimApi: TransferClaimApi = transferClaimApi(network)
+
+    /** T11c đóng sau khi xử lý một lần báo chuyển khoản: màn trước (T10a, T11d) báo một lần. */
+    val claimDone = MutableStateFlow<ClaimDone?>(null)
+
+    val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
+
+    val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)
+    val payoutWriteApi: PayoutWriteApi = network.manualRetrofit.create(PayoutWriteApi::class.java)
+    val payoutSender = PayoutSender(tokenStore, network.authenticator::refresh)
+
+    val bankCatalog = BankCatalog(network.retrofit.create(BanksApi::class.java))
+
+    /** Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`. */
+    val openClassesTab = MutableStateFlow(false)
 
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
+
+    /** Vừa thêm xong tài khoản nhận tiền mở từ M18: màn Học phí hoặc hóa đơn bên dưới báo một lần rồi đặt lại `false`. */
+    val payoutAdded = MutableStateFlow(false)
 
     /** T06c đóng sau khi tạo, sửa, lưu trữ lớp: tab Lớp báo một lần rồi tải lại. */
     val classNotice = MutableStateFlow<ClassFormDone?>(null)
@@ -128,7 +197,13 @@ class AppContainer(context: Context) {
 
     val attendanceApi: AttendanceApi = network.retrofit.create(AttendanceApi::class.java)
 
+    /** Lịch và danh sách học sinh lưu sẵn trên máy (D2, D3). */
+    val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
+
     val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
+
+    /** Hôm nay và Lịch phải tải lại: vừa đồng bộ xong điểm danh, hoặc vai trò mới vừa thay bản lưu. */
+    val lessonsChanged: Flow<Unit> = merge(syncEngine.events.filterIsInstance<SyncEvent.Synced>().map { }, membershipStore.refreshed)
 
     /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô; T03 lấy rồi đặt lại `null`. */
     val attendanceNotice = MutableStateFlow<AttendanceNotice?>(null)
@@ -159,7 +234,7 @@ class AppContainer(context: Context) {
         } catch (e: ApiError) {
             null
         } ?: return
-        localStore.adopt(OutboxOwner(userId, tenantId))
+        adoptThenSync(OutboxOwner(userId, tenantId), localStore::adopt, ::requestSync)
     }
 
     /** Chủ hiện tại; chưa gắn thì thử gắn lại theo vai trò đang mở (nút "Thử lại" của T04). */
@@ -169,8 +244,21 @@ class AppContainer(context: Context) {
         return localStore.owner.value
     }
 
-    /** Số buổi còn điểm danh chưa đồng bộ (chờ hoặc lỗi): hộp thoại đăng xuất. */
-    suspend fun unsyncedSessionCount(): Int = localStore.unsyncedSessionCount()
+    /** Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết. */
+    suspend fun unsyncedSessions(): OutboxSessions =
+        outboxSessionsOf(localStore.userId()?.let { localStore.batchesOf(it) }.orEmpty())
+
+    /** Số lần ghi thu chưa rõ kết quả của người đang đăng nhập, ở mọi tenant: đăng xuất xóa hết. */
+    suspend fun unsurePayments(): Int = localStore.userId()?.let { localStore.paymentAttemptCountOf(it) } ?: 0
+
+    /** Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản); trả các buổi bị bỏ. */
+    suspend fun syncAllTenants(): Set<String> {
+        val userId = localStore.userId() ?: return emptySet()
+        return syncEngine.flushAllOf(userId, localStore::userId)
+    }
+
+    /** Email để gửi mã; ghi luôn mã người dùng nếu máy chưa có, để tìm đúng điểm danh chưa gửi của họ. */
+    suspend fun accountEmail(): String = authRepository.me().also { if (localStore.userId() == null) localStore.rememberUser(it.id) }.email
 
     /** Gửi outbox nếu đã đăng nhập (worker chạy lúc app chưa mở nên tự nạp token). */
     suspend fun syncNow(): FlushResult =
@@ -212,14 +300,55 @@ class AppContainer(context: Context) {
      * Đăng xuất: thu hồi phiên (nếu được), xóa token và mọi trạng thái của phiên trên máy.
      */
     suspend fun logout() {
+        // forgetSession() quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
+        val userId = localStore.userId()
         // Trước khi thu hồi phiên (cần access token); best effort, không chặn đăng xuất.
         push.unregister()
         authRepository.logout()
+        localStore.markWipe(userId)
         forgetSession()
-        // Xóa dữ liệu ngoại tuyến (CSDL mã hóa và khóa) sau khi đã hủy việc đồng bộ nền.
+        wipeUserData(userId)
+    }
+
+    /** Phiên không dùng được nữa mà chưa rõ đã xóa tài khoản chưa: bỏ phiên, giữ mọi dữ liệu trên máy (M09). */
+    suspend fun dropSession() {
+        authRepository.forgetTokens()
+        sessionExpired.value = false
+        forgetSession()
+    }
+
+    /**
+     * Tài khoản đã xóa trên server (server cũng đã gỡ thiết bị nhận push): dọn mọi dữ liệu của người này trên máy.
+     * Không gọi server vì phiên đã chết. Một bước lỗi không chặn bước sau.
+     */
+    private suspend fun cleanUpDeletedAccount(userId: String?) {
+        suspend fun step(what: String, block: suspend () -> Unit) = try {
+            block()
+        } catch (e: Exception) {
+            Log.w("DayHocApp", "Dọn sau khi xóa tài khoản, $what: ${e.javaClass.simpleName}")
+        }
+        withContext(NonCancellable) {
+            step("ghi dấu cần dọn") { localStore.markWipe(userId) }
+            step("token") { authRepository.forgetTokens() }
+            sessionExpired.value = false
+            step("phiên") { forgetSession() }
+            step("dữ liệu ngoại tuyến") { wipeUserData(userId) }
+            step("thông báo") { NotificationManagerCompat.from(appContext).cancelAll() }
+        }
+    }
+
+    private suspend fun wipeUserData(userId: String?) {
+        invoiceChanged.value = emptyList()
+        classNotice.value = null
+        payoutAdded.value = false
+        claimDone.value = null
+        attendanceNotice.value = null
+        push.openNotifications.value = false
+        push.openNotificationId.value = null
+        // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.
-        syncEngine.exclusive { localStore.wipe() }
+        syncEngine.exclusive { localStore.wipe(userId) }
     }
 
     /**
@@ -227,6 +356,7 @@ class AppContainer(context: Context) {
      * thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
      */
     suspend fun forgetSession() {
+        accountDeletion.reset()
         membershipStore.clear()
         parentSelectedChild.value = null
         push.forgetToken()

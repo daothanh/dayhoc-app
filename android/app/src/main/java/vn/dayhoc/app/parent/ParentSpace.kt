@@ -22,13 +22,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhBottomNav
@@ -81,6 +80,8 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.notifications.NotificationsList
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.notifications.notificationRole
+import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
@@ -89,7 +90,7 @@ import vn.dayhoc.app.core.session.Roles
 /**
  * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con, Học phí (P03) và Thông báo chạy; Lịch
  * `Disabled` như P05 tới khi có màn (#47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
- * Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
+ * Đăng xuất, Xóa tài khoản: khối "Tài khoản" ở cuối tab Con (không gian phụ huynh không có tab Thêm).
  */
 @Composable
 fun ParentSpace(
@@ -98,6 +99,7 @@ fun ParentSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
     /** Mở P04 cho con đang xem. */
     onReportAbsence: (FamilyStudentDto) -> Unit,
     notifications: NotificationsViewModel,
@@ -145,18 +147,6 @@ fun ParentSpace(
         snackbar.showSnackbar(addedText)
         vm.addedShown()
     }
-    val scope = rememberCoroutineScope()
-    var loggingOut by remember { mutableStateOf(false) }
-    val logout: () -> Unit = {
-        if (!loggingOut) {
-            loggingOut = true
-            scope.launch {
-                onLogout()
-                // Có hộp thoại "còn buổi chưa đồng bộ" thì chưa đăng xuất: trả nút về bình thường.
-                loggingOut = false
-            }
-        }
-    }
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
         DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
@@ -164,6 +154,8 @@ fun ParentSpace(
         DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, badge = notif.unreadCount),
     )
     val consent = state.phase == ParentPhase.Consent
+    // Mất mạng mà chưa tải được con (Figma M23): tab Con nói ngay trong nội dung, không thêm banner.
+    val noData = state.phase == ParentPhase.Failed && state.offline
     val canReadAll = tab == TAB_NOTIFICATIONS && !consent && (notif.items.any { it.unread } || notif.hiddenUnreadIds.isNotEmpty())
     RoleSpaceScaffold(
         store,
@@ -171,10 +163,13 @@ fun ParentSpace(
         onAddRole,
         title = if (consent) null else items[tab].label,
         // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
-        actions = { if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead) },
+        actions = {
+            if (noData && tab == TAB_CHILD) DhChip(stringResource(R.string.today_sync_offline), style = DhChipStyle.Dashed)
+            if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead)
+        },
     ) {
         if (consent) {
-            ConsentContent(state, vm::accept, logout)
+            ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
             return@RoleSpaceScaffold
         }
         if (tab == TAB_NOTIFICATIONS) {
@@ -196,19 +191,21 @@ fun ParentSpace(
                 InvoicesList(invoices, state.children, vm.zone, onOpenInvoice, Modifier.weight(1f), bottomPadding = DhBottomNavHeight)
             }
         } else Column(Modifier.fillMaxSize()) {
-            if (state.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+            if (state.offline && !noData) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
             when (state.phase) {
                 ParentPhase.Loading -> Skeleton()
                 ParentPhase.Failed -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DhBottomNavHeight)) {
                     DhEmptyState(
-                        title = stringResource(R.string.parent_load_failed),
-                        description = null,
+                        title = stringResource(if (noData) R.string.parent_offline_title else R.string.parent_load_failed),
+                        description = if (noData) stringResource(R.string.parent_offline_body) else null,
                         actionText = stringResource(R.string.retry),
                         onAction = vm::load,
+                        illustration = if (noData) DhIllustrationType.Student else DhIllustrationType.Calendar,
+                        loading = state.retrying,
                     )
-                    LogoutButton(logout)
+                    Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, logout) { onDismiss ->
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
                     InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
                 }
             }
@@ -233,13 +230,6 @@ internal fun tabAfterPush(open: MutableStateFlow<Boolean>, type: String?, curren
 }
 
 @Composable
-private fun LogoutButton(onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        DhTextButton(stringResource(R.string.logout), onClick)
-    }
-}
-
-@Composable
 private fun Skeleton() {
     Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
         DhSkeletonRow()
@@ -250,7 +240,7 @@ private fun Skeleton() {
 /** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: () -> Unit) {
+private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -296,13 +286,13 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         ) {
             DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
-            LogoutButton(onLogout)
+            AccountTextButtons(onLogout, onDeleteAccount)
         }
     }
     if (details) {
-        ModalBottomSheet(onDismissRequest = { details = false }) {
+        ModalBottomSheet(onDismissRequest = { details = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(
-                Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
+                Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
             ) {
                 Text(stringResource(R.string.parent_consent_sheet_title), style = TeachHubText.h3, color = colors.onSurface)
@@ -325,7 +315,8 @@ private fun ChildContent(
     onRetryWeek: () -> Unit,
     onReportAbsence: (FamilyStudentDto) -> Unit,
     onCancelAbsence: (String) -> Unit,
-    onLogout: () -> Unit,
+    onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
     /** P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18. */
     inviteSheet: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
@@ -354,7 +345,7 @@ private fun ChildContent(
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
             WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
         }
-        LogoutButton(onLogout)
+        AccountSection(onLogout, onDeleteAccount)
     }
     if (picker) {
         val addChild = {
@@ -500,9 +491,9 @@ private fun DayCell(day: WeekDay, today: Boolean, modifier: Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddChild: () -> Unit, onSelect: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
+            Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             Text(stringResource(R.string.parent_pick_child), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)

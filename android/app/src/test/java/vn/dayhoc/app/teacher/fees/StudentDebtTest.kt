@@ -132,7 +132,7 @@ class StudentDebtViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.loaded() = StudentDebtViewModel(api, "s1").also {
+    private fun TestScope.loaded() = debtViewModel(api).also {
         it.refresh()
         advanceUntilIdle()
     }
@@ -202,7 +202,7 @@ class StudentDebtViewModelTest {
 
     @Test
     fun `phan hoi cu ve muon khong de so moi, bam Thu lai hai lan khong hong`() = runTest {
-        val vm = StudentDebtViewModel(api, "s1")
+        val vm = debtViewModel(api)
         val slow = CompletableDeferred<Unit>()
         api.gate = slow
         vm.refresh()

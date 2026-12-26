@@ -48,6 +48,8 @@ class PaymentClaimTest {
             completeError?.let { throw it }
             return FileRecordDto(id, "ready")
         }
+
+        override suspend fun downloadUrl(id: String) = error("không dùng")
     }
     private val putter = BlobPutter { url, _, _ ->
         calls += "put:${url.substringAfterLast('/')}"
@@ -106,6 +108,14 @@ class PaymentClaimTest {
         assertEquals("", vm.state.value.amount) // bỏ số 0 đầu: rỗng = server lấy số còn nợ
         vm.setAmount("1.200.000đ")
         assertEquals("1200000", vm.state.value.amount)
+        vm.setAmount("500.000,00")
+        assertEquals("500000", vm.state.value.amount)
+        listOf("100000000001", "9".repeat(30)).forEach {
+            vm.setAmount(it) // quá trần: không nhận, không cắt
+            assertEquals("500000", vm.state.value.amount)
+        }
+        vm.setAmount("100000000000")
+        assertEquals("100000000000", vm.state.value.amount)
         vm.setNote("x".repeat(400))
         assertEquals(PaymentClaimViewModel.NOTE_MAX, vm.state.value.note.length)
     }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 
@@ -27,7 +28,7 @@ data class ClassForm(
 ) {
     val valid
         get() = name.isNotBlank() && subject.isNotEmpty() && grade != null &&
-            (parseVnd(amount) ?: 0) in 1..1_000_000_000 && (feeType != FeeTypes.COURSE || endDate != null)
+            (parseVnd(amount) ?: 0) in 1..CLASS_FEE_MAX && (feeType != FeeTypes.COURSE || endDate != null)
 }
 
 data class AddedStudent(val name: String, val phone: String?)
@@ -144,6 +145,8 @@ class OnboardingViewModel(
     // ─────────────────────────── Bước 1 ───────────────────────────
 
     fun updateClassForm(change: (ClassForm) -> ClassForm) = _state.update { it.copy(classForm = change(it.classForm)) }
+
+    fun setAmount(v: String) = updateClassForm { it.copy(amount = amountInput(v, it.amount, CLASS_FEE_MAX)) }
 
     fun createClass() {
         val s = _state.value

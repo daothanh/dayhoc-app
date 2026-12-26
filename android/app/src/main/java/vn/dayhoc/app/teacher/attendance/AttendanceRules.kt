@@ -1,11 +1,40 @@
 package vn.dayhoc.app.teacher.attendance
 
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.format.toInstantOrNull
+
+/**
+ * Lý do T04 chỉ xem; `null` = sửa được. Có mạng thì theo `canEdit`. [fromCache]: `canEdit` là của lúc lưu, nên bản lưu trước
+ * ngày học (server trả `false` cho buổi tương lai) tính lại theo ngày tenant, còn bản lưu khi đã trong hạn thì vẫn đúng là bị khóa.
+ */
+fun readOnlyOf(dto: SessionAttendanceDto, now: Instant, fromCache: Boolean): ReadOnly? {
+    val until = dto.editableUntil?.let(::toInstantOrNull)
+    // Giờ của API mang độ lệch múi giờ tenant.
+    val today = offsetOrNull(dto.startsAt)?.let { now.atOffset(it.offset).toLocalDate().toString() }
+    val savedOn = dto.serverTime?.let(::offsetOrNull)?.toLocalDate()?.toString()
+    return when {
+        dto.sessionStatus == "cancelled" -> ReadOnly.Cancelled
+        until != null && now > until && (fromCache || !dto.canEdit) -> ReadOnly.Expired
+        dto.canEdit -> null
+        today != null && today < dto.sessionDate -> ReadOnly.NotYet
+        until == null -> ReadOnly.Expired
+        fromCache && (savedOn == null || savedOn < dto.sessionDate) -> null
+        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
+        else -> ReadOnly.PlanLimit
+    }
+}
+
+private fun offsetOrNull(iso: String): OffsetDateTime? = try {
+    OffsetDateTime.parse(iso)
+} catch (e: DateTimeParseException) {
+    null
+}
 
 /** Trạng thái điểm danh. [wire] là giá trị của API (`AttendanceStatus`). */
 enum class AttStatus(val wire: String) {
@@ -170,14 +199,16 @@ sealed interface ErrorDecision {
 }
 
 const val MAX_ATTEMPTS = 10
+private const val OUT_OF_ATTEMPTS = "MAX_ATTEMPTS"
+private const val NO_CODE_PREFIX = "HTTP_"
 
 fun decideOnError(e: ApiError, attempts: Int): ErrorDecision = when {
     e == ApiError.Network || e == ApiError.Timeout -> ErrorDecision.Keep(countAttempt = false)
     e is ApiError.Http && e.httpStatus == 401 -> ErrorDecision.Keep(countAttempt = false)
     e is ApiError.Http && e.httpStatus == 429 -> ErrorDecision.Keep(countAttempt = false)
     e.retryable || e == ApiError.InvalidResponse ->
-        if (attempts + 1 >= MAX_ATTEMPTS) ErrorDecision.Drop("MAX_ATTEMPTS") else ErrorDecision.Keep(countAttempt = true)
-    e is ApiError.Http -> ErrorDecision.Drop(e.code.ifEmpty { "HTTP_${e.httpStatus}" })
+        if (attempts + 1 >= MAX_ATTEMPTS) ErrorDecision.Drop(OUT_OF_ATTEMPTS) else ErrorDecision.Keep(countAttempt = true)
+    e is ApiError.Http -> ErrorDecision.Drop(e.code.ifEmpty { "$NO_CODE_PREFIX${e.httpStatus}" })
     else -> ErrorDecision.Keep(countAttempt = true)
 }
 
@@ -187,6 +218,9 @@ fun decideOnError(e: ApiError, attempts: Int): ErrorDecision = when {
  * Các lỗi khác (403, 422…, đủ [MAX_ATTEMPTS] lần lỗi server) giữ lô ở trạng thái `failed` để giáo viên gửi lại.
  */
 fun isDeletableError(code: String): Boolean = code in DELETABLE
+
+/** Lô `failed` mà API chưa từng từ chối: hết lượt thử vì lỗi server, hoặc 4xx không mã (proxy trả). Gửi lại cùng khóa được. */
+fun isResendable(errorCode: String?): Boolean = errorCode != null && (errorCode == OUT_OF_ATTEMPTS || errorCode.startsWith(NO_CODE_PREFIX))
 
 private val DELETABLE = setOf("SESSION_CANCELLED", EDIT_WINDOW_CLOSED, "NOT_FOUND")
 

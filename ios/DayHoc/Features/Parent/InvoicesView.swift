@@ -290,7 +290,7 @@ private struct PaySection: View {
     var body: some View {
         Text(String(localized: "invoice.section.pay").uppercased()).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
         let payload = qrToShow(invoice)
-        // Đã trả một phần, chờ xác nhận: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
+        // Chờ xác nhận, số trong mã lệch hoặc server không dựng được: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
         if let qr = payload.flatMap(vietQrImage) {
             DhCard {
                 // Màu cố định, không lấy token: nền trắng, mô-đun đen ở cả theme tối vì app ngân hàng cần tương phản tối đa để quét.
@@ -305,7 +305,7 @@ private struct PaySection: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius))
                     .frame(maxWidth: .infinity)
                     .accessibilityElement()
-                    .accessibilityLabel(Text("invoice.qr.desc \(invoice.transferNote)"))
+                    .accessibilityLabel(Text("invoice.qr.desc \(formatVnd(invoice.remainingAmount)) \(invoice.transferNote)"))
                     .accessibilityIdentifier("invoice.qr")
                 Text("invoice.qr.hint").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             }
