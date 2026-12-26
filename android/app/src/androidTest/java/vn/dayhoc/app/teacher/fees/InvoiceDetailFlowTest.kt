@@ -32,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.scrollAndClick
 
 private const val TIMEOUT_MS = 10_000L
 private val ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -83,8 +84,8 @@ class InvoiceDetailFlowTest {
         compose.onNode(hasText("Giảm trừ") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("Thêm giảm trừ")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("100000")
-        compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).scrollAndClick()
+        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).scrollAndClick()
 
         compose.waitForText("Đã lưu điều chỉnh")
         compose.waitForText("1.100.000 đ")
@@ -109,14 +110,14 @@ class InvoiceDetailFlowTest {
         compose.onNode(hasText("Giảm trừ") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("Thêm giảm trừ")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("100000")
-        compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Giảm trừ anh chị em") and hasClickAction()).scrollAndClick()
+        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).scrollAndClick()
 
         compose.waitForText("Chưa rõ đã lưu chưa do lỗi kết nối. Giữ nguyên nội dung rồi lưu lại thì không bị ghi hai lần.")
         compose.onNode(hasText("Chưa rõ đã lưu chưa", substring = true)).assertIsDisplayed()
         compose.onNode(hasText("Thêm giảm trừ")).assertExists()
 
-        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Lưu điều chỉnh") and hasClickAction()).scrollAndClick()
         compose.waitForText("Đã lưu điều chỉnh")
         compose.runOnIdle {
             assertEquals(2, api.adjustKeys.size)
