@@ -105,8 +105,8 @@ class InvoiceReplacementRulesTest {
         assertEquals(-50_000L, incurred(negative))
         assertEquals(IssueMode.Settle, issueMode(negative))
         assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("s", "session", 100_000), line("p", "prev_adjustment", -100_000))))
-        // Chỉ có nợ kỳ trước: tổng > 0 nhưng server vẫn trả ZERO_AMOUNT.
-        assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("c", "carry_over", 300_000))))
+        // Chỉ có nợ kỳ trước: server trả tổng 0 và không chốt.
+        assertEquals(IssueMode.Blocked, issueMode(replacementInvoice(line("c", "carry_over", 300_000)).copy(totalAmount = 0)))
     }
 
     @Test
@@ -123,11 +123,10 @@ class InvoiceReplacementRulesTest {
     }
 
     @Test
-    fun `P4 nut chot rieng chi o hoa don thay the con nhap`() {
+    fun `P4 nut chot rieng khi con nhap va biet ky`() {
         val b = replacementInvoice()
         assertTrue(showIssue(b))
         assertFalse(showIssue(b.copy(status = "issued")))
-        assertFalse(showIssue(b.copy(replacesInvoiceId = null)))
         assertFalse(showIssue(b.copy(periodId = null)))
     }
 
@@ -419,8 +418,8 @@ class InvoiceReplacementViewModelTest {
         api.detail = replacementInvoice().copy(status = "issued", code = "TH-25K7Q9")
         advanceUntilIdle()
         assertEquals(listOf("p-old"), api.issuePeriods)
-        assertEquals(listOf(IssueRequest(listOf("i0"))), api.issueBodies)
-        assertEquals(InvoiceNotice.ReplacementSent, vm.state.value.notice)
+        assertEquals(listOf(IssueRequest(listOf("i0"), 700_000)), api.issueBodies)
+        assertEquals(InvoiceNotice.IssueSent, vm.state.value.notice)
         assertEquals("TH-25K7Q9", vm.state.value.invoice?.code)
         assertEquals(listOf("i0"), changed)
     }
@@ -445,7 +444,7 @@ class InvoiceReplacementViewModelTest {
         api.failInvoice = ApiError.Network
         vm.issue()
         advanceUntilIdle()
-        assertEquals(InvoiceNotice.ReplacementSettled, vm.state.value.notice)
+        assertEquals(InvoiceNotice.IssueSettled, vm.state.value.notice)
         assertEquals("paid", vm.state.value.invoice?.status)
     }
 
@@ -535,7 +534,7 @@ class InvoiceReplacementViewModelTest {
         assertTrue(vm.state.value.canIssue)
         send(IssueResultDto(1, emptyList(), 750_000))
         assertNotEquals(api.issueKeys[2], api.issueKeys[3])
-        assertEquals(InvoiceNotice.ReplacementSent, vm.state.value.notice)
+        assertEquals(InvoiceNotice.IssueSent, vm.state.value.notice)
     }
 
     @Test

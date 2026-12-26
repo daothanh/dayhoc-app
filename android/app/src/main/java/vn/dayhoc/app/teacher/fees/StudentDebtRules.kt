@@ -4,7 +4,6 @@ import java.time.LocalDate
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.parseDay
 import vn.dayhoc.app.core.network.ApiError
-import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
@@ -126,25 +125,4 @@ fun remindRejection(e: ApiError): RemindRejection? = when ((e as? ApiError.Http)
         else -> RemindRejection.Other
     }
     else -> null
-}
-
-/** Lần bật/tắt nhắc nợ vừa gửi. [gone]: lớp trả 409, 404 (em vừa rời lớp). [clean]: mọi lớp còn lại đều báo đã lưu. */
-data class DunningChange(val on: Boolean, val targets: Set<String>, val gone: Set<String> = emptySet(), val clean: Boolean = true)
-
-sealed interface DunningOutcome {
-    data object Done : DunningOutcome
-    data object Failed : DunningOutcome
-
-    /** Còn lớp chưa theo. */
-    data class Partial(val classes: List<ReceivableEnrollmentDto>) : DunningOutcome
-}
-
-/** Kết luận theo trạng thái server sau khi tải lại, không theo từng phản hồi. */
-fun dunningOutcome(change: DunningChange, d: StudentReceivableHistoryDto): DunningOutcome {
-    val left = d.enrollments.filter { it.dunningEnabled != change.on && it.enrollmentId !in change.gone }
-    return when {
-        left.isEmpty() -> if (d.enrollments.isEmpty() || d.dunningEnabled == change.on) DunningOutcome.Done else DunningOutcome.Failed
-        left.map { it.enrollmentId }.containsAll(change.targets - change.gone) -> DunningOutcome.Failed
-        else -> DunningOutcome.Partial(left)
-    }
 }

@@ -807,6 +807,7 @@ internal fun DateDialog(
     maxDate: LocalDate? = null,
     /** Có thì nút phụ là "Bỏ chọn" (ngày không bắt buộc) thay cho "Hủy". */
     onClear: (() -> Unit)? = null,
+    clearText: String = stringResource(R.string.date_clear),
     onPick: (LocalDate) -> Unit,
 ) {
     val today = LocalDate.now(LocalTenantZone.current)
@@ -827,7 +828,7 @@ internal fun DateDialog(
         },
         dismissButton = {
             if (onClear != null) {
-                DhTextButton(stringResource(R.string.date_clear), {
+                DhTextButton(clearText, {
                     onClear()
                     onDismiss()
                 })

@@ -94,9 +94,12 @@ data class InvoiceSummaryDto(
     val replacesInvoiceId: String? = null,
 )
 
-/** [invoiceIds] luôn có trong body (contract bắt buộc), `null` = chốt mọi bản nháp của kỳ. */
+/**
+ * [invoiceIds] luôn có trong body (contract bắt buộc), `null` = chốt mọi bản nháp của kỳ.
+ * [expectedTotalAmount]: số giáo viên đã xác nhận, chỉ gửi khi chốt đúng một hóa đơn; server thấy khác thì từ chối ([totalChanged]).
+ */
 @Serializable
-data class IssueRequest(val invoiceIds: List<String>?)
+data class IssueRequest(val invoiceIds: List<String>?, val expectedTotalAmount: Long? = null)
 
 @Serializable
 data class IssueResultDto(val issuedCount: Int, val skipped: List<IssueSkippedDto> = emptyList(), val totalAmount: Long)

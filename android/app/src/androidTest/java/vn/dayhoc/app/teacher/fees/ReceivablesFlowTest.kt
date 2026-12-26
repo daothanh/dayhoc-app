@@ -81,6 +81,7 @@ import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
+import vn.dayhoc.app.teacher.classes.DunningRequest
 import vn.dayhoc.app.teacher.classes.FakeClassesApi
 import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
@@ -341,7 +342,7 @@ class ReceivablesFlowTest {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api, MutableStateFlow(null)) {}
                         studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
-                        studentProfile(nav, classes)
+                        studentProfile(nav, classes, MutableStateFlow(true))
                     }
                 }
             }
@@ -675,7 +676,7 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     var dunningFails = emptySet<String>()
     val dunning = mutableMapOf<String, Boolean>()
 
-    override suspend fun setDunning(enrollmentId: String, body: EnrollmentDunningRequest) {
+    override suspend fun setDunning(enrollmentId: String, body: DunningRequest) {
         if (enrollmentId in dunningFails) throw ApiError.Http("INTERNAL_ERROR", 500)
         dunning[enrollmentId] = body.enabled
     }

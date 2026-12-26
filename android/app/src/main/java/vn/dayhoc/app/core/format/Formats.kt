@@ -45,3 +45,7 @@ fun amountInput(text: String, old: String, max: Long): String =
 
 /** Đếm ngược "4:59". */
 fun mmss(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+
+private val EMAIL = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
+
+fun isValidEmail(email: String) = EMAIL.matches(email.trim())

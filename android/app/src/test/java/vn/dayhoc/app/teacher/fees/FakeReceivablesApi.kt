@@ -13,6 +13,7 @@ import vn.dayhoc.app.core.localdb.PaymentAttempt
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.classes.DunningRequest
 import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
@@ -87,7 +88,7 @@ class FakeReceivablesApi : ReceivablesApi {
     val dunningErrors = mutableMapOf<String, ApiError>()
     var dunningGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun setDunning(enrollmentId: String, body: EnrollmentDunningRequest) {
+    override suspend fun setDunning(enrollmentId: String, body: DunningRequest) {
         dunningCalls += enrollmentId to body.enabled
         dunningGate?.await()
         dunningErrors[enrollmentId]?.let { throw it }

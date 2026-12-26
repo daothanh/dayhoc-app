@@ -10,6 +10,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.dayhoc.app.core.network.Network
+import vn.dayhoc.app.teacher.classes.DunningRequest
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (Receivables, StudentReceivableHistory).
@@ -48,7 +49,7 @@ interface ReceivablesApi {
 
     /** Lỗi 409 `CONFLICT_STALE`, 404: em vừa rời lớp. Đặt lại cùng giá trị là an toàn. */
     @PUT("enrollments/{id}/dunning")
-    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: EnrollmentDunningRequest)
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
 
     /** Hóa đơn của khoản thu nằm ngoài [DEBT_INVOICES_MAX] hóa đơn của [studentDebt]. */
     @GET("invoices/{id}")
@@ -74,9 +75,6 @@ data class PaymentResultDto(val payment: RecordedPaymentDto)
 
 @Serializable
 data class RecordedPaymentDto(val id: String)
-
-@Serializable
-data class EnrollmentDunningRequest(val enabled: Boolean)
 
 /** [reason] 1–300 ký tự. */
 @Serializable

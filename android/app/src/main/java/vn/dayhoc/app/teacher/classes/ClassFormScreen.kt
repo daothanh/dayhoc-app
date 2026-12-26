@@ -216,7 +216,7 @@ internal fun Section(text: String) {
 
 /** Nhãn trên ô; dưới ô là dòng lỗi (icon + chữ đỏ) rồi tới dòng gợi ý (I07 giữ cả hai). */
 @Composable
-private fun FormField(
+internal fun FormField(
     label: String,
     modifier: Modifier = Modifier,
     required: Boolean = false,
