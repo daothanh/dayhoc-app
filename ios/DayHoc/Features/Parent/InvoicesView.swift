@@ -140,6 +140,7 @@ struct InvoiceDetailView: View {
             }
         }
         .sheet(isPresented: $claim.isOpen) { PaymentClaimSheetView(model: claim, testReceipt: testReceipt) }
+        .reportUnsaved(claim.isOpen && (claim.photo != nil || !claim.note.isBlank), saving: claim.sending)
         .onChange(of: claim.noticeCount) {
             guard let notice = claim.notice else { return }
             // Hóa đơn đổi trạng thái (chờ xác nhận, đã thu, đã hủy): tải lại; tab Học phí tự làm mới khi quay về.

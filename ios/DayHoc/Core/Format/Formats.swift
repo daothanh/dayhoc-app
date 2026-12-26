@@ -101,3 +101,8 @@ private extension Sequence where Element == Character {
 
 /// Đếm ngược `m:ss`.
 func mmss(_ seconds: Int) -> String { Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)) }
+
+extension String {
+    /// Rỗng hoặc chỉ có khoảng trắng.
+    var isBlank: Bool { allSatisfy(\.isWhitespace) }
+}

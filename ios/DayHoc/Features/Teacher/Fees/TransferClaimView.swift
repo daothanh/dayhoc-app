@@ -110,6 +110,7 @@ struct TransferClaimView: View {
         // Lần báo không còn thì ảnh đang phóng to cũng đóng, không để lại màn trống.
         .onChange(of: model.notFound) { _, gone in if gone { viewing = false } }
         .task(id: coverCloses) { await model.refresh() }
+        .reportUnsaved(model.hasUnsavedChanges, saving: model.sending != nil, model.unsure ? .sent : .form)
     }
 
     @ViewBuilder private var content: some View {

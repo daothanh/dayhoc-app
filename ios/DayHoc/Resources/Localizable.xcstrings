@@ -7844,6 +7844,248 @@
         }
       }
     },
+    "discardChanges.sentBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lệnh vừa gửi có thể đã được lưu. Kiểm tra lại sau khi chuyển."
+          }
+        }
+      }
+    },
+    "invite.loginBanner": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập để xem lời mời"
+          }
+        }
+      }
+    },
+    "invite.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lời mời"
+          }
+        }
+      }
+    },
+    "invite.from": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lời mời từ"
+          }
+        }
+      }
+    },
+    "invite.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mời anh/chị theo dõi việc học của %@."
+          }
+        }
+      }
+    },
+    "invite.expiry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn kết nối"
+          }
+        }
+      }
+    },
+    "invite.signedIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đăng nhập"
+          }
+        }
+      }
+    },
+    "invite.accountFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được tài khoản"
+          }
+        }
+      }
+    },
+    "invite.wrongAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không phải tài khoản này? Bấm Để sau, đăng xuất rồi mở lại link."
+          }
+        }
+      }
+    },
+    "invite.connect": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết nối"
+          }
+        }
+      }
+    },
+    "invite.connecting": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kết nối…"
+          }
+        }
+      }
+    },
+    "invite.waitSaving": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chờ lưu xong…"
+          }
+        }
+      }
+    },
+    "invite.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để sau"
+          }
+        }
+      }
+    },
+    "invite.invalid.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link mời không dùng được"
+          }
+        }
+      }
+    },
+    "invite.invalid.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link đã hết hạn, đã được dùng hoặc không đúng. Nhờ giáo viên gửi link mới. Nếu đã kết nối trước đó, mở vai trò Phụ huynh để xem con."
+          }
+        }
+      }
+    },
+    "invite.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa mở được lời mời"
+          }
+        }
+      }
+    },
+    "invite.failed.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng rồi thử lại. Lời mời vẫn được giữ khi app còn mở."
+          }
+        }
+      }
+    },
+    "invite.failed.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại sau ít phút. Lời mời vẫn được giữ khi app còn mở."
+          }
+        }
+      }
+    },
+    "invite.error.notConnected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa kết nối được. Thử lại."
+          }
+        }
+      }
+    },
+    "invite.error.unsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã kết nối chưa. Bấm Kết nối để kiểm tra lại."
+          }
+        }
+      }
+    },
+    "invite.error.notOpened": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Bấm Kết nối để thử lại."
+          }
+        }
+      }
+    },
+    "invite.rateLimited": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn thao tác quá nhanh, thử lại sau."
+          }
+        }
+      }
+    },
     "invoices.empty.title": {
       "extractionState": "manual",
       "localizations": {

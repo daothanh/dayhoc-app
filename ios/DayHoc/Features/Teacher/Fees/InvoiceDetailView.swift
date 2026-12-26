@@ -128,6 +128,7 @@ struct TeacherInvoiceView: View {
             onToast(teacherInvoiceNoticeText(notice))
             model.noticeShown()
         }
+        .reportUnsaved(model.hasUnsavedChanges, saving: model.saving || model.voiding || model.issuing, model.writeError?.unsure == true ? .sent : .form)
         .onChange(of: model.openReplacement) { _, id in
             guard let id else { return }
             model.replacementOpened()

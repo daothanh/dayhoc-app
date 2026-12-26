@@ -34,6 +34,7 @@ struct OnboardingView: View {
         }
         .task { await model.load() }
         .onChange(of: model.finished) { _, done in if done { onFinished() } }
+        .reportUnsaved(model.hasInput, saving: model.saving || model.adder.busy)
     }
 
     /// App Bar dùng chung `DhAppBar` (Figma `Navigation/App Bar`, B07–B09): tiêu đề, "Bỏ qua" chữ link bên phải.

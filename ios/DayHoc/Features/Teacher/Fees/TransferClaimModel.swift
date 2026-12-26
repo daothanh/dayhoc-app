@@ -104,6 +104,14 @@ final class TransferClaimModel {
     /// Đang tải lại thì chờ số mới rồi mới cho ghi tiền.
     var canConfirm: Bool { !locked && !loading && data?.mode == .open && data?.debt != nil }
 
+    /// Lần báo chưa xử lý mà giáo viên đã sửa số điền sẵn, gõ lý do, hoặc đã gửi mà chưa rõ kết quả.
+    var hasUnsavedChanges: Bool {
+        guard done == nil, let data, let form, data.mode == .open || data.mode.closable else { return false }
+        if unsure { return true }
+        let filled = claimForm(data.claim, form.invoice, today: today, zone)
+        return form.typed != filled.typed || form.paidOn != filled.paidOn || !rejectReason.isBlank || closeTyped != nil
+    }
+
     private var today: String { dayString(now(), zone) }
 
     /// Màn gọi mỗi lần hiện ra (mở, quay về từ T11d) và ở các nút Thử lại, Tải lại. Chạy ngoài task của màn: màn bị che thì vẫn tải nốt.

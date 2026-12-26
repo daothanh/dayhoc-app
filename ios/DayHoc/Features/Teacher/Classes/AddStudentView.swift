@@ -188,6 +188,7 @@ struct AddStudentView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onDone)
+        .reportUnsaved(adder.enrollFailed || model.dirty, saving: adder.busy || model.savingAll)
         .studentDuplicateAlert(adder)
         .onAppear {
             // Chỉ lần vào đầu: quay lại từ nền không mở lại.

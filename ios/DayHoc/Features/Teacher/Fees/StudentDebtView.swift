@@ -154,6 +154,12 @@ struct StudentDebtView: View {
             }
         }
         .task(id: coverCloses) { await model.refresh() }
+        // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
+        .reportUnsaved(
+            model.voiding != nil && !model.voidReason.isBlank || model.record.map { model.attemptFor($0.invoice.id) == nil } == true,
+            saving: model.sending || model.record?.sending == true || model.resending != nil,
+            model.voiding != nil && model.writeError?.unsure == true ? .sent : .form
+        )
     }
 
     @ViewBuilder private var dialog: some View {

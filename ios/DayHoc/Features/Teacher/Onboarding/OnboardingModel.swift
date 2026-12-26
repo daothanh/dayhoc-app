@@ -50,6 +50,21 @@ final class OnboardingModel {
 
     var classForm = ClassForm()
 
+    /// Bước hiện tại có phần đã gõ mà chưa gửi.
+    var hasInput: Bool {
+        switch step {
+        case .createClass: classItem == nil && classForm != ClassForm()
+        case .addStudents: !(adder.name.isBlank && adder.phone.isBlank)
+        case .setSchedule: classItem.map { cls in
+            let initial = Self.initialRules(cls)
+            return rows.count != initial.count || zip(rows, initial).contains {
+                $0.weekday != $1.weekday || $0.start != $1.startTime || $0.duration != $1.durationMin
+            }
+        } ?? false
+        case nil: false
+        }
+    }
+
     func setAmount(_ v: String) { classForm.amount = amountInput(v, old: classForm.amount, max: classFeeMax) }
 
     /// Bước 2: thêm từng học viên vào lớp đang làm.
@@ -285,9 +300,7 @@ final class OnboardingModel {
         classItem = cls
         switch step {
         case .setSchedule:
-            // Figma: mặc định "T2 · 17:30 · 90 phút".
-            let rules = cls.scheduleRules.isEmpty ? [RuleDTO(weekday: 1, startTime: "17:30", durationMin: 90)] : cls.scheduleRules
-            rows = rules.map { ScheduleRow(id: nextId(), weekday: $0.weekday, start: $0.startTime, duration: $0.durationMin) }
+            rows = Self.initialRules(cls).map { ScheduleRow(id: nextId(), weekday: $0.weekday, start: $0.startTime, duration: $0.durationMin) }
             pendingCourseFee = pendingFee.get(classId: cls.id)
             stepLoading = false
         case .addStudents:
@@ -304,6 +317,11 @@ final class OnboardingModel {
         case .createClass:
             stepLoading = false
         }
+    }
+
+    /// Figma: mặc định "T2 · 17:30 · 90 phút".
+    private static func initialRules(_ cls: ClassDTO) -> [RuleDTO] {
+        cls.scheduleRules.isEmpty ? [RuleDTO(weekday: 1, startTime: "17:30", durationMin: 90)] : cls.scheduleRules
     }
 
     private func nextId() -> Int {

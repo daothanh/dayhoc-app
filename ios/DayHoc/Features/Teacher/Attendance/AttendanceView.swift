@@ -46,6 +46,7 @@ struct AttendanceView: View {
         .task { await model.load() }
         .task { await model.observeConnectivity() }
         .background(SwipeBackGate(allowed: model.canLeaveFreely))
+        .reportUnsaved(!model.canLeaveFreely, saving: model.saving, .attendance)
         .onChange(of: model.done) { _, done in if done { onClose() } }
         .alert("attendance.discard.title", isPresented: Binding(get: { model.confirmDiscard }, set: { if !$0 { model.stay() } })) {
             Button("attendance.discard.stay", role: .cancel) { model.stay() }

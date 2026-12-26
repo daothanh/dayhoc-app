@@ -75,6 +75,13 @@ final class TeacherInvoiceModel {
         return missingAdjustments(original: original, replacement: invoice)
     }
 
+    /// Sheet điều chỉnh hoặc hộp hủy đang hiện và đã gõ gì đó.
+    var hasUnsavedChanges: Bool {
+        guard let invoice else { return false }
+        return adjusting != nil && canAdjust(invoice) && !(amount.isBlank && description.isBlank && reason.isBlank)
+            || confirmingVoid && voidAction(invoice) == .enabled && !voidReason.isBlank
+    }
+
     private let source: any FeesDataSource
     private let invoiceId: String
     private let replaced: Bool

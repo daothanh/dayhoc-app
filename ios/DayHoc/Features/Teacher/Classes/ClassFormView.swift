@@ -115,6 +115,7 @@ struct ClassFormView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onClose)
+        .reportUnsaved(model.dirty, saving: model.saving)
         .task { await model.start() }
         .onChange(of: model.done) { _, d in if let d { onDone(d) } }
         .sheet(isPresented: Binding(get: { model.schedulePreview != nil }, set: { if !$0 { model.dismissPreview() } })) {
