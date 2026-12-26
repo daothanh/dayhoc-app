@@ -43,12 +43,11 @@ fun replacementBanner(periods: List<BillingPeriodDto>): ReplacementBanner? {
 /** Trạng thái một dòng hóa đơn; giá trị lạ coi như đã phát hành (contract). */
 fun rowStatus(wire: String): InvoiceStatus = InvoiceStatus.fromWire(wire) ?: InvoiceStatus.Issued
 
-/** Lỗi "Chốt & gửi" → thông báo cho giáo viên. [IssueError.Network]: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa. */
+/** Lỗi "Chốt & gửi" → thông báo cho giáo viên. [IssueError.Network]: mất mạng, hết giờ, 5xx, 2xx không giải mã được — chưa rõ server đã nhận chưa. */
 enum class IssueError { Network, PayoutMissing, Stale, InProgress, RateLimited, NotFound, Generic }
 
 fun issueError(e: ApiError): IssueError = when {
-    e == ApiError.Network || e == ApiError.Timeout -> IssueError.Network
-    e !is ApiError.Http -> IssueError.Generic
+    e !is ApiError.Http -> IssueError.Network
     e.code == "PAYOUT_ACCOUNT_MISSING" -> IssueError.PayoutMissing
     e.code == ApiError.CONFLICT_STALE -> IssueError.Stale
     e.code == ApiError.IDEMPOTENCY_IN_PROGRESS -> IssueError.InProgress

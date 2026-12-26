@@ -269,6 +269,3 @@ fun issueOutcome(r: IssueResultDto): IssueOutcome = when {
     r.totalAmount == 0L -> IssueOutcome.Settled
     else -> IssueOutcome.Sent
 }
-
-/** Như [issueError], 2xx không đọc được là chưa rõ kết quả. */
-fun replacementIssueError(e: ApiError): IssueError = if (e == ApiError.InvalidResponse) IssueError.Network else issueError(e)

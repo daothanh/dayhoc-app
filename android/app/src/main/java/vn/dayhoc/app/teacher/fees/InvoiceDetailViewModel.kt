@@ -352,7 +352,7 @@ class InvoiceDetailViewModel(
                 issued?.let(onChanged)
                 load()
             } catch (e: ApiError) {
-                val error = replacementIssueError(e)
+                val error = issueError(e)
                 _state.update {
                     it.copy(issuing = false, notice = if (error == IssueError.Network) InvoiceNotice.IssueUnknown(settle) else InvoiceNotice.IssueFailed(error))
                 }
