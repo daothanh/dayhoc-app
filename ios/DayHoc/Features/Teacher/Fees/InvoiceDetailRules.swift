@@ -166,7 +166,7 @@ func adjustmentRequest(_ type: AdjustType, amount: Int, description: String, rea
     )
 }
 
-/// Lỗi ghi (điều chỉnh, hủy) → thông báo. `.network`: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
+/// Lỗi ghi (điều chỉnh, hủy) → thông báo. `.network`: mất mạng, hết giờ, 5xx, 2xx không giải mã được — chưa rõ server đã nhận chưa.
 /// Từ `.newerPeriod` tới `.alreadyVoid`: `details.reason` khi server từ chối hủy (`voidError`), hóa đơn giữ nguyên.
 enum InvoiceWriteError: Equatable {
     case network, immutable, stale, validation, inProgress, rateLimited, notFound, generic
@@ -174,11 +174,7 @@ enum InvoiceWriteError: Equatable {
 }
 
 func invoiceWriteError(_ e: APIError) -> InvoiceWriteError {
-    switch e.kind {
-    case .offline, .timeout: return .network
-    case .invalidResponse: return .generic
-    case .http: break
-    }
+    guard e.kind == .http else { return .network }
     switch (e.code, e.status) {
     case ("INVOICE_IMMUTABLE", _): return .immutable
     case ("CONFLICT_STALE", _): return .stale
@@ -214,9 +210,8 @@ func voidRequest(_ choice: VoidChoice, reason: String) -> VoidInvoiceRequest {
     VoidInvoiceRequest(reason: reason.trimmingCharacters(in: .whitespacesAndNewlines), createReplacementDraft: choice == .replace ? true : nil)
 }
 
-/// Lỗi của lệnh hủy. 2xx không đọc được cũng là chưa rõ kết quả. `reason` thiếu hoặc lạ → `.stale` (câu chung).
+/// Lỗi của lệnh hủy. `reason` thiếu hoặc lạ → `.stale` (câu chung).
 func voidError(_ e: APIError) -> InvoiceWriteError {
-    if e.kind == .invalidResponse { return .network }
     let error = invoiceWriteError(e)
     guard error == .stale else { return error }
     return switch e.reason {
@@ -290,6 +285,3 @@ func issueOutcome(_ r: IssueResultDTO) -> IssueOutcome {
     if r.issuedCount != 1 { return .failed }
     return r.totalAmount == 0 ? .settled : .sent
 }
-
-/// Như `issueError`, 2xx không đọc được là chưa rõ kết quả.
-func replacementIssueError(_ e: APIError) -> IssueError { e.kind == .invalidResponse ? .network : issueError(e) }

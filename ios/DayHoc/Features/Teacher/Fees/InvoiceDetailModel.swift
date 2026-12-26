@@ -366,7 +366,7 @@ final class TeacherInvoiceModel {
         } catch {
             cancelLoad()
             issuing = false
-            let e = replacementIssueError(error as? APIError ?? APIError(kind: .invalidResponse))
+            let e = issueError(error as? APIError ?? APIError(kind: .invalidResponse))
             notice = e == .network ? .issueUnknown(settle: settle) : .issueFailed(e)
             if e == .network || e == .stale || e == .notFound { await load() }
         }

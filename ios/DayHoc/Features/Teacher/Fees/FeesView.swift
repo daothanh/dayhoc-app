@@ -107,7 +107,7 @@ private struct FeesPeriodTab: View {
                                     .padding(.vertical, TeachHubTokens.Dimens.spacingContent)
                             }
                             ForEach(model.invoices) { inv in
-                                InvoiceRow(invoice: inv, highlighted: inv.id == model.highlightId, onOpen: onOpenInvoice)
+                                InvoiceRow(invoice: inv, highlighted: inv.id == model.highlightId, onOpen: openRow)
                                     .task { await model.loadMoreIfLast(inv.id) }
                             }
                             if model.loadingMore { DhSpinner() }
@@ -127,6 +127,16 @@ private struct FeesPeriodTab: View {
             }
             // Rời tab hoặc mở màn khác trong lúc tìm hóa đơn thay thế thì thôi, không tự mở sau đó.
             .onDisappear { opening?.cancel() }
+        }
+    }
+
+    /// Chạm một dòng thì bỏ lượt tìm của nút "Mở" ở banner, nếu không nó mở chồng hóa đơn khác.
+    private var openRow: ((String) -> Void)? {
+        onOpenInvoice.map { open in
+            { id in
+                opening?.cancel()
+                open(id)
+            }
         }
     }
 
