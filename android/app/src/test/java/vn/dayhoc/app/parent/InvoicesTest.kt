@@ -83,6 +83,14 @@ class InvoicesTest {
     }
 
     @Test
+    fun `P8 da thanh toan du ma khong thu dong nao`() {
+        assertTrue(settledWithoutPayment(invoiceDetail("i", "paid", paid = 0)))
+        assertFalse(settledWithoutPayment(invoiceDetail("i", "paid", paid = 2_500_000)))
+        assertFalse(settledWithoutPayment(invoiceDetail("i", "issued", paid = 0)))
+        assertFalse(settledWithoutPayment(invoiceDetail("i", "void", paid = 0)))
+    }
+
+    @Test
     fun `so tien, ky, ngay tra va gia tri sao chep`() {
         assertEquals("− 100.000 đ", signedVnd(-100_000))
         assertEquals("2.400.000 đ", signedVnd(2_400_000))

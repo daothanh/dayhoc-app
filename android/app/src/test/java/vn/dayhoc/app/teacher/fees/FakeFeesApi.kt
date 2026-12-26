@@ -47,7 +47,18 @@ class FakeFeesApi : FeesApi {
     val voidKeys = mutableListOf<String>()
     val voidBodies = mutableListOf<VoidRequest>()
 
+    /** Hóa đơn khác [detail] (hóa đơn đã hủy mà nó thay thế), theo id. */
+    val others = mutableMapOf<String, InvoiceDto>()
+    var failOther: Exception? = null
+    var otherGate: CompletableDeferred<Unit>? = null
+    val issuePeriods = mutableListOf<String>()
+
     override suspend fun invoice(id: String): InvoiceDto {
+        others[id]?.let { other ->
+            otherGate?.await()
+            failOther?.let { throw it }
+            return other
+        }
         detailCallsById++
         val snapshot = detail
         invoiceGate?.await()
@@ -72,11 +83,16 @@ class FakeFeesApi : FeesApi {
         voidBodies += body
         val next = voidQueue.removeFirstOrNull()
         if (next is Exception) throw next
-        detail = detail.copy(status = "void", remainingAmount = 0, voidedAt = "2026-12-02T09:00:00+07:00", voidReason = body.reason)
-        return VoidResultDto(detail)
+        if (next is VoidResultDto) return next
+        val replacement = if (body.createReplacementDraft) "b1" else null
+        detail = detail.copy(
+            status = "void", remainingAmount = 0, voidedAt = "2026-12-02T09:00:00+07:00", voidReason = body.reason, replacementInvoiceId = replacement,
+        )
+        return VoidResultDto(detail, replacement)
     }
 
     override suspend fun issue(id: String, key: String, body: IssueRequest): IssueResultDto {
+        issuePeriods += id
         issueKeys += key
         issueBodies += body
         return when (val next = issueQueue.removeFirstOrNull() ?: IssueResultDto(3, emptyList(), 3_000_000)) {
@@ -118,4 +134,19 @@ fun detailInvoice(status: String = "draft", paid: Long = 0, lines: List<InvoiceL
         if (i == 2) line("s$i", "session", 0, charged = false, notCharged = "excused_not_charged", date = "2026-11-0$i", cls = "Toán 9A")
         else line("s$i", "session", 200_000, date = "2026-11-0$i", cls = "Toán 9A")
     },
+)
+
+/** Hóa đơn cũ 800.000 đ (8 buổi), đã hủy, thay bằng `i0`. */
+fun originalInvoice(extra: List<InvoiceLineDto> = emptyList()) = detailInvoice(
+    status = "void",
+    lines = (1..8).map { line("o$it", "session", 100_000, date = "2026-12-0$it", cls = "Toán 9A") } + extra,
+).copy(id = "a0", periodMonth = "2026-12-01", totalAmount = 800_000 + extra.sumOf { it.amount }, dueDate = "2027-01-10", replacementInvoiceId = "i0")
+
+/** Hóa đơn thay thế `i0` còn nháp; tổng = max(0, Σ dòng) như server. */
+fun replacementInvoice(vararg lines: InvoiceLineDto = arrayOf(line("s", "session", 700_000))) = detailInvoice(lines = lines.toList()).copy(
+    periodMonth = "2026-12-01",
+    totalAmount = lines.sumOf { it.amount }.coerceAtLeast(0),
+    dueDate = "2027-01-10",
+    periodId = "p-old",
+    replacesInvoiceId = "a0",
 )

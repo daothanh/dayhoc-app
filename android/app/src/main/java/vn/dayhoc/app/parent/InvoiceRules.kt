@@ -22,6 +22,9 @@ fun qrToShow(invoice: FamilyInvoiceDto): String? {
     return invoice.qrPayload?.takeIf { it.isNotBlank() && unpaid && (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) }
 }
 
+/** Đã thanh toán đủ mà không thu đồng nào (số dư trả hết): không có "đã xác nhận 0 đ". */
+fun settledWithoutPayment(invoice: FamilyInvoiceDto): Boolean = InvoiceStatus.fromWire(invoice.status) == InvoiceStatus.Paid && invoice.paidAmount == 0L
+
 /** Ngày thu của biên nhận chưa hủy mới nhất (chip "Đã thanh toán dd/MM"). */
 fun lastPaidOn(invoice: FamilyInvoiceDto): LocalDate? = invoice.payments.filter { it.voidedAt == null }.mapNotNull { parseDay(it.paidOn) }.maxOrNull()
 

@@ -281,14 +281,15 @@ private fun EditRowDialog(row: ImportRow, onDismiss: () -> Unit, onSave: (Import
     var name by rememberSaveable { mutableStateOf(row.fullName) }
     var dob by rememberSaveable { mutableStateOf(row.dob.orEmpty()) }
     var phone by rememberSaveable { mutableStateOf(row.guardianPhone.orEmpty()) }
-    DhDialog(onDismiss) {
+    DhDialog(onDismiss, buttons = {
+        DhDialogButtons(stringResource(R.string.import_edit_cancel), onDismiss, stringResource(R.string.import_edit_save), {
+            onSave(row.copy(fullName = name.trim(), dob = dob.trim().ifEmpty { null }, guardianPhone = phone.trim().ifEmpty { null }))
+        })
+    }) {
         Text(stringResource(R.string.import_edit_title, row.row), style = TeachHubText.h3)
         DhTextField(name, { name = it.take(120) }, label = stringResource(R.string.onboarding_student_name))
         DhTextField(dob, { dob = it.take(20) }, label = stringResource(R.string.import_field_dob), placeholder = "dd/mm/yyyy")
         DhTextField(phone, { phone = it.take(20) }, label = stringResource(R.string.onboarding_guardian_phone), placeholder = "09xx xxx xxx")
-        DhDialogButtons(stringResource(R.string.import_edit_cancel), onDismiss, stringResource(R.string.import_edit_save), {
-            onSave(row.copy(fullName = name.trim(), dob = dob.trim().ifEmpty { null }, guardianPhone = phone.trim().ifEmpty { null }))
-        })
     }
 }
 

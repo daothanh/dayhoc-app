@@ -1,6 +1,8 @@
 package vn.dayhoc.app.teacher.fees
 
+import java.time.LocalDate
 import vn.dayhoc.app.core.billing.InvoiceStatus
+import vn.dayhoc.app.core.billing.parseDay
 import vn.dayhoc.app.core.network.ApiError
 
 // Luật của màn Chi tiết hóa đơn giáo viên (T10a), cùng ca kiểm thử với `InvoiceDetailRulesTests` bên iOS.
@@ -160,8 +162,14 @@ fun adjustmentRequest(type: AdjustType, amount: Long, description: String, reaso
     kind = type.kind,
 )
 
-/** Lỗi ghi (điều chỉnh, hủy) → thông báo. [Network]: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa. */
-enum class InvoiceWriteError { Network, Immutable, Stale, Validation, InProgress, RateLimited, NotFound, Generic }
+/**
+ * Lỗi ghi (điều chỉnh, hủy) → thông báo. [Network]: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
+ * Từ [NewerPeriod] tới [AlreadyVoid]: `details.reason` khi server từ chối hủy ([voidError]), hóa đơn giữ nguyên.
+ */
+enum class InvoiceWriteError {
+    Network, Immutable, Stale, Validation, InProgress, RateLimited, NotFound, Generic,
+    NewerPeriod, NothingToBill, OverLimit, NotIssued, CarryOver, AlreadyVoid,
+}
 
 fun invoiceWriteError(e: ApiError): InvoiceWriteError = when {
     e == ApiError.Network || e == ApiError.Timeout -> InvoiceWriteError.Network
@@ -188,3 +196,79 @@ fun adjustFieldErrors(e: ApiError): Map<AdjustField, FieldProblem> {
         }
     }.associateWith { FieldProblem.Invalid }
 }
+
+// Hủy kèm hóa đơn thay thế (backend#239). A = hóa đơn đã hủy, B = hóa đơn thay thế.
+
+/** Hai cách hủy, không chọn sẵn. */
+enum class VoidChoice { Replace, VoidOnly }
+
+fun voidRequest(choice: VoidChoice, reason: String) = VoidRequest(reason.trim(), createReplacementDraft = choice == VoidChoice.Replace)
+
+/** Lỗi của lệnh hủy. 2xx không đọc được cũng là chưa rõ kết quả. `reason` thiếu hoặc lạ → [InvoiceWriteError.Stale] (câu chung). */
+fun voidError(e: ApiError): InvoiceWriteError = when {
+    e == ApiError.InvalidResponse -> InvoiceWriteError.Network
+    e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> when (e.detailString("reason")) {
+        "newer_period" -> InvoiceWriteError.NewerPeriod
+        "nothing_to_bill" -> InvoiceWriteError.NothingToBill
+        "over_limit" -> InvoiceWriteError.OverLimit
+        "not_issued" -> InvoiceWriteError.NotIssued
+        "carry_over" -> InvoiceWriteError.CarryOver
+        "already_void" -> InvoiceWriteError.AlreadyVoid
+        else -> InvoiceWriteError.Stale
+    }
+    else -> invoiceWriteError(e)
+}
+
+/** Lỗi báo ngay trong hộp thoại hủy: thử lại cùng nội dung, hoặc đổi sang "Chỉ hủy". Lỗi khác đóng hộp thoại. */
+fun keepsVoidDialog(e: InvoiceWriteError): Boolean = when (e) {
+    InvoiceWriteError.Network, InvoiceWriteError.InProgress, InvoiceWriteError.RateLimited,
+    InvoiceWriteError.NewerPeriod, InvoiceWriteError.NothingToBill, InvoiceWriteError.OverLimit,
+    -> true
+    else -> false
+}
+
+/** Điểm danh chỉ sửa được tới hết ngày thứ 7 sau buổi (luật của server). */
+private const val ATTENDANCE_EDIT_DAYS = 7L
+
+/** Có dòng buổi mà [today] (múi giờ trung tâm) không còn sửa điểm danh được. */
+fun hasLockedSession(inv: InvoiceDto, today: LocalDate): Boolean = inv.lines.any { l ->
+    LineKind.fromWire(l.kind) == LineKind.Session && parseDay(l.sessionDate)?.let { today.isAfter(it.plusDays(ATTENDANCE_EDIT_DAYS)) } == true
+}
+
+/** Phát sinh: tổng các dòng ngoài `carry_over`. Bằng 0 thì server không phát hành (`ZERO_AMOUNT`). */
+fun incurred(inv: InvoiceDto): Long = inv.lines.filter { LineKind.fromWire(it.kind) != LineKind.CarryOver }.sumOf { it.amount }
+
+/** [Send]: còn phải thu, gửi kèm VietQR. [Settle]: 0 đ do số dư trả đủ, chốt thành đã thanh toán. [Blocked]: không có phát sinh. */
+enum class IssueMode { Send, Settle, Blocked }
+
+fun issueMode(inv: InvoiceDto): IssueMode = when {
+    incurred(inv) == 0L -> IssueMode.Blocked
+    inv.totalAmount > 0 -> IssueMode.Send
+    else -> IssueMode.Settle
+}
+
+/** Nút chốt riêng: chỉ ở hóa đơn thay thế còn nháp, không xét trạng thái kỳ. */
+fun showIssue(inv: InvoiceDto): Boolean = isDraft(inv) && inv.replacesInvoiceId != null && inv.periodId != null
+
+/** Dòng tay của [original] chưa có ở [replacement]: khớp theo loại và số tiền, mỗi dòng chỉ khớp một lần. */
+fun missingAdjustments(original: InvoiceDto, replacement: InvoiceDto): List<InvoiceLineDto> {
+    val manual = setOf(LineKind.ManualAdjustment.wire, LineKind.Surcharge.wire)
+    val added = replacement.lines.filter { it.kind in manual }.map { it.kind to it.amount }.toMutableList()
+    return original.lines.filter { it.kind in manual && !added.remove(it.kind to it.amount) }
+}
+
+fun duePassed(dueDate: String, today: LocalDate): Boolean = parseDay(dueDate)?.let(today::isAfter) == true
+
+enum class IssueOutcome { Sent, Settled, ZeroAmount, NotDraft, Failed }
+
+/** Kết quả chốt một hóa đơn: xét `skipped` trước khi báo thành công. */
+fun issueOutcome(r: IssueResultDto): IssueOutcome = when {
+    r.skipped.any { it.reason == "ZERO_AMOUNT" } -> IssueOutcome.ZeroAmount
+    r.skipped.any { it.reason == "NOT_DRAFT" } -> IssueOutcome.NotDraft
+    r.issuedCount != 1 -> IssueOutcome.Failed
+    r.totalAmount == 0L -> IssueOutcome.Settled
+    else -> IssueOutcome.Sent
+}
+
+/** Như [issueError], 2xx không đọc được là chưa rõ kết quả. */
+fun replacementIssueError(e: ApiError): IssueError = if (e == ApiError.InvalidResponse) IssueError.Network else issueError(e)

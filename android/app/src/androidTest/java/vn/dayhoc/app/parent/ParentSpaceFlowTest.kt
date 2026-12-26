@@ -158,11 +158,14 @@ class ParentSpaceFlowTest {
         compose.waitForText("Đã báo vắng buổi", substring = true)
         compose.onNodeWithText("Về trang của con").performClick()
 
-        compose.waitForText("Đã báo vắng T", substring = true)
+        // Thẻ ở tab Con ("Đã báo vắng CN 13/12 · Ốm"), khác "Đã báo vắng buổi …" ở P04a; buổi tới rơi vào thứ nào cũng khớp.
+        val reported = hasText("Đã báo vắng", substring = true) and hasText(" · Ốm", substring = true)
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(reported).fetchSemanticsNodes().size == 1 }
         compose.onNode(hasText("Hủy") and hasClickAction()).performClick()
         compose.waitForText("Hủy báo vắng?")
         compose.onNode(hasText("Hủy báo vắng") and hasClickAction()).performClick()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Đã báo vắng T", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(reported).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Tuần này").assertExists()
         // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
     }
@@ -346,6 +349,29 @@ class ParentSpaceFlowTest {
             assertEquals(listOf("invoice:i1", "claim:i1:f1:2500000", "invoice:i1"), api.calls)
         }
     }
+
+    /** backend#239 P8: đã thanh toán đủ mà không thu đồng nào thì không ghi "đã xác nhận 0 đ"; đã hủy thì nhắc báo giáo viên. */
+    @Test
+    fun hoa_don_khong_thu_dong_nao_va_hoa_don_da_huy() {
+        val api = FlowParentApi(consented = true).apply { override = { it.copy(status = "paid", totalAmount = 0, remainingAmount = 0, qrPayload = null) } }
+        compose.setContent {
+            TeachHubTheme {
+                val claim = viewModel { PaymentClaimViewModel(api, FileUploader(FlowFilesApi(), { _, _, _ -> }), "i1", AlwaysOnline) }
+                val vm = viewModel { InvoiceDetailViewModel(api, "i1") }
+                InvoiceDetailScreen(vm, claim, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = {})
+                reload = vm::load
+            }
+        }
+        compose.waitForText("Hóa đơn đã thanh toán đủ")
+        compose.onNodeWithText("Bạn không cần chuyển khoản cho hóa đơn này.").assertExists()
+        compose.onNode(hasText("đã xác nhận", substring = true)).assertDoesNotExist()
+
+        api.override = { it.copy(status = "void", remainingAmount = 0, qrPayload = null, payout = null) }
+        compose.runOnIdle { reload() }
+        compose.waitForText("Nếu đã chuyển khoản theo hóa đơn này, hãy báo giáo viên trước khi chuyển tiếp.", substring = true)
+    }
+
+    private var reload: () -> Unit = {}
 }
 
 /** JPEG thật 8×8 để ô xem trước giải mã được. */
@@ -379,6 +405,9 @@ private object AlwaysOnline : ConnectivityMonitor {
 private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true) : ParentApi {
     val calls = mutableListOf<String>()
     private var claimed = false
+
+    /** Đổi hóa đơn P03 trả về. */
+    var override: (FamilyInvoiceDto) -> FamilyInvoiceDto = { it }
 
     override suspend fun paymentClaim(invoiceId: String, key: String, body: PaymentClaimBody): PaymentClaimDto {
         calls += "claim:$invoiceId:${body.receiptFileId}:${body.amount}"
@@ -439,14 +468,14 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
 
     override suspend fun invoice(id: String): FamilyInvoiceDto {
         calls += "invoice:$id"
-        return FamilyInvoiceDto(
+        return override(FamilyInvoiceDto(
             id = id, code = "TH-25K7Q9", status = if (claimed) "pending_confirmation" else "issued", studentId = "s1", studentName = "Nguyễn Nam", teacherName = "Cô Minh Hạnh",
             periodMonth = "2026-11-01", totalAmount = 2_500_000, remainingAmount = 2_500_000, dueDate = "2026-12-05",
             lines = listOf(FamilyInvoiceLineDto("session", "Toán 9A", "12 buổi × 200.000 đ", 2_500_000)),
             transferNote = "TH 25K7Q9",
             qrPayload = "00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B",
             payout = PayoutDto("970436", "Vietcombank", "0000000000001", "TRAN THI B"),
-        )
+        ))
     }
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {

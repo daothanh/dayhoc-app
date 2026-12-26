@@ -19,7 +19,7 @@ fun DhRadio(selected: Boolean, modifier: Modifier = Modifier) {
         val stroke = 1.5.dp.toPx()
         if (selected) {
             drawCircle(color = colors.primary, radius = size.minDimension / 2f)
-            drawCircle(color = colors.onSurface, radius = 4.dp.toPx())
+            drawCircle(color = colors.onPrimary, radius = 4.dp.toPx())
         } else {
             drawCircle(
                 color = colors.outline,
