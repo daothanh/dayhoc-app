@@ -147,11 +147,21 @@ final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
     var adjustQueue: [APIError] = []
     var adjustKeys: [String] = []
     var adjustBodies: [AdjustmentRequest] = []
-    var voidQueue: [APIError] = []
+    var voidQueue: [Result<VoidInvoiceResultDTO, APIError>] = []
     var voidKeys: [String] = []
     var voidBodies: [VoidInvoiceRequest] = []
+    /// Hóa đơn khác `detail` (hóa đơn đã hủy mà nó thay thế), theo id.
+    var others: [String: TeacherInvoiceDTO] = [:]
+    var failOther: APIError?
+    var otherGate: FeesGate?
+    var issuePeriods: [String] = []
 
     func invoice(id: String) async throws -> TeacherInvoiceDTO {
+        if let other = others[id] {
+            if let otherGate { await otherGate.wait() }
+            if let failOther { throw failOther }
+            return other
+        }
         invoiceCalls += 1
         let snapshot = detail
         if let invoiceGate { await invoiceGate.wait() }
@@ -173,17 +183,21 @@ final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
         voidKeys.append(key)
         voidBodies.append(body)
         if let writeGate { await writeGate.wait() }
-        if !voidQueue.isEmpty { throw voidQueue.removeFirst() }
+        if !voidQueue.isEmpty { return try voidQueue.removeFirst().get() }
+        let replacement = body.createReplacementDraft == true ? "b1" : nil
         detail.status = "void"
         detail.remainingAmount = 0
         detail.voidedAt = "2026-12-02T09:00:00+07:00"
         detail.voidReason = body.reason
-        return VoidInvoiceResultDTO(invoice: detail)
+        detail.replacementInvoiceId = replacement
+        return VoidInvoiceResultDTO(invoice: detail, replacementInvoiceId: replacement)
     }
 
     func issue(periodId: String, _ body: IssueRequest, key: String) async throws -> IssueResultDTO {
         issueKeys.append(key)
         issueBodies.append(body)
+        issuePeriods.append(periodId)
+        if let writeGate { await writeGate.wait() }
         let next = issueQueue.isEmpty ? .success(IssueResultDTO(issuedCount: 3, totalAmount: 3_000_000)) : issueQueue.removeFirst()
         return try next.get()
     }

@@ -80,6 +80,13 @@ struct InvoicesTests {
         #expect(qrToShow(invoiceDetail("i", qrPayload: .some(""))) == nil)
     }
 
+    @Test func p8SettledWithoutPayment() {
+        #expect(settledWithoutPayment(invoiceDetail("i", status: "paid", paid: 0)))
+        #expect(!settledWithoutPayment(invoiceDetail("i", status: "paid", paid: 2_500_000)))
+        #expect(!settledWithoutPayment(invoiceDetail("i", status: "issued", paid: 0)))
+        #expect(!settledWithoutPayment(invoiceDetail("i", status: "void", paid: 0)))
+    }
+
     @Test func amountsPeriodPaidOnAndCopyValues() {
         #expect(signedVnd(-100_000) == "− 100.000 đ")
         #expect(signedVnd(2_400_000) == "2.400.000 đ")

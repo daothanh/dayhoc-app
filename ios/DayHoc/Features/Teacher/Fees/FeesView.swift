@@ -24,14 +24,12 @@ struct FeesView: View {
         }
         .overlay {
             if model.confirming {
-                DhDialog(onDismiss: { model.confirming = false }) {
+                DhDialog(onDismiss: { model.confirming = false }, buttons: {
+                    DhDialogButtons(dismissTitle: "fees.issue.review", onDismiss: { model.confirming = false }, confirmTitle: "fees.issue.confirm",
+                                    onConfirm: { Task { await model.issue() } }, confirmIdentifier: "fees.confirm")
+                }) {
                     Text("fees.issue.title \(issueCount(model.period))").dhText(TeachHubTokens.Typo.h3)
                     Text("fees.issue.body \(formatVnd(model.period?.draftTotalAmount ?? 0))").dhText(TeachHubTokens.Typo.body)
-                    HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                        DhSecondaryButton(title: "fees.issue.review") { model.confirming = false }
-                        DhPrimaryButton(title: "fees.issue.confirm", identifier: "fees.confirm") { Task { await model.issue() } }
-                    }
-                    .padding(.top, TeachHubTokens.Dimens.spacingInline)
                 }
             }
         }
@@ -230,15 +228,19 @@ func feesNoticeText(_ n: FeesNotice) -> String {
     switch n {
     case .sent(let count): String(localized: "fees.issue.sent \(count)")
     case .nothingToIssue: String(localized: "fees.nothingToIssue")
-    case .failed(let e):
-        switch e {
-        case .network: String(localized: "fees.error.network")
-        case .payoutMissing: String(localized: "fees.error.payout")
-        case .stale: String(localized: "fees.error.stale")
-        case .inProgress: String(localized: "fees.error.inProgress")
-        case .rateLimited: String(localized: "fees.error.rate")
-        case .notFound: String(localized: "fees.error.notFound")
-        case .generic: String(localized: "fees.error.generic")
-        }
+    case .failed(let e): issueErrorText(e)
+    }
+}
+
+/// Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a).
+func issueErrorText(_ e: IssueError) -> String {
+    switch e {
+    case .network: String(localized: "fees.error.network")
+    case .payoutMissing: String(localized: "fees.error.payout")
+    case .stale: String(localized: "fees.error.stale")
+    case .inProgress: String(localized: "fees.error.inProgress")
+    case .rateLimited: String(localized: "fees.error.rate")
+    case .notFound: String(localized: "fees.error.notFound")
+    case .generic: String(localized: "fees.error.generic")
     }
 }

@@ -7,10 +7,22 @@ enum TeacherInvoiceNotice: Equatable {
     case voided
     /// Lỗi đã đóng sheet / hộp thoại; còn mở thì báo tại chỗ bằng `writeError`.
     case failed(InvoiceWriteError)
+    /// Vừa hủy hóa đơn cũ, màn này là hóa đơn thay thế.
+    case replaced
+    case replacementSent
+    case replacementSettled
+    case issueZeroAmount
+    case issueNotDraft
+    /// Chưa rõ đã chốt chưa; `settle` = hóa đơn 0 đ.
+    case issueUnknown(settle: Bool)
+    case issueFailed(IssueError)
+    case refreshFailed
 }
 
 /// [T10a] Chi tiết hóa đơn của giáo viên: các dòng, thêm giảm trừ / phụ thu (bản nháp), hủy hóa đơn (đã phát hành, chưa có khoản thu).
-/// `onChanged` báo T10 sau khi lưu điều chỉnh hoặc hủy: tô dòng và tải lại kỳ. Cùng ca kiểm thử với `InvoiceDetailViewModelTest` bên Android.
+/// Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so, chốt riêng. `replaced` = vừa mở ra sau khi hủy hóa đơn cũ.
+/// `onChanged` báo T10 sau khi lưu điều chỉnh, hủy, chốt, hoặc tải lại thấy trạng thái hay các dòng đã đổi: tô dòng và tải lại kỳ.
+/// Cùng ca kiểm thử với `InvoiceDetailViewModelTest`, `InvoiceReplacementViewModelTest` bên Android.
 @Observable @MainActor
 final class TeacherInvoiceModel {
     private(set) var invoice: TeacherInvoiceDTO?
@@ -31,28 +43,60 @@ final class TeacherInvoiceModel {
     private(set) var writeError: InvoiceWriteError?
     /// Hộp thoại "Hủy hóa đơn" đang mở.
     private(set) var confirmingVoid = false
+    private(set) var voidChoice: VoidChoice?
+    /// Bấm hủy khi chưa chọn cách hủy.
+    private(set) var voidChoiceMissing = false
     private(set) var voidReason = ""
     private(set) var voidProblem: FieldProblem?
     private(set) var voiding = false
+    /// Hủy xong có hóa đơn thay thế: màn mở nó rồi gọi `replacementOpened()`.
+    private(set) var openReplacement: String?
+    /// Hóa đơn đã hủy mà hóa đơn này thay thế, để so tổng và liệt kê khoản chưa thêm lại.
+    private(set) var original: TeacherInvoiceDTO?
+    private(set) var originalFailed = false
+    /// Đang tải lại trước khi mở hộp chốt.
+    private(set) var checkingIssue = false
+    private(set) var confirmingIssue = false
+    private(set) var issuing = false
     private(set) var notice: TeacherInvoiceNotice?
+
+    var originalPending: Bool { invoice?.replacesInvoiceId != nil && original == nil && !originalFailed }
+
+    var canIssue: Bool {
+        guard let invoice, showIssue(invoice), issueMode(invoice) != .blocked else { return false }
+        return !originalPending && !checkingIssue && !issuing && !saving
+    }
+
+    /// Khoản tay của hóa đơn cũ chưa thêm lại; rỗng khi chưa tải được hóa đơn cũ.
+    var missing: [InvoiceLineDTO] {
+        guard let invoice, let original else { return [] }
+        return missingAdjustments(original: original, replacement: invoice)
+    }
 
     private let source: any FeesDataSource
     private let invoiceId: String
+    private let replaced: Bool
     @ObservationIgnored private let onChanged: (String) -> Void
     /// Một khóa cho mỗi nội dung gửi: thử lại sau lỗi mạng / đang xử lý dùng lại khóa, server trả lời hẳn thì khóa mới.
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var originalTask: Task<Void, Never>?
 
-    init(source: any FeesDataSource, invoiceId: String, onChanged: @escaping (String) -> Void = { _ in }) {
+    init(source: any FeesDataSource, invoiceId: String, replaced: Bool = false, onChanged: @escaping (String) -> Void = { _ in }) {
         self.source = source
         self.invoiceId = invoiceId
+        self.replaced = replaced
         self.onChanged = onChanged
     }
 
     /// Lần đầu, Thử lại, tải lại sau khi ghi lỗi. Đang tải thì chờ lần đang chạy.
     func load() async {
         if let loadTask { return await loadTask.value }
-        let t = Task { await fetch() }
+        await runLoad { await self.fetch() }
+    }
+
+    private func runLoad(_ work: @escaping @MainActor () async -> Void) async {
+        let t = Task { await work() }
         loadTask = t
         await t.value
         if loadTask == t { loadTask = nil }
@@ -62,6 +106,7 @@ final class TeacherInvoiceModel {
     private func cancelLoad() {
         loadTask?.cancel()
         loadTask = nil
+        checkingIssue = false
     }
 
     private func fetch() async {
@@ -71,7 +116,7 @@ final class TeacherInvoiceModel {
         do {
             let fresh = try await source.invoice(id: invoiceId)
             if Task.isCancelled { return }
-            invoice = fresh
+            accept(fresh)
         } catch {
             if Task.isCancelled { return }
             if (error as? APIError)?.status == 404 {
@@ -84,8 +129,33 @@ final class TeacherInvoiceModel {
         loading = false
     }
 
+    /// Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái hoặc các dòng đã đổi (vd. lệnh trước mất phản hồi).
+    private func accept(_ fresh: TeacherInvoiceDTO) {
+        let before = invoice
+        invoice = fresh
+        if voidAction(fresh) != .enabled { confirmingVoid = false }
+        if replaced, before == nil, isDraftInvoice(fresh) { notice = .replaced }
+        if let before, before.status != fresh.status || before.lines != fresh.lines { onChanged(invoiceId) }
+        if !originalFailed { startOriginal() }
+    }
+
+    /// Tải hóa đơn đã hủy (không đổi nữa nên chỉ tải một lần); "Thử lại" khi lỗi.
+    func loadOriginal() async {
+        startOriginal()
+        await originalTask?.value
+    }
+
+    private func startOriginal() {
+        guard let id = invoice?.replacesInvoiceId, original == nil, originalTask == nil else { return }
+        originalFailed = false
+        originalTask = Task {
+            do { original = try await source.invoice(id: id) } catch { originalFailed = true }
+            originalTask = nil
+        }
+    }
+
     func openAdjust(_ type: AdjustType) {
-        guard let invoice, canAdjust(invoice) else { return }
+        guard let invoice, canAdjust(invoice), !checkingIssue, !confirmingIssue, !issuing else { return }
         amount = ""
         description = ""
         reason = ""
@@ -164,6 +234,8 @@ final class TeacherInvoiceModel {
 
     func askVoid() {
         guard let invoice, voidAction(invoice) == .enabled else { return }
+        voidChoice = nil
+        voidChoiceMissing = false
         voidReason = ""
         voidProblem = nil
         writeError = nil
@@ -175,6 +247,13 @@ final class TeacherInvoiceModel {
         confirmingVoid = false
     }
 
+    func chooseVoid(_ choice: VoidChoice) {
+        guard !voiding else { return }
+        if voidChoice != choice { writeError = nil }
+        voidChoice = choice
+        voidChoiceMissing = false
+    }
+
     func setVoidReason(_ v: String) {
         voidReason = v
         voidProblem = nil
@@ -182,11 +261,10 @@ final class TeacherInvoiceModel {
 
     func confirmVoid() async {
         guard !voiding, confirmingVoid else { return }
-        if let p = textProblem(voidReason, max: reasonMax) {
-            voidProblem = p
-            return
-        }
-        let body = VoidInvoiceRequest(reason: voidReason.trimmingCharacters(in: .whitespacesAndNewlines))
+        voidChoiceMissing = voidChoice == nil
+        voidProblem = textProblem(voidReason, max: reasonMax)
+        guard let voidChoice, voidProblem == nil else { return }
+        let body = voidRequest(voidChoice, reason: voidReason)
         let source = source
         let id = invoiceId
         cancelLoad()
@@ -197,20 +275,98 @@ final class TeacherInvoiceModel {
             invoice = result.invoice
             voiding = false
             confirmingVoid = false
-            notice = .voided
+            // Có thể có cả khi chọn "Chỉ hủy": lần gửi trước mất phản hồi đã tạo hóa đơn thay thế.
+            openReplacement = result.replacementInvoiceId ?? result.invoice.replacementInvoiceId
+            notice = openReplacement == nil ? .voided : nil
             onChanged(id)
         } catch {
             voiding = false
-            let e = invoiceWriteError(error as? APIError ?? APIError(kind: .invalidResponse))
-            switch e {
-            case .validation: voidProblem = .invalid
-            // Chưa rõ đã hủy chưa: giữ hộp thoại và khóa, tải lại; đã hủy thì hộp thoại tự ẩn.
-            case .network, .inProgress, .rateLimited: writeError = e
-            default:
+            let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
+            let e = voidError(apiError)
+            if e == .validation {
+                // 422 không phải do lý do: server cũ chưa nhận cờ tạo hóa đơn thay thế, hóa đơn chưa bị hủy, vẫn chọn "Chỉ hủy" được.
+                if body.createReplacementDraft == true, apiError.fieldErrors["reason"] == nil { writeError = .generic } else { voidProblem = .invalid }
+            } else if keepsVoidDialog(e) {
+                // Chưa rõ đã hủy chưa: giữ hộp thoại và khóa, tải lại; đã hủy thì hộp thoại tự đóng.
+                writeError = e
+            } else {
                 confirmingVoid = false
                 notice = .failed(e)
             }
-            if e == .stale || e == .notFound || e == .network { await load() }
+            switch e {
+            case .network, .notFound, .stale, .notIssued, .carryOver, .alreadyVoid: await load()
+            default: break
+            }
+        }
+    }
+
+    func replacementOpened() { openReplacement = nil }
+
+    /// Chạm nút chốt hóa đơn thay thế: tải lại rồi mới mở hộp thoại, vì nợ chuyển kỳ và điều chỉnh có thể vừa đổi.
+    func askIssue() async {
+        guard canIssue else { return }
+        cancelLoad()
+        checkingIssue = true
+        await runLoad { await self.checkIssue() }
+    }
+
+    private func checkIssue() async {
+        do {
+            let fresh = try await source.invoice(id: invoiceId)
+            if Task.isCancelled { return }
+            accept(fresh)
+            confirmingIssue = isDraftInvoice(fresh) && issueMode(fresh) != .blocked
+            if !isDraftInvoice(fresh) { notice = .issueNotDraft }
+        } catch {
+            if Task.isCancelled { return }
+            notice = .refreshFailed
+        }
+        checkingIssue = false
+    }
+
+    func dismissIssue() { confirmingIssue = false }
+
+    /// Chốt riêng hóa đơn thay thế, kể cả khi kỳ đã `closed`.
+    func issue() async {
+        guard let inv = invoice, let periodId = inv.periodId, confirmingIssue, !issuing else { return }
+        let settle = issueMode(inv) == .settle
+        let body = IssueRequest(invoiceIds: [invoiceId])
+        let source = source
+        cancelLoad()
+        confirmingIssue = false
+        issuing = true
+        do {
+            // Khóa gắn với các khoản đang chốt: thêm phụ thu rồi chốt lại không được nhận kết quả cũ của khóa trước.
+            let result = try await keys.run("issue:\(invoiceId)", inv.lines.map { "\($0.kind) \($0.amount)" }) {
+                try await source.issue(periodId: periodId, body, key: $0)
+            }
+            let outcome = issueOutcome(result)
+            // GET mở lại màn trong lúc chốt có thể còn trả bản nháp cũ.
+            cancelLoad()
+            issuing = false
+            notice = switch outcome {
+            case .sent: .replacementSent
+            case .settled: .replacementSettled
+            case .zeroAmount: .issueZeroAmount
+            case .notDraft: .issueNotDraft
+            case .failed: .issueFailed(.generic)
+            }
+            if outcome == .sent || outcome == .settled {
+                // Hết là bản nháp ngay trên máy, phòng khi tải lại lỗi.
+                var issued = inv
+                issued.status = (result.totalAmount == 0 ? InvoiceStatus.paid : .issued).rawValue
+                issued.totalAmount = result.totalAmount
+                issued.remainingAmount = result.totalAmount
+                invoice = issued
+                onChanged(invoiceId)
+            }
+            await load()
+        } catch {
+            cancelLoad()
+            issuing = false
+            let e = replacementIssueError(error as? APIError ?? APIError(kind: .invalidResponse))
+            notice = e == .network ? .issueUnknown(settle: settle) : .issueFailed(e)
+            if e == .network || e == .stale || e == .notFound { await load() }
         }
     }
 

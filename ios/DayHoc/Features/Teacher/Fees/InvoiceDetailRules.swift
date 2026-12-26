@@ -167,7 +167,11 @@ func adjustmentRequest(_ type: AdjustType, amount: Int, description: String, rea
 }
 
 /// Lỗi ghi (điều chỉnh, hủy) → thông báo. `.network`: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
-enum InvoiceWriteError: Equatable { case network, immutable, stale, validation, inProgress, rateLimited, notFound, generic }
+/// Từ `.newerPeriod` tới `.alreadyVoid`: `details.reason` khi server từ chối hủy (`voidError`), hóa đơn giữ nguyên.
+enum InvoiceWriteError: Equatable {
+    case network, immutable, stale, validation, inProgress, rateLimited, notFound, generic
+    case newerPeriod, nothingToBill, overLimit, notIssued, carryOver, alreadyVoid
+}
 
 func invoiceWriteError(_ e: APIError) -> InvoiceWriteError {
     switch e.kind {
@@ -200,3 +204,92 @@ func adjustFieldErrors(_ e: APIError) -> [AdjustField: FieldProblem] {
     }
     return out
 }
+
+// Hủy kèm hóa đơn thay thế (backend#239). A = hóa đơn đã hủy, B = hóa đơn thay thế.
+
+/// Hai cách hủy, không chọn sẵn.
+enum VoidChoice: CaseIterable { case replace, voidOnly }
+
+func voidRequest(_ choice: VoidChoice, reason: String) -> VoidInvoiceRequest {
+    VoidInvoiceRequest(reason: reason.trimmingCharacters(in: .whitespacesAndNewlines), createReplacementDraft: choice == .replace ? true : nil)
+}
+
+/// Lỗi của lệnh hủy. 2xx không đọc được cũng là chưa rõ kết quả. `reason` thiếu hoặc lạ → `.stale` (câu chung).
+func voidError(_ e: APIError) -> InvoiceWriteError {
+    if e.kind == .invalidResponse { return .network }
+    let error = invoiceWriteError(e)
+    guard error == .stale else { return error }
+    return switch e.reason {
+    case "newer_period": .newerPeriod
+    case "nothing_to_bill": .nothingToBill
+    case "over_limit": .overLimit
+    case "not_issued": .notIssued
+    case "carry_over": .carryOver
+    case "already_void": .alreadyVoid
+    default: .stale
+    }
+}
+
+/// Lỗi báo ngay trong hộp thoại hủy: thử lại cùng nội dung, hoặc đổi sang "Chỉ hủy". Lỗi khác đóng hộp thoại.
+func keepsVoidDialog(_ e: InvoiceWriteError) -> Bool {
+    switch e {
+    case .network, .inProgress, .rateLimited, .newerPeriod, .nothingToBill, .overLimit: true
+    default: false
+    }
+}
+
+/// Điểm danh chỉ sửa được tới hết ngày thứ 7 sau buổi (luật của server).
+private let attendanceEditDays = 7
+
+/// Có dòng buổi mà `today` (`YYYY-MM-DD`, múi giờ trung tâm) không còn sửa điểm danh được.
+func hasLockedSession(_ inv: TeacherInvoiceDTO, today: String) -> Bool {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .gmt
+    return inv.lines.contains { l in
+        guard LineKind.from(l.kind) == .session, let day = l.sessionDate.flatMap(parseDay),
+              let last = cal.date(from: DateComponents(year: day.year, month: day.month, day: (day.day ?? 0) + attendanceEditDays)) else { return false }
+        return today > dayString(last, .gmt)
+    }
+}
+
+/// Phát sinh: tổng các dòng ngoài `carry_over`. Bằng 0 thì server không phát hành (`ZERO_AMOUNT`).
+func incurred(_ inv: TeacherInvoiceDTO) -> Int { inv.lines.filter { LineKind.from($0.kind) != .carryOver }.map(\.amount).reduce(0, +) }
+
+/// `.send`: còn phải thu, gửi kèm VietQR. `.settle`: 0 đ do số dư trả đủ, chốt thành đã thanh toán. `.blocked`: không có phát sinh.
+enum IssueMode: Equatable { case send, settle, blocked }
+
+func issueMode(_ inv: TeacherInvoiceDTO) -> IssueMode {
+    if incurred(inv) == 0 { return .blocked }
+    return inv.totalAmount > 0 ? .send : .settle
+}
+
+/// Nút chốt riêng: chỉ ở hóa đơn thay thế còn nháp, không xét trạng thái kỳ.
+func showIssue(_ inv: TeacherInvoiceDTO) -> Bool { isDraftInvoice(inv) && inv.replacesInvoiceId != nil && inv.periodId != nil }
+
+/// Dòng tay của `original` chưa có ở `replacement`: khớp theo loại và số tiền, mỗi dòng chỉ khớp một lần.
+func missingAdjustments(original: TeacherInvoiceDTO, replacement: TeacherInvoiceDTO) -> [InvoiceLineDTO] {
+    func manual(_ inv: TeacherInvoiceDTO) -> [InvoiceLineDTO] {
+        inv.lines.filter { let k = LineKind.from($0.kind); return k == .manualAdjustment || k == .surcharge }
+    }
+    var added = manual(replacement)
+    return manual(original).filter { line in
+        guard let i = added.firstIndex(where: { $0.kind == line.kind && $0.amount == line.amount }) else { return true }
+        added.remove(at: i)
+        return false
+    }
+}
+
+func duePassed(_ dueDate: String, today: String) -> Bool { parseDay(dueDate) != nil && today > dueDate }
+
+enum IssueOutcome: Equatable { case sent, settled, zeroAmount, notDraft, failed }
+
+/// Kết quả chốt một hóa đơn: xét `skipped` trước khi báo thành công.
+func issueOutcome(_ r: IssueResultDTO) -> IssueOutcome {
+    if r.skipped.contains(where: { $0.reason == "ZERO_AMOUNT" }) { return .zeroAmount }
+    if r.skipped.contains(where: { $0.reason == "NOT_DRAFT" }) { return .notDraft }
+    if r.issuedCount != 1 { return .failed }
+    return r.totalAmount == 0 ? .settled : .sent
+}
+
+/// Như `issueError`, 2xx không đọc được là chưa rõ kết quả.
+func replacementIssueError(_ e: APIError) -> IssueError { e.kind == .invalidResponse ? .network : issueError(e) }

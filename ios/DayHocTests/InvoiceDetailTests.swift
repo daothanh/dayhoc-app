@@ -20,7 +20,7 @@ func detailInvoice(status: String = "draft", paid: Int = 0, lines: [InvoiceLineD
     )
 }
 
-private func with(_ inv: TeacherInvoiceDTO, _ change: (inout TeacherInvoiceDTO) -> Void) -> TeacherInvoiceDTO {
+func with(_ inv: TeacherInvoiceDTO, _ change: (inout TeacherInvoiceDTO) -> Void) -> TeacherInvoiceDTO {
     var copy = inv
     change(&copy)
     return copy
@@ -338,6 +338,7 @@ struct TeacherInvoiceModelTests {
         source.detail = detailInvoice(status: "issued")
         await m.load()
         m.askVoid()
+        m.chooseVoid(.voidOnly)
         m.setVoidReason("Sai số buổi")
         gate = FeesGate()
         source.writeGate = gate
@@ -369,9 +370,10 @@ struct TeacherInvoiceModelTests {
     @Test func voidNetworkKeepsDialogErrorInsideRetrySameKey() async {
         let source = FakeFeesSource()
         source.detail = detailInvoice(status: "issued")
-        source.voidQueue = [APIError(kind: .offline)]
+        source.voidQueue = [.failure(APIError(kind: .offline))]
         let m = await loaded(source)
         m.askVoid()
+        m.chooseVoid(.voidOnly)
         m.setVoidReason("Sai số buổi")
         await m.confirmVoid()
         #expect(m.confirmingVoid)
@@ -394,6 +396,7 @@ struct TeacherInvoiceModelTests {
         await m.confirmVoid()
         #expect(m.voidProblem == .required)
         #expect(source.voidBodies.isEmpty)
+        m.chooseVoid(.voidOnly)
         m.setVoidReason(" Sai số buổi ")
         await m.confirmVoid()
         #expect(source.voidBodies == [VoidInvoiceRequest(reason: "Sai số buổi")])
@@ -406,15 +409,17 @@ struct TeacherInvoiceModelTests {
     @Test func voidConflictStaleClosesReloadsNewKey() async {
         let source = FakeFeesSource()
         source.detail = detailInvoice(status: "issued")
-        source.voidQueue = [APIError(kind: .http, status: 409, code: "CONFLICT_STALE")]
+        source.voidQueue = [.failure(APIError(kind: .http, status: 409, code: "CONFLICT_STALE"))]
         let m = await loaded(source)
         m.askVoid()
+        m.chooseVoid(.voidOnly)
         m.setVoidReason("Sai số buổi")
         await m.confirmVoid()
         #expect(!m.confirmingVoid)
         #expect(m.notice == .failed(.stale))
         #expect(source.invoiceCalls == 2)
         m.askVoid()
+        m.chooseVoid(.voidOnly)
         m.setVoidReason("Sai số buổi")
         await m.confirmVoid()
         #expect(source.voidKeys[0] != source.voidKeys[1])

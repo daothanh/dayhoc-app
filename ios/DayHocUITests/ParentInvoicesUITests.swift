@@ -30,6 +30,29 @@ final class ParentInvoicesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Đã sao chép nội dung chuyển khoản"].waitForExistence(timeout: 5), "Sao chép xong phải báo toast")
     }
 
+    /// backend#239 P8, cùng ca với `ParentSpaceFlowTest.hoa_don_khong_thu_dong_nao_va_hoa_don_da_huy` bên Android.
+    func testPaidWithoutPaymentAndVoidedInvoice() {
+        for scenario in ["paid-zero", "void"] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", scenario]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Tuần này"].waitForExistence(timeout: 20), "Phải vào tab Con trước")
+            app.buttons["nav.2"].tap()
+            let card = app.staticTexts["Học phí T11/2026"]
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            card.tap()
+            if scenario == "void" {
+                let note = "Nếu đã chuyển khoản theo hóa đơn này, hãy báo giáo viên trước khi chuyển tiếp."
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", note)).firstMatch.waitForExistence(timeout: 10))
+            } else {
+                XCTAssertTrue(app.staticTexts["Hóa đơn đã thanh toán đủ"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["Bạn không cần chuyển khoản cho hóa đơn này."].exists)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "đã xác nhận")).firstMatch.exists)
+            }
+            app.terminate()
+        }
+    }
+
     /// #46b, cùng ca với `ParentSpaceFlowTest.bao_da_chuyen_khoan_kem_anh_bien_lai` bên Android: P03 → "Tôi đã chuyển khoản" → chọn ảnh
     /// (ảnh giả của UI test thay PhotosPicker) → Gửi → toast, hóa đơn tải lại thành chờ xác nhận, nút tắt. Máy chủ giả từ chối PUT có token.
     func testClaimTransferWithReceiptPhoto() {

@@ -44,17 +44,20 @@ struct AbsenceView: View {
         .onChange(of: model.consentRequired) { if model.consentRequired { onClose() } }
         .overlay {
             if discard {
-                DhDialog(onDismiss: { discard = false }) {
-                    Text("absence.discard.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
-                    Text("absence.discard.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                    HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                        DhSecondaryButton(title: "absence.discard.stay") { discard = false }
-                        DhPrimaryButton(title: "absence.discard.confirm", identifier: "absence.discard.confirm") {
+                DhDialog(onDismiss: { discard = false }, buttons: {
+                    DhDialogButtons(
+                        dismissTitle: "absence.discard.stay",
+                        onDismiss: { discard = false },
+                        confirmTitle: "absence.discard.confirm",
+                        onConfirm: {
                             discard = false
                             onClose()
-                        }
-                    }
-                    .padding(.top, TeachHubTokens.Dimens.spacingInline)
+                        },
+                        confirmIdentifier: "absence.discard.confirm"
+                    )
+                }) {
+                    Text("absence.discard.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                    Text("absence.discard.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                 }
             }
         }

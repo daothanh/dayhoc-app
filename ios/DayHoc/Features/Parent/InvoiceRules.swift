@@ -18,6 +18,9 @@ func qrToShow(_ invoice: FamilyInvoiceDTO) -> String? {
     return qr
 }
 
+/// Đã thanh toán đủ mà không thu đồng nào (số dư trả hết): không có "đã xác nhận 0 đ".
+func settledWithoutPayment(_ invoice: FamilyInvoiceDTO) -> Bool { InvoiceStatus(rawValue: invoice.status) == .paid && invoice.paidAmount == 0 }
+
 /// Ngày thu (`YYYY-MM-DD`) của biên nhận chưa hủy mới nhất (chip "Đã thanh toán dd/MM").
 func lastPaidOn(_ invoice: FamilyInvoiceDTO) -> String? {
     invoice.payments.filter { $0.voidedAt == nil && parseDay($0.paidOn) != nil }.map(\.paidOn).max()

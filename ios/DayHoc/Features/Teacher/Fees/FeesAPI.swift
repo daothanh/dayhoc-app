@@ -100,6 +100,11 @@ struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
     var installmentNo: Int?
     var installmentCount: Int?
     var lines: [InvoiceLineDTO] = []
+    var periodId: String?
+    /// Hóa đơn đã hủy mà hóa đơn này thay thế.
+    var replacesInvoiceId: String?
+    /// Hóa đơn thay thế, khi hóa đơn này đã hủy kèm tạo lại.
+    var replacementInvoiceId: String?
 }
 
 /// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).
@@ -123,13 +128,15 @@ struct AdjustmentRequest: Encodable, Equatable, Sendable {
     let kind: String
 }
 
-/// Không gửi `createReplacementDraft` (mặc định `false`; `true` chưa hỗ trợ ở MVP).
+/// `createReplacementDraft` `nil` (chỉ hủy) thì không có trong body. Server cũ trả 422 khi nhận `true`, hóa đơn chưa bị hủy.
 struct VoidInvoiceRequest: Encodable, Equatable, Sendable {
     let reason: String
+    var createReplacementDraft: Bool?
 }
 
 struct VoidInvoiceResultDTO: Decodable, Sendable {
     let invoice: TeacherInvoiceDTO
+    var replacementInvoiceId: String?
 }
 
 struct FeesAPI: FeesDataSource {

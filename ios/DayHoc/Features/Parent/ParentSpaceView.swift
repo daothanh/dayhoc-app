@@ -403,14 +403,12 @@ private struct CancelAbsenceDialog: View {
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        DhDialog(onDismiss: onDismiss) {
+        DhDialog(onDismiss: onDismiss, buttons: {
+            DhDialogButtons(dismissTitle: "absence.cancel.keep", onDismiss: onDismiss, confirmTitle: "absence.cancel.confirm", onConfirm: onConfirm,
+                            confirmIdentifier: "absence.cancel.confirm")
+        }) {
             Text("absence.cancel.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
             Text("absence.cancel.body \(day)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
-                DhSecondaryButton(title: "absence.cancel.keep", action: onDismiss)
-                DhPrimaryButton(title: "absence.cancel.confirm", identifier: "absence.cancel.confirm", action: onConfirm)
-            }
-            .padding(.top, TeachHubTokens.Dimens.spacingInline)
         }
     }
 }
