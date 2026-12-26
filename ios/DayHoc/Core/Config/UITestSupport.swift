@@ -140,10 +140,16 @@ extension AppEnvironment {
 final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private var stub = UITestStub.noContent
+
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
 
     override func startLoading() {
-        let stub = UITestBackend.shared.respond(to: request, mode: UITestLaunch.mode ?? .login)
+        stub = UITestBackend.shared.respond(to: request, mode: UITestLaunch.mode ?? .login)
+        if stub.delay > 0 { perform(#selector(deliver), with: nil, afterDelay: stub.delay) } else { deliver() }
+    }
+
+    @objc private func deliver() {
         if stub.status == UITestStub.offline.status {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
@@ -160,6 +166,8 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
 struct UITestStub: Sendable {
     var status: Int
     var json = ""
+    /// Giây chờ trước khi trả lời, không chặn request khác.
+    var delay: TimeInterval = 0
 
     static let noContent = UITestStub(status: 204)
     /// Mất mạng: request lỗi `URLError.notConnectedToInternet`, không có phản hồi.
@@ -591,7 +599,11 @@ final class UITestBackend: @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/v1/billing-periods"):
             let items = ["p1", "p0"].map { period($0).merging(["draftTotalAmount": 9_000_000]) { $1 } }
-            return .ok(Self.json(["items": items, "total": 2, "page": 1, "pageSize": 12]))
+            var stub = UITestStub.ok(Self.json(["items": items, "total": 2, "page": 1, "pageSize": 12]))
+            debtCalls[path, default: 0] += 1
+            // `slow-open`: lượt tải sau lượt mở tab (tìm hóa đơn của nút "Mở") về rất muộn.
+            if UITestLaunch.scenario == "slow-open", debtCalls[path] ?? 0 > 1 { stub.delay = 12 }
+            return stub
         case ("GET", "/v1/billing-periods/p1"), ("GET", "/v1/billing-periods/p0"):
             if id == "p0", UITestLaunch.scenario == "failed" { return .error(503, "UNAVAILABLE") }
             let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
