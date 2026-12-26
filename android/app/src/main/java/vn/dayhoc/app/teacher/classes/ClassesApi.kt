@@ -35,6 +35,10 @@ interface ClassesApi {
     @PUT("classes/{id}/schedule-rules")
     suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String?, @Body body: RulesRequest): ScheduleRulesResultDto
 
+    /** Gửi lại an toàn; 422 khi lớp không còn cảnh báo này. */
+    @POST("classes/{id}/warning-acknowledgements")
+    suspend fun acknowledgeWarning(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AcknowledgeRequest)
+
     @POST("classes/{id}/archive")
     suspend fun archive(@Path("id") id: String, @Header("Idempotency-Key") key: String)
 
@@ -139,6 +143,9 @@ data class ClassDetailDto(
     /** Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); [readOnlyReason] `plan_limit` | `null`. */
     val readOnly: Boolean = false,
     val readOnlyReason: String? = null,
+    /** `active` | `archived`. */
+    val status: String = "active",
+    val warnings: List<ClassWarningDto> = emptyList(),
     /** Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `null` ở mọi chỗ khác. */
     val feeChange: FeeChangeDto? = null,
 )

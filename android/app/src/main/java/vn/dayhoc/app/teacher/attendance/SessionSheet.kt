@@ -51,6 +51,8 @@ fun SessionSheet(
     onReschedule: () -> Unit,
     onMakeup: () -> Unit,
     onCancel: () -> Unit,
+    online: Boolean,
+    onHistory: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val repeat by produceState<String?>(null, session.classId) { value = loadRepeat(session.classId) }
@@ -78,6 +80,13 @@ fun SessionSheet(
                 SheetAction.Attend -> DhPrimaryButton(stringResource(R.string.today_attendance), onAttend)
                 SheetAction.Edit -> DhPrimaryButton(stringResource(R.string.session_sheet_edit_attendance), onAttend)
                 SheetAction.None -> Unit
+            }
+            if (hasHistory(session.status)) {
+                Chevron(
+                    stringResource(R.string.history_row),
+                    stringResource(if (online) R.string.history_row_hint else R.string.history_offline),
+                    onHistory.takeIf { online },
+                )
             }
             val can = changeActions(session)
             if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule.takeUnless { usingSaved })

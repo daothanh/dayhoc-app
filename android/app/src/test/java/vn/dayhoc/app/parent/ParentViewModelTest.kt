@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.notifications.NotificationTarget
 
 /** NA-11a: P01a, tab Con (0/1/≥2 con), đổi con, lỗi và Thử lại, 403 CONSENT_REQUIRED ở mọi lời gọi gia đình. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -78,6 +79,50 @@ class ParentViewModelTest {
 
         vm.select("khong-co")
         assertEquals("a", vm.state.value.selectedId)
+    }
+
+    @Test
+    fun `mo em cua thong bao, em vua duoc them thi tai lai moi thay`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        val vm = vm()
+        // Chạm push lúc đang tải lần đầu cũng không mất.
+        vm.openChild(NotificationTarget.Child(listOf("a"), "Con a"))
+        advanceUntilIdle()
+        assertEquals("a", vm.state.value.selectedId)
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        vm.openChild(NotificationTarget.Child(listOf("b"), "Con b"))
+        advanceUntilIdle()
+        assertEquals("b", vm.state.value.selectedId)
+        assertEquals("b", selected.value)
+        assertNull(vm.state.value.gone)
+        // Tin không nói em nào: giữ em đang chọn, tải lại tuần.
+        vm.openChild(NotificationTarget.Child(emptyList(), null))
+        advanceUntilIdle()
+        assertEquals("b", vm.state.value.selectedId)
+        assertEquals("attendance:b", api.familyCalls.last())
+    }
+
+    @Test
+    fun `em khong con xem duoc thi bao mot lan, mat mang thi khong bao`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        val vm = vm()
+        advanceUntilIdle()
+        val target = NotificationTarget.Child(listOf("x"), "Trần Bình")
+        api.students = { throw ApiError.Network }
+        vm.openChild(target)
+        advanceUntilIdle()
+        assertEquals(ParentPhase.Failed, vm.state.value.phase)
+        assertNull(vm.state.value.gone)
+        // Thử lại vẫn nhớ tin vừa chạm.
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(Gone.Child("Trần Bình"), vm.state.value.gone)
+        assertEquals("a", vm.state.value.selectedId)
+        vm.goneShown()
+        vm.load()
+        advanceUntilIdle()
+        assertNull(vm.state.value.gone)
     }
 
     @Test

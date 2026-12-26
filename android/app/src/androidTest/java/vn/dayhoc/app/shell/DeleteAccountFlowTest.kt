@@ -42,6 +42,7 @@ import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.Roles
+import vn.dayhoc.app.teacher.settings.FakeSettingsApi
 import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
@@ -86,8 +87,8 @@ class DeleteAccountFlowTest {
             LaunchedEffect(deleted) { if (deleted) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } } }
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout) { emptyList() }.also { it.refresh() } }
-                    MoreContent(more, onPayout = {}, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
+                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, FakeSettingsApi()) { emptyList() }.also { it.refresh() } }
+                    MoreContent(more, onPayout = {}, onDunning = {}, onQuietHours = {}, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
                 }
                 composable("login") {
                     LoginScreen(

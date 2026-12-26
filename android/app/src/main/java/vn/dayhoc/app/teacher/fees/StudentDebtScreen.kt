@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,8 @@ import vn.dayhoc.app.core.format.formatVnd
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
+import vn.dayhoc.app.teacher.classes.DunningSwitch
+import vn.dayhoc.app.teacher.classes.StudentDunningRow
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 /**
@@ -107,9 +110,11 @@ fun StudentDebtScreen(
     UnsavedChanges.Report(
         // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
         unsaved = s.voiding != null && s.voidReason.isNotBlank() || s.record?.let { s.attemptFor(it.invoice.id) == null } == true,
-        saving = s.sending || s.record?.sending == true || s.resending != null,
+        saving = s.dunning.busy || s.sending || s.record?.sending == true || s.resending != null,
         prompt = if (s.voiding != null && s.writeError?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form,
     )
+    // Đang đổi nhắc nợ từng lớp: rời màn sẽ bỏ dở các lớp sau.
+    BackHandler(enabled = s.dunning.busy) {}
     val scope = rememberCoroutineScope()
     val noticeText = when (val n = s.notice) {
         null -> null
@@ -131,6 +136,8 @@ fun StudentDebtScreen(
         is DebtNotice.AttemptSeen -> stringResource(R.string.unsure_seen_done, formatVnd(n.amount))
         is DebtNotice.AttemptDiscarded -> stringResource(R.string.unsure_discard_done, formatVnd(n.amount))
         DebtNotice.ResendOffline -> stringResource(R.string.unsure_still)
+        is DebtNotice.DunningChanged -> stringResource(if (n.on) R.string.student_dunning_done_on else R.string.student_dunning_done_off, debt?.studentName ?: name)
+        DebtNotice.DunningFailed -> stringResource(R.string.student_dunning_failed)
         DebtNotice.StoreFailed -> stringResource(R.string.unsure_store_failed)
     }
     LaunchedEffect(s.notice) {
@@ -166,7 +173,7 @@ fun StudentDebtScreen(
             DhAppBar(
                 title = debt?.studentName ?: name,
                 subtitle = debt?.let { d -> classText(d.enrollments.map { it.className }) },
-                onBack = onBack,
+                onBack = { if (!s.dunning.busy) onBack() },
                 backDescription = stringResource(R.string.back),
             )
         },
@@ -240,7 +247,7 @@ private fun DebtBody(
                 actionEnabled = !s.loading,
             )
         }
-        NetCard(d, today)
+        NetCard(d, today, s.dunning, vm)
         if (open.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_open, open.size))
             open.forEach { card(it) }
@@ -268,7 +275,7 @@ private fun DebtBody(
 
 /** Thẻ nợ ròng: số nợ, chip, dòng chênh khi có số dư sổ, hạn, nhắc tự động. */
 @Composable
-private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate) {
+private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate, dunning: DunningSwitch, vm: StudentDebtViewModel) {
     DhCard {
         Caption(stringResource(R.string.fees_invoice_remaining))
         Text(formatVnd(d.outstandingAmount), style = TeachHubText.h1, color = MaterialTheme.colorScheme.onSurface)
@@ -303,8 +310,10 @@ private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate) {
             Caption(stringResource(res, DMY.format(due.date)))
         }
         if (ledger < 0) note()
-        autoDunning(d)?.let { on ->
-            MoneyLine(stringResource(R.string.debt_auto_dunning), stringResource(if (on) R.string.debt_auto_dunning_on else R.string.debt_auto_dunning_off))
+        // Server cũ không cho biết công tắc chung thì bỏ dòng này.
+        if (d.tenantDunningEnabled != null) {
+            val online by vm.online.collectAsStateWithLifecycle()
+            StudentDunningRow(d, dunning, online, vm::setDunning, vm::refresh)
         }
     }
 }

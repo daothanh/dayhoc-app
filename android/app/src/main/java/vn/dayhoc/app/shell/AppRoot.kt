@@ -46,6 +46,7 @@ import androidx.navigation.toRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -56,6 +57,7 @@ import vn.dayhoc.app.core.designsystem.DhDialog
 import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -78,7 +80,14 @@ import vn.dayhoc.app.parent.PaymentClaimViewModel
 import vn.dayhoc.app.parent.ParentSpace
 import vn.dayhoc.app.parent.ParentViewModel
 import java.time.Clock
+import vn.dayhoc.app.teacher.TAB_CLASSES
+import vn.dayhoc.app.teacher.TAB_FEES
+import vn.dayhoc.app.teacher.TAB_MORE
+import vn.dayhoc.app.teacher.TAB_TODAY
+import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.attendance.AttendanceHistoryScreen
+import vn.dayhoc.app.teacher.attendance.AttendanceHistoryViewModel
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
@@ -109,12 +118,24 @@ import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassSection
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
+import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.NotificationsScreen
+import vn.dayhoc.app.core.notifications.notificationRole
+import vn.dayhoc.app.core.push.PushTap
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.payout.PayoutScreen
 import vn.dayhoc.app.teacher.payout.PayoutViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.settings.DunningScreen
+import vn.dayhoc.app.teacher.settings.DunningViewModel
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
+import vn.dayhoc.app.teacher.settings.QuietHoursScreen
+import vn.dayhoc.app.teacher.settings.QuietHoursViewModel
+import vn.dayhoc.app.teacher.settings.checked
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
@@ -132,6 +153,7 @@ import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.TransferClaimScreen
 import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
 import vn.dayhoc.app.core.files.ImageLoader
+import vn.dayhoc.app.teacher.today.formatTimeRange
 
 @Serializable
 data object SplashRoute
@@ -153,6 +175,18 @@ data object DeleteAccountRoute
 @Serializable
 data object TeacherRoute
 
+/** T05d. */
+@Serializable
+data class AttendanceHistoryRoute(val sessionId: String, val subtitle: String, val pending: Boolean)
+
+/** T18. */
+@Serializable
+object DunningRoute
+
+/** T19. */
+@Serializable
+object QuietHoursRoute
+
 /** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
 @Serializable
 data class PayoutRoute(val adding: Boolean = false)
@@ -160,9 +194,9 @@ data class PayoutRoute(val adding: Boolean = false)
 @Serializable
 data object NotificationsRoute
 
-/** [T06] Chi tiết lớp. */
+/** [T06] Chi tiết lớp. [warned]: vừa hỏi Thông tư 29 ở màn tạo lớp. */
 @Serializable
-data class ClassDetailRoute(val classId: String)
+data class ClassDetailRoute(val classId: String, val warned: Boolean = false)
 
 /** [T06i] Thông báo cho phụ huynh của lớp (Figma I18), con của [ClassDetailRoute]: dùng chung ViewModel của chi tiết lớp. */
 @Serializable
@@ -191,9 +225,9 @@ data object StudentEditRoute
 @Serializable
 data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null)
 
-/** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. */
+/** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. [notified] = mở từ thông báo. */
 @Serializable
-data class AttendanceRoute(val sessionId: String, val endsAt: String, val undoKey: String? = null)
+data class AttendanceRoute(val sessionId: String, val endsAt: String, val undoKey: String? = null, val notified: Boolean = false)
 
 /** [startStep] = mở lại đúng bước đã bỏ qua (banner ở T03); `null` = bước đang dở theo server. */
 @Serializable
@@ -221,9 +255,9 @@ data class StudentDebtRoute(val studentId: String, val studentName: String)
 @Serializable
 data class TransferClaimRoute(val invoiceId: String, val claimId: String? = null)
 
-/** [P03] Chi tiết hóa đơn của phụ huynh. */
+/** [P03] Chi tiết hóa đơn của phụ huynh. [notified] = mở từ thông báo (về [studentId]): không còn xem được thì về tab Học phí. */
 @Serializable
-data class InvoiceRoute(val invoiceId: String)
+data class InvoiceRoute(val invoiceId: String, val studentId: String? = null, val notified: Boolean = false)
 
 internal fun spaceRoute(role: String): Any = when (role) {
     Roles.TEACHER -> TeacherRoute
@@ -362,7 +396,6 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             emailFailed = true
         }
     }
-    PushTapEffect(nav, container.push.openNotifications)
     CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
@@ -431,7 +464,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onOpenClasses = {
                         val store = container.membershipStore
                         val teacher = store.state.value.items.firstOrNull { it.role == Roles.TEACHER }
-                        container.openClassesTab.value = true
+                        container.teacherLanding.value = TeacherLanding(TAB_CLASSES)
                         when {
                             store.state.value.active?.role == Roles.TEACHER -> nav.popBackStack(TeacherRoute, inclusive = false)
                             teacher != null -> {
@@ -452,7 +485,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val vm = viewModel { CenterWaitlistViewModel(container.sessionApi) }
                 CenterWaitlistScreen(vm, onBack = { nav.popBackStack() })
             }
-            composable<TeacherRoute> {
+            composable<TeacherRoute> { entry ->
                 // Gắn chủ dữ liệu ngoại tuyến (người dùng + tenant) trước khi vào không gian giáo viên, và gắn lại khi đổi tenant.
                 val membership by container.membershipStore.state.collectAsState()
                 val tenantId = membership.active?.tenantId
@@ -466,12 +499,11 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     return@composable
                 }
-                // Chạm thông báo push (app tắt/nền/mở): mở màn Thông báo một lần.
-                val openNotifications by container.push.openNotifications.collectAsState()
-                LaunchedEffect(openNotifications) {
-                    if (!openNotifications) return@LaunchedEffect
-                    container.push.openNotifications.value = false
-                    nav.navigate(NotificationsRoute) { launchSingleTop = true }
+                // Push của phụ huynh thì để PushTapEffect đổi vai trò.
+                val tap by container.push.tap.collectAsState()
+                LaunchedEffect(tap) {
+                    val mine = tap?.let { notificationRole(it.type) != Roles.PARENT } == true
+                    if (mine && nav.currentBackStackEntry?.id == entry.id) nav.openPushed(container.push.tap, container.push.openNotificationId)
                 }
                 TeacherSpace(
                     zone = zone,
@@ -488,8 +520,8 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
-                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.bankCatalog::get) },
-                    openClassesTab = container.openClassesTab,
+                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.bankCatalog::get) },
+                    landing = container.teacherLanding,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
                     onOpenClaim = { invoiceId, claimId -> nav.navigate(TransferClaimRoute(invoiceId, claimId)) { launchSingleTop = true } },
@@ -504,6 +536,10 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                             null
                         }
                     },
+                    onOpenHistory = {
+                        val day = "${formatShortDay(it.start.atZone(zone).toLocalDate())} · ${formatTimeRange(it.start, it.end, zone)}"
+                        nav.navigate(AttendanceHistoryRoute(it.id, "${it.className} · $day", it.pending)) { launchSingleTop = true }
+                    },
                     onOpenAttendance = { id, endsAt, undoKey -> nav.navigate(AttendanceRoute(id, endsAt, undoKey)) { launchSingleTop = true } },
                     onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                     classNotice = container.classNotice,
@@ -514,10 +550,23 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                     onOpenPayout = { nav.navigate(PayoutRoute()) { launchSingleTop = true } },
                     onAddPayout = { nav.navigate(PayoutRoute(adding = true)) { launchSingleTop = true } },
+                    onOpenDunning = { nav.navigate(DunningRoute) { launchSingleTop = true } },
+                    onOpenQuietHours = { nav.navigate(QuietHoursRoute) { launchSingleTop = true } },
                     payoutAdded = container.payoutAdded,
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                 )
+            }
+            composable<AttendanceHistoryRoute> { entry ->
+                val route = entry.toRoute<AttendanceHistoryRoute>()
+                val vm = viewModel { AttendanceHistoryViewModel(container.attendanceApi, route.sessionId) }
+                AttendanceHistoryScreen(vm, route.subtitle, route.pending, LocalTenantZone.current, onBack = { nav.popBackStack() })
+            }
+            composable<DunningRoute> {
+                DunningScreen(viewModel { DunningViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
+            }
+            composable<QuietHoursRoute> {
+                QuietHoursScreen(viewModel { QuietHoursViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
             }
             composable<PayoutRoute> { entry ->
                 val vm = viewModel {
@@ -559,26 +608,39 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                         undoKey = undoKey,
                     )
                 }
+                val state by vm.state.collectAsState()
+                LaunchedEffect(state.notFound) {
+                    if (!state.notFound || !route.notified || nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
+                    container.teacherLanding.value = TeacherLanding(TAB_TODAY, notice = R.string.notif_session_gone)
+                    nav.popBackStack(TeacherRoute, inclusive = false)
+                }
                 AttendanceScreen(vm, route.endsAt, zone, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
             teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, container.connectivity.online, invoiceChanged)
-            studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
+            studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container.connectivity.online, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
-            teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone)
+            teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone, container.teacherLanding, container.membershipStore::awaitReported)
             composable<ClassFormRoute> { entry ->
                 val route = entry.toRoute<ClassFormRoute>()
                 val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
                 val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
-                ClassFormScreen(vm, onClose = close, onDone = { done ->
-                    // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
-                    container.classNotice.value = done
+                ClassFormScreen(vm, onClose = close, onOpenCreated = { id, edit ->
+                    if (nav.currentBackStackEntry?.id == entry.id) {
+                        if (!edit) container.classNotice.value = ClassFormDone.Created
+                        nav.navigate(ClassDetailRoute(id, warned = !edit)) { popUpTo<ClassFormRoute> { inclusive = true } }
+                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info))
+                    }
+                }, onDone = { done ->
+                    // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi". Từ onboarding thì không có T06 để báo.
+                    if (nav.previousBackStackEntry?.destination?.hasRoute<OnboardingRoute>() != true) container.classNotice.value = done
                     close()
                 })
             }
             composable<ClassDetailRoute> { entry ->
-                val id = entry.toRoute<ClassDetailRoute>().classId
-                val vm = viewModel { ClassDetailViewModel(container.classesApi, id) }
+                val route = entry.toRoute<ClassDetailRoute>()
+                val id = route.classId
+                val vm = viewModel { ClassDetailViewModel(container.classesApi, id, warned = route.warned) }
                 ClassDetailScreen(
                     vm,
                     notice = container.classNotice,
@@ -600,7 +662,15 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
                 val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
                 val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
-                ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
+                // Lỗi thì chú thích chỉ nơi đặt giờ.
+                val quiet by produceState<QuietHoursDto?>(null) {
+                    value = try {
+                        checked(apiCall { container.settingsApi.quietHours() })
+                    } catch (e: ApiError) {
+                        null
+                    }
+                }
+                ParentNoticesScreen(vm, quiet, onBack = { nav.popBackStack() })
             }
             studentProfile(nav, container.classesApi, container.connectivity.online)
             inviteAll(nav, container.classesApi, container.connectivity.online)
@@ -617,7 +687,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
                 val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
-                OnboardingScreen(viewModel = vm, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
+                OnboardingScreen(viewModel = vm, onEditClass = { nav.navigate(ClassFormRoute(it, ClassSection.Info)) { launchSingleTop = true } }, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
@@ -636,23 +706,30 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
-                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError) },
-                    openNotifications = container.push.openNotifications,
-                    openNotificationsType = container.push.openNotificationsType,
+                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError, container.membershipStore::awaitReported) },
+                    pushTap = container.push.tap,
                     bellRefresh = container.push.bellRefresh,
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
                     // Không launchSingleTop: so theo đích chứ không theo id, mở hóa đơn khác sẽ bị nuốt.
                     onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) },
+                    onOpenNotifiedInvoice = { nav.navigate(InvoiceRoute(it.invoiceId, it.studentId, notified = true)) },
                     onInviteLink = container.invites::receive,
                 )
             }
             composable<InvoiceRoute> { entry ->
-                val id = entry.toRoute<InvoiceRoute>().invoiceId
+                val route = entry.toRoute<InvoiceRoute>()
+                val id = route.invoiceId
                 // ViewModel của không gian phụ huynh nằm dưới trong back stack: 403 CONSENT_REQUIRED → P01a khi quay lại.
                 val parent = remember(entry) { nav.getBackStackEntry<ParentRoute>() }
                 val parentVm = viewModel(parent) { ParentViewModel(container.parentApi, container.parentSelectedChild) }
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
+                val state by vm.state.collectAsState()
+                LaunchedEffect(state.notFound) {
+                    if (!state.notFound || !route.notified || nav.currentBackStackEntry?.id != entry.id) return@LaunchedEffect
+                    parentVm.invoiceGone(route.studentId)
+                    nav.popBackStack()
+                }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
                 InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() }, loadBanks = container.bankCatalog::get)
             }
@@ -671,6 +748,8 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
     val entry by nav.currentBackStackEntryAsState()
     val inside = activeMembership.loaded && !deleting &&
         entry?.destination?.let { !it.hasRoute<SplashRoute>() && !it.hasRoute<LoginRoute>() } == true
+    // Lời mời đang mở thì push chờ sau.
+    if (inside && invite == null) PushTapEffect(nav, container.push.tap, container.push.openNotificationId, container.membershipStore)
     invite?.takeIf { inside }?.let { i ->
         val connected = i.connected
         if (connected == null) InviteDialog(container.invites, i, email, emailFailed, onRetryEmail = { emailTry++ })
@@ -814,23 +893,62 @@ internal fun NavGraphBuilder.transferClaim(
     }
 }
 
+/** Mở tin của push ở màn Thông báo của giáo viên. */
+private fun NavHostController.openPushed(waiting: MutableStateFlow<PushTap?>, pushedId: MutableStateFlow<String?>) {
+    pushedId.value = waiting.getAndUpdate { null }?.id
+    navigate(NotificationsRoute) { launchSingleTop = true }
+}
+
 /**
- * Chạm push khi đang ở một màn mở trên không gian giáo viên (hóa đơn, điểm danh…): mở màn Thông báo chồng lên.
- * [TeacherRoute] tự xử lý khi nó ở trên cùng (phải gắn chủ dữ liệu trước). Ngoài không gian giáo viên thì để [open] chờ.
+ * Đưa push vừa chạm về đúng vai trò (F5). Rời màn mà mất nội dung thì hỏi như thẻ lời mời ([UnsavedChanges]): đang gửi thì chờ xong mới hỏi,
+ * ở lại thì bỏ lần chạm, tin vẫn chưa đọc. Không gian vai trò ở trên cùng thì tự nhận [waiting].
  */
 @Composable
-internal fun PushTapEffect(nav: NavHostController, open: MutableStateFlow<Boolean>) {
-    val waiting by open.collectAsState()
-    val entry by nav.currentBackStackEntryAsState()
-    LaunchedEffect(waiting, entry) {
-        val top = entry?.destination
-        if (!waiting || top == null || top.hasRoute<TeacherRoute>()) return@LaunchedEffect
-        // Màn Xóa tài khoản dựa vào việc nó ở trên cùng để báo kết quả: chờ đóng rồi mở.
-        if (top.hasRoute<DeleteAccountRoute>() || runCatching { nav.getBackStackEntry<TeacherRoute>() }.isFailure) return@LaunchedEffect
-        open.value = false
-        nav.navigate(NotificationsRoute) { launchSingleTop = true }
+internal fun PushTapEffect(nav: NavHostController, waiting: MutableStateFlow<PushTap?>, pushedId: MutableStateFlow<String?>, store: MembershipStore) {
+    val tap = waiting.collectAsState().value ?: return
+    val roles by store.state.collectAsState()
+    val role = notificationRole(tap.type)
+    val target = if (role == null || role == roles.active?.role) roles.active else roles.items.firstOrNull { it.role == role }
+    if (target == null || target.role != Roles.TEACHER && target.role != Roles.PARENT) {
+        // Tin của tài khoản khác: không mở gì. Vai trò còn từ bản lưu, hoặc loại lạ mà chưa chọn vai trò, thì chờ.
+        if (target != null || role != null && !roles.stale) LaunchedEffect(tap) { waiting.value = null }
+        return
     }
+    val entry = nav.currentBackStackEntryAsState().value ?: return
+    val shown by entry.lifecycle.currentStateFlow.collectAsState()
+    // Màn Xóa tài khoản dựa vào việc nó ở trên cùng để báo kết quả: chờ đóng rồi mở. Màn chưa hiện xong thì chưa biết còn gì chưa lưu.
+    if (shown != Lifecycle.State.RESUMED || entry.destination.hasRoute<DeleteAccountRoute>() || UnsavedChanges.saving) return
+    val space = spaceRoute(target.role)
+    val switching = target.id != roles.active?.id
+    if (!switching && entry.destination.hasRoute(space::class)) return
+    val scope = rememberCoroutineScope()
+    val open: () -> Unit = {
+        scope.launch {
+            if (switching) store.select(target)
+            if (switching || !nav.popBackStack(space, inclusive = false)) nav.resetTo(space)
+        }
+    }
+    val prompt = UnsavedChanges.prompt
+    var agreed by remember(tap) { mutableStateOf(false) }
+    if (prompt == null || agreed) {
+        LaunchedEffect(tap, entry.id) {
+            // Đang xem dở một màn của giáo viên, không có gì để mất: mở chồng lên để lùi về được.
+            if (!agreed && !switching && target.role == Roles.TEACHER && nav.stackHas<TeacherRoute>()) nav.openPushed(waiting, pushedId) else open()
+        }
+        return
+    }
+    val roleName = stringResource(roleNameRes(target.role))
+    DhConfirmDialog(
+        title = if (switching) stringResource(R.string.push_switch_title, roleName) else stringResource(prompt.title),
+        body = if (switching && prompt != DiscardPrompt.Sent) stringResource(R.string.push_switch_body, roleName) else stringResource(prompt.body),
+        dismissText = stringResource(if (switching) R.string.discard_changes_keep else prompt.stay),
+        onDismiss = { waiting.value = null },
+        confirmText = stringResource(if (switching) R.string.push_switch_confirm else prompt.discard),
+        onConfirm = { agreed = true },
+    )
 }
+
+private inline fun <reified T : Any> NavHostController.stackHas(): Boolean = runCatching { getBackStackEntry<T>() }.isSuccess
 
 /**
  * Hàm đóng màn [entry] khi nó xong việc (có thể muộn, sau lúc push mở màn Thông báo chồng lên): chỉ chạy [action] khi
@@ -854,10 +972,12 @@ internal fun NavGraphBuilder.teacherNotifications(
     api: NotificationsApi,
     pushedId: MutableStateFlow<String?>,
     claimDone: MutableStateFlow<ClaimDone?>,
+    landing: MutableStateFlow<TeacherLanding?>,
+    ready: suspend (pushed: Boolean) -> Unit = {},
 ) {
     composable<NotificationsRoute> { entry ->
         val zone = LocalTenantZone.current
-        val vm = viewModel { NotificationsViewModel(api, zone) }
+        val vm = viewModel { NotificationsViewModel(api, zone, ready = ready) }
         val snackbar = remember { SnackbarHostState() }
         ClaimDoneEffect(claimDone, snackbar)
         val pushed by pushedId.collectAsState()
@@ -870,7 +990,19 @@ internal fun NavGraphBuilder.teacherNotifications(
             zone,
             onBack = { nav.popBackStack() },
             onOpen = { n ->
-                if (n.claim != null && nav.currentBackStackEntry?.id == entry.id) nav.navigate(TransferClaimRoute(n.claim.invoiceId, n.claim.claimId))
+                fun land(to: TeacherLanding) {
+                    landing.value = to
+                    nav.popBackStack(TeacherRoute, inclusive = false)
+                }
+                if (nav.currentBackStackEntry?.id == entry.id) when (val to = n.target) {
+                    is NotificationTarget.Claim -> nav.navigate(TransferClaimRoute(to.invoiceId, to.claimId))
+                    // Thông báo không có giờ kết thúc buổi: tiêu đề chỉ hiện giờ bắt đầu.
+                    is NotificationTarget.Attendance -> nav.navigate(AttendanceRoute(to.sessionId, endsAt = "", notified = true))
+                    is NotificationTarget.Period -> land(TeacherLanding(TAB_FEES, to.periodId))
+                    NotificationTarget.More -> land(TeacherLanding(TAB_MORE))
+                    // Màn của phụ huynh: server lọc theo vai trò nên không tới đây.
+                    is NotificationTarget.Invoice, is NotificationTarget.Child, null -> Unit
+                }
             },
             snackbar = snackbar,
         )
@@ -934,12 +1066,13 @@ internal fun NavGraphBuilder.studentDebt(
     api: ReceivablesApi,
     claimDone: MutableStateFlow<ClaimDone?>,
     attempts: PaymentAttemptStore,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
     owner: suspend () -> OutboxOwner?,
 ) {
     composable<StudentDebtRoute> { entry ->
         val route = entry.toRoute<StudentDebtRoute>()
         val zone = LocalTenantZone.current
-        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone)) }
+        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone), online) }
         val isTop = { nav.currentBackStackEntry?.id == entry.id }
         StudentDebtScreen(
             vm,
