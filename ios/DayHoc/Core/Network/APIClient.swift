@@ -143,6 +143,25 @@ final class APIClient: Sendable {
         }
     }
 
+    /// Gửi lệnh ghi tiền: đúng chuỗi `payload` đã lưu, không theo chuyển hướng, không tự gửi lại khi mất phản hồi. Chỉ 401 (bị chặn
+    /// trước khi tới lệnh) mới làm mới phiên rồi gửi tiếp cùng khóa, cùng nội dung; không làm mới được thì ném chính 401 đó.
+    /// Chỉ ném `APIError`: hủy giữa chừng hay lỗi lạ có thể đã gửi rồi nên cũng là mất phản hồi, 2xx không giải mã được cũng vậy.
+    func postMoney<Response: Decodable>(_ path: String, payload: Data, key: String) async throws -> Response {
+        let url = baseURL.appending(path: path)
+        let headers = ["Idempotency-Key": key]
+        do {
+            let token = tokenStore.load()?.accessToken
+            var result = try await load("POST", url, payload, headers, token: token, delegate: NoRedirect())
+            if result.response.statusCode == 401, let fresh = try? await refreshedToken(replacing: token) {
+                result = try await load("POST", url, payload, headers, token: fresh, delegate: NoRedirect())
+                if result.response.statusCode == 401 { expire() }
+            }
+            return try JSONDecoder().decode(Response.self, from: check(result))
+        } catch {
+            throw error as? APIError ?? APIError(kind: .invalidResponse)
+        }
+    }
+
     private func check(_ result: (data: Data, response: HTTPURLResponse)) throws -> Data {
         let status = result.response.statusCode
         guard (200..<300).contains(status) else {

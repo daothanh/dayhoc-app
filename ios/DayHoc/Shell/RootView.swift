@@ -20,15 +20,16 @@ struct RootView: View {
             .fullScreenCover(isPresented: Binding(get: { model.deletingAccount }, set: { model.deletingAccount = $0 })) {
                 DeleteAccountHost(app: model)
             }
-            // Đăng xuất xóa điểm danh chưa gửi trên máy này, ở mọi vai trò.
+            // Một hộp cho cả điểm danh chưa gửi lẫn lần ghi thu chưa rõ sẽ mất khi đăng xuất, ở mọi vai trò.
             .alert(
-                model.unsyncedPrompt?.count.map { Text("logout.pending.title \($0)") } ?? Text("logout.pending.titleUnknown"),
-                isPresented: Binding(get: { model.unsyncedPrompt != nil }, set: { if !$0 { model.unsyncedPrompt = nil } })
-            ) {
+                Text(verbatim: model.unsyncedPrompt?.title ?? ""),
+                isPresented: Binding(get: { model.unsyncedPrompt != nil }, set: { if !$0 { model.unsyncedPrompt = nil } }),
+                presenting: model.unsyncedPrompt
+            ) { _ in
                 Button("logout.pending.stay", role: .cancel) {}
                 Button("logout.pending.confirm", role: .destructive) { Task { await model.logout() } }
-            } message: {
-                Text("logout.pending.body")
+            } message: { prompt in
+                Text(verbatim: prompt.body)
             }
             .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))

@@ -79,10 +79,55 @@ final class FakeReceivables: ReceivablesDataSource {
         }
     }
 
-    private func write(_ key: String, _ apply: () -> Void) async throws {
+    /// (id hóa đơn, khóa, body) của `recordPayment`.
+    private(set) var recordCalls: [RecordCall] = []
+
+    struct RecordCall: Equatable { let id: String, key: String, body: String }
+
+    /// Như server: khóa đã ghi thì trả lại kết quả cũ trước khi so số còn nợ.
+    func recordPayment(invoiceId: String, key: String, body: String) async throws -> PaymentResultDTO {
+        recordCalls.append(RecordCall(id: invoiceId, key: key, body: body))
+        try await write(key) { try record(invoiceId, key, body) }
+        return PaymentResultDTO(payment: .init(id: "pay-\(key)"))
+    }
+
+    private func record(_ invoiceId: String, _ key: String, _ body: String) throws {
+        let r = try JSONDecoder().decode(RecordPaymentRequest.self, from: Data(body.utf8))
+        let remaining = debt.invoices.first { $0.id == invoiceId }?.remainingAmount ?? 0
+        guard r.expectedRemainingAmount == remaining else {
+            throw serverRefused("CONFLICT_STALE", details: #"{"reason":"remaining_changed","remainingAmount":\#(remaining)}"#)
+        }
+        pay(invoiceId, "pay-\(key)", r.amount)
+    }
+
+    /// Khoản thu vào sổ, kể cả từ máy khác.
+    func pay(_ invoiceId: String, _ id: String, _ amount: Int) {
+        debt.invoices = debt.invoices.map { inv in
+            guard inv.id == invoiceId else { return inv }
+            let left = max(inv.remainingAmount - amount, 0)
+            return DebtInvoiceDTO(
+                id: inv.id, code: inv.code, periodMonth: inv.periodMonth, status: left == 0 ? "paid" : "partially_paid", totalAmount: inv.totalAmount,
+                paidAmount: inv.paidAmount + amount, remainingAmount: left, dueDate: inv.dueDate, carriedAmount: inv.carriedAmount, issuedAt: inv.issuedAt
+            )
+        }
+        debt.payments.insert(debtPayment(id, amount, invoice: invoiceId), at: 0)
+        debt.invoiceOutstandingAmount = debt.invoices.map(\.remainingAmount).reduce(0, +)
+        debt.outstandingAmount = debt.invoiceOutstandingAmount
+    }
+
+    /// Lần gửi thứ `i` tới server dù app không còn chờ.
+    func land(_ i: Int) throws {
+        let c = recordCalls[i]
+        if doneKeys.insert(c.key).inserted { try record(c.id, c.key, c.body) }
+    }
+
+    private func write(_ key: String, _ apply: () throws -> Void) async throws {
         if let writeGate { await writeGate.wait() }
         if !writeErrors.isEmpty { throw writeErrors.removeFirst() }
-        if doneKeys.insert(key).inserted { apply() }
+        if !doneKeys.contains(key) {
+            try apply()
+            doneKeys.insert(key)
+        }
         if loseReply {
             loseReply = false
             throw APIError(kind: .timeout)
@@ -97,6 +142,41 @@ final class FakeReceivables: ReceivablesDataSource {
         guard let found = invoices[id] else { throw APIError(kind: .offline) }
         return found
     }
+}
+
+/// Lỗi có body như server.
+func serverRefused(_ code: String, _ status: Int = 409, details: String = "{}", errors: String = "{}") -> APIError {
+    APIError(status: status, body: Data(#"{"code":"\#(code)","message":"","requestId":"t","details":\#(details),"errors":\#(errors)}"#.utf8), retryAfterHeader: nil)
+}
+
+struct StoreBroken: Error {}
+
+/// CSDL dấu ghi thu trong bộ nhớ, dùng chung giữa các lần "mở lại app".
+@MainActor
+final class MemoryAttempts: PaymentAttemptStore {
+    var rows: [(owner: OutboxOwner, mark: PaymentAttempt)] = []
+    var readError = false, addError = false, removeError = false
+
+    func paymentAttempts(owner: OutboxOwner, studentId: String) async throws -> [PaymentAttempt] {
+        if readError { throw StoreBroken() }
+        return rows.filter { $0.owner == owner && $0.mark.studentId == studentId }.map(\.mark)
+    }
+
+    func addPaymentAttempt(owner: OutboxOwner, _ attempt: PaymentAttempt) async throws {
+        if addError || rows.contains(where: { $0.owner == owner && $0.mark.invoiceId == attempt.invoiceId }) { throw StoreBroken() }
+        rows.append((owner, attempt))
+    }
+
+    func removePaymentAttempt(_ idempotencyKey: String) async throws {
+        if removeError { throw StoreBroken() }
+        rows.removeAll { $0.mark.idempotencyKey == idempotencyKey }
+    }
+}
+
+@MainActor
+func debtModel(_ source: any ReceivablesDataSource, _ store: any PaymentAttemptStore = MemoryAttempts(), now: @escaping () -> Date = { .now },
+               owner: @escaping @MainActor () -> OutboxOwner? = { testOwner }) -> StudentDebtModel {
+    StudentDebtModel(source: source, studentId: "s1", store: store, owner: { owner() }, timeZone: TimeZone(identifier: "Asia/Ho_Chi_Minh")!, now: now)
 }
 
 func debtPayment(_ id: String, _ amount: Int = 200_000, invoice: String = "i1", voidedAt: String? = nil, voidReason: String? = nil) -> DebtPaymentDTO {

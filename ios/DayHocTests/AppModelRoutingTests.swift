@@ -99,9 +99,27 @@ struct AppModelRoutingTests {
     // MARK: Tab Thêm, xóa tài khoản (APP-2)
 
     @Test func unsyncedPromptAsksWhenAnythingIsLeftOrUnknown() async {
-        #expect(await UnsyncedPrompt.make { OutboxSessions() } == nil)
-        #expect(await UnsyncedPrompt.make { OutboxSessions(pending: ["a", "b"]) } == UnsyncedPrompt(count: 2))
-        #expect(await UnsyncedPrompt.make { throw KeychainError(status: errSecNotAvailable) } == UnsyncedPrompt(count: nil))
+        let broken = KeychainError(status: errSecNotAvailable)
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { 0 }) == nil)
+        #expect(await UnsyncedPrompt.make({ OutboxSessions(pending: ["a", "b"]) }, { 0 }) == UnsyncedPrompt(count: 2))
+        // AC34: còn lần ghi thu chưa rõ thì hỏi, kể cả khi không còn buổi nào.
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { 1 }) == UnsyncedPrompt(count: 0, attempts: 1))
+        #expect(await UnsyncedPrompt.make({ OutboxSessions(pending: ["a"]) }, { 2 }) == UnsyncedPrompt(count: 1, attempts: 2))
+        #expect(await UnsyncedPrompt.make({ throw broken }, { 0 }) == UnsyncedPrompt(count: nil))
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { throw broken }) == UnsyncedPrompt(count: nil))
+    }
+
+    @Test func unsyncedPromptMergesAttendanceAndPaymentsInOneBox() {
+        let unknown = UnsyncedPrompt(count: nil), sessions = UnsyncedPrompt(count: 2)
+        let payments = UnsyncedPrompt(count: 0, attempts: 1), both = UnsyncedPrompt(count: 1, attempts: 2)
+        #expect(unknown.title == "Có thể còn buổi chưa đồng bộ")
+        #expect(unknown.body.contains("xem mục Khoản thu"))
+        #expect(sessions.title == "Còn 2 buổi chưa đồng bộ")
+        #expect(sessions.body == "Đăng xuất sẽ xóa điểm danh chưa gửi trên máy này.")
+        #expect(payments.title == "Còn 1 lần ghi thu chưa rõ kết quả")
+        #expect(!payments.body.contains("điểm danh"))
+        #expect(both.title == "Còn dữ liệu chưa xử lý xong")
+        #expect(both.body.hasPrefix("Còn 1 buổi chưa đồng bộ.") && both.body.contains("lần ghi này"))
     }
 
     /// Còn lớp mà đang ở vai trò khác: chuyển sang Giáo viên rồi mở tab Lớp, đóng màn xóa.
