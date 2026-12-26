@@ -27,6 +27,9 @@ struct DhColors: Sendable {
     let onErrorContainer: Color
     let placeholder: Color
     let scaffoldBackground: Color
+    /// Nền và chữ của màn xem ảnh; tối ở cả hai chế độ.
+    let mediaBackground: Color
+    let onMedia: Color
 
     static let light = DhColors(
         primary: TeachHubTokens.Light.primary,
@@ -51,7 +54,9 @@ struct DhColors: Sendable {
         errorContainer: TeachHubTokens.Light.errorContainer,
         onErrorContainer: TeachHubTokens.Light.onErrorContainer,
         placeholder: TeachHubTokens.Light.placeholderColor,
-        scaffoldBackground: TeachHubTokens.Light.scaffoldBackground
+        scaffoldBackground: TeachHubTokens.Light.scaffoldBackground,
+        mediaBackground: TeachHubTokens.Light.mediaBackground,
+        onMedia: TeachHubTokens.Light.onMedia
     )
 
     static let dark = DhColors(
@@ -77,7 +82,9 @@ struct DhColors: Sendable {
         errorContainer: TeachHubTokens.Dark.errorContainer,
         onErrorContainer: TeachHubTokens.Dark.onErrorContainer,
         placeholder: TeachHubTokens.Dark.placeholderColor,
-        scaffoldBackground: TeachHubTokens.Dark.scaffoldBackground
+        scaffoldBackground: TeachHubTokens.Dark.scaffoldBackground,
+        mediaBackground: TeachHubTokens.Dark.mediaBackground,
+        onMedia: TeachHubTokens.Dark.onMedia
     )
 }
 

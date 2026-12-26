@@ -68,6 +68,25 @@ final class APIClient: Sendable {
         }
     }
 
+    /// GET tệp từ URL presigned của kho S3. Như `putBlob`: không gắn Bearer hay header của app. Kho trả lỗi → `StorageRejected`.
+    func getBlob(url: URL, maxBytes: Int) async throws -> Data {
+        do {
+            let (bytes, response) = try await session.bytes(for: URLRequest(url: url))
+            guard let http = response as? HTTPURLResponse else { throw APIError(kind: .invalidResponse) }
+            guard http.statusCode == 200 else { throw StorageRejected(status: http.statusCode) }
+            var data = Data()
+            // Đếm byte thật, không tin Content-Length.
+            for try await byte in bytes {
+                if data.count == maxBytes { throw FileTooLarge() }
+                data.append(byte)
+            }
+            return data
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw APIError(error)
+        }
+    }
+
     private func perform(
         _ method: String,
         _ path: String,

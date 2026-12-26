@@ -38,6 +38,8 @@ object TeachHubTokens {
         val sectionHeaderBackground = Color(0xFFF0F0EB)
         val sectionHeaderForeground = Color(0xFF1F1F1F)
         val focusRingColor = Color(0xFF4F7300)
+        val mediaBackground = Color(0xFF1F1F1F)
+        val onMedia = Color(0xFFFFFFFF)
     }
     object Dark {
         val primary = Color(0xFFBDFF3E)
@@ -72,6 +74,8 @@ object TeachHubTokens {
         val sectionHeaderBackground = Color(0xFF1F1F1D)
         val sectionHeaderForeground = Color(0xFFF2F2EE)
         val focusRingColor = Color(0xFFBDFF3E)
+        val mediaBackground = Color(0xFF0F0F0E)
+        val onMedia = Color(0xFFF2F2EE)
     }
     object Dimens {
         val cardRadius = 14.dp

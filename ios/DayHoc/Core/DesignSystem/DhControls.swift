@@ -61,12 +61,14 @@ struct DhTextButton: View {
     }
 }
 
-/// Vòng xoay chờ của DS, màu mực (lime trên nền sáng không đọc được).
+/// Vòng xoay chờ của DS, màu mực (lime trên nền sáng không đọc được). `color` cho nền khác `surface`.
 struct DhSpinner: View {
+    var color: Color?
+
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        ProgressView().tint(colors.onSurface)
+        ProgressView().tint(color ?? colors.onSurface)
     }
 }
 
