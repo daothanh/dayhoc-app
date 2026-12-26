@@ -414,7 +414,7 @@ private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?>? = when (n) {
     is FeesNotice.Failed -> issueErrorRes(n.error)?.let { it to null }
 }
 
-/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a). `null` = [PayoutMissingDialog]. */
+/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng một hóa đơn (T10a). `null` = [PayoutMissingDialog]. */
 internal fun issueErrorRes(e: IssueError): Int? = when (e) {
     IssueError.Network -> R.string.fees_error_network
     IssueError.PayoutMissing -> null

@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,7 +107,7 @@ internal fun timeDay(iso: String, zone: ZoneId): String = runCatching { HM_DMY.f
 /**
  * [T10a] Chi tiết hóa đơn của giáo viên (Figma 40:3143): thẻ tổng, từng buổi, khác, điều chỉnh.
  * Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
- * Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại, nút chốt riêng.
+ * Bản nháp chốt riêng được (Figma 329:2577). Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại.
  * [onReplaced]: vừa hủy, mở hóa đơn thay thế thế chỗ màn này. [onOpenInvoice]: link giữa hóa đơn cũ và hóa đơn thay thế.
  * [onOpenDebt]: Công nợ của học sinh (T11d). [onAddPayout], [payoutAdded]: như [FeesContent].
  */
@@ -128,7 +129,8 @@ fun InvoiceDetailScreen(
     val snackbar = remember { SnackbarHostState() }
     ClaimDoneEffect(claimDone, snackbar)
     val scope = rememberCoroutineScope()
-    val noticeText = s.notice?.let(::noticeRes)?.let { stringResource(it) }
+    val noticeText = s.notice?.let { noticeRes(it, replacement = s.invoice?.replacesInvoiceId != null) }
+        ?.let { stringResource(it, s.invoice?.studentName.orEmpty()) }
     LaunchedEffect(s.notice) {
         if (noticeText == null) return@LaunchedEffect
         // Snackbar chạy ở scope của màn: noticeShown() đổi khóa sẽ hủy effect này.
@@ -147,18 +149,19 @@ fun InvoiceDetailScreen(
         onReplaced(id)
     }
     val inv = s.invoice
+    BackHandler(enabled = s.issuing) {}
     Scaffold(
         topBar = {
             DhAppBar(
                 title = inv?.let { stringResource(R.string.fees_invoice_title, it.studentName) },
                 subtitle = inv?.let { subtitle(it) },
-                onBack = onBack,
+                onBack = { if (!s.issuing) onBack() },
                 backDescription = stringResource(R.string.back),
                 trailing = { if (inv != null) VoidMenu(voidAction(inv), vm::askVoid) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { if (inv != null && showIssue(inv)) IssueBar(inv, s, vm::askIssue) },
+        bottomBar = { if (inv != null && showIssue(inv)) IssueBar(inv, s, vm::askIssue, vm::loadNewTotal) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
@@ -244,8 +247,13 @@ private fun InvoiceBody(
     val status = InvoiceStatus.fromWire(inv.status)
     val groups = groupLines(inv.lines)
     val isReplacement = inv.replacesInvoiceId != null
+    // Nháp thường 0 đ hoặc không có phát sinh: lý do nằm dưới thẻ tổng. Hóa đơn thay thế nói ở thanh nút.
+    val explainZero = isDraft(inv) && !isReplacement && issueMode(inv) != IssueMode.Send
+    val scroll = rememberScrollState()
+    // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
+    LaunchedEffect(explainZero, s.totalChanged) { if (explainZero && s.totalChanged) scroll.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(Dimens.spacingPage),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
         if (status == InvoiceStatus.Void) {
@@ -297,6 +305,7 @@ private fun InvoiceBody(
             )
             Text(meta.joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
+        if (explainZero) ZeroBanner(inv, s.totalChanged)
         if (status == InvoiceStatus.PendingConfirmation) PendingClaimEntry(onOpenClaim)
         debtStudentId(inv)?.let { id ->
             DhListGroup {
@@ -307,7 +316,7 @@ private fun InvoiceBody(
         if (isReplacement) {
             CompareSection(inv, s, vm::loadOriginal, onOpenInvoice)
             if (isDraft(inv) && s.missing.isNotEmpty()) MissingBanner(s.missing)
-            AdjustSection(inv, groups.adjustments, vm)
+            AdjustSection(inv, groups.adjustments, locked = s.issuing, vm)
         }
         if (groups.sessions.isNotEmpty()) {
             Section(stringResource(R.string.fees_section_sessions))
@@ -321,17 +330,17 @@ private fun InvoiceBody(
             Section(stringResource(R.string.fees_section_other))
             DhListGroup { groups.other.forEach { LineRow(it, inv) } }
         }
-        if (!isReplacement) AdjustSection(inv, groups.adjustments, vm)
+        if (!isReplacement) AdjustSection(inv, groups.adjustments, locked = s.issuing, vm)
     }
 }
 
 @Composable
-private fun AdjustSection(inv: InvoiceDto, adjustments: List<InvoiceLineDto>, vm: InvoiceDetailViewModel) {
+private fun AdjustSection(inv: InvoiceDto, adjustments: List<InvoiceLineDto>, locked: Boolean, vm: InvoiceDetailViewModel) {
     if (adjustments.isEmpty() && !showAdjust(inv)) return
     Section(stringResource(R.string.fees_section_adjust))
     if (adjustments.isNotEmpty()) DhListGroup { adjustments.forEach { LineRow(it, inv) } }
     if (showAdjust(inv)) {
-        val enabled = canAdjust(inv)
+        val enabled = canAdjust(inv) && !locked
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
             val plus = painterResource(R.drawable.ic_plus)
             DhSecondaryButton(stringResource(R.string.fees_adjust_discount), { vm.openAdjust(AdjustType.Discount) }, Modifier.weight(1f), enabled, plus)
@@ -404,26 +413,67 @@ private fun MissingBanner(missing: List<InvoiceLineDto>) {
     )
 }
 
-/** Nút chốt riêng hóa đơn thay thế; 0 đ thì có câu giải thích ngay trên nút. */
+/** Vì sao hóa đơn không gửi cho phụ huynh: số dư trả đủ, hoặc kỳ này không có phát sinh. `null` = gửi bình thường. */
 @Composable
-private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Unit) {
-    val mode = issueMode(inv)
+private fun notSentReason(inv: InvoiceDto): String? {
     val incurred = incurred(inv)
+    return when (issueMode(inv)) {
+        IssueMode.Send -> null
+        IssueMode.Blocked -> stringResource(R.string.fees_replacement_blocked)
+        IssueMode.Settle ->
+            if (incurred > 0) stringResource(R.string.fees_replacement_covered, formatVnd(incurred))
+            else stringResource(R.string.fees_replacement_negative, formatVnd(-incurred))
+    }
+}
+
+/** Nháp thường không gửi cho phụ huynh (Figma 329:2954). [changed]: vừa đổi thành số này. */
+@Composable
+private fun ZeroBanner(inv: InvoiceDto, changed: Boolean) {
+    val blocked = issueMode(inv) == IssueMode.Blocked
+    // Chỉ còn nợ kỳ trước: tổng khác 0 nhưng server cũng không chốt.
+    val title = when {
+        inv.totalAmount != 0L -> R.string.fees_one_blocked_title
+        blocked && changed -> R.string.fees_one_zero_changed_title
+        else -> R.string.fees_one_zero_title
+    }
+    DhInfoBanner(
+        stringResource(title),
+        if (blocked && inv.totalAmount == 0L) stringResource(R.string.fees_one_zero_body) else notSentReason(inv),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/** Nút chốt riêng; hóa đơn thay thế 0 đ thì có câu giải thích ngay trên nút. Số vừa đổi (Figma 329:2827): banner số cũ, số mới. */
+@Composable
+private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Unit, onRetryTotal: () -> Unit) {
+    val mode = issueMode(inv)
     val explain = when {
-        mode == IssueMode.Blocked -> stringResource(R.string.fees_replacement_blocked)
-        mode == IssueMode.Send -> null
-        incurred > 0 -> stringResource(R.string.fees_replacement_covered, formatVnd(incurred))
-        else -> stringResource(R.string.fees_replacement_negative, formatVnd(-incurred))
+        inv.replacesInvoiceId != null && mode != IssueMode.Send -> notSentReason(inv)
+        s.offline -> stringResource(R.string.fees_one_offline)
+        else -> null
     }
     // TalkBack đọc lý do nút bị khóa.
     val locked = when {
         mode == IssueMode.Blocked -> explain
         s.originalPending -> stringResource(R.string.fees_compare_loading)
+        s.offline -> stringResource(R.string.fees_one_offline)
         else -> null
     }
     val label = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settle else R.string.fees_replacement_send)
     val sending = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settling else R.string.fees_issue_sending)
     DhBottomActionBar {
+        if (s.totalChanged && (s.newTotalFailed || mode != IssueMode.Blocked)) {
+            DhInfoBanner(
+                stringResource(R.string.fees_one_changed_title),
+                if (s.newTotalFailed) stringResource(R.string.fees_one_changed_failed)
+                else stringResource(R.string.fees_one_changed_body, formatVnd(s.changedFrom ?: 0), formatVnd(inv.totalAmount)),
+                Modifier.padding(bottom = Dimens.spacingContent).semantics { liveRegion = LiveRegionMode.Polite },
+                actionText = if (s.newTotalFailed) stringResource(R.string.retry) else null,
+                onAction = onRetryTotal,
+                warning = true,
+                actionEnabled = !s.checkingIssue,
+            )
+        }
         if (explain != null) {
             Text(
                 explain,
@@ -714,13 +764,13 @@ internal fun ErrorText(text: String, modifier: Modifier = Modifier) {
 }
 
 /** `null` = [PayoutMissingDialog]. */
-private fun noticeRes(n: InvoiceNotice): Int? = when (n) {
+private fun noticeRes(n: InvoiceNotice, replacement: Boolean): Int? = when (n) {
     InvoiceNotice.Adjusted -> R.string.fees_adjust_saved
     InvoiceNotice.Voided -> R.string.fees_void_done
     is InvoiceNotice.Failed -> writeErrorRes(n.error)
     InvoiceNotice.Replaced -> R.string.fees_void_done_replaced
-    InvoiceNotice.ReplacementSent -> R.string.fees_replacement_sent
-    InvoiceNotice.ReplacementSettled -> R.string.fees_replacement_settled
+    InvoiceNotice.IssueSent -> if (replacement) R.string.fees_replacement_sent else R.string.fees_one_sent
+    InvoiceNotice.IssueSettled -> if (replacement) R.string.fees_replacement_settled else R.string.fees_one_settled
     InvoiceNotice.IssueZeroAmount -> R.string.fees_replacement_zero
     InvoiceNotice.IssueNotDraft -> R.string.fees_replacement_not_draft
     is InvoiceNotice.IssueUnknown -> if (n.settle) R.string.fees_replacement_settle_unknown else R.string.fees_replacement_send_unknown

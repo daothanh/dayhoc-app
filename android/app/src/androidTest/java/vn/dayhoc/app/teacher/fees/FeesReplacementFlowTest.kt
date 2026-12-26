@@ -82,7 +82,7 @@ class FeesReplacementFlowTest {
         waitFor(hasText("Còn 1 hóa đơn thay thế chưa chốt"))
         waitFor(hasText("Kỳ 11/2026 · Học viên Chi. Mở để xem lại và chốt."))
         openFromBannerAndIssue("Mở hóa đơn thay thế của Học viên Chi, kỳ 11/2026")
-        compose.runOnIdle { assertEquals(listOf("p0" to IssueRequest(listOf("b1"))), api.issues) }
+        compose.runOnIdle { assertEquals(listOf("p0" to IssueRequest(listOf("b1"), 50_000)), api.issues) }
     }
 
     @Test

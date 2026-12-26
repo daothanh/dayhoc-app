@@ -212,6 +212,21 @@ class PayoutShortcutFlowTest {
     }
 
     @Test
+    fun chot_mot_nhap_thuong_bi_chan_them_tai_khoan_ve_dung_hoa_don() {
+        api.plain = true
+        show()
+        compose.onNode(hasText("Học viên 00") and hasClickAction()).performClick()
+        issueBlocked("Chốt & gửi hóa đơn này")
+        openForm()
+        addAccount()
+        waitFor(hasText(ADDED))
+        compose.onNode(hasText("Hóa đơn · Học viên 00")).assertExists()
+        issue("Chốt & gửi hóa đơn này")
+        waitFor(hasText("Đã gửi hóa đơn của Học viên 00"))
+        assertNotEquals(api.issueKeys[0], api.issueKeys[1])
+    }
+
+    @Test
     fun hoa_don_0_dong_bi_chan_thi_nhac_dung_nhan_nut_chot() {
         api.settled = true
         show()
@@ -233,6 +248,10 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
     /** Hóa đơn thay thế 0 đ: số dư kỳ trước trả đủ. */
     @Volatile
     var settled = false
+
+    /** `i0` là nháp thường, không thay hóa đơn nào. */
+    @Volatile
+    var plain = false
     val pages = CopyOnWriteArrayList<Int>()
     val issueKeys = CopyOnWriteArrayList<String>()
 
@@ -260,7 +279,7 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
             InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -1_000_000).takeIf { settled },
         )
         val inv = InvoiceDto(id, "2026-12-01", null, status, "Học viên 00", lines.sumOf { it.amount }, dueDate = due, periodId = "p1", lines = lines)
-        return if (id == "a0") inv.copy(status = "void", replacementInvoiceId = "i0") else inv.copy(replacesInvoiceId = "a0")
+        return if (id == "a0") inv.copy(status = "void", replacementInvoiceId = "i0") else inv.copy(replacesInvoiceId = "a0".takeIf { !plain })
     }
 
     override suspend fun issue(id: String, key: String, body: IssueRequest): IssueResultDto {
