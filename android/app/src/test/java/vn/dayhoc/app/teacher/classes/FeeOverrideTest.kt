@@ -52,6 +52,8 @@ class FeeOverrideRulesTest {
             R.string.fee_override_off_percent to "giảm %d%%",
             R.string.fee_override_off_amount to "giảm %s/%s",
             R.string.fee_override_off_count to "%d giảm trừ",
+            R.string.fee_override_excused_on to "vắng có phép có thu",
+            R.string.fee_override_unexcused_on to "vắng không phép có thu",
             R.string.fee_override_excused_off to "vắng có phép không thu",
             R.string.fee_override_unexcused_off to "vắng không phép không thu",
             R.string.fee_override_after_off to " sau giảm",
@@ -133,10 +135,29 @@ class FeeOverrideRulesTest {
         val e = enrolled()
         val off = FeeOverrideDto(150_000, chargeExcused = false, discounts = listOf(percent(20)))
         assertEquals(listOf("200.000 đ/buổi → 120.000 đ/buổi sau giảm", "vắng có phép không thu"), feeChangeText(e, off, str))
-        assertEquals(listOf("120.000 đ/buổi → 200.000 đ/buổi, như lớp"), feeChangeText(enrolled(override = off), FeeOverrideDto(), str))
+        assertEquals(
+            listOf("120.000 đ/buổi → 200.000 đ/buổi, như lớp", "vắng có phép không thu → vắng có phép có thu, như lớp"),
+            feeChangeText(enrolled(override = off), FeeOverrideDto(), str),
+        )
         assertEquals(listOf("200.000 đ/buổi → 150.000 đ/buổi"), feeChangeText(e, FeeOverrideDto(150_000), str))
         // Chỉ giảm số tiền: giá mỗi buổi không đổi.
         assertEquals(listOf("200.000 đ/buổi", "Mỗi tháng trừ thêm 200.000 đ"), feeChangeText(e, FeeOverrideDto(discounts = listOf(money(200_000))), str))
+    }
+
+    @Test
+    fun `sheet xac nhan neu ca thu vua bo hoac doi`() {
+        val e = enrolled(override = FeeOverrideDto(150_000, chargeUnexcused = false, discounts = listOf(money(200_000))))
+        assertEquals(
+            listOf("150.000 đ/buổi", "Mỗi tháng trừ thêm 200.000 đ → 0 đ", "vắng không phép không thu → vắng không phép có thu, như lớp"),
+            feeChangeText(e, FeeOverrideDto(150_000), str),
+        )
+        assertEquals(
+            listOf("150.000 đ/buổi", "Mỗi tháng trừ thêm 200.000 đ → 50.000 đ", "vắng không phép không thu"),
+            feeChangeText(e, FeeOverrideDto(150_000, chargeUnexcused = false, discounts = listOf(money(50_000))), str),
+        )
+        // Lớp theo tháng: quy tắc vắng không có nghĩa nên không nêu.
+        val m = enrolled(FeeTypes.MONTHLY, 800_000, override = FeeOverrideDto(chargeExcused = false))
+        assertEquals(listOf("800.000 đ/tháng → 700.000 đ/tháng"), feeChangeText(m, FeeOverrideDto(700_000), str))
     }
 
     @Test
@@ -291,6 +312,56 @@ class FeeOverrideViewModelTest {
         advanceUntilIdle()
         assertNotEquals(api.feeKeys[2], api.feeKeys.last())
         assertEquals(160_000L, api.profile!!.enrollments[0].feeOverride!!.feeAmount)
+    }
+
+    @Test
+    fun `mat phan hoi roi may khac doi, tai lai va nhap lai so cu thi la lenh moi`() = runTest {
+        val vm = previewed()
+        api.failAfter = { if (it == "override") ApiError.Timeout else null }
+        vm.save()
+        advanceUntilIdle()
+        val lostKey = api.feeKeys.last()
+        api.failAfter = { null }
+        api.put(enrolled(override = FeeOverrideDto(180_000)))
+        vm.dismissPreview()
+        vm.preview()
+        advanceUntilIdle()
+        assertEquals(FeeProblem.Conflict, vm.s.problem)
+        vm.load()
+        advanceUntilIdle()
+        vm.setAmount("150000")
+        vm.preview()
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        // Cùng khóa thì server chỉ phát lại kết quả cũ, mức 180.000 còn nguyên mà app báo đã lưu.
+        assertNotEquals(lostKey, api.feeKeys.last())
+    }
+
+    @Test
+    fun `mat phan hoi roi may khac tra ve muc cu, xem lai thi la lenh moi`() = runTest {
+        val vm = previewed()
+        api.failAfter = { if (it == "override") ApiError.Timeout else null }
+        vm.save()
+        advanceUntilIdle()
+        val lostKey = api.feeKeys.last()
+        api.failAfter = { null }
+        api.put(enrolled())
+        vm.dismissPreview()
+        vm.preview()
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        assertNotEquals(lostKey, api.feeKeys.last())
+    }
+
+    @Test
+    fun `cung thang ap dung ma ky duoc tinh lai khac ban xem truoc thi van bao`() = runTest {
+        api.feeResult = { dry -> FeeOverrideResultDto(if (dry) listOf("2026-11", "2026-12") else listOf("2026-11"), "2026-11") }
+        val vm = previewed()
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(R.string.fee_override_done_changed, (vm.s.result as EditResult.Done).snack.res)
     }
 
     @Test

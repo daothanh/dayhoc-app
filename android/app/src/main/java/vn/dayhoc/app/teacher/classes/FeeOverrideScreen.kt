@@ -369,7 +369,7 @@ private fun ConfirmSheet(s: FeeOverrideUiState, p: FeePreview, online: Boolean, 
             }
             nextPeriod(r)?.let { DhListRow(stringResource(R.string.fee_confirm_from, periodLabel(it)), subtitle = stringResource(R.string.fee_confirm_from_sub)) }
         }
-        if (feeAfter(base, p.after).odd) OddNote()
+        if (p.after.discounts.isNotEmpty() && feeAfter(base, p.after).odd) OddNote()
         val note = stringResource(R.string.fee_confirm_sent_note)
         Text(
             if (r.refreshedPeriods.isEmpty()) note else note + " " + stringResource(R.string.fee_confirm_draft_note),

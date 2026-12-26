@@ -155,7 +155,22 @@ fun feeText(e: StudentProfileEnrollmentDto, str: Str, short: Boolean = false): S
     ).plus(if (short) emptyList() else ruleParts(e, o, str)).joinToString(" · ")
 }
 
-/** Các dòng thay đổi ở sheet xác nhận: giá hiện tại → giá mới sau giảm, tiền trừ thêm mỗi tháng, quy tắc vắng riêng. */
+/** Quy tắc vắng riêng vừa bỏ: "vắng có phép không thu → vắng có phép có thu, như lớp". */
+private fun droppedRules(e: StudentProfileEnrollmentDto, after: FeeOverrideDto, str: Str): List<String> {
+    val c = e.classFeeRules ?: return emptyList()
+    if (e.feeType != FeeTypes.PER_SESSION) return emptyList()
+    val before = overrideOf(e)
+    fun line(old: Boolean?, new: Boolean?, classRule: Boolean, excused: Boolean): String? {
+        if (old == null || old == classRule || (new ?: classRule) != classRule) return null
+        return str(ruleText(old, excused), emptyList()) + " → " + str(ruleText(classRule, excused), emptyList()) + str(R.string.fee_override_as_class, emptyList())
+    }
+    return listOfNotNull(
+        line(before.chargeExcused, after.chargeExcused, c.chargeExcused, true),
+        line(before.chargeUnexcused, after.chargeUnexcused, c.chargeUnexcused, false),
+    )
+}
+
+/** Các dòng ở sheet xác nhận: giá hiện tại → giá mới sau giảm, tiền trừ thêm mỗi tháng, quy tắc vắng riêng; nêu cả thứ vừa bỏ. */
 fun feeChangeText(e: StudentProfileEnrollmentDto, after: FeeOverrideDto, str: Str): List<String> {
     val unit = str(
         when (e.feeType) {
@@ -175,8 +190,13 @@ fun feeChangeText(e: StudentProfileEnrollmentDto, after: FeeOverrideDto, str: St
     val price = formatVnd(new.amount) + "/" + unit + suffix
     return listOfNotNull(
         if (old.amount == new.amount) price else formatVnd(old.amount) + "/" + unit + " → " + price,
-        new.monthlyOff.takeIf { it > 0 }?.let { str(R.string.fee_override_monthly_off, listOf(formatVnd(it))) },
-    ) + ruleParts(e, after, str)
+        if (old.monthlyOff == 0L && new.monthlyOff == 0L) {
+            null
+        } else {
+            val off = formatVnd(new.monthlyOff)
+            str(R.string.fee_override_monthly_off, listOf(if (old.monthlyOff == 0L || old.monthlyOff == new.monthlyOff) off else formatVnd(old.monthlyOff) + " → " + off))
+        },
+    ) + ruleParts(e, after, str) + droppedRules(e, after, str)
 }
 
 /** Tháng đầu tính theo mức mới sau các tháng đã nêu ở sheet. */

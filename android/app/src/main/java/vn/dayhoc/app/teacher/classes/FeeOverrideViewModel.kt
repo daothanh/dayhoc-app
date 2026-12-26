@@ -85,6 +85,7 @@ class FeeOverrideViewModel(private val api: ClassesApi, private val studentId: S
                 val e = enrollment(profile) ?: return@launch
                 val readOnly = apiCall { api.get(e.classId) }.readOnly
                 lost = null
+                keys.forget("fee")
                 _state.value = FeeOverrideUiState(profile.fullName, e, readOnly = readOnly, edit = feeEditOf(overrideOf(e)))
             } catch (e: ApiError) {
                 if (!gone(e)) _state.update { it.copy(failed = true) }
@@ -162,6 +163,8 @@ class FeeOverrideViewModel(private val api: ClassesApi, private val studentId: S
                     _state.update { it.copy(previewing = false, problem = FeeProblem.Conflict) }
                     return@launch
                 }
+                // Vừa đọc mức thật: lần lưu tới là lệnh mới, kẻo server phát lại kết quả cũ. PUT thay cả bộ nên gửi hai lần vẫn đúng.
+                keys.forget("fee")
                 val after = overrideAfter(overrideOf(fresh), s.edit)
                 val result = apiCall { api.putFeeOverride(enrollmentId, null, feeOverrideBody(after, dryRun = true)) }
                 _state.update {
