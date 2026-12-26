@@ -9,7 +9,10 @@ enum UITestLaunch {
         case login
         case otpInvalid = "otp-invalid"
         case otpLocked = "otp-locked"
+        /// Đã đăng nhập, chưa có vai trò nào.
         case rolePicker = "role-picker"
+        /// Đã có hai vai trò Giáo viên (đang mở, xong onboarding) và Học sinh.
+        case roleStudent = "role-student"
         case onboarding
         case onboardingStudents = "onboarding-students"
         case onboardingSchedule = "onboarding-schedule"
@@ -116,7 +119,7 @@ extension AppEnvironment {
         configuration.protocolClasses = [UITestMockURLProtocol.self]
         let tokenStore = UITestTokenStore()
         switch mode {
-        case .rolePicker, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
+        case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
              .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
@@ -231,6 +234,9 @@ final class UITestBackend: @unchecked Sendable {
             }
             feesAdjustFailed = false
             switch mode {
+            case .roleStudent:
+                onboardingCurrent = nil
+                classes = []
             case .onboardingStudents:
                 onboardingCurrent = "add_students"
                 classes = [Self.oneClass]
@@ -831,7 +837,9 @@ final class UITestBackend: @unchecked Sendable {
         case .parent, .parentConsented, .parentInvite:
             return #"{"items":[{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m2"}"#
         case .rolePicker:
-            return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh · Cô Lan"}],"lastMembershipId":null}"#
+            return #"{"items":[],"lastMembershipId":null}"#
+        case .roleStudent:
+            return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
         default:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"#
         }

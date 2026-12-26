@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import DayHoc
 
@@ -46,6 +47,29 @@ struct AppModelRoutingTests {
         await model.start()
 
         #expect(name(model.route) == "onboarding", "route thực tế: \(name(model.route))")
+    }
+
+    /// D1-14: mở lại app từ đầu mà tải vai trò lỗi thì không hiện màn chọn vai trò thiếu Học sinh;
+    /// tải lại được, chưa rõ vai trò dùng gần nhất, thì màn chọn có thẻ Học sinh.
+    @Test func coldStartNeverHidesOwnedStudent() async {
+        let online = OSAllocatedUnfairLock(initialState: false)
+        let model = makeModel { request in
+            guard request.url?.path == "/v1/me/memberships" else { return Stub(status: 200, json: "{}") }
+            guard online.withLock({ $0 }) else { return .error(503, "UNAVAILABLE") }
+            return Stub(status: 200, json: #"{"items":[{"id":"m1","role":"tenant_owner","label":"A","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":null}"#)
+        }
+
+        await model.start()
+        #expect(name(model.route) == "failed")
+
+        online.withLock { $0 = true }
+        await model.retry()
+
+        guard case .rolePicker(let picker) = model.route else {
+            Issue.record("route thực tế: \(name(model.route))")
+            return
+        }
+        #expect(picker.roles.contains(Roles.student))
     }
 
     /// #24: vào không gian giáo viên thì Hôm nay dùng múi giờ tenant của vai trò.
