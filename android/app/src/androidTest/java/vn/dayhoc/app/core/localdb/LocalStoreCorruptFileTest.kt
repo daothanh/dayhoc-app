@@ -47,4 +47,23 @@ class LocalStoreCorruptFileTest {
         reopened.enqueue(batch("new"))
         assertEquals(listOf("new"), store().all().map { it.idempotencyKey })
     }
+
+    /** L16b, L16c: dấu còn sau khi mở lại app, chỉ đúng tài khoản và tenant thấy, không ghi đè được. */
+    @Test
+    fun dau_ghi_thu_con_sau_khi_mo_lai_va_tach_theo_chu() = runBlocking {
+        val a = OutboxOwner("A", "t1")
+        val mark = PaymentAttempt("i1", "s1", "TH-1", "k1", "{\"amount\":500000}", 10)
+        store().addPaymentAttempt(a, mark)
+
+        val reopened = store()
+        assertEquals(listOf(mark), reopened.paymentAttempts(a, "s1"))
+        assertTrue(reopened.paymentAttempts(OutboxOwner("B", "t1"), "s1").isEmpty())
+        assertTrue(reopened.paymentAttempts(OutboxOwner("A", "t2"), "s1").isEmpty())
+        assertTrue(runCatching { reopened.addPaymentAttempt(a, mark.copy(idempotencyKey = "k2")) }.isFailure)
+
+        reopened.wipe("B")
+        assertEquals(1, store().paymentAttemptCountOf("A"))
+        store().removePaymentAttempt("k1")
+        assertEquals(0, store().paymentAttemptCountOf("A"))
+    }
 }

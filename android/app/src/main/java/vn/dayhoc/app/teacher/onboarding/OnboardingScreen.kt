@@ -267,7 +267,7 @@ private fun ColumnScope.CreateClassStep(state: OnboardingUiState, vm: Onboarding
         }
         DhTextField(
             value = f.amount,
-            onValueChange = { v -> vm.updateClassForm { it.copy(amount = v.filter(Char::isDigit).take(10)) } },
+            onValueChange = vm::setAmount,
             label = stringResource(
                 when (f.feeType) {
                     FeeTypes.MONTHLY -> R.string.onboarding_fee_amount_monthly
@@ -793,6 +793,7 @@ internal fun DateDialog(
     initial: LocalDate?,
     onDismiss: () -> Unit,
     minDate: LocalDate? = LocalDate.now(LocalTenantZone.current),
+    maxDate: LocalDate? = null,
     /** Có thì nút phụ là "Bỏ chọn" (ngày không bắt buộc) thay cho "Hủy". */
     onClear: (() -> Unit)? = null,
     onPick: (LocalDate) -> Unit,
@@ -801,7 +802,8 @@ internal fun DateDialog(
     val st = rememberDatePickerState(
         initialSelectedDateMillis = (initial ?: today.plusDays(90)).toEpochDay() * DAY_MS,
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = minDate == null || utcTimeMillis >= minDate.toEpochDay() * DAY_MS
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                (minDate == null || utcTimeMillis >= minDate.toEpochDay() * DAY_MS) && (maxDate == null || utcTimeMillis <= maxDate.toEpochDay() * DAY_MS)
         },
     )
     DatePickerDialog(

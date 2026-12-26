@@ -13,12 +13,16 @@ import vn.dayhoc.app.core.files.FileUploader
 import vn.dayhoc.app.core.files.FilesApi
 import vn.dayhoc.app.core.files.PickedFile
 import vn.dayhoc.app.core.files.StorageRejected
+import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.ConnectivityMonitor
 import vn.dayhoc.app.core.network.apiCall
 
 /** Trần ảnh biên lai của backend (`receipt`: 10 MB thập phân). */
 const val RECEIPT_MAX_BYTES = 10_000_000L
+
+/** Trần `amount` của `payment-claims`. */
+const val CLAIM_AMOUNT_MAX = 100_000_000_000L
 
 /** MIME backend nhận cho biên lai. */
 val RECEIPT_MIME_TYPES = setOf("image/jpeg", "image/png", "image/heic")
@@ -103,7 +107,7 @@ class PaymentClaimViewModel(
         _state.update { it.copy(photo = file, problem = receiptProblem(file.mimeType, file.size), error = null) }
     }
 
-    fun setAmount(text: String) = _state.update { it.copy(amount = text.filter(Char::isDigit).trimStart('0').take(11), error = null) }
+    fun setAmount(text: String) = _state.update { it.copy(amount = amountInput(text, it.amount, CLAIM_AMOUNT_MAX).trimStart('0'), error = null) }
 
     fun setNote(text: String) = _state.update { it.copy(note = text.take(NOTE_MAX), error = null) }
 

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -42,8 +43,11 @@ import kotlinx.serialization.Serializable
 import vn.dayhoc.app.AppContainer
 import vn.dayhoc.app.BuildConfig
 import vn.dayhoc.app.R
-import vn.dayhoc.app.core.designsystem.DhTextButton
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
+import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.core.session.AccountSection
@@ -67,6 +71,7 @@ import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.repeatLabel
 import vn.dayhoc.app.teacher.fees.InvoiceDetailScreen as TeacherInvoiceScreen
 import vn.dayhoc.app.teacher.fees.InvoiceDetailViewModel as TeacherInvoiceViewModel
@@ -208,19 +213,19 @@ internal fun rememberSessionNavController(store: MembershipStore): NavHostContro
     return nav
 }
 
-/** Hỏi trước khi đăng xuất: máy còn [count] buổi chưa đồng bộ; `null` = không đọc được nên không rõ. */
-internal data class UnsyncedPrompt(val count: Int?)
+/** Hỏi trước khi đăng xuất: máy còn [count] buổi chưa đồng bộ (`null` = không đọc được nên không rõ) và [attempts] lần ghi thu chưa rõ kết quả. */
+internal data class UnsyncedPrompt(val count: Int?, val attempts: Int = 0)
 
 /** `null` = chắc chắn không còn gì, đăng xuất luôn. */
-internal suspend fun unsyncedPrompt(unsynced: suspend () -> OutboxSessions): UnsyncedPrompt? {
-    val n = try {
-        unsynced().pending.size
+internal suspend fun unsyncedPrompt(unsynced: suspend () -> OutboxSessions, attempts: suspend () -> Int): UnsyncedPrompt? {
+    val prompt = try {
+        UnsyncedPrompt(unsynced().pending.size, attempts())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         return UnsyncedPrompt(null)
     }
-    return if (n > 0) UnsyncedPrompt(n) else null
+    return prompt.takeIf { it != UnsyncedPrompt(0) }
 }
 
 /**
@@ -266,9 +271,9 @@ fun AppRoot(container: AppContainer) {
         container.logout()
         nav.resetTo(LoginRoute)
     }
-    // Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ/lỗi thì hỏi trước. Hết phiên không qua đây (giữ lô).
+    // Đăng xuất xóa điểm danh chưa gửi và lần ghi thu chưa rõ của người này trên máy: còn thì hỏi trước. Hết phiên không qua đây (giữ cả hai).
     val logout: suspend () -> Unit = {
-        val prompt = unsyncedPrompt(container::unsyncedSessions)
+        val prompt = unsyncedPrompt(container::unsyncedSessions, container::unsurePayments)
         if (prompt != null) unsynced = prompt else forceLogout()
     }
 
@@ -468,7 +473,7 @@ fun AppRoot(container: AppContainer) {
                 AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
             }
             teacherInvoice(nav, container.feesApi) { inv -> container.invoiceChanged.update { it + inv } }
-            studentDebt(nav, container.receivablesApi)
+            studentDebt(nav, container.receivablesApi, container.localStore, container::currentOwner)
             composable<NotificationsRoute> {
                 val zone = LocalTenantZone.current
                 val vm = viewModel { NotificationsViewModel(container.notificationsApi, zone) }
@@ -565,20 +570,37 @@ fun AppRoot(container: AppContainer) {
     }
 
     unsynced?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { unsynced = null },
-            title = {
-                Text(prompt.count?.let { stringResource(R.string.logout_unsynced_title, it) } ?: stringResource(R.string.logout_unsynced_unknown_title))
-            },
-            text = { Text(stringResource(R.string.logout_unsynced_body)) },
-            dismissButton = { DhTextButton(stringResource(R.string.logout_unsynced_stay), { unsynced = null }) },
-            confirmButton = {
-                DhTextButton(stringResource(R.string.logout_unsynced_confirm), {
-                    unsynced = null
-                    scope.launch { forceLogout() }
-                })
-            },
-        )
+        LogoutDialog(prompt, onStay = { unsynced = null }) {
+            unsynced = null
+            scope.launch { forceLogout() }
+        }
+    }
+}
+
+/** Một hộp cho cả hai loại dữ liệu sẽ mất khi đăng xuất. */
+@Composable
+internal fun LogoutDialog(prompt: UnsyncedPrompt, onStay: () -> Unit, onLogout: () -> Unit) {
+    val count = prompt.count
+    val attempts = prompt.attempts
+    val title = when {
+        count == null -> stringResource(R.string.logout_unsynced_unknown_title)
+        attempts == 0 -> stringResource(R.string.logout_unsynced_title, count)
+        count == 0 -> stringResource(R.string.logout_attempts_title, attempts)
+        else -> stringResource(R.string.logout_both_title)
+    }
+    val body = listOfNotNull(
+        when {
+            count == null || attempts == 0 -> stringResource(R.string.logout_unsynced_body)
+            count > 0 -> stringResource(R.string.logout_both_body, count)
+            else -> null
+        },
+        if (attempts > 0) stringResource(R.string.logout_attempts_body) else null,
+        // Không đọc được thì có thể cũng còn lần ghi thu.
+        if (attempts > 0 || count == null) stringResource(R.string.logout_attempts_check) else null,
+    )
+    DhDialog(onStay, buttons = { DhDialogButtons(stringResource(R.string.logout_unsynced_stay), onStay, stringResource(R.string.logout_unsynced_confirm), onLogout) }) {
+        Text(title, Modifier.semantics { heading() }, style = TeachHubText.h3)
+        body.forEach { Text(it, style = TeachHubText.body) }
     }
 }
 
@@ -655,11 +677,12 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
 }
 
 /** [T11d]. Hóa đơn nằm ngay dưới trong back stack thì quay về nó, như [teacherInvoice]. */
-internal fun NavGraphBuilder.studentDebt(nav: NavHostController, api: ReceivablesApi) {
+internal fun NavGraphBuilder.studentDebt(nav: NavHostController, api: ReceivablesApi, attempts: PaymentAttemptStore, owner: suspend () -> OutboxOwner?) {
     composable<StudentDebtRoute> { entry ->
         val route = entry.toRoute<StudentDebtRoute>()
-        val vm = viewModel { StudentDebtViewModel(api, route.studentId) }
-        StudentDebtScreen(vm, route.studentName, LocalTenantZone.current, onBack = { nav.popBackStack() }, onOpenInvoice = { id ->
+        val zone = LocalTenantZone.current
+        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone)) }
+        StudentDebtScreen(vm, route.studentName, zone, onBack = { nav.popBackStack() }, onOpenInvoice = { id ->
             val below = nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<TeacherInvoiceRoute>() }
             when {
                 nav.currentBackStackEntry?.id != entry.id -> Unit

@@ -263,6 +263,23 @@ class InvoiceDetailViewModelTest {
     }
 
     @Test
+    fun `dan so tien co phan le hoac qua dai`() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.openAdjust(AdjustType.Discount)
+        vm.pickSuggestion("Giảm học phí")
+        vm.setAmount("10000000000")
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertEquals(mapOf(AdjustField.Amount to FieldProblem.TooLong), vm.state.value.problems)
+        assertTrue(api.adjustBodies.isEmpty())
+        vm.setAmount("500.000,00")
+        vm.saveAdjust()
+        advanceUntilIdle()
+        assertEquals(-500_000L, api.adjustBodies.single().amount)
+    }
+
+    @Test
     fun `o nhap sai thi khong goi API`() = runTest {
         val vm = vm()
         advanceUntilIdle()

@@ -6,9 +6,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +21,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
@@ -41,24 +46,31 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
+import vn.dayhoc.app.core.localdb.PaymentAttempt
+import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.session.MembershipStore
+import vn.dayhoc.app.shell.LogoutDialog
 import vn.dayhoc.app.shell.StudentDebtRoute
 import vn.dayhoc.app.shell.StudentProfileRoute
 import vn.dayhoc.app.shell.TeacherInvoiceRoute
+import vn.dayhoc.app.shell.UnsyncedPrompt
 import vn.dayhoc.app.shell.studentDebt
 import vn.dayhoc.app.shell.studentProfile
 import vn.dayhoc.app.shell.teacherInvoice
 import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.teacher.classes.FakeClassesApi
@@ -88,6 +100,9 @@ class ReceivablesFlowTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** Như CSDL trên máy: sống qua các lần mở màn. */
+    private val attempts = FlowAttempts()
+
     private fun show(api: DebtFlowApi) {
         compose.setContent {
             TeachHubTheme {
@@ -108,7 +123,7 @@ class ReceivablesFlowTest {
                             }
                         }
                         teacherInvoice(nav, api) {}
-                        studentDebt(nav, api)
+                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
                     }
                 }
             }
@@ -281,7 +296,7 @@ class ReceivablesFlowTest {
                     NavHost(nav, startDestination = "home") {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api) {}
-                        studentDebt(nav, api)
+                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
                         studentProfile(nav, classes)
                     }
                 }
@@ -382,6 +397,105 @@ class ReceivablesFlowTest {
     }
 
     @Test
+    fun ghi_thu_du_thi_bao_so_tien_va_hoa_don_thanh_da_thu() {
+        val api = DebtFlowApi()
+        showFrom(StudentDebtRoute("s1", "Học viên Một"), api)
+        click("Đánh dấu đã thu")
+        waitFor(hasText("Học viên Một · Học phí T11/2026 · TH-i1"))
+        compose.onNode(hasText("Chọn \"Một phần\" để nhập số khác.", substring = true)).assertExists()
+        click("Ghi đã thu 800.000 đ")
+        waitFor(hasText("Đã ghi thu 800.000 đ"))
+        waitFor(hasText("Đã hết nợ"))
+        compose.onNode(hasText("Đánh dấu đã thu")).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(listOf(800_000L), api.recorded.values.toList())
+            assertEquals(0, attempts.rows.size)
+        }
+    }
+
+    @Test
+    fun ghi_thu_mot_phan_bo_trong_thi_bao_loi_roi_ghi_duoc() {
+        val api = DebtFlowApi()
+        showFrom(StudentDebtRoute("s1", "Học viên Một"), api)
+        click("Đánh dấu đã thu")
+        click("Một phần", description = true)
+        click("Ghi đã thu")
+        waitFor(hasText("Nhập số tiền lớn hơn 0", substring = true))
+        compose.onNode(hasSetTextAction() and isFocused()).performTextInput("300000")
+        waitFor(hasText("Còn thiếu 500.000 đ", substring = true))
+        click("Tiền mặt", description = true)
+        click("Ghi đã thu 300.000 đ")
+        waitFor(hasText("Đã ghi thu 300.000 đ"))
+        waitFor(hasText("TH-i1 · Đã trả 500.000 đ / 1.000.000 đ"))
+        compose.runOnIdle { assertEquals(listOf(300_000L), api.recorded.values.toList()) }
+    }
+
+    /** Ghi 300.000 đ, server đã ghi mà mất phản hồi; đóng sheet, rời màn rồi mở lại. */
+    private fun reopenAfterLostReply(api: DebtFlowApi) {
+        showFrom(StudentDebtRoute("s1", "Học viên Một"), api)
+        click("Đánh dấu đã thu")
+        click("Một phần", description = true)
+        compose.onNode(hasSetTextAction() and isFocused()).performTextInput("300000")
+        api.loseReply = true
+        click("Ghi đã thu 300.000 đ")
+        waitFor(hasText("Chưa rõ lần ghi này đã vào chưa"))
+        compose.onNode(hasText("Lần ghi trước: 300.000 đ · Chuyển khoản", substring = true)).assertExists()
+        compose.onNode(hasContentDescription("Đóng") and hasClickAction()).performClick()
+        waitFor(hasText("Chưa rõ lần ghi 300.000 đ đã vào chưa"))
+        back()
+        click("Mở màn")
+        waitFor(hasText("Chưa rõ lần ghi 300.000 đ đã vào chưa"))
+        compose.onNode(hasText("Đánh dấu đã thu")).assertDoesNotExist()
+        compose.onNode(hasText("Gửi lời nhắc")).assertDoesNotExist()
+    }
+
+    @Test
+    fun mat_phan_hoi_mo_lai_man_gui_lai_thi_van_mot_khoan() {
+        val api = DebtFlowApi()
+        reopenAfterLostReply(api)
+        click("Gửi lại lần ghi trước")
+        waitFor(hasText("Đã ghi thu 300.000 đ"))
+        waitFor(hasText("Đánh dấu đã thu"))
+        compose.runOnIdle {
+            assertEquals(2, api.recordCalls.size)
+            assertEquals(1, api.recordCalls.toSet().size)
+            assertEquals(listOf(300_000L), api.recorded.values.toList())
+        }
+    }
+
+    @Test
+    fun mo_lai_khi_con_dau_bo_lan_ghi_phai_xac_nhan() {
+        val api = DebtFlowApi()
+        reopenAfterLostReply(api)
+        waitFor(hasText("Có khoản 300.000 đ của TH-i1 trong danh sách dưới đây không?"))
+        waitFor(hasText("Không có, bỏ lần ghi này") and isEnabled())
+        click("Không có, bỏ lần ghi này")
+        waitFor(hasText("Bỏ lần ghi 300.000 đ?"))
+        compose.runOnIdle { assertEquals(1, attempts.rows.size) }
+        click("Bỏ lần ghi")
+        waitFor(hasText("Đã bỏ lần ghi 300.000 đ."))
+        waitFor(hasText("Đánh dấu đã thu"))
+        compose.runOnIdle {
+            assertEquals(0, attempts.rows.size)
+            assertEquals(1, api.recordCalls.size)
+        }
+    }
+
+    @Test
+    fun dang_xuat_khi_con_dau_thi_canh_bao() {
+        var prompt by mutableStateOf(UnsyncedPrompt(0, attempts = 1))
+        compose.setContent { TeachHubTheme { LogoutDialog(prompt, {}, {}) } }
+        waitFor(hasText("Còn 1 lần ghi thu chưa rõ kết quả"))
+        compose.onNode(hasText("Đăng xuất sẽ xóa thông tin lần ghi này trên máy, nên không gửi lại được nữa.")).assertExists()
+        prompt = UnsyncedPrompt(2, attempts = 1)
+        waitFor(hasText("Còn dữ liệu chưa xử lý xong"))
+        compose.onNode(hasText("Còn 2 buổi chưa đồng bộ.", substring = true)).assertExists()
+        prompt = UnsyncedPrompt(2)
+        waitFor(hasText("Còn 2 buổi chưa đồng bộ"))
+        compose.onNode(hasText("ghi thu", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
     fun hoa_don_cho_xac_nhan_co_banner_khong_co_nut_nhac() {
         showFrom(StudentDebtRoute("s1", "Học viên Một"), DebtFlowApi().apply { status = "pending_confirmation" })
         waitFor(hasText("Chưa ghi thu hoặc nhắc được cho tới khi bạn xác nhận lần báo này."))
@@ -389,8 +503,9 @@ class ReceivablesFlowTest {
         compose.onNode(hasText("Đánh dấu đã thu")).assertDoesNotExist()
     }
 
-    private fun click(text: String) {
-        val node = hasText(text) and hasClickAction()
+    /** [description]: ô của DhSegmented, chỉ có mô tả cho TalkBack. */
+    private fun click(text: String, description: Boolean = false) {
+        val node = (if (description) hasContentDescription(text) else hasText(text)) and hasClickAction()
         waitFor(node)
         val target = compose.onNode(node)
         // Nút ngoài vùng cuộn (tab, menu) không có gì để cuộn tới.
@@ -411,6 +526,19 @@ class ReceivablesFlowTest {
 /** Phụ thuộc bắt buộc có nhưng test không gọi tới. */
 private inline fun <reified T> unused(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, m, _ -> error("không dùng: ${m.name}") } as T
+
+private class FlowAttempts : PaymentAttemptStore {
+    val rows = mutableListOf<PaymentAttempt>()
+    override suspend fun paymentAttempts(owner: OutboxOwner, studentId: String) = rows.filter { it.studentId == studentId }
+    override suspend fun addPaymentAttempt(owner: OutboxOwner, attempt: PaymentAttempt) {
+        check(rows.none { it.invoiceId == attempt.invoiceId })
+        rows += attempt
+    }
+
+    override suspend fun removePaymentAttempt(idempotencyKey: String) {
+        rows.removeAll { it.idempotencyKey == idempotencyKey }
+    }
+}
 
 /** Hôm nay không có buổi; số quá hạn lấy từ cùng server với Công nợ. */
 private class DebtTodayApi(private val debts: DebtFlowApi) : TodayApi {
@@ -444,7 +572,22 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     val voids = mutableListOf<Pair<String, String>>()
     private var voidReason: String? = null
     private var reminded = false
-    private val paid get() = if (voidReason == null) 200_000L else 0L
+    /** (khóa, body) của mỗi lần gửi; khóa → số tiền đã ghi. */
+    val recordCalls = mutableListOf<Pair<String, JsonObject>>()
+    val recorded = linkedMapOf<String, Long>()
+    /** Ghi xong rồi mất phản hồi, một lần. */
+    var loseReply = false
+    private val paid get() = (if (voidReason == null) 200_000L else 0L) + recorded.values.sum()
+
+    override suspend fun recordPayment(invoiceId: String, key: String, body: JsonObject): PaymentResultDto {
+        recordCalls += key to body
+        recorded.getOrPut(key) { body.getValue("amount").jsonPrimitive.long }
+        if (loseReply) {
+            loseReply = false
+            throw ApiError.Timeout
+        }
+        return PaymentResultDto(RecordedPaymentDto(key))
+    }
 
     override suspend fun voidPayment(id: String, key: String, body: VoidPaymentRequest) {
         voids += key to body.reason
@@ -491,8 +634,8 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
         return StudentReceivableHistoryDto(
             studentId, "Học viên Một", 1_000_000 - paid, 1_000_000 - paid, 0, due, 2, tenantDunningEnabled = true, dunningEnabled = true,
             enrollments = listOf(ReceivableEnrollmentDto("e1", "c1", "Toán 9A")),
-            invoices = listOf(ReceivableInvoiceDto("i1", "TH-i1", "2026-11-01", if (paid == 0L) "issued" else status, 1_000_000, paid, 1_000_000 - paid, due)),
-            payments = listOf(payment.copy(voidedAt = voidReason?.let { "2026-12-03T09:00:00+07:00" }, voidReason = voidReason), payment.copy(id = "p2", amount = 50_000, method = "bank_transfer", voidedAt = "2026-12-02T09:00:00+07:00", voidReason = "Ghi nhầm")),
+            invoices = listOf(ReceivableInvoiceDto("i1", "TH-i1", "2026-11-01", if (paid == 0L) "issued" else if (paid >= 1_000_000) "paid" else status, 1_000_000, paid, 1_000_000 - paid, due)),
+            payments = recorded.map { (key, amount) -> payment.copy(id = key, amount = amount) } + listOf(payment.copy(voidedAt = voidReason?.let { "2026-12-03T09:00:00+07:00" }, voidReason = voidReason), payment.copy(id = "p2", amount = 50_000, method = "bank_transfer", voidedAt = "2026-12-02T09:00:00+07:00", voidReason = "Ghi nhầm")),
             reminders = listOf(ReceivableReminderDto("i1", "TH-i1", 1, "2026-12-02T09:00:00+07:00", "sent")) +
                 if (reminded) listOf(ReceivableReminderDto("i1", "TH-i1", 2, "2026-12-03T09:00:00+07:00", "sent", kind = "manual")) else emptyList(),
         )

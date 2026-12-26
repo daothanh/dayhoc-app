@@ -324,6 +324,10 @@ data class ReceivableInvoiceDto(
     val paidAmount: Long,
     val remainingAmount: Long,
     val dueDate: String,
+    /** Phần nợ đã chuyển sang hóa đơn kỳ sau. */
+    val carriedAmount: Long = 0,
+    /** Lúc phát hành (ISO); `null` = server cũ không trả. */
+    val issuedAt: String? = null,
 )
 
 /** `method`: `bank_transfer` | `cash`. */

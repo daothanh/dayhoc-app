@@ -56,6 +56,7 @@ import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
+import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
@@ -96,7 +97,7 @@ class AppContainer(context: Context) {
     /** Mã một lần từ deep link `dayhoc://auth/apple/callback`; màn đăng nhập lấy rồi đặt lại `null`. */
     val appleCallbackCode = MutableStateFlow<String?>(null)
 
-    /** CSDL cục bộ mã hóa: outbox điểm danh, bản chụp danh sách học sinh, mã thiết bị, chủ dữ liệu. */
+    /** CSDL cục bộ mã hóa: outbox điểm danh, lần ghi thu chưa rõ kết quả, bản chụp danh sách học sinh, mã thiết bị, chủ dữ liệu. */
     val localStore = LocalStore(context)
 
     val authRepository = AuthRepository(
@@ -138,7 +139,7 @@ class AppContainer(context: Context) {
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
 
-    val receivablesApi: ReceivablesApi = network.retrofit.create(ReceivablesApi::class.java)
+    val receivablesApi: ReceivablesApi = receivablesApi(network)
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
@@ -210,6 +211,9 @@ class AppContainer(context: Context) {
     /** Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết. */
     suspend fun unsyncedSessions(): OutboxSessions =
         outboxSessionsOf(localStore.userId()?.let { localStore.batchesOf(it) }.orEmpty())
+
+    /** Số lần ghi thu chưa rõ kết quả của người đang đăng nhập, ở mọi tenant: đăng xuất xóa hết. */
+    suspend fun unsurePayments(): Int = localStore.userId()?.let { localStore.paymentAttemptCountOf(it) } ?: 0
 
     /** Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản); trả các buổi bị bỏ. */
     suspend fun syncAllTenants(): Set<String> {

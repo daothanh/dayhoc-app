@@ -11,13 +11,20 @@ import vn.dayhoc.app.teacher.today.OutboxSessions
 class LogoutPromptTest {
     @Test
     fun `con buoi thi hoi, het thi dang xuat luon`() = runTest {
-        assertNull(unsyncedPrompt { OutboxSessions() })
-        assertEquals(UnsyncedPrompt(2), unsyncedPrompt { OutboxSessions(pending = setOf("a", "b")) })
+        assertNull(unsyncedPrompt({ OutboxSessions() }, { 0 }))
+        assertEquals(UnsyncedPrompt(2), unsyncedPrompt({ OutboxSessions(pending = setOf("a", "b")) }, { 0 }))
+    }
+
+    @Test
+    fun `AC34 con lan ghi thu chua ro thi hoi, ke ca khi khong con buoi nao`() = runTest {
+        assertEquals(UnsyncedPrompt(0, attempts = 1), unsyncedPrompt({ OutboxSessions() }, { 1 }))
+        assertEquals(UnsyncedPrompt(1, attempts = 2), unsyncedPrompt({ OutboxSessions(pending = setOf("a")) }, { 2 }))
     }
 
     @Test
     fun `khong doc duoc thi van hoi, khong sap`() = runTest {
-        assertEquals(UnsyncedPrompt(null), unsyncedPrompt { error("Keystore") })
+        assertEquals(UnsyncedPrompt(null), unsyncedPrompt({ error("Keystore") }, { 0 }))
+        assertEquals(UnsyncedPrompt(null), unsyncedPrompt({ OutboxSessions() }, { error("Keystore") }))
     }
 
     @Test

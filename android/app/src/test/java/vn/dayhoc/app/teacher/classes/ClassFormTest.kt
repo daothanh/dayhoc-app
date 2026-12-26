@@ -217,6 +217,26 @@ class ClassFormViewModelTest {
         assertEquals(JsonPrimitive("monthly"), body["feeType"])
     }
 
+    @Test
+    fun `o hoc phi nhan so dan vao, qua tran thi khong nhan, so 0 van bao loi`() = runTest {
+        val api = FakeClassesApi().also(::perSessionClass)
+        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        advanceUntilIdle()
+        fun amount() = vm.state.value.fields.amount
+        vm.setAmount("500.000,00")
+        assertEquals("500000", amount())
+        listOf("1000000001", "10000000000", "9".repeat(30)).forEach {
+            vm.setAmount(it)
+            assertEquals("500000", amount())
+        }
+        vm.setAmount("1.000.000.000")
+        assertEquals("1000000000", amount())
+        // Không được hiểu thành ô trống, vì trống = bỏ học phí.
+        vm.setAmount("0")
+        assertFalse(vm.save())
+        assertEquals(listOf(FormError.Amount), vm.state.value.errors)
+    }
+
     private fun perSessionClass(api: FakeClassesApi) {
         api.detail = ClassDetailDto(
             "c1", "Toán 9A", "Toán", 9, "offline", location = "12 Trần Phú", startDate = "2026-12-01",
