@@ -38,9 +38,6 @@ fun shortVnd(amount: Long): String = when {
     else -> formatVnd(amount)
 }
 
-/** 82.4 → "82,4", 90.0 → "90". */
-fun percentText(p: Double): String = p.toString().removeSuffix(".0").replace('.', ',')
-
 /** Năm chọn được, mới trước. [now] = năm nay theo server, `null` khi chưa biết; [notified] = năm của thông báo đã mở màn. */
 fun yearOptions(now: Int?, notified: Int?, viewing: Int?): List<Int> =
     listOfNotNull(now, now?.minus(1), notified, viewing).distinct().sortedDescending()

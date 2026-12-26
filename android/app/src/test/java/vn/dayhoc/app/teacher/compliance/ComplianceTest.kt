@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.fees.RevenueEntryPage
 
 private val SERVER_ERROR = ApiError.Http("X", 500)
 
@@ -67,9 +68,8 @@ class ComplianceRulesTest {
     }
 
     @Test
-    fun `rut gon so tien va phan tram`() {
+    fun `rut gon so tien`() {
         assertEquals(listOf("500 triệu", "1 tỷ", "1.500 triệu", "412.350.000 đ", "0 đ"), listOf(500_000_000L, 1_000_000_000, 1_500_000_000, 412_350_000, 0).map(::shortVnd))
-        assertEquals(listOf("82,4", "90", "0", "104,3"), listOf(82.4, 90.0, 0.0, 104.3).map(::percentText))
     }
 
     @Test
@@ -95,9 +95,9 @@ class ComplianceRulesTest {
         val json = Json { ignoreUnknownKeys = true }
         val b = json.decodeFromString<RevenueBookDto>(
             """{"year":2026,"cumulativeAmount":5,"monthly":[],"thresholds":[{"thresholdAmount":500,"warnAmount":400,"progressPercent":1,"status":"moi"}],
-            "alerts":[{"id":"a","milestone":"2b","warnAmount":4,"thresholdAmount":500,"dismissedAt":null}],"entries":{"items":[]}}""",
+            "alerts":[{"id":"a","milestone":"2b","warnAmount":4,"thresholdAmount":500,"dismissedAt":null}],"entries":{"items":[],"total":0,"page":1,"pageSize":1,"totalAmount":5}}""",
         )
-        assertEquals(RevenueBookDto(2026, 5, listOf(TaxThresholdDto(500, 400, 1.0, "moi")), listOf(TaxAlertDto("a", 500))), b)
+        assertEquals(RevenueBookDto(2026, 5, listOf(TaxThresholdDto(500, 400, 1.0, "moi")), listOf(TaxAlertDto("a", 500)), RevenueEntryPage(emptyList(), 0, 1, 5)), b)
         assertEquals("""{"status":"todo"}""", json.encodeToString(UpdateItemRequest(TODO)))
         assertEquals("""{"status":"done","data":{"registrationNo":"A1"}}""", json.encodeToString(UpdateItemRequest(DONE, RegistrationDto("A1"))))
     }

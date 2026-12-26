@@ -74,13 +74,17 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.designsystem.showWithAction
 import vn.dayhoc.app.core.format.formatVnd
+import vn.dayhoc.app.teacher.fees.Caption
+import vn.dayhoc.app.teacher.fees.RevenueList
+import vn.dayhoc.app.teacher.fees.RevenueListViewModel
+import vn.dayhoc.app.teacher.fees.percentText
 
 private val Polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
 /** [T13] Tuân thủ & thuế (O08–O11, O14). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComplianceScreen(vm: ComplianceViewModel, onBack: () -> Unit) {
+fun ComplianceScreen(vm: ComplianceViewModel, onBack: () -> Unit, onOpenBook: (year: Int) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     val prompt = if (s.number?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form
@@ -98,14 +102,14 @@ fun ComplianceScreen(vm: ComplianceViewModel, onBack: () -> Unit) {
             ) {
                 if (s.offline) {
                     DhEmptyState(
-                        title = stringResource(R.string.tax_offline_title),
+                        title = stringResource(R.string.ov_offline_title),
                         description = stringResource(R.string.tax_offline_body),
                         actionText = stringResource(R.string.retry),
                         onAction = { vm.refresh() },
                         illustration = DhIllustrationType.Error,
                     )
                 } else {
-                    Revenue(s, vm)
+                    Revenue(s, vm, onOpenBook)
                     Todos(s, vm)
                 }
                 Caption(stringResource(R.string.tax_disclaimer))
@@ -132,7 +136,7 @@ fun ComplianceScreen(vm: ComplianceViewModel, onBack: () -> Unit) {
 private fun Notice(notice: ComplianceNotice, snackbar: SnackbarHostState, vm: ComplianceViewModel) {
     val text = stringResource(
         when (notice) {
-            ComplianceNotice.RefreshFailed -> R.string.tax_refresh_failed
+            ComplianceNotice.RefreshFailed -> R.string.ov_refresh_failed
             ComplianceNotice.DismissFailed -> R.string.tax_dismiss_failed
             ComplianceNotice.MarkFailed -> R.string.compliance_save_failed
             ComplianceNotice.MarkInProgress -> R.string.fees_error_in_progress
@@ -156,7 +160,7 @@ private fun Notice(notice: ComplianceNotice, snackbar: SnackbarHostState, vm: Co
 }
 
 @Composable
-private fun Revenue(s: ComplianceUiState, vm: ComplianceViewModel) {
+private fun Revenue(s: ComplianceUiState, vm: ComplianceViewModel, onOpenBook: (Int) -> Unit) {
     val years = s.years
     if (years.isNotEmpty()) {
         val large = LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE
@@ -177,10 +181,15 @@ private fun Revenue(s: ComplianceUiState, vm: ComplianceViewModel) {
     }
     DhSectionLabel(s.year?.let { stringResource(R.string.tax_section, it.toString()) } ?: stringResource(R.string.tax_section_unknown))
     when {
-        book != null -> DhCard {
-            Text(formatVnd(book.cumulativeAmount), style = TeachHubText.h1, color = MaterialTheme.colorScheme.onSurface)
-            Caption(stringResource(R.string.tax_sum_note, book.year.toString()))
-            barThreshold(book.thresholds)?.let { Progress(it, book.thresholds) }
+        book != null -> {
+            DhCard {
+                Text(formatVnd(book.cumulativeAmount), style = TeachHubText.h1, color = MaterialTheme.colorScheme.onSurface)
+                Caption(stringResource(R.string.tax_sum_note, book.year.toString()))
+                barThreshold(book.thresholds)?.let { Progress(it, book.thresholds) }
+            }
+            DhListGroup {
+                DhListRow(stringResource(R.string.book_title), subtitle = stringResource(R.string.tax_book_row, book.year.toString()), onClick = { onOpenBook(book.year) }, trailing = { DhChevron() })
+            }
         }
         s.bookError != null -> FailedCard(stringResource(R.string.tax_book_failed)) { vm.loadBook() }
         else -> DhCard {
@@ -275,6 +284,28 @@ private fun FailedCard(text: String, onRetry: () -> Unit) = DhCard {
     }
 }
 
+/** [T13b] Sổ doanh thu của [year] (O13): chung danh sách với T12b. */
+@Composable
+fun RevenueBookScreen(vm: RevenueListViewModel, year: Int, onBack: () -> Unit, onOpenInvoice: (String) -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    Scaffold(
+        topBar = {
+            DhAppBar(
+                title = stringResource(R.string.book_title),
+                subtitle = stringResource(R.string.tax_year, year.toString()),
+                onBack = onBack,
+                backDescription = stringResource(R.string.back),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        RevenueList(
+            vm, snackbar, stringResource(R.string.book_total, year.toString()), stringResource(R.string.book_empty, year.toString()), onOpenInvoice,
+            Modifier.padding(padding), note = stringResource(R.string.book_note),
+        )
+    }
+}
+
 /** [T13a] O16, O17. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -360,9 +391,6 @@ private fun RemoveDialog(form: NumberForm, vm: ComplianceViewModel) {
         Text(stringResource(R.string.reg_remove_body, form.saved.orEmpty()), style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurface)
     }
 }
-
-@Composable
-private fun Caption(text: String) = Text(text, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun ErrorText(text: String) = Text(text, Polite, style = TeachHubText.caption, color = MaterialTheme.colorScheme.error)

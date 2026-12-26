@@ -57,7 +57,7 @@ class PushTapFlowTest : AppFlowHarness() {
         "sessions/b1/attendance" ->
             """{"sessionId":"b1","classId":"c1","className":"Toán 9A","sessionDate":"2026-12-27","startsAt":"2026-12-27T10:30:00Z","sessionStatus":"planned","canEdit":true,"items":[{"studentId":"s1","fullName":"Trần Bình"}]}"""
         "compliance/revenue-book" -> (r.url.queryParameter("year") ?: "2026").let {
-            """{"year":$it,"cumulativeAmount":412350000,"monthly":[],"thresholds":[{"thresholdAmount":500000000,"warnAmount":400000000,"progressPercent":82.4,"status":"warning"},{"thresholdAmount":1000000000,"warnAmount":800000000,"progressPercent":41.2,"status":"below"}],"alerts":[]}"""
+            """{"year":$it,"cumulativeAmount":412350000,"monthly":[],"thresholds":[{"thresholdAmount":500000000,"warnAmount":400000000,"progressPercent":82.4,"status":"warning"},{"thresholdAmount":1000000000,"warnAmount":800000000,"progressPercent":41.2,"status":"below"}],"alerts":[],"entries":{"items":[{"id":"e1","kind":"reversal","invoiceId":"i1","invoiceCode":"HD-1","studentName":"Học viên Một","method":"cash","entryDate":"$it-11-05","amount":-600000}],"total":1,"page":1,"pageSize":1,"totalAmount":412350000}}"""
         }
         "compliance/checklist" -> """{"items":[{"itemKey":"business_registration","title":"Đăng ký hộ kinh doanh","description":"Mô tả","status":"todo","auto":false,"data":null}]}"""
         "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
@@ -108,6 +108,13 @@ class PushTapFlowTest : AppFlowHarness() {
         waitForText("DOANH THU NĂM 2025")
         waitForText("Về năm nay")
         waitRead("t5")
+        // Sổ doanh thu mở đúng năm đang xem, Back về lại năm đó.
+        tap("Sổ doanh thu")
+        waitForText("Lũy kế năm 2025")
+        waitForText("Hủy khoản thu · Học viên Một")
+        waitForText("Chỉ gồm khoản thu ghi trong DayHoc.")
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        waitForText("DOANH THU NĂM 2025")
         compose.onNodeWithContentDescription("Quay lại").performClick()
         // Từ push về tab Thêm, không về danh sách.
         waitForText("Gần ngưỡng 500 triệu")

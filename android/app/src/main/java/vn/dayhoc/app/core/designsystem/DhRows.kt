@@ -90,9 +90,9 @@ fun DhBottomActionBar(modifier: Modifier = Modifier, content: @Composable Column
 
 /** Icon Button (Figma Actions/Icon Button): chiếm chỗ 44, icon 24, tô màu onSurface; vùng chạm 48 lấn ra ngoài mỗi phía 2. */
 @Composable
-fun DhIconButton(iconRes: Int, description: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick, modifier.size(44.dp).requiredSize(48.dp)) {
-        Icon(painterResource(iconRes), description, tint = MaterialTheme.colorScheme.onSurface)
+fun DhIconButton(iconRes: Int, description: String?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    IconButton(onClick, modifier.size(44.dp).requiredSize(48.dp), enabled = enabled) {
+        Icon(painterResource(iconRes), description, tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
     }
 }
 

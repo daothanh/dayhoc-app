@@ -40,7 +40,7 @@ class ComplianceFlowTest {
     private val online = MutableStateFlow(true)
 
     private fun launch(year: Int? = null) = compose.setContent {
-        TeachHubTheme { ComplianceScreen(viewModel { ComplianceViewModel(api, year, online) }) {} }
+        TeachHubTheme { ComplianceScreen(viewModel { ComplianceViewModel(api, year, online) }, {}, {}) }
     }
 
     private fun count(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().size

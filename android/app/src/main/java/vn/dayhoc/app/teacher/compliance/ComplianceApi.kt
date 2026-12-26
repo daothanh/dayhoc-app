@@ -8,14 +8,15 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import vn.dayhoc.app.teacher.fees.RevenueEntryPage
 
 // DTO viết tay theo contracts/openapi.json (tag compliance). Chỉ khai trường T13 dùng; `percent`, `completedCount`, `nextItemKey` của
 // checklist tính cả mục chưa làm được nên không đọc.
 
 interface ComplianceApi {
-    /** [year] `null` = năm hiện tại theo múi giờ tenant ở server. Ở đây chỉ cần lũy kế nên lấy một dòng sổ. */
+    /** [year] `null` = năm hiện tại theo múi giờ tenant ở server. Mặc định một dòng sổ: T13 chỉ cần lũy kế. */
     @GET("compliance/revenue-book")
-    suspend fun revenueBook(@Query("year") year: Int? = null, @Query("pageSize") pageSize: Int = 1): RevenueBookDto
+    suspend fun revenueBook(@Query("year") year: Int? = null, @Query("page") page: Int = 1, @Query("pageSize") pageSize: Int = 1): RevenueBookDto
 
     /** Gọi lại trên cảnh báo đã đóng vẫn thành công nên không cần `Idempotency-Key`. */
     @POST("compliance/tax-alerts/{id}/dismiss")
@@ -34,6 +35,7 @@ data class RevenueBookDto(
     val cumulativeAmount: Long,
     val thresholds: List<TaxThresholdDto> = emptyList(),
     val alerts: List<TaxAlertDto> = emptyList(),
+    val entries: RevenueEntryPage,
 )
 
 /** [status] below | warning | exceeded, đọc qua [level]. [progressPercent] quá 100 khi vượt ngưỡng. */

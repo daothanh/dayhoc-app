@@ -45,6 +45,10 @@ fun DhListRow(
     singleLine: Boolean = false,
     state: String? = null,
     description: String? = null,
+    /** Chữ TalkBack đọc cho thao tác chạm ("Nhấn đúp để …"). */
+    onClickLabel: String? = null,
+    /** Nằm dưới phụ đề, vd. số tiền khi chữ lớn. */
+    below: @Composable (() -> Unit)? = null,
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     subtitleMaxLines: Int = Int.MAX_VALUE,
@@ -63,7 +67,7 @@ fun DhListRow(
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
-                .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.clickable(source, null, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick) else Modifier)
                 .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
                 .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
                 .padding(Dimens.spacingControl),
@@ -77,6 +81,7 @@ fun DhListRow(
                     maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
+                below?.invoke()
             }
             trailing?.invoke()
         }

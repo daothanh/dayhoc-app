@@ -1,10 +1,13 @@
 package vn.dayhoc.app.teacher.fees
 
 import kotlinx.coroutines.CompletableDeferred
+import vn.dayhoc.app.core.network.ApiError
 
 /** Dữ liệu giả rõ ràng (repo public): tên "Học viên N", số tiền tròn. */
 class FakeFeesApi : FeesApi {
     var periods: List<BillingPeriodDto> = listOf(period())
+    /** Kỳ cũ hơn 12 kỳ gần nhất: chỉ lấy được theo id. */
+    var olderPeriods: List<BillingPeriodDto> = emptyList()
     var invoiceTotal = 3
     var periodsCalls = 0
     val detailCalls = mutableListOf<Pair<Int, String?>>()
@@ -39,7 +42,7 @@ class FakeFeesApi : FeesApi {
 
     override suspend fun periodTotals(id: String, pageSize: Int): BillingPeriodDto {
         totalsCalls += id
-        val snapshot = totals ?: periods.first { it.id == id }
+        val snapshot = totals ?: (periods + olderPeriods).firstOrNull { it.id == id } ?: throw ApiError.Http("NOT_FOUND", 404)
         totalsGate?.await()
         failTotals?.let { throw it }
         return snapshot

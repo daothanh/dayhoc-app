@@ -59,6 +59,8 @@ import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
+import vn.dayhoc.app.teacher.fees.OverviewContent
+import vn.dayhoc.app.teacher.fees.OverviewViewModel
 import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
 import vn.dayhoc.app.teacher.fees.ReceivablesContent
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
@@ -91,12 +93,15 @@ fun TeacherSpace(
     fees: FeesViewModel,
     debts: ReceivablesViewModel,
     claims: PendingClaimsViewModel,
+    overview: OverviewViewModel,
     more: MoreViewModel,
     /** Tab phải mở; mở rồi đặt lại `null`. */
     landing: MutableStateFlow<TeacherLanding?>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
+    /** T12b: khoản thu của tháng `YYYY-MM`. */
+    onOpenPayments: (month: String) -> Unit,
     onOpenClaim: (invoiceId: String, claimId: String) -> Unit,
     /** T11c mở từ mục báo chuyển khoản vừa xử lý xong: báo một lần. */
     claimDone: MutableStateFlow<ClaimDone?>,
@@ -323,7 +328,9 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, onOpenInvoice)
+            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, { list, onOpenPeriod, onOpenDebts ->
+                OverviewContent(overview, list, snackbar, onOpenPeriod, onOpenPayments, onOpenDebts, onOpenClass)
+            }, onOpenInvoice)
         } else {
             MoreContent(more, onOpenPayout, onOpenDunning, onOpenQuietHours, onOpenCompliance, onLogout, onDeleteAccount)
         }

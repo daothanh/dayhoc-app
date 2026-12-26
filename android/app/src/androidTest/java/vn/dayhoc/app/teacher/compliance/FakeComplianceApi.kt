@@ -2,6 +2,7 @@ package vn.dayhoc.app.teacher.compliance
 
 import kotlinx.coroutines.CompletableDeferred
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.fees.RevenueEntryPage
 
 private const val T500 = 500_000_000L
 private const val T1B = 1_000_000_000L
@@ -12,7 +13,7 @@ fun thresholds(total: Long) = listOf(T500, T1B).map { t ->
     TaxThresholdDto(t, warn, Math.round(total * 1000.0 / t) / 10.0, if (total >= t) "exceeded" else if (total >= warn) "warning" else "below")
 }
 
-fun book(year: Int, total: Long, vararg alerts: TaxAlertDto) = RevenueBookDto(year, total, thresholds(total), alerts.toList())
+fun book(year: Int, total: Long, vararg alerts: TaxAlertDto) = RevenueBookDto(year, total, thresholds(total), alerts.toList(), RevenueEntryPage(emptyList(), 0, 1, total))
 
 val LOW = TaxAlertDto("low", T500)
 val HIGH = TaxAlertDto("high", T1B)
@@ -44,7 +45,7 @@ class FakeComplianceApi : ComplianceApi {
     val writes = mutableListOf<Pair<String, UpdateItemRequest>>()
     val keys = mutableListOf<String>()
 
-    override suspend fun revenueBook(year: Int?, pageSize: Int): RevenueBookDto {
+    override suspend fun revenueBook(year: Int?, page: Int, pageSize: Int): RevenueBookDto {
         years += year
         val error = bookError
         val value = books[year ?: now] ?: book(year ?: now, 0)

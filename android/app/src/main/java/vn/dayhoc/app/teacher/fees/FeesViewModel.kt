@@ -32,6 +32,8 @@ sealed interface FeesNotice {
 data class FeesUiState(
     /** Kỳ mới nhất, hoặc kỳ mở từ thông báo; `null` khi chưa có kỳ nào (A30) hoặc chưa tải xong. */
     val period: BillingPeriodDto? = null,
+    /** [period] không phải kỳ mới nhất: thẻ kỳ có "Về kỳ mới nhất". */
+    val older: Boolean = false,
     val invoices: List<InvoiceSummaryDto> = emptyList(),
     /** Tổng số hóa đơn của bộ lọc hiện tại (server). */
     val total: Int = 0,
@@ -84,7 +86,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     /** Kỳ mở từ thông báo; `null` = kỳ mới nhất. */
     private var wanted: String? = null
 
-    /** Xem kỳ [periodId]; không còn trong [FeesApi.PERIODS] kỳ gần nhất thì hiện kỳ mới nhất. `null` = về kỳ mới nhất. */
+    /** Xem kỳ [periodId], kể cả kỳ cũ hơn [FeesApi.PERIODS] kỳ gần nhất; kỳ không còn thì hiện kỳ mới nhất. `null` = về kỳ mới nhất. */
     fun showPeriod(periodId: String?) {
         if (wanted == periodId) return
         wanted = periodId
@@ -117,7 +119,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         job = viewModelScope.launch {
             try {
                 val periods = apiCall { api.periods() }.items
-                val period = periods.firstOrNull { it.id == wanted } ?: periods.firstOrNull()
+                val period = periods.firstOrNull { it.id == wanted } ?: wanted?.let { olderPeriod(it) } ?: periods.firstOrNull()
                 val banner = replacementBanner(periods)
                 val page = period?.let { p -> loadPages(p.id, chip, if (p.id == before.period?.id) before.page + (if (morePending) 1 else 0) else 1) }
                 _state.update {
@@ -126,6 +128,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                     } else {
                         it.copy(
                             period = period,
+                            older = period != null && period.id != periods.firstOrNull()?.id,
                             invoices = page?.items.orEmpty(),
                             total = page?.total ?: 0,
                             page = page?.page ?: 1,
@@ -154,6 +157,13 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
                 }
             }
         }
+    }
+
+    /** `null` = kỳ không còn. Lỗi khác thì ném lại: hiện nhầm kỳ mới nhất là dễ chốt nhầm. */
+    private suspend fun olderPeriod(id: String): BillingPeriodDto? = try {
+        apiCall { api.periodTotals(id) }
+    } catch (e: ApiError.Http) {
+        if (e.httpStatus == 404) null else throw e
     }
 
     /** Tải lại đủ [pages] trang đã mở, để quay về từ màn khác vẫn đúng vị trí cuộn; danh sách ngắn đi thì dừng sớm. */
