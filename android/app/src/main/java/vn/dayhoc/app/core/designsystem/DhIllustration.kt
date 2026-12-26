@@ -35,6 +35,10 @@ enum class DhIllustrationType(@DrawableRes val glyph: Int, val glyphShift: Dp = 
     /** P03 Chưa có hóa đơn. */
     Wallet(R.drawable.ic_nav_wallet),
 
+    // Glyph tạm: Figma Display/Illustration (228:13806) có Error, Pending nhưng repo chưa có bản xuất.
+    Error(R.drawable.ic_warning),
+    Pending(R.drawable.ic_clock),
+
     /** Glyph lệch 4 lên trái nhường chỗ cho badge dấu cộng ở góc dưới phải. */
     CalendarPlus(R.drawable.ic_calendar_blank, glyphShift = (-4).dp, badge = true),
 }
