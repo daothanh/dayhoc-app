@@ -38,22 +38,27 @@ data class DropRequest(val sessions: Set<String>, val awaitingUpgrade: Boolean) 
     val count get() = sessions.size
 }
 
+enum class DeleteFailure { Network, Other }
+
 data class DeleteAccountUiState(
     val step: DeleteStep = DeleteStep.Warning,
     /** Mọi vai trò đang có, tải mới từ server; `null` = chưa tải được. */
     val roles: List<String>? = null,
     /** M04: không tải được vai trò hoặc không kiểm tra được. */
-    val failed: Boolean = false,
+    val failure: DeleteFailure? = null,
     /** Đang kiểm tra (M04), đồng bộ (M06) hoặc gửi lại lệnh xóa (M09). */
     val checking: Boolean = false,
     /** M06, M09: vừa bấm nút mà điểm danh vẫn chưa gửi được. */
     val syncFailed: Boolean = false,
     val drop: DropRequest? = null,
+    /** M06, M09: số buổi vừa bị bỏ khi đồng bộ vì đã hủy hoặc quá hạn sửa; người dùng bấm tiếp mới đi tiếp. */
+    val unsendable: Int = 0,
     /** M08: đang gửi lệnh xóa. Khóa lùi. */
     val deleting: Boolean = false,
     /** M08: server từ chối vì lý do khác, chưa xóa gì. */
     val rejected: Boolean = false,
 ) {
+    val failed get() = failure != null
     val canGoBack get() = !deleting && !(step is DeleteStep.Unconfirmed && (checking || !step.signedIn))
 }
 
@@ -65,7 +70,8 @@ class DeleteAccountViewModel(
     private val countActiveClasses: suspend () -> Int,
     /** Điểm danh chưa đồng bộ của người này ở mọi tenant. */
     private val unsynced: suspend () -> OutboxSessions,
-    private val sync: suspend () -> Unit,
+    /** Gửi điểm danh; trả các buổi bị bỏ vì đã hủy hoặc quá hạn sửa. */
+    private val sync: suspend () -> Set<String>,
     private val deletion: AccountDeletion,
     sessionExpired: StateFlow<Boolean>,
     now: () -> Long = SystemClock::elapsedRealtime,
@@ -81,6 +87,9 @@ class DeleteAccountViewModel(
     /** Buổi người dùng đã đồng ý bỏ ở M07. Chỉ xóa khỏi máy khi tài khoản đã xóa xong. */
     private var dropped: Set<String> = emptySet()
 
+    /** Buổi bị bỏ khi đồng bộ mà người dùng chưa đọc thông báo. */
+    private var unsendable: Set<String> = emptySet()
+
     private var checkJob: Job? = null
     private var rolesJob: Job? = null
 
@@ -95,13 +104,13 @@ class DeleteAccountViewModel(
 
     private fun loadRoles() {
         if (rolesJob?.isActive == true) return
-        _state.update { it.copy(failed = false) }
+        _state.update { it.copy(failure = null) }
         rolesJob = viewModelScope.launch {
             try {
                 val roles = loadRoles.invoke()
                 _state.update { it.copy(roles = roles) }
             } catch (e: ApiError) {
-                _state.update { it.copy(failed = true) }
+                _state.update { it.copy(failure = failureOf(e)) }
             }
         }
     }
@@ -117,13 +126,21 @@ class DeleteAccountViewModel(
     /** "Đồng bộ ngay" ở M06. */
     fun syncNow() = check(flush = true)
 
+    /** "Tiếp tục" ở M06 sau khi đã đọc là có buổi không gửi được. */
+    fun continueWithoutUnsendable() {
+        if (_state.value.checking) return
+        unsendable = emptySet()
+        check(flush = false)
+    }
+
     /** "Kiểm tra lại" ở M09. */
     fun recheck() {
         if (_state.value.checking) return
+        if (_state.value.unsendable > 0) unsendable = emptySet()
         runCheck {
             // Rời M09 rồi điểm danh tiếp thì gửi trước đã, vì lệnh cũ có thể xóa thật ở lần gửi lại này.
             val left = unsynced()
-            if (left.pending.isNotEmpty()) sync()
+            if (left.pending.isNotEmpty()) unsendable += sync()
             if (attendanceSettled(flushed = true)) handle(deletion.resend())
         }
     }
@@ -169,7 +186,7 @@ class DeleteAccountViewModel(
     private fun check(flush: Boolean) {
         if (_state.value.checking) return
         runCheck {
-            if (flush) sync()
+            if (flush) unsendable += sync()
             // Điểm danh trước, lớp sau: không để lưu trữ lớp khi còn điểm danh chưa gửi.
             if (!attendanceSettled(flush)) return@runCheck
             val classes = if (Roles.TEACHER in _state.value.roles.orEmpty()) countActiveClasses() else 0
@@ -183,7 +200,7 @@ class DeleteAccountViewModel(
     }
 
     private fun runCheck(block: suspend () -> Unit) {
-        _state.update { it.copy(checking = true, failed = false, syncFailed = false) }
+        _state.update { it.copy(checking = true, failure = null, syncFailed = false) }
         checkJob = viewModelScope.launch {
             try {
                 block()
@@ -191,24 +208,29 @@ class DeleteAccountViewModel(
                 throw e
             } catch (e: Exception) {
                 // Không kiểm tra được thì không đi tiếp. M09 giữ nguyên màn, bấm lại được.
-                _state.update { if (it.step is DeleteStep.Unconfirmed) it else it.copy(step = DeleteStep.Warning, failed = true) }
+                _state.update { if (it.step is DeleteStep.Unconfirmed) it else it.copy(step = DeleteStep.Warning, failure = failureOf(e)) }
             } finally {
                 _state.update { it.copy(checking = false) }
             }
         }
     }
 
+    private fun failureOf(e: Exception) =
+        if (e == ApiError.Network || e == ApiError.Timeout) DeleteFailure.Network else DeleteFailure.Other
+
     /** `true` khi không còn điểm danh nào ngoài phần người dùng đã đồng ý bỏ; ngược lại hiện M06 hoặc M07. */
     private suspend fun attendanceSettled(flushed: Boolean): Boolean {
         val left = unsynced()
         val refused = left.failed + left.awaitingUpgrade
-        if (left.waiting.isEmpty() && dropped.containsAll(refused)) return true
+        if (left.waiting.isEmpty() && unsendable.isEmpty() && dropped.containsAll(refused)) return true
+        val told = if (left.waiting.isEmpty()) unsendable else emptySet()
         _state.update {
             it.copy(
-                step = it.step as? DeleteStep.Unconfirmed ?: DeleteStep.Unsynced(left.pending.size),
+                step = it.step as? DeleteStep.Unconfirmed ?: DeleteStep.Unsynced((left.pending + told).size),
+                unsendable = told.size,
                 syncFailed = flushed && left.waiting.isNotEmpty(),
-                // Chỉ hỏi bỏ khi mọi lô gửi được đã gửi xong.
-                drop = if (left.waiting.isEmpty()) DropRequest(refused, awaitingUpgrade = left.failed.isEmpty()) else null,
+                // Chỉ hỏi bỏ khi mọi lô gửi được đã gửi xong và đã đọc buổi nào không gửi được.
+                drop = if (left.waiting.isEmpty() && told.isEmpty()) DropRequest(refused, awaitingUpgrade = left.failed.isEmpty()) else null,
             )
         }
         return false
@@ -233,6 +255,6 @@ class DeleteAccountViewModel(
         }
         if (result is DeletionResult.WrongCode) otp.rejected(result.attemptsLeft)
         if (result is DeletionResult.Locked) otp.locked(result.seconds)
-        _state.update { it.copy(step = step, deleting = false, rejected = result == DeletionResult.Rejected) }
+        _state.update { it.copy(step = step, deleting = false, unsendable = 0, rejected = result == DeletionResult.Rejected) }
     }
 }

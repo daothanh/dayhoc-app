@@ -66,6 +66,9 @@ class OtpEntry(
 
     private var sentAt: Long? = null
 
+    /** Còn bị giới hạn gửi tới mốc này; giữ qua [close] để mở lại không gửi thừa. */
+    private var limitedUntil = Long.MIN_VALUE
+
     /** [sentAt] của mã đã báo [OtpError.Expired]; `null` khi lần gần nhất không phải vậy. */
     private var expiredCodeSentAt: Long? = null
 
@@ -90,6 +93,11 @@ class OtpEntry(
     fun sendCode() {
         val s = _state.value
         if (s.sending || s.resendIn > 0 || s.lockedFor > 0) return
+        val t = now()
+        if (limitedUntil > t) {
+            _state.update { it.copy(error = OtpError.SendLimited) }
+            return startResend(((limitedUntil - t + 999) / 1_000).toInt())
+        }
         _state.update { it.copy(sending = true, error = null) }
         sendJob = scope.launch {
             try {
@@ -103,12 +111,15 @@ class OtpEntry(
                 _state.update {
                     when {
                         wait == null -> it.copy(sending = false, error = OtpError.SendFailed)
-                        // Chờ ngắn = vừa gửi một mã xong, mã đó còn dùng được.
-                        wait <= RESEND_AFTER_SEC -> it.copy(sending = false, codeSent = true)
+                        // Chờ ngắn = vừa gửi một mã xong; chỉ chắc là đã gửi khi chính màn này từng gửi được.
+                        wait <= RESEND_AFTER_SEC -> it.copy(sending = false, codeSent = sentAt != null)
                         else -> it.copy(sending = false, error = OtpError.SendLimited)
                     }
                 }
-                wait?.let(::startResend)
+                if (wait != null) {
+                    if (wait > RESEND_AFTER_SEC) limitedUntil = now() + wait * 1_000L
+                    startResend(wait)
+                }
             }
         }
     }

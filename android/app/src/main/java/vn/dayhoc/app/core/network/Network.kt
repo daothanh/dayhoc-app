@@ -54,8 +54,10 @@ class Network(
     val retrofit: Retrofit = retrofit(client)
 
     /**
-     * Không tự làm mới phiên, không tự gửi lại khi đứt kết nối: cho lệnh mà nơi gọi phải biết từng lần gửi (xóa tài khoản).
+     * Không tự làm mới phiên, không tự gửi lại khi đứt kết nối, không đi theo chuyển hướng: cho lệnh mà nơi gọi phải biết từng lần gửi (xóa tài khoản).
      * Dùng [client] thì 401 `OTP_INVALID` cũng làm mới phiên rồi gửi lại, tốn hai lượt nhập mã.
      */
-    val manualRetrofit: Retrofit = retrofit(baseClient.newBuilder().retryOnConnectionFailure(false).build())
+    val manualRetrofit: Retrofit = retrofit(
+        baseClient.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build(),
+    )
 }

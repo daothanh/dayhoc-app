@@ -154,12 +154,52 @@ class OtpEntryTest {
 
     @Test
     fun `cho ngan khi gui nghia la ma vua gui con dung duoc`() = case { otp ->
+        otp.open()
+        runCurrent()
+        otp.close()
         sendError = limited(40)
         otp.open()
         runCurrent()
         assertTrue(otp.now.inputEnabled)
         assertNull(otp.now.error)
         assertEquals(40, otp.now.resendIn)
+    }
+
+    @Test
+    fun `cho ngan khi chua tung gui duoc thi khong ghi da gui, chi dem nguoc`() = case { otp ->
+        sendError = limited(40)
+        otp.open()
+        runCurrent()
+        assertFalse(otp.now.codeSent)
+        assertFalse(otp.now.inputEnabled)
+        assertNull(otp.now.error)
+        assertEquals(40, otp.now.resendIn)
+        sendError = null
+        advanceTimeBy(40_001)
+        otp.sendCode()
+        runCurrent()
+        assertTrue(otp.now.inputEnabled)
+    }
+
+    @Test
+    fun `bi gioi han roi lui ra vao lai thi van dem tiep, khong gui them`() = case { otp ->
+        sendError = limited(1_441)
+        otp.open()
+        runCurrent()
+        otp.close()
+        advanceTimeBy(441_000)
+        sendError = null
+        otp.open()
+        runCurrent()
+        assertEquals(1, sent.size)
+        assertEquals(OtpError.SendLimited, otp.now.error)
+        assertEquals(1_000, otp.now.resendIn)
+        advanceTimeBy(1_000_001)
+        assertNull(otp.now.error)
+        otp.sendCode()
+        runCurrent()
+        assertEquals(2, sent.size)
+        assertTrue(otp.now.inputEnabled)
     }
 
     @Test

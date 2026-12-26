@@ -353,6 +353,7 @@
     <string name="attendance_time_range">%1$s–%2$s</string>
     <string name="attendance_subtitle">%1$s · %2$s</string>
     <string name="logout_unsynced_title">Còn %1$d buổi chưa đồng bộ</string>
+    <string name="logout_unsynced_unknown_title">Có thể còn buổi chưa đồng bộ</string>
     <string name="logout_unsynced_body">Đăng xuất sẽ xóa điểm danh chưa gửi trên máy này.</string>
     <string name="logout_unsynced_stay">Ở lại</string>
     <string name="logout_unsynced_confirm">Vẫn đăng xuất</string>
@@ -1196,6 +1197,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="delete_keep">Giữ tài khoản</string>
     <string name="delete_checking">Đang kiểm tra…</string>
     <string name="delete_needs_network">Cần có mạng để xóa tài khoản.</string>
+    <string name="delete_check_failed">Chưa kiểm tra được. Vui lòng thử lại.</string>
     <string name="delete_classes_title">Còn %1$d lớp đang hoạt động</string>
     <string name="delete_classes_title_unknown">Vẫn còn lớp đang hoạt động</string>
     <string name="delete_classes_body">Hãy lưu trữ hết lớp rồi xóa tài khoản. Chưa có gì bị xóa.</string>
@@ -1208,6 +1210,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="delete_sync_now">Đồng bộ ngay</string>
     <string name="delete_syncing">Đang đồng bộ…</string>
     <string name="delete_sync_failed">Chưa đồng bộ được. Kiểm tra mạng rồi thử lại.</string>
+    <string name="delete_unsendable">Điểm danh của %1$d buổi đã hủy hoặc quá hạn sửa nên không gửi được.</string>
     <string name="delete_drop_title">Bỏ điểm danh của %1$d buổi?</string>
     <string name="delete_drop_body">Điểm danh của %1$d buổi bị máy chủ từ chối nên không gửi được. Xóa tài khoản thì phần này mất hẳn.</string>
     <string name="delete_drop_body_upgrade">Điểm danh của %1$d buổi đang chờ nâng cấp Pro nên chưa gửi được. Xóa tài khoản thì phần này mất hẳn.</string>

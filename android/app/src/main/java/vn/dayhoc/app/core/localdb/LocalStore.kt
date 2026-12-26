@@ -14,15 +14,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -44,24 +39,42 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val cipher = KeystoreCipher(KEY_ALIAS)
-    private val lock = Mutex()
-    private var db: LocalDatabase? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _owner = MutableStateFlow(readOwner())
     val owner: StateFlow<OutboxOwner?> = _owner.asStateFlow()
 
-    private suspend fun dao(): LocalDao = lock.withLock {
-        withContext(Dispatchers.IO) { (db ?: open().also { db = it }).dao() }
-    }
+    private val files = object : LocalDbFiles {
+        override var pendingWipes: Set<String>
+            get() = prefs.getStringSet(PENDING_WIPES, null).orEmpty().toSet()
+            set(value) {
+                prefs.edit().putStringSet(PENDING_WIPES, value).commit()
+            }
 
-    private fun open(): LocalDatabase {
-        System.loadLibrary("sqlcipher")
-        return Room.databaseBuilder(app, LocalDatabase::class.java, DB_NAME)
-            .addMigrations(MIGRATION_1_2)
-            .openHelperFactory(SupportOpenHelperFactory(passphrase()))
-            .build()
+        override fun exists() = app.getDatabasePath(DB_NAME).exists()
+
+        override fun open(): OpenDb {
+            System.loadLibrary("sqlcipher")
+            val db = Room.databaseBuilder(app, LocalDatabase::class.java, DB_NAME)
+                .addMigrations(MIGRATION_1_2)
+                .openHelperFactory(SupportOpenHelperFactory(passphrase()))
+                .build()
+            return OpenDb(db.dao(), db::close)
+        }
+
+        override fun destroy() {
+            app.deleteDatabase(DB_NAME)
+            prefs.edit().remove(KEY_BLOB).commit()
+            try {
+                cipher.deleteKey()
+            } catch (e: Exception) {
+                // Keystore lỗi: khóa bọc không dùng lại được (blob đã xóa), khóa mới sẽ sinh ở lần mở sau.
+            }
+        }
     }
+    private val db = LocalDb(files)
+
+    private suspend fun dao(): LocalDao = db.dao()
 
     /**
      * Chỉ bỏ dữ liệu khi chắc chắn không giải mã được (khóa Keystore mất hoặc không hợp lệ: [AEADBadTagException],
@@ -94,7 +107,7 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val batches: Flow<List<OutboxBatch>> = _owner.flatMapLatest { owner ->
         if (owner == null) flowOf(emptyList())
-        else flow { emitAll(dao().observeBatches().map { list -> list.map { it.toDomain() } }) }.flowOn(Dispatchers.IO)
+        else db.observe { dao -> dao.observeBatches().map { list -> list.map { it.toDomain() } } }.flowOn(Dispatchers.IO)
     }
 
     override suspend fun enqueue(batch: OutboxBatch) = dao().insertBatch(batch.toEntity())
@@ -131,7 +144,13 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
     suspend fun adopt(owner: OutboxOwner) {
         prefs.edit().putString(OWNER, json.encodeToString(OutboxOwner.serializer(), owner)).commit()
         _owner.value = owner
-        dao().deleteForeignRosters(owner.userId, owner.tenantId)
+        try {
+            dao().deleteForeignRosters(owner.userId, owner.tenantId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // CSDL chưa mở được: bản chụp của chủ khác vẫn mã hóa và không đọc được theo chủ này, lần gắn sau dọn lại.
+        }
     }
 
     /** Hết phiên: bỏ gắn chủ (SyncEngine không gửi gì khi chưa có chủ), giữ nguyên lô để gửi sau khi đăng nhập lại. */
@@ -142,43 +161,17 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
 
     /** Lô chưa đồng bộ (chờ hoặc lỗi) của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
     suspend fun batchesOf(userId: String): List<OutboxBatch> =
-        if (hasDatabase()) all().filter { it.owner.userId == userId } else emptyList()
-
-    private fun hasDatabase() = db != null || app.getDatabasePath(DB_NAME).exists()
+        if (db.exists()) all().filter { it.owner.userId == userId } else emptyList()
 
     /**
-     * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh chưa gửi của người khác thì giữ
-     * CSDL và khóa cho họ, không thì xóa cả hai. Gọi sau khi đã hủy việc đồng bộ nền. Hết phiên thì không gọi (giữ lô).
+     * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId], xem [LocalDb.wipe]. Gọi sau khi đã hủy việc đồng bộ nền.
+     * Hết phiên thì không gọi (giữ lô).
      */
     suspend fun wipe(userId: String?) {
         // Bỏ chủ trước: luồng `batches` thôi theo dõi CSDL rồi mới đóng nó.
         _owner.value = null
-        lock.withLock {
-            withContext(Dispatchers.IO) {
-                prefs.edit().remove(OWNER).remove(USER_ID).commit()
-                val othersLeft = hasDatabase() && try {
-                    val dao = (db ?: open().also { db = it }).dao()
-                    dao.deleteBatchesOf(userId.orEmpty())
-                    dao.deleteRostersOf(userId.orEmpty())
-                    dao.batchCount() > 0
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // CSDL không mở được nên không lọc được theo người: phải xóa cả tệp để không sót dữ liệu của người này.
-                    false
-                }
-                if (othersLeft) return@withContext
-                db?.close()
-                db = null
-                app.deleteDatabase(DB_NAME)
-                prefs.edit().remove(KEY_BLOB).commit()
-                try {
-                    cipher.deleteKey()
-                } catch (e: Exception) {
-                    // Keystore lỗi: khóa bọc không dùng lại được (blob đã xóa), khóa mới sẽ sinh ở lần mở sau.
-                }
-            }
-        }
+        prefs.edit().remove(OWNER).remove(USER_ID).commit()
+        db.wipe(userId)
     }
 
     private fun readOwner(): OutboxOwner? =
@@ -207,6 +200,7 @@ class LocalStore(context: Context) : OutboxStore, RosterCache, DeviceIdProvider 
         const val DEVICE_ID = "device_id"
         const val OWNER = "owner"
         const val USER_ID = "user_id"
+        const val PENDING_WIPES = "pending_wipes"
         const val KEY_ALIAS = "dayhoc_local_db"
         const val DB_NAME = "dayhoc_local.db"
         const val ROSTER_TTL_MS = 14L * 24 * 60 * 60 * 1000

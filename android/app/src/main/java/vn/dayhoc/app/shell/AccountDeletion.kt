@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import retrofit2.HttpException
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.HTTP
 import retrofit2.http.Header
@@ -22,13 +25,13 @@ import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.core.network.neverLeftDevice
 
 interface AccountApi {
-    /** 204 là xong. Phải tạo từ `Network.manualRetrofit`. */
+    /** Chỉ 204 là xong. Phải tạo từ `Network.manualRetrofit`. */
     @HTTP(method = "DELETE", path = "me", hasBody = true)
     suspend fun delete(
         @Header("Authorization") bearer: String,
         @Header("Idempotency-Key") key: String,
         @Body body: DeleteAccountRequest,
-    )
+    ): Response<Unit>
 }
 
 @Serializable
@@ -137,6 +140,8 @@ class AccountDeletion(
                     lostOnce = true
                     delay(RETRY_DELAY_MS)
                 }
+                // Từng mất phản hồi mà nay nhận mã lạ hoặc rỗng thì không suy ra là chưa xóa.
+                c.maybeSent && http?.code != ApiError.VALIDATION_FAILED -> return unconfirmed()
                 else -> return notDeleted(DeletionResult.Rejected)
             }
         }
@@ -148,7 +153,10 @@ class AccountDeletion(
         val error = try {
             apiCall {
                 try {
-                    api.delete("Bearer $token", c.key, DeleteAccountRequest(c.otp))
+                    val response = api.delete("Bearer $token", c.key, DeleteAccountRequest(c.otp))
+                    // 2xx khác hoặc chuyển hướng không phải câu trả lời của API: chưa rõ.
+                    if (response.code() in 200..399 && response.code() != 204) throw SerializationException("HTTP ${response.code()}")
+                    if (!response.isSuccessful) throw HttpException(response)
                 } catch (e: IOException) {
                     unsent = neverLeftDevice(e)
                     throw e

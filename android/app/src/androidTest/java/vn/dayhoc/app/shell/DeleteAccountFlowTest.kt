@@ -62,6 +62,9 @@ class DeleteAccountFlowTest {
     private var afterSync = OutboxSessions()
 
     @Volatile
+    private var unsendable = emptySet<String>()
+
+    @Volatile
     private var signInAgain = 0
     private val deletion = AccountDeletion(api, OneToken, { null }, CoroutineScope(Dispatchers.IO), { "u1" }, { cleaned += it })
 
@@ -82,7 +85,7 @@ class DeleteAccountFlowTest {
                             sendOtp = {},
                             countActiveClasses = { classes },
                             unsynced = { left },
-                            sync = { left = afterSync },
+                            sync = { left = afterSync; unsendable },
                             deletion = deletion,
                             sessionExpired = expired,
                         )
@@ -175,6 +178,20 @@ class DeleteAccountFlowTest {
     }
 
     @Test
+    fun buoi_da_huy_thi_bao_ro_roi_moi_cho_di_tiep() {
+        left = OutboxSessions(pending = setOf("s1"))
+        unsendable = setOf("s1")
+        launch(Roles.PARENT)
+        openWarning()
+        tapBottom("Tiếp tục")
+        waitForText("Đồng bộ ngay")
+        button("Đồng bộ ngay").scrollAndClick()
+        waitForText("Điểm danh của 1 buổi đã hủy hoặc quá hạn sửa nên không gửi được.")
+        button("Tiếp tục").scrollAndClick()
+        waitForText("Xác nhận xóa")
+    }
+
+    @Test
     fun sai_ma_roi_mat_ket_noi_thi_khong_bao_da_xoa_va_kiem_tra_lai_cung_khoa() {
         api.replies += HttpException(
             Response.error<Unit>(401, """{"code":"OTP_INVALID","message":"x","requestId":"r","details":{"attemptsLeft":4}}""".toResponseBody()),
@@ -235,8 +252,9 @@ private class ScriptedAccountApi : AccountApi {
     val replies = CopyOnWriteArrayList<Exception>()
     val calls = CopyOnWriteArrayList<Pair<String, String>>()
 
-    override suspend fun delete(bearer: String, key: String, body: DeleteAccountRequest) {
+    override suspend fun delete(bearer: String, key: String, body: DeleteAccountRequest): Response<Unit> {
         calls += key to body.otp
         if (replies.isNotEmpty()) throw replies.removeAt(0)
+        return Response.success(204, Unit)
     }
 }

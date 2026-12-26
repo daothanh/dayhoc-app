@@ -120,12 +120,12 @@ fun DeleteAccountScreen(
                 DeleteStep.Warning -> Warning(state)
                 is DeleteStep.Unsynced -> DhEmptyState(
                     title = stringResource(R.string.logout_unsynced_title, step.count),
-                    description = stringResource(R.string.delete_unsynced_body),
-                    actionText = stringResource(R.string.delete_sync_now),
-                    onAction = vm::syncNow,
+                    description = if (state.unsendable > 0) stringResource(R.string.delete_unsendable, state.unsendable) else stringResource(R.string.delete_unsynced_body),
+                    actionText = stringResource(if (state.unsendable > 0) R.string.role_continue else R.string.delete_sync_now),
+                    onAction = { if (state.unsendable > 0) vm.continueWithoutUnsendable() else vm.syncNow() },
                     illustration = DhIllustrationType.Pending,
                     loading = state.checking,
-                    loadingText = stringResource(R.string.delete_syncing),
+                    loadingText = stringResource(if (state.unsendable > 0) R.string.delete_checking else R.string.delete_syncing),
                     error = if (state.syncFailed) stringResource(R.string.delete_sync_failed) else null,
                 )
                 is DeleteStep.ActiveClasses -> DhEmptyState(
@@ -162,7 +162,11 @@ fun DeleteAccountScreen(
                     illustration = DhIllustrationType.Error,
                     loading = state.checking || leaving,
                     loadingText = if (step.signedIn) stringResource(R.string.delete_checking) else null,
-                    error = if (state.syncFailed) stringResource(R.string.delete_sync_failed) else null,
+                    error = when {
+                        state.unsendable > 0 -> stringResource(R.string.delete_unsendable, state.unsendable)
+                        state.syncFailed -> stringResource(R.string.delete_sync_failed)
+                        else -> null
+                    },
                 )
             }
         }
@@ -223,7 +227,7 @@ private fun WarningActions(state: DeleteAccountUiState, onProceed: () -> Unit, o
     DhBottomActionBar {
         Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
             if (state.failed) {
-                ErrorText(stringResource(R.string.delete_needs_network))
+                ErrorText(stringResource(if (state.failure == DeleteFailure.Network) R.string.delete_needs_network else R.string.delete_check_failed))
                 DhPrimaryButton(stringResource(R.string.retry), onRetry)
             } else {
                 DhPrimaryButton(

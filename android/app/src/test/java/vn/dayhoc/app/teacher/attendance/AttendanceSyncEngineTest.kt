@@ -89,6 +89,19 @@ class AttendanceSyncEngineTest {
     }
 
     @Test
+    fun `flushAllOf tra cac buoi bi bo vi da huy hoac qua han`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", "s1"), batch("k2", "s1"), batch("k3", "s2"), batch("k4", "s3")))
+        api.syncHandler = { _, req ->
+            when (req.sessionId) {
+                "s1" -> throw ApiError.Http("SESSION_CANCELLED", 409)
+                "s2" -> throw ApiError.Http("VALIDATION_FAILED", 422)
+                else -> FakeAttendanceApi.okResult(req)
+            }
+        }
+        assertEquals(setOf("s1"), engine(outbox).flushAllOf("u1") { "u1" })
+    }
+
+    @Test
     fun `flushAllOf dung khi nguoi dang nhap da doi`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1", "s1"), batch("k2", "s2")))
         var current: String? = "u1"

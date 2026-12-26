@@ -35,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -89,6 +90,7 @@ import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.core.notifications.NotificationsScreen
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.fees.FeesApi
@@ -199,6 +201,21 @@ internal fun rememberSessionNavController(store: MembershipStore): NavHostContro
     return nav
 }
 
+/** Hỏi trước khi đăng xuất: máy còn [count] buổi chưa đồng bộ; `null` = không đọc được nên không rõ. */
+internal data class UnsyncedPrompt(val count: Int?)
+
+/** `null` = chắc chắn không còn gì, đăng xuất luôn. */
+internal suspend fun unsyncedPrompt(unsynced: suspend () -> OutboxSessions): UnsyncedPrompt? {
+    val n = try {
+        unsynced().pending.size
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        return UnsyncedPrompt(null)
+    }
+    return if (n > 0) UnsyncedPrompt(n) else null
+}
+
 /**
  * Điều hướng gốc: Splash → Đăng nhập | "Bạn là…?" | không gian vai trò đang mở.
  * Hết phiên ở bất kỳ đâu → Đăng nhập. Bản cài thấp hơn mức tối thiểu → chặn bằng màn cập nhật.
@@ -206,7 +223,7 @@ internal fun rememberSessionNavController(store: MembershipStore): NavHostContro
 @Composable
 fun AppRoot(container: AppContainer) {
     val nav = rememberSessionNavController(container.membershipStore)
-    var unsynced by remember { mutableStateOf<Int?>(null) }
+    var unsynced by remember { mutableStateOf<UnsyncedPrompt?>(null) }
     val scope = rememberCoroutineScope()
 
     // Không chờ khi khởi động, lỗi thì bỏ qua: app phải mở được khi mất mạng (NFR-17); lần mở sau kiểm lại.
@@ -244,8 +261,8 @@ fun AppRoot(container: AppContainer) {
     }
     // Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ/lỗi thì hỏi trước. Hết phiên không qua đây (giữ lô).
     val logout: suspend () -> Unit = {
-        val n = container.unsyncedSessions().pending.size
-        if (n > 0) unsynced = n else forceLogout()
+        val prompt = unsyncedPrompt(container::unsyncedSessions)
+        if (prompt != null) unsynced = prompt else forceLogout()
     }
 
     val openDeleteAccount: () -> Unit = { nav.navigate(DeleteAccountRoute) { launchSingleTop = true } }
@@ -513,10 +530,12 @@ fun AppRoot(container: AppContainer) {
         }
     }
 
-    unsynced?.let { n ->
+    unsynced?.let { prompt ->
         AlertDialog(
             onDismissRequest = { unsynced = null },
-            title = { Text(stringResource(R.string.logout_unsynced_title, n)) },
+            title = {
+                Text(prompt.count?.let { stringResource(R.string.logout_unsynced_title, it) } ?: stringResource(R.string.logout_unsynced_unknown_title))
+            },
             text = { Text(stringResource(R.string.logout_unsynced_body)) },
             dismissButton = { DhTextButton(stringResource(R.string.logout_unsynced_stay), { unsynced = null }) },
             confirmButton = {

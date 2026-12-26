@@ -59,6 +59,12 @@ import vn.dayhoc.app.teacher.onboarding.PendingFeeStore
 
 private val Context.sessionDataStore by preferencesDataStore(name = "session")
 
+/** Gắn chủ xong thì gửi ngay điểm danh còn lại của người đó trên máy (từ lần đăng nhập trước). */
+internal suspend fun adoptThenSync(owner: OutboxOwner, adopt: suspend (OutboxOwner) -> Unit, requestSync: () -> Unit) {
+    adopt(owner)
+    requestSync()
+}
+
 /** DI thủ công: một instance cho cả app, tạo ở [DayHocApp]. */
 class AppContainer(context: Context) {
     val tokenStore = KeystoreTokenStore(context)
@@ -180,7 +186,7 @@ class AppContainer(context: Context) {
         } catch (e: ApiError) {
             null
         } ?: return
-        localStore.adopt(OutboxOwner(userId, tenantId))
+        adoptThenSync(OutboxOwner(userId, tenantId), localStore::adopt, ::requestSync)
     }
 
     /** Chủ hiện tại; chưa gắn thì thử gắn lại theo vai trò đang mở (nút "Thử lại" của T04). */
@@ -194,10 +200,10 @@ class AppContainer(context: Context) {
     suspend fun unsyncedSessions(): OutboxSessions =
         outboxSessionsOf(localStore.userId()?.let { localStore.batchesOf(it) }.orEmpty())
 
-    /** Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản). */
-    suspend fun syncAllTenants() {
-        val userId = localStore.userId() ?: return
-        syncEngine.flushAllOf(userId, localStore::userId)
+    /** Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản); trả các buổi bị bỏ. */
+    suspend fun syncAllTenants(): Set<String> {
+        val userId = localStore.userId() ?: return emptySet()
+        return syncEngine.flushAllOf(userId, localStore::userId)
     }
 
     /** Email để gửi mã; ghi luôn mã người dùng nếu máy chưa có, để tìm đúng điểm danh chưa gửi của họ. */
@@ -273,7 +279,6 @@ class AppContainer(context: Context) {
             step("token") { authRepository.forgetTokens() }
             sessionExpired.value = false
             step("phiên") { forgetSession() }
-            step("học phí chờ") { pendingFeeStore.clear() }
             step("dữ liệu ngoại tuyến") { wipeUserData(userId) }
             step("thông báo") { NotificationManagerCompat.from(appContext).cancelAll() }
         }

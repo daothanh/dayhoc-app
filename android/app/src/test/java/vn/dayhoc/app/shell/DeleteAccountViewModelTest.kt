@@ -36,6 +36,8 @@ class DeleteAccountViewModelTest {
 
     /** Điểm danh còn lại sau khi bấm đồng bộ. */
     private var afterSync: OutboxSessions? = null
+    private var unsendable = emptySet<String>()
+    private var unsyncedError: Exception? = null
     private var syncs = 0
     private var classChecks = 0
     private val sent = mutableListOf<String>()
@@ -56,8 +58,8 @@ class DeleteAccountViewModelTest {
         loadEmail = { "lan@example.com" },
         sendOtp = { sent += it },
         countActiveClasses = { classChecks++; classes() },
-        unsynced = { left },
-        sync = { syncs++; afterSync?.let { left = it } },
+        unsynced = { unsyncedError?.let { throw it }; left },
+        sync = { syncs++; afterSync?.let { left = it }; unsendable },
         deletion = deletion,
         sessionExpired = expired,
         now = { currentTime },
@@ -224,6 +226,97 @@ class DeleteAccountViewModelTest {
         vm.proceed()
         runCurrent()
         assertEquals(DropRequest(setOf("s1"), awaitingUpgrade = true), vm.state.value.drop)
+    }
+
+    @Test
+    fun `loi khong phai mang thi dung cau loi chung`() = case {
+        roles = { throw ApiError.Http("INTERNAL", 500) }
+        val vm = vm()
+        runCurrent()
+        assertEquals(DeleteFailure.Other, vm.state.value.failure)
+        roles = { listOf(Roles.TEACHER) }
+        vm.retry()
+        runCurrent()
+
+        unsyncedError = IllegalStateException("Keystore")
+        vm.proceed()
+        runCurrent()
+        assertEquals(DeleteFailure.Other, vm.state.value.failure)
+        unsyncedError = null
+
+        classes = { throw ApiError.Timeout }
+        vm.proceed()
+        runCurrent()
+        assertEquals(DeleteFailure.Network, vm.state.value.failure)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `dong bo gap buoi da huy hoac qua han thi o lai M06, bam tiep moi gui ma`() = case {
+        left = waiting("s1", "s2")
+        afterSync = OutboxSessions()
+        unsendable = setOf("s1")
+        val vm = vm()
+        runCurrent()
+        vm.proceed()
+        runCurrent()
+        vm.syncNow()
+        runCurrent()
+        assertEquals(DeleteStep.Unsynced(1), vm.state.value.step)
+        assertEquals(1, vm.state.value.unsendable)
+        assertFalse(vm.state.value.syncFailed)
+        assertTrue(sent.isEmpty())
+
+        // Lùi rồi vào lại mà chưa bấm "Tiếp tục" thì vẫn phải báo.
+        vm.back()
+        vm.proceed()
+        runCurrent()
+        assertEquals(1, vm.state.value.unsendable)
+
+        vm.continueWithoutUnsendable()
+        runCurrent()
+        assertEquals(DeleteStep.Code, vm.state.value.step)
+        assertEquals(1, syncs)
+    }
+
+    @Test
+    fun `vua co buoi khong gui duoc vua co lo bi tu choi thi bao xong moi hoi bo`() = case {
+        left = waiting("s1", "s2")
+        afterSync = failed("s2")
+        unsendable = setOf("s1")
+        val vm = vm()
+        runCurrent()
+        vm.proceed()
+        runCurrent()
+        vm.syncNow()
+        runCurrent()
+        assertEquals(DeleteStep.Unsynced(2), vm.state.value.step)
+        assertNull(vm.state.value.drop)
+        vm.continueWithoutUnsendable()
+        runCurrent()
+        assertEquals(setOf("s2"), vm.state.value.drop?.sessions)
+        assertEquals(0, vm.state.value.unsendable)
+    }
+
+    @Test
+    fun `kiem tra lai gap buoi khong gui duoc thi bao truoc, bam lan nua moi gui lenh xoa`() = case {
+        repeat(2) { api.replies += IOException("mất") }
+        api.replies += null
+        val vm = atCode()
+        vm.onCodeChange("123456")
+        vm.delete()
+        advanceTimeBy(1_100)
+        left = waiting("s1")
+        afterSync = OutboxSessions()
+        unsendable = setOf("s1")
+        vm.recheck()
+        runCurrent()
+        assertEquals(2, api.calls.size)
+        assertEquals(1, vm.state.value.unsendable)
+        vm.recheck()
+        runCurrent()
+        assertEquals(3, api.calls.size)
+        assertEquals(1, cleaned.size)
     }
 
     @Test

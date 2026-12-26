@@ -37,11 +37,12 @@ internal class FakeAccountApi(vararg replies: Exception?) : AccountApi {
     val calls = mutableListOf<Call>()
     var gate: CompletableDeferred<Unit>? = null
 
-    override suspend fun delete(bearer: String, key: String, body: DeleteAccountRequest) {
+    override suspend fun delete(bearer: String, key: String, body: DeleteAccountRequest): Response<Unit> {
         calls += Call(bearer, key, body.otp)
         gate?.await()
         check(replies.isNotEmpty()) { "gửi thừa một lần DELETE" }
         replies.removeAt(0)?.let { throw it }
+        return Response.success(204, Unit)
     }
 }
 
@@ -220,6 +221,40 @@ class AccountDeletionTest {
         advanceUntilIdle()
         assertEquals(listOf<String?>("u1"), cleaned)
         assertTrue(d.completed.value)
+    }
+
+    @Test
+    fun `mat phan hoi roi nhan ma loi la hoac rong thi van chua ro`() {
+        listOf(httpError(404, ""), httpError(403, "FORBIDDEN"), httpError(409, "IDEMPOTENCY_KEY_REUSED"), httpError(409, "CONFLICT_STALE")).forEach { odd ->
+            case(lost, odd) { _, d ->
+                assertEquals(DeletionResult.Unconfirmed(signedIn = true), d.start("123456"))
+                assertTrue(d.pending.value)
+            }
+        }
+        // Mã rõ ràng là chưa xóa thì báo đúng lỗi đó.
+        case(lost, httpError(422, "VALIDATION_FAILED")) { _, d -> assertEquals(DeletionResult.Rejected, d.start("123456")) }
+    }
+
+    /** Trang chặn mạng, proxy: 200 hay chuyển hướng không phải là đã xóa. */
+    @Test
+    fun `200 va chuyen huong khong tinh la da xoa, khong di theo`() {
+        fun redirect(code: Int) = MockResponse.Builder().code(code).addHeader("Location", "/v1/other").build()
+        listOf(MockResponse.Builder().code(200).body("<html>").build(), redirect(302), redirect(307)).forEach { odd ->
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(odd) }
+                repeat(2) { server.enqueue(MockResponse.Builder().code(204).build()) }
+                val network = Network(server.url("/v1").toString(), tokens, "test", httpLogging = false)
+                runBlocking {
+                    val d = AccountDeletion(
+                        network.manualRetrofit.create(AccountApi::class.java), tokens, network.authenticator::refresh, this, { "u1" }, { cleaned += it }, { "k" },
+                    )
+                    assertEquals(DeletionResult.Unconfirmed(signedIn = true), d.start("123456"))
+                }
+                repeat(server.requestCount) { assertEquals("/v1/me", server.takeRequest().url.encodedPath) }
+                assertTrue(cleaned.isEmpty())
+            }
+        }
     }
 
     /** Qua mạng thật (server giả): 401 `OTP_INVALID` không kéo theo làm mới phiên và gửi lại, vì mỗi lần gửi tốn một lượt nhập. */
