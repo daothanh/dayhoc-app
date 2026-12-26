@@ -180,6 +180,8 @@ struct InvoiceReplacementModelTests {
         await m.confirmVoid()
         #expect(m.voidChoiceMissing)
         #expect(m.voidProblem == .required)
+        m.setVoidReason(" ")
+        #expect(m.voidProblem == .required)
         m.chooseVoid(.voidOnly)
         #expect(!m.voidChoiceMissing)
         await m.confirmVoid()
