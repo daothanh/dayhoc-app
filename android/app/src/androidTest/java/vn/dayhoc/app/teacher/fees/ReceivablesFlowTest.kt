@@ -310,7 +310,7 @@ class ReceivablesFlowTest {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api, MutableStateFlow(null)) {}
                         studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
-                        studentProfile(nav, classes)
+                        studentProfile(nav, classes, MutableStateFlow(true))
                     }
                 }
             }

@@ -16,7 +16,7 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 
 /** Thông báo một lần (snackbar): chuỗi của app, hoặc lời server trả theo trường. */
-data class Snack(@param:StringRes val res: Int? = null, val text: String? = null)
+data class Snack(@param:StringRes val res: Int? = null, val text: String? = null, val args: List<Any> = emptyList())
 
 data class ClassForm(
     val name: String = "",

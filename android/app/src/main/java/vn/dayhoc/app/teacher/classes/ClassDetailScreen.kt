@@ -249,7 +249,7 @@ fun ClassDetailScreen(
 /** Snackbar từ ViewModel: hiện rồi báo đã hiện; snack mới thay snack đang hiện. */
 @Composable
 internal fun SnackEffect(snack: Snack?, host: SnackbarHostState, onShown: () -> Unit) {
-    val text = snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
+    val text = snack?.let { it.text ?: it.res?.let { r -> stringResource(r, *it.args.toTypedArray()) } }
     LaunchedEffect(snack) {
         if (text != null) {
             host.currentSnackbarData?.dismiss()
