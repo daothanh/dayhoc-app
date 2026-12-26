@@ -112,7 +112,9 @@ final class FeesGate: @unchecked Sendable {
 }
 
 /// Dữ liệu giả rõ ràng (repo public): tên "Học viên N", số tiền tròn.
-final class FakeFeesSource: FeesDataSource, @unchecked Sendable {
+/// `@MainActor` như `FakeReceivables`: hai lượt tải song song không cùng ghi một mảng từ hai luồng.
+@MainActor
+final class FakeFeesSource: FeesDataSource {
     var periods: [BillingPeriodDTO] = [period()]
     var invoiceTotal = 3
     var periodsCalls = 0
