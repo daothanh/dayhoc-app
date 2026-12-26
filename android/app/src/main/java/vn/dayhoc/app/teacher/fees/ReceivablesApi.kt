@@ -1,7 +1,10 @@
 package vn.dayhoc.app.teacher.fees
 
 import kotlinx.serialization.Serializable
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
@@ -25,11 +28,27 @@ interface ReceivablesApi {
     @GET("receivables/{studentId}")
     suspend fun studentDebt(@Path("studentId") studentId: String): StudentReceivableHistoryDto
 
+    /** Hủy khoản đã hủy vẫn 200 và giữ lý do ban đầu. Không đọc body: màn tải lại [studentDebt] để có số mới. */
+    @POST("payments/{id}/void")
+    suspend fun voidPayment(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: VoidPaymentRequest)
+
+    /** 201 = đã xếp hàng gửi, chưa chắc phụ huynh đã nhận. Từ chối: 409 `INVOICE_NOT_REMINDABLE`, `REMINDER_TOO_SOON` ([remindRejection]). */
+    @POST("invoices/{id}/reminders")
+    suspend fun remind(@Path("id") invoiceId: String, @Header("Idempotency-Key") key: String)
+
+    /** Hóa đơn của khoản thu nằm ngoài [DEBT_INVOICES_MAX] hóa đơn của [studentDebt]. */
+    @GET("invoices/{id}")
+    suspend fun invoice(@Path("id") id: String): InvoiceDto
+
     companion object {
         /** Trần của server: gần như mọi giáo viên chỉ cần một trang. */
         const val PAGE_SIZE = 100
     }
 }
+
+/** [reason] 1–300 ký tự. */
+@Serializable
+data class VoidPaymentRequest(val reason: String)
 
 @Serializable
 data class ReceivablesDto(val items: List<ReceivableRowDto> = emptyList(), val total: Int = 0, val summary: ReceivablesSummaryDto)

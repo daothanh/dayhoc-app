@@ -5,9 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -16,14 +21,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -35,11 +46,18 @@ import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChevron
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.DhEmptyState
+import vn.dayhoc.app.core.designsystem.DhIconButton
 import vn.dayhoc.app.core.designsystem.DhIllustrationType
+import vn.dayhoc.app.core.designsystem.DhInfoBanner
 import vn.dayhoc.app.core.designsystem.DhListGroup
 import vn.dayhoc.app.core.designsystem.DhListRow
+import vn.dayhoc.app.core.designsystem.DhPrimaryButton
+import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatVnd
@@ -49,7 +67,7 @@ import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 /**
- * [T11d] Công nợ của học sinh: nợ ròng, hóa đơn, khoản thu, lời nhắc; chạm hóa đơn mở T10a. Chỉ xem.
+ * [T11d] Công nợ của học sinh: nợ ròng, hóa đơn, khoản thu, lời nhắc; chạm hóa đơn mở T10a. Hủy khoản thu (T11e), gửi lời nhắc (T11f).
  * [name] lấy từ nơi mở, hiện trên thanh đầu khi đang tải. Tải lại mỗi lần hiện ra, kể cả quay về từ T10a.
  */
 @Composable
@@ -65,6 +83,31 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
         vm.refreshErrorShown()
     }
     val debt = s.debt
+    val scope = rememberCoroutineScope()
+    val noticeText = when (val n = s.notice) {
+        null -> null
+        is DebtNotice.PaymentVoided -> stringResource(R.string.debt_void_done, formatVnd(n.amount))
+        DebtNotice.PaymentGone -> stringResource(R.string.debt_void_gone)
+        DebtNotice.ReminderSent -> stringResource(R.string.debt_remind_done, debt?.studentName ?: name)
+        DebtNotice.InvoiceGone -> stringResource(R.string.fees_write_not_found)
+    }
+    LaunchedEffect(s.notice) {
+        if (noticeText == null) return@LaunchedEffect
+        // Snackbar chạy ở scope của màn: noticeShown() đổi khóa sẽ hủy effect này.
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(noticeText)
+        }
+        vm.noticeShown()
+    }
+    s.voiding?.let { VoidPaymentDialog(it, s, autoReminds = debt != null && autoDunning(debt) == true, vm) }
+    s.reminding?.let { RemindDialog(it, debt?.studentName ?: name, s, zone, vm) }
+    s.rejection?.let { r ->
+        DhDialog(vm::dismissRejection, buttons = { DhPrimaryButton(stringResource(R.string.debt_remind_close), vm::dismissRejection) }) {
+            DialogTitle(stringResource(R.string.debt_remind_rejected))
+            Text(rejectionText(r, debt?.studentName ?: name, zone), style = TeachHubText.body)
+        }
+    }
     Scaffold(
         topBar = {
             DhAppBar(
@@ -78,7 +121,7 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                debt != null -> DebtBody(debt, zone, onOpenInvoice)
+                debt != null -> DebtBody(debt, zone, onOpenInvoice, vm)
                 s.notFound -> DhEmptyState(
                     title = stringResource(R.string.debt_not_found),
                     description = null,
@@ -102,7 +145,7 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
 }
 
 @Composable
-private fun DebtBody(d: StudentReceivableHistoryDto, zone: ZoneId, onOpenInvoice: (String) -> Unit) {
+private fun DebtBody(d: StudentReceivableHistoryDto, zone: ZoneId, onOpenInvoice: (String) -> Unit, vm: StudentDebtViewModel) {
     val today = LocalDate.now(zone)
     val (open, other) = d.invoices.partition(::isOpenInvoice)
     Column(
@@ -112,10 +155,10 @@ private fun DebtBody(d: StudentReceivableHistoryDto, zone: ZoneId, onOpenInvoice
         NetCard(d, today)
         if (open.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_open, open.size))
-            open.forEach { OpenInvoiceCard(it, today) { onOpenInvoice(it.id) } }
+            open.forEach { OpenInvoiceCard(it, today, onRemind = { vm.askRemind(it) }) { onOpenInvoice(it.id) } }
         }
         Section(stringResource(R.string.debt_section_payments))
-        if (d.payments.isEmpty()) Caption(stringResource(R.string.debt_no_payments)) else DhListGroup { d.payments.forEach { PaymentRow(it) } }
+        if (d.payments.isEmpty()) Caption(stringResource(R.string.debt_no_payments)) else DhListGroup { d.payments.forEach { PaymentRow(it) { vm.askVoid(it) } } }
         if (d.payments.size >= DEBT_PAYMENTS_MAX) Caption(stringResource(R.string.debt_payments_cap, DEBT_PAYMENTS_MAX))
         if (other.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_other))
@@ -182,7 +225,7 @@ private fun ledgerNoteRes(n: LedgerNote): Int = when (n) {
 }
 
 @Composable
-private fun OpenInvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, onClick: () -> Unit) {
+private fun OpenInvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, onRemind: () -> Unit, onClick: () -> Unit) {
     val status = rowStatus(inv.status)
     DhCard(onClick = onClick, onClickLabel = stringResource(R.string.debt_open_invoice)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -206,6 +249,10 @@ private fun OpenInvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, onClick
             stringResource(R.string.fees_status_issued)
         }
         Caption(listOfNotNull(inv.code, paid).joinToString(" · "))
+        if (canRemind(inv)) DhSecondaryButton(stringResource(R.string.debt_remind), onRemind, Modifier.fillMaxWidth())
+        if (status == InvoiceStatus.PendingConfirmation) {
+            DhInfoBanner(stringResource(R.string.debt_pending_title), stringResource(R.string.debt_pending_body))
+        }
     }
 }
 
@@ -231,7 +278,7 @@ private fun OtherInvoiceRow(inv: ReceivableInvoiceDto, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PaymentRow(p: ReceivablePaymentDto) {
+private fun PaymentRow(p: ReceivablePaymentDto, onVoid: () -> Unit) {
     val method = when (p.method) {
         "bank_transfer" -> stringResource(R.string.debt_method_transfer)
         "cash" -> stringResource(R.string.debt_method_cash)
@@ -245,8 +292,125 @@ private fun PaymentRow(p: ReceivablePaymentDto) {
             p.note?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.debt_payment_note, it) },
             p.voidReason?.takeIf { voided && it.isNotBlank() }?.let { stringResource(R.string.debt_payment_void_reason, it) },
         ).joinToString("\n"),
-        trailing = if (voided) ({ DhChip(stringResource(R.string.fees_status_void), style = DhChipStyle.Filled) }) else null,
+        trailing = { if (voided) DhChip(stringResource(R.string.fees_status_void), style = DhChipStyle.Filled) else PaymentMenu(onVoid) },
     )
+}
+
+@Composable
+private fun PaymentMenu(onVoid: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        DhIconButton(R.drawable.ic_dots_three, stringResource(R.string.fees_invoice_more), { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.debt_void_action), style = TeachHubText.body) },
+                onClick = {
+                    open = false
+                    onVoid()
+                },
+            )
+        }
+    }
+}
+
+/** [T11e] Hủy khoản thu: nói số tiền và hậu quả, lý do bắt buộc. Lỗi hiện ngay trong hộp, đang gửi thì khóa cả hộp. */
+@Composable
+private fun VoidPaymentDialog(p: ReceivablePaymentDto, s: StudentDebtUiState, autoReminds: Boolean, vm: StudentDebtViewModel) {
+    val reasonFocus = remember { FocusRequester() }
+    val errorView = remember { BringIntoViewRequester() }
+    LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
+    DhDialog(vm::dismissVoid, buttons = {
+        DhDialogButtons(
+            stringResource(R.string.debt_void_keep),
+            vm::dismissVoid,
+            stringResource(R.string.debt_void_action),
+            {
+                vm.confirmVoid()
+                if (vm.state.value.voidProblem != null) reasonFocus.requestFocus()
+            },
+            loading = s.sending,
+            loadingText = stringResource(R.string.fees_void_sending),
+        )
+    }) {
+        DialogTitle(stringResource(R.string.debt_void_title, formatVnd(p.amount)))
+        val inv = s.voidInvoice
+        val removed = inv?.let { overpaidRemoved(it, p.amount) }
+        val code = inv?.code ?: p.invoiceCode.orEmpty()
+        val effect = when {
+            inv == null -> stringResource(R.string.debt_void_effect_unknown, code)
+            removed == 0L -> stringResource(R.string.debt_void_effect, code, periodLabel(inv.periodMonth))
+            else -> stringResource(R.string.debt_void_effect_over, code, periodLabel(inv.periodMonth))
+        }
+        Text(effect, style = TeachHubText.body)
+        if (removed != null && removed > 0) Text(stringResource(R.string.debt_void_overpaid, formatVnd(removed)), style = TeachHubText.body)
+        Text(stringResource(if (autoReminds) R.string.debt_void_parent_reminded else R.string.debt_void_parent), style = TeachHubText.body)
+        Text(stringResource(R.string.debt_void_final), style = TeachHubText.body)
+        DhTextField(
+            value = s.voidReason,
+            onValueChange = vm::setVoidReason,
+            label = stringResource(R.string.fees_void_reason),
+            placeholder = stringResource(R.string.debt_void_reason_hint),
+            supportingText = problemText(s.voidProblem, null, REASON_MAX),
+            isError = s.voidProblem != null,
+            enabled = !s.sending,
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth().focusRequester(reasonFocus),
+        )
+        s.writeError?.let { ErrorText(stringResource(debtWriteErrorRes(it, R.string.debt_void_network, R.string.debt_void_failed)), Modifier.bringIntoViewRequester(errorView)) }
+    }
+}
+
+/** [T11f] Gửi lời nhắc cho một hóa đơn. */
+@Composable
+private fun RemindDialog(inv: ReceivableInvoiceDto, studentName: String, s: StudentDebtUiState, zone: ZoneId, vm: StudentDebtViewModel) {
+    val errorView = remember { BringIntoViewRequester() }
+    LaunchedEffect(s.writeError) { if (s.writeError != null) errorView.bringIntoView() }
+    DhDialog(vm::dismissRemind, buttons = {
+        DhDialogButtons(
+            stringResource(R.string.cancel),
+            vm::dismissRemind,
+            stringResource(R.string.debt_remind_confirm),
+            vm::confirmRemind,
+            loading = s.sending,
+            loadingText = stringResource(R.string.debt_remind_sending),
+        )
+    }) {
+        DialogTitle(stringResource(R.string.debt_remind_title, studentName))
+        val due = when (val d = invoiceDue(inv.dueDate, LocalDate.now(zone))) {
+            null -> ""
+            is DueState.Overdue -> stringResource(R.string.debt_remind_overdue, d.days)
+            DueState.Today -> stringResource(R.string.debt_remind_due_today)
+            is DueState.Due -> stringResource(R.string.debt_remind_due, DM.format(d.date))
+        }
+        val amount = formatVnd(inv.remainingAmount)
+        Text(stringResource(R.string.debt_remind_body, periodLabel(inv.periodMonth), inv.code.orEmpty(), amount, due), style = TeachHubText.body)
+        Text(stringResource(R.string.debt_remind_quiet), style = TeachHubText.body)
+        s.writeError?.let { ErrorText(stringResource(debtWriteErrorRes(it, R.string.debt_remind_network, R.string.debt_remind_failed)), Modifier.bringIntoViewRequester(errorView)) }
+    }
+}
+
+private fun debtWriteErrorRes(e: InvoiceWriteError, network: Int, failed: Int): Int = when (e) {
+    InvoiceWriteError.Network -> network
+    InvoiceWriteError.InProgress -> R.string.fees_error_in_progress
+    InvoiceWriteError.RateLimited -> R.string.fees_error_rate
+    else -> failed
+}
+
+@Composable
+private fun rejectionText(r: RemindRejection, studentName: String, zone: ZoneId): String = when (r) {
+    is RemindRejection.TooSoon -> r.until?.let { stringResource(R.string.debt_remind_too_soon, timeDay(it, zone)) } ?: stringResource(R.string.debt_remind_too_soon_unknown)
+    RemindRejection.NoParentAccount -> stringResource(R.string.debt_remind_no_parent, studentName)
+    RemindRejection.StudentLeft -> stringResource(R.string.debt_remind_left, studentName)
+    RemindRejection.ClassDunningDisabled -> stringResource(R.string.debt_remind_class_off)
+    RemindRejection.Settled -> stringResource(R.string.debt_remind_settled)
+    is RemindRejection.Changed -> stringResource(
+        when (r.status) {
+            InvoiceStatus.Paid -> R.string.debt_remind_changed_paid
+            InvoiceStatus.Void -> R.string.debt_remind_changed_void
+            else -> R.string.debt_remind_changed_pending
+        },
+    )
+    RemindRejection.Other -> stringResource(R.string.debt_remind_other)
 }
 
 @Composable
