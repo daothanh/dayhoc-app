@@ -56,6 +56,9 @@ import vn.dayhoc.app.teacher.fees.DebtChip
 import vn.dayhoc.app.teacher.fees.FeesContent
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
+import vn.dayhoc.app.teacher.fees.ClaimDone
+import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
+import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
 import vn.dayhoc.app.teacher.fees.ReceivablesContent
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
@@ -78,12 +81,16 @@ fun TeacherSpace(
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
     debts: ReceivablesViewModel,
+    claims: PendingClaimsViewModel,
     more: MoreViewModel,
     /** `true` = mở tab Lớp (xóa tài khoản bị chặn vì còn lớp); mở rồi đặt lại `false`. */
     openClassesTab: MutableStateFlow<Boolean>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
+    onOpenClaim: (invoiceId: String, claimId: String) -> Unit,
+    /** T11c mở từ mục báo chuyển khoản vừa xử lý xong: báo một lần. */
+    claimDone: MutableStateFlow<ClaimDone?>,
     onOpenStudentDebt: (studentId: String, name: String) -> Unit,
     online: StateFlow<Boolean>,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
@@ -99,6 +106,9 @@ fun TeacherSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onOpenPayout: () -> Unit,
+    /** Mở thẳng màn thêm tài khoản nhận tiền (M18); thêm xong thì [payoutAdded] là `true`. */
+    onAddPayout: () -> Unit,
+    payoutAdded: MutableStateFlow<Boolean>,
     onLogout: suspend () -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
@@ -164,6 +174,7 @@ fun TeacherSpace(
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    ClaimDoneEffect(claimDone, snackbar)
     val comingSoon = stringResource(R.string.coming_soon)
     val showComingSoon: () -> Unit = {
         scope.launch {
@@ -284,7 +295,7 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, zone, snackbar, onOpenStudentDebt) }, onOpenInvoice)
+            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, onOpenInvoice)
         } else {
             MoreContent(more, onOpenPayout, onLogout, onDeleteAccount)
         }

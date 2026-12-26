@@ -489,6 +489,8 @@ private class FlowFilesApi : FilesApi {
         calls += "complete:$id"
         return FileRecordDto(id, "ready")
     }
+
+    override suspend fun downloadUrl(id: String) = error("không dùng")
 }
 
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =

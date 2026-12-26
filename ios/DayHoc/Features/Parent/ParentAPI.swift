@@ -153,7 +153,7 @@ struct FamilyPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
     var voidedAt: String?
 }
 
-/// P03. `qrPayload`, `payout` `nil` khi đã hủy; khi đã thu đủ app ẩn QR dù vẫn có.
+/// P03. `qrPayload` `nil` khi hết nợ, đã hủy hoặc không dựng được; `qrAmount` là số tiền trong mã, server cũ không trả. `payout` `nil` khi đã hủy.
 struct FamilyInvoiceDTO: Decodable, Equatable, Sendable {
     let id: String
     let code: String
@@ -171,6 +171,7 @@ struct FamilyInvoiceDTO: Decodable, Equatable, Sendable {
     var payments: [FamilyPaymentDTO] = []
     let transferNote: String
     var qrPayload: String?
+    var qrAmount: Int?
     var payout: PayoutDTO?
     var voidedAt: String?
 }

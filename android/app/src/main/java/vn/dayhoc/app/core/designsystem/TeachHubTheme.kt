@@ -145,6 +145,10 @@ val LocalButtonBorderColor = staticCompositionLocalOf { Light.buttonBorder }
 val LocalSuccessColor = staticCompositionLocalOf { Light.successColor }
 val LocalWarningColor = staticCompositionLocalOf { Light.warningColor }
 
+/** Nền và chữ của màn xem ảnh toàn màn (Figma `bg/media`, `text/on-media`). */
+val LocalMediaBackground = staticCompositionLocalOf { Light.mediaBackground }
+val LocalOnMedia = staticCompositionLocalOf { Light.onMedia }
+
 /** Theme DayHoc dựng hoàn toàn từ [TeachHubTokens]. */
 @Composable
 fun TeachHubTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
@@ -152,6 +156,8 @@ fun TeachHubTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composab
         LocalButtonBorderColor provides if (darkTheme) Dark.buttonBorder else Light.buttonBorder,
         LocalSuccessColor provides if (darkTheme) Dark.successColor else Light.successColor,
         LocalWarningColor provides if (darkTheme) Dark.warningColor else Light.warningColor,
+        LocalMediaBackground provides if (darkTheme) Dark.mediaBackground else Light.mediaBackground,
+        LocalOnMedia provides if (darkTheme) Dark.onMedia else Light.onMedia,
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,

@@ -66,9 +66,14 @@ data class PayoutUiState(
     val message: PayoutMessage? = null,
     /** Tài khoản đã lưu từ lần gửi trước (`CONFLICT_STALE`). */
     val savedBefore: String? = null,
+    /** Khác `null` = đóng màn; `true` = vì vừa thêm xong. Chỉ khi mở thẳng màn thêm (M18). */
+    val closed: Boolean? = null,
 )
 
-/** [T17] Tài khoản nhận tiền. Số đầy đủ chỉ nằm trong [PayoutUiState.form], xóa ngay khi rời lần nhập. */
+/**
+ * [T17] Tài khoản nhận tiền. Số đầy đủ chỉ nằm trong [PayoutUiState.form], xóa ngay khi rời lần nhập.
+ * [adding]: mở thẳng màn thêm từ Học phí (M18), lùi hoặc thêm xong thì đóng màn chứ không về danh sách.
+ */
 class PayoutViewModel(
     private val api: PayoutApi,
     private val writeApi: PayoutWriteApi,
@@ -78,8 +83,9 @@ class PayoutViewModel(
     sendOtp: suspend (email: String) -> Unit,
     now: () -> Long = SystemClock::elapsedRealtime,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val adding: Boolean = false,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(PayoutUiState())
+    private val _state = MutableStateFlow(PayoutUiState(step = if (adding) PayoutStep.Form else PayoutStep.List))
     val state: StateFlow<PayoutUiState> = _state.asStateFlow()
 
     val otp = OtpEntry(viewModelScope, ::email, sendOtp, now)
@@ -116,6 +122,11 @@ class PayoutViewModel(
             val items = reload()
             val p = pending
             if (items != null && p != null && !_state.value.submitting && isApplied(p.op, items)) finish(p.op, items)
+            // Mở thẳng màn thêm mà đã có tài khoản (vd. tiến trình bị tắt sau khi server lưu): cho xem trước, không mời nhập trùng.
+            _state.update {
+                val untouched = it.step == PayoutStep.Form && it.editing == null && it.form == PayoutForm() && it.closed == null
+                if (adding && untouched && !items.isNullOrEmpty()) it.toList(null) else it
+            }
         }
     }
 
@@ -316,6 +327,7 @@ class PayoutViewModel(
     }
 
     private fun closeForm() {
+        if (adding && _state.value.editing == null) return _state.update { it.copy(closed = false) }
         _state.update { it.toList(null) }
         // Lần lưu tên chưa rõ kết quả: danh sách mới cho biết tên nào đang lưu.
         if (pendingName != null) load()
@@ -371,6 +383,8 @@ class PayoutViewModel(
         pendingName = null
         otp.close()
         otp.consumed()
+        // Giữ màn đang mở, khóa nút, cho tới khi đóng hẳn; nội dung mất theo ViewModel.
+        if (adding && op is PayoutOp.Add) return _state.update { it.copy(submitting = true, closed = true) }
         val message = when (op) {
             is PayoutOp.Add -> PayoutMessage.Added
             is PayoutOp.Edit -> PayoutMessage.Saved
@@ -417,6 +431,10 @@ class PayoutViewModel(
                     return unknown(command)
                 }
                 op is PayoutOp.Add && (items == null && error.code == ApiError.CONFLICT_STALE || items != null && isApplied(op, items)) -> {
+                    val form = _state.value.form
+                    val saved = items?.firstOrNull { it.id == op.id }
+                    // Đúng số vừa xem lại thì coi như thêm xong; khác (bản lưu là lần nhập trước) thì phải cho giáo viên thấy.
+                    if (adding && saved?.bankBin == form.bankBin && last4(saved?.accountNoMasked.orEmpty()) == last4(form.accountNo)) return finish(op, items)
                     pending = null
                     _state.update { it.toList(null).copy(savedBefore = op.id) }
                     return

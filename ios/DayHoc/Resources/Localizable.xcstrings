@@ -8020,13 +8020,13 @@
         }
       }
     },
-    "invoice.qr.desc %@": {
+    "invoice.qr.desc %@ %@": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã VietQR chuyển khoản %@"
+            "value": "Mã VietQR chuyển khoản %1$@, nội dung %2$@"
           }
         }
       }
@@ -8400,7 +8400,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới."
+            "value": "Hãy chuyển khoản số còn lại với nội dung bên dưới."
           }
         }
       }

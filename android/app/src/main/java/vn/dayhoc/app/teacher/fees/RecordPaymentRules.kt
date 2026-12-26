@@ -48,6 +48,10 @@ fun canRecord(inv: ReceivableInvoiceDto): Boolean = canRemind(inv)
 /** Ngày thu sớm nhất = ngày phát hành theo múi giờ tenant; `null` = server cũ không trả, để server kiểm. */
 fun firstPayDay(inv: ReceivableInvoiceDto, zone: ZoneId): LocalDate? = inv.issuedAt?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()
 
+/** L15: ngày thu từ ngày phát hành tới [today] theo múi giờ tenant. */
+fun canPayOn(inv: ReceivableInvoiceDto, day: LocalDate, today: LocalDate, zone: ZoneId): Boolean =
+    day <= today && firstPayDay(inv, zone).let { it == null || day >= it }
+
 enum class RecordField { Amount, PaidOn, Note }
 
 /** Lần gửi bị từ chối vì hóa đơn vừa đổi: đang tải số mới, hoặc tải chưa được. */
@@ -111,6 +115,9 @@ fun amountNote(f: RecordForm, debt: StudentReceivableHistoryDto): AmountNote? {
         else -> AmountNote.Over(f.amount - remaining)
     }
 }
+
+/** Nội dung chưa gửi được: số tiền bị chặn hoặc còn ô server báo sai. */
+fun recordHasProblem(f: RecordForm, debt: StudentReceivableHistoryDto): Boolean = amountNote(f, debt)?.blocks == true || f.rejected.isNotEmpty()
 
 /** Tối đa một banner ở chân sheet; phản hồi của server thay banner nhập thừa. */
 sealed interface RecordBanner {

@@ -116,13 +116,13 @@ class ReceivablesFlowTest {
                             Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = DhBottomNavHeight)) }) { padding ->
                                 Box(Modifier.padding(padding)) {
                                     FeesContent(fees, ZONE, snackbar, section, {
-                                        ReceivablesContent(debts, ZONE, snackbar) { id, name -> nav.navigate(StudentDebtRoute(id, name)) }
+                                        ReceivablesContent(debts, viewModel { PendingClaimsViewModel(NoClaims) }, ZONE, snackbar, { id, name -> nav.navigate(StudentDebtRoute(id, name)) }) { _, _ -> }
                                     }) { nav.navigate(TeacherInvoiceRoute(it)) }
                                 }
                             }
                         }
-                        teacherInvoice(nav, api) {}
-                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
+                        teacherInvoice(nav, api, MutableStateFlow(null)) {}
+                        studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
                     }
                 }
             }
@@ -219,9 +219,14 @@ class ReceivablesFlowTest {
                     schedule = viewModel { ScheduleViewModel(unused(), Clock.system(ZONE)) },
                     fees = viewModel { FeesViewModel(api) },
                     debts = viewModel { ReceivablesViewModel(api) },
+                    claims = viewModel { PendingClaimsViewModel(NoClaims) },
+                    onOpenClaim = { _, _ -> },
+                    claimDone = remember { MutableStateFlow(null) },
                     more = viewModel { MoreViewModel(unused(), ZONE, unused()) { emptyList() } },
                     openClassesTab = remember { MutableStateFlow(false) },
                     onOpenPayout = {},
+                    onAddPayout = {},
+                    payoutAdded = remember { MutableStateFlow(false) },
                     onDeleteAccount = {},
                     invoiceChanged = remember { MutableStateFlow(emptyList()) },
                     onOpenInvoice = {},
@@ -294,8 +299,8 @@ class ReceivablesFlowTest {
                     val nav = rememberNavController()
                     NavHost(nav, startDestination = "home") {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
-                        teacherInvoice(nav, api) {}
-                        studentDebt(nav, api, attempts) { OutboxOwner("u1", "t1") }
+                        teacherInvoice(nav, api, MutableStateFlow(null)) {}
+                        studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
                         studentProfile(nav, classes)
                     }
                 }
@@ -497,7 +502,7 @@ class ReceivablesFlowTest {
     @Test
     fun hoa_don_cho_xac_nhan_co_banner_khong_co_nut_nhac() {
         showFrom(StudentDebtRoute("s1", "Học viên Một"), DebtFlowApi().apply { status = "pending_confirmation" })
-        waitFor(hasText("Chưa ghi thu hoặc nhắc được cho tới khi bạn xác nhận lần báo này."))
+        waitFor(hasText("Chưa ghi thu hoặc nhắc được cho tới khi bạn xử lý lần báo này."))
         compose.onNode(hasText("Gửi lời nhắc")).assertDoesNotExist()
         compose.onNode(hasText("Đánh dấu đã thu")).assertDoesNotExist()
     }
@@ -525,6 +530,10 @@ class ReceivablesFlowTest {
 /** Phụ thuộc bắt buộc có nhưng test không gọi tới. */
 private inline fun <reified T> unused(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, m, _ -> error("không dùng: ${m.name}") } as T
+
+private object NoClaims : TransferClaimApi by unused() {
+    override suspend fun pendingClaims(page: Int, status: String, pageSize: Int) = PendingClaimPageDto()
+}
 
 private class FlowAttempts : PaymentAttemptStore {
     val rows = mutableListOf<PaymentAttempt>()
