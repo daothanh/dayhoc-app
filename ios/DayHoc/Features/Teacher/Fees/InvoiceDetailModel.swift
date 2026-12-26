@@ -92,9 +92,18 @@ final class TeacherInvoiceModel {
     }
 
     /// Lần đầu, Thử lại, tải lại sau khi ghi lỗi. Đang tải thì chờ lần đang chạy.
-    func load() async {
+    func load() async { await load(notify: false) }
+
+    /// Màn hiện ra: mở, hoặc quay về từ T11d và hóa đơn khác; tải lại lỗi thì báo, giữ hóa đơn cũ.
+    /// Đang ghi hoặc sắp chốt thì thôi: bản đọc trước lúc ghi về sau sẽ đè kết quả.
+    func reload() async {
+        guard !saving, !voiding, !issuing, !confirmingIssue else { return }
+        await load(notify: true)
+    }
+
+    private func load(notify: Bool) async {
         if let loadTask { return await loadTask.value }
-        await runLoad { await self.fetch() }
+        await runLoad { await self.fetch(notify: notify) }
     }
 
     private func runLoad(_ work: @escaping @MainActor () async -> Void) async {
@@ -111,7 +120,7 @@ final class TeacherInvoiceModel {
         checkingIssue = false
     }
 
-    private func fetch() async {
+    private func fetch(notify: Bool) async {
         if invoice == nil { loading = true }
         failed = false
         notFound = false
@@ -126,6 +135,8 @@ final class TeacherInvoiceModel {
                 invoice = nil
             } else if invoice == nil {
                 failed = true
+            } else if notify {
+                notice = .refreshFailed
             }
         }
         loading = false

@@ -94,6 +94,9 @@ func adjustmentCount(_ inv: TeacherInvoiceDTO) -> Int {
 
 func isDraftInvoice(_ inv: TeacherInvoiceDTO) -> Bool { InvoiceStatus(rawValue: inv.status) == .draft }
 
+/// Học viên để mở Công nợ từ T10a; `nil` = bản nháp hoặc server cũ, ẩn dòng.
+func debtStudentId(_ inv: TeacherInvoiceDTO) -> String? { isDraftInvoice(inv) ? nil : inv.studentId }
+
 /// Nút [+ Giảm trừ] [+ Phụ thu] hiện ở bản nháp.
 func showAdjust(_ inv: TeacherInvoiceDTO) -> Bool { isDraftInvoice(inv) }
 

@@ -104,6 +104,11 @@ final class FeesGate: @unchecked Sendable {
         }
         all.forEach { $0.resume() }
     }
+
+    /// Chờ tới khi có request đang bay.
+    func reached() async {
+        while waiting < 1 { await Task.yield() }
+    }
 }
 
 /// Dữ liệu giả rõ ràng (repo public): tên "Học viên N", số tiền tròn.
