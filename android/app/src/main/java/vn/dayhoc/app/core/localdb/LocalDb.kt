@@ -34,9 +34,15 @@ class LocalDb(private val files: LocalDbFiles) {
     private val lock = Mutex()
     private var db: OpenDb? = null
 
+    /** Đã [markWipe], [wipe] chưa xong: mở CSDL trong lúc đó vẫn dọn nhưng giữ dấu, vì còn có thể ghi muộn. */
+    private val wiping = mutableSetOf<String>()
+
     fun exists() = db != null || files.exists()
 
-    suspend fun dao(): LocalDao = lock.withLock { withContext(Dispatchers.IO) { ready() } }
+    suspend fun dao(): LocalDao = use { it }
+
+    /** Như [dao], nhưng [wipe] không chen được vào giữa [block]: ghi muộn không để lại dữ liệu của người vừa đăng xuất. */
+    suspend fun <T> use(block: suspend (LocalDao) -> T): T = lock.withLock { withContext(Dispatchers.IO) { block(ready()) } }
 
     /** Lỗi mở tạm thời (Keystore bận, hết chỗ) thì thử lại, không ném ra màn đang theo dõi. */
     fun <T> observe(query: (LocalDao) -> Flow<T>): Flow<T> = flow { emitAll(query(dao())) }.retryWhen { e, _ ->
@@ -65,8 +71,9 @@ class LocalDb(private val files: LocalDbFiles) {
                 dao.deleteBatchesOf(it)
                 dao.deleteRostersOf(it)
                 dao.deletePaymentAttemptsOf(it)
+                dao.deleteCacheOf(it)
             }
-            files.pendingWipes = emptySet()
+            synchronized(wiping) { files.pendingWipes = files.pendingWipes - (left - wiping) }
         }
         return dao
     }
@@ -93,9 +100,25 @@ class LocalDb(private val files: LocalDbFiles) {
      * Xóa dữ liệu của [userId] ở mọi tenant. Máy còn điểm danh hoặc lần ghi thu chưa rõ của người khác thì giữ CSDL và khóa cho họ, không thì xóa cả hai.
      * Dọn lỗi thì cũng giữ, không ném: [ready] dọn bù ở lần mở sau. Ghi tên trước khi dọn nên app bị tắt giữa chừng cũng không sót.
      */
-    suspend fun wipe(userId: String?): Unit = lock.withLock {
-        withContext(Dispatchers.IO) {
+    suspend fun wipe(userId: String?) {
+        markWipe(userId)
+        try {
+            lock.withLock { wipeMarked(userId.orEmpty()) }
+        } finally {
+            synchronized(wiping) { wiping -= userId.orEmpty() }
+        }
+    }
+
+    /** Ghi bền rằng dữ liệu của [userId] phải dọn, không chờ khóa nào: gọi trước mọi việc có thể phải chờ. Sau đó phải gọi [wipe]. */
+    suspend fun markWipe(userId: String?) = withContext(Dispatchers.IO) {
+        synchronized(wiping) {
+            wiping += userId.orEmpty()
             savePending(files.pendingWipes + userId.orEmpty())
+        }
+    }
+
+    private suspend fun wipeMarked(user: String) {
+        withContext(Dispatchers.IO) {
             val othersLeft = exists() && try {
                 ready().let { it.batchCount() > 0 || it.paymentAttemptCount() > 0 }
             } catch (e: CancellationException) {
@@ -103,9 +126,8 @@ class LocalDb(private val files: LocalDbFiles) {
             } catch (e: Exception) {
                 return@withContext
             }
-            if (othersLeft) return@withContext
-            destroy()
-            savePending(emptySet())
+            if (!othersLeft) destroy()
+            synchronized(wiping) { savePending(if (othersLeft) files.pendingWipes - user else emptySet()) }
         }
     }
 

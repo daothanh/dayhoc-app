@@ -170,7 +170,13 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
         s.readOnly?.takeIf { it != ReadOnly.PlanLimit }?.let { ro ->
             item {
                 Text(
-                    stringResource(if (ro == ReadOnly.Cancelled) R.string.attendance_readonly_cancelled else R.string.attendance_readonly_expired),
+                    stringResource(
+                        when (ro) {
+                            ReadOnly.Cancelled -> R.string.attendance_readonly_cancelled
+                            ReadOnly.NotYet -> R.string.attendance_readonly_not_yet
+                            else -> R.string.attendance_readonly_expired
+                        },
+                    ),
                     style = TeachHubText.body,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = Dimens.spacingControl),

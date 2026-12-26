@@ -154,6 +154,8 @@ fun ParentSpace(
         DhNavItem(stringResource(R.string.nav_notifications), R.drawable.ic_bell, R.drawable.ic_bell, badge = notif.unreadCount),
     )
     val consent = state.phase == ParentPhase.Consent
+    // Mất mạng mà chưa tải được con (Figma M23): tab Con nói ngay trong nội dung, không thêm banner.
+    val noData = state.phase == ParentPhase.Failed && state.offline
     val canReadAll = tab == TAB_NOTIFICATIONS && !consent && (notif.items.any { it.unread } || notif.hiddenUnreadIds.isNotEmpty())
     RoleSpaceScaffold(
         store,
@@ -161,7 +163,10 @@ fun ParentSpace(
         onAddRole,
         title = if (consent) null else items[tab].label,
         // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
-        actions = { if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead) },
+        actions = {
+            if (noData && tab == TAB_CHILD) DhChip(stringResource(R.string.today_sync_offline), style = DhChipStyle.Dashed)
+            if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead)
+        },
     ) {
         if (consent) {
             ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
@@ -186,15 +191,17 @@ fun ParentSpace(
                 InvoicesList(invoices, state.children, vm.zone, onOpenInvoice, Modifier.weight(1f), bottomPadding = DhBottomNavHeight)
             }
         } else Column(Modifier.fillMaxSize()) {
-            if (state.offline) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+            if (state.offline && !noData) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
             when (state.phase) {
                 ParentPhase.Loading -> Skeleton()
                 ParentPhase.Failed -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DhBottomNavHeight)) {
                     DhEmptyState(
-                        title = stringResource(R.string.parent_load_failed),
-                        description = null,
+                        title = stringResource(if (noData) R.string.parent_offline_title else R.string.parent_load_failed),
+                        description = if (noData) stringResource(R.string.parent_offline_body) else null,
                         actionText = stringResource(R.string.retry),
                         onAction = vm::load,
+                        illustration = if (noData) DhIllustrationType.Student else DhIllustrationType.Calendar,
+                        loading = state.retrying,
                     )
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
