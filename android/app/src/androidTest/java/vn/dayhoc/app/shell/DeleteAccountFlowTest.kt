@@ -1,7 +1,11 @@
 package vn.dayhoc.app.shell
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -12,11 +16,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.io.IOException
+import java.lang.reflect.Proxy
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +35,8 @@ import org.junit.Rule
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
+import vn.dayhoc.app.core.auth.AuthApi
+import vn.dayhoc.app.core.auth.AuthRepository
 import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -71,10 +79,21 @@ class DeleteAccountFlowTest {
     private fun launch(vararg roles: String) = compose.setContent {
         TeachHubTheme {
             val nav = rememberNavController()
+            val deleted by deletion.completed.collectAsState()
+            // Như AppRoot: xóa xong thì gốc điều hướng về Đăng nhập.
+            LaunchedEffect(deleted) { if (deleted) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } } }
             NavHost(nav, startDestination = "more") {
                 composable("more") {
                     val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh")).also { it.refresh() } }
                     MoreContent(more, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
+                }
+                composable("login") {
+                    LoginScreen(
+                        viewModel { LoginViewModel(AuthRepository(NoAuth, OneToken), createSavedStateHandle()) },
+                        onLoggedIn = {},
+                        accountDeleted = deleted,
+                        onAccountDeletedShown = { deletion.completed.value = false },
+                    )
                 }
                 composable("classes") { Text("Danh sách lớp") }
                 composable("delete") {
@@ -140,9 +159,25 @@ class DeleteAccountFlowTest {
         assertTrue(api.calls.isEmpty())
         tapBottom("Xóa tài khoản")
 
-        compose.waitUntil(TIMEOUT_MS) { deletion.completed.value }
+        waitForText("Đã xóa tài khoản")
         assertEquals(listOf("123456"), api.calls.map { it.second })
         assertEquals(listOf<String?>("u1"), cleaned.toList())
+    }
+
+    /** M10: về Đăng nhập, snackbar hiện thật rồi tự tắt, không báo lại. */
+    @Test
+    fun xoa_xong_ve_dang_nhap_thay_da_xoa_tai_khoan() {
+        launch(Roles.TEACHER)
+        openWarning()
+        tapBottom("Tiếp tục")
+        enterCode("123456")
+        tapBottom("Xóa tài khoản")
+
+        waitForText("Đã xóa tài khoản")
+        compose.onNodeWithText("Đã xóa tài khoản").assertIsDisplayed()
+        compose.onNodeWithText("Tiếp tục với Google").assertExists()
+        compose.waitUntil(TIMEOUT_MS) { !deletion.completed.value }
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Đã xóa tài khoản")).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -215,7 +250,7 @@ class DeleteAccountFlowTest {
         assertTrue(cleaned.isEmpty())
 
         button("Kiểm tra lại").scrollAndClick()
-        compose.waitUntil(TIMEOUT_MS) { deletion.completed.value }
+        waitForText("Đã xóa tài khoản")
         assertEquals(4, api.calls.size)
         assertEquals(1, api.calls.drop(1).toSet().size)
     }
@@ -245,6 +280,9 @@ private object OneToken : TokenStore {
     override suspend fun save(tokens: Tokens) = Unit
     override suspend fun clear() = Unit
 }
+
+/** Không gọi API đăng nhập nào trong các ca này. */
+private val NoAuth = Proxy.newProxyInstance(AuthApi::class.java.classLoader, arrayOf(AuthApi::class.java)) { _, m, _ -> error(m.name) } as AuthApi
 
 private object FreePlan : MoreApi {
     override suspend fun planUsage() = PlanUsageDto(PlanDto())
