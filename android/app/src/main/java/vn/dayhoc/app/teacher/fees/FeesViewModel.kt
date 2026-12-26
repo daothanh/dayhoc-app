@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.coroutines.cancellation.CancellationException
@@ -73,7 +74,7 @@ data class FeesUiState(
 }
 
 /** [T10] Tab Học phí, mục Kỳ này: kỳ mới nhất, hóa đơn của kỳ (phân trang, lọc theo trạng thái), "Chốt & gửi" (T10b). */
-class FeesViewModel(private val api: FeesApi) : ViewModel() {
+class FeesViewModel(private val api: FeesApi, private val saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     private val _state = MutableStateFlow(FeesUiState())
     val state: StateFlow<FeesUiState> = _state.asStateFlow()
 
@@ -83,8 +84,12 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
     private var moreJob: Job? = null
     private var nameJob: Job? = null
 
-    /** Kỳ mở từ thông báo; `null` = kỳ mới nhất. */
-    private var wanted: String? = null
+    /** Kỳ mở từ thông báo hoặc Tổng quan; `null` = kỳ mới nhất. Hệ thống tắt app rồi mở lại vẫn đúng kỳ đang xem. */
+    private var wanted: String?
+        get() = saved["period"]
+        set(value) {
+            saved["period"] = value
+        }
 
     /** Xem kỳ [periodId], kể cả kỳ cũ hơn [FeesApi.PERIODS] kỳ gần nhất; kỳ không còn thì hiện kỳ mới nhất. `null` = về kỳ mới nhất. */
     fun showPeriod(periodId: String?) {

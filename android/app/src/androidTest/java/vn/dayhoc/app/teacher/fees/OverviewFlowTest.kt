@@ -72,8 +72,9 @@ class OverviewFlowTest {
         compose.onNode(hasContentDescription("Tháng sau")).assertIsEnabled()
 
         press(hasContentDescription("Đã thu tháng 10 năm 2026, 61.000.000 đồng"))
-        waitFor(hasText("Khoản thu tháng 10/2026"))
+        waitFor(hasText("Khoản thu 10/2026"))
         waitFor(hasText("23 dòng, mới nhất trước"))
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Khoản thu tháng 10/2026")).assertExists()
         val reversal = hasContentDescription("Hủy khoản thu, Học viên 2, trừ 600.000 đồng, 28/11 · Chuyển khoản · TH-MAU002")
         compose.onNode(reversal).assertExists()
         compose.onNode(hasText("− 600.000 đ")).assertExists()
@@ -103,6 +104,13 @@ class OverviewFlowTest {
         waitFor(hasText("Tháng 9/2026: 59.000.000 đ"))
         compose.onNode(bar).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
         compose.runOnIdle { assertEquals(emptyList<String>(), api.months.filter { it != "2026-11" }) }
+    }
+
+    @Test
+    fun lop_chua_co_tien_van_hien_voi_0_dong_va_chuyen_can() {
+        api.classes = listOf(ClassRevenueDto("c1", "Lớp Mẫu 1", collectedAmount = 0, attendancePercent = 90.5))
+        show()
+        waitFor(hasText("Lớp Mẫu 1") and hasText("0 đ") and hasText("Chuyên cần 90,5%"))
     }
 
     @Test

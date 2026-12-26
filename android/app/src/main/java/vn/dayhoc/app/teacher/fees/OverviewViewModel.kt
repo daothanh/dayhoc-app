@@ -59,6 +59,7 @@ class OverviewViewModel(private val api: ReportsApi) : ViewModel() {
     private var chartJob: Job? = null
 
     fun refresh() {
+        refreshErrorShown()
         retryNumbers()
         retryClasses()
         retryChart()

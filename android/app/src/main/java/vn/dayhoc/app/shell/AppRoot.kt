@@ -532,7 +532,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     schedule = viewModel {
                         ScheduleViewModel(container.scheduleApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged)
                     },
-                    fees = viewModel { FeesViewModel(container.feesApi) },
+                    fees = viewModel { FeesViewModel(container.feesApi, createSavedStateHandle()) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
                     overview = viewModel { OverviewViewModel(container.reportsApi) },

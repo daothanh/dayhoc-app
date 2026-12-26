@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.parseDay
@@ -43,7 +45,10 @@ import vn.dayhoc.app.core.network.ApiError
 @Composable
 fun PaymentsScreen(vm: RevenueListViewModel, month: String, onBack: () -> Unit, onOpenInvoice: (String) -> Unit) {
     val snackbar = remember { SnackbarHostState() }
+    val spoken = stringResource(R.string.pay_title_spoken, monthLabel(month))
     Scaffold(
+        // Tiêu đề trên thanh viết ngắn để không bị cắt khi chữ lớn; TalkBack đọc tên màn đầy đủ lúc mở.
+        Modifier.semantics { paneTitle = spoken },
         topBar = { DhAppBar(title = stringResource(R.string.pay_title, monthLabel(month)), onBack = onBack, backDescription = stringResource(R.string.back)) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
