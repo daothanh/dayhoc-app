@@ -34,7 +34,8 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # PR checkout là commit merge, HEAD^1 là main lúc đó; pull_request.base.sha có thể đã cũ.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           files=$(git diff --name-only "$BASE...HEAD") || files=all
           [ -n "$files" ] || files=all
