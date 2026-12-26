@@ -163,6 +163,13 @@ final class PayoutUITests: XCTestCase {
         see("Chưa rõ đã lưu chưa do lỗi kết nối. Thử lại sẽ không tạo tài khoản trùng.")
         tap("Thử lại")
         see("Đang có 1/5 tài khoản")
+        // Chuông ở tab vẫn mở được sau khi rời T17.
+        tap("Quay lại")
+        let bell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Thông báo")).firstMatch
+        XCTAssertTrue(bell.waitForExistence(timeout: 10))
+        bell.tap()
+        tap("Quay lại")
+        XCTAssertTrue(app.buttons["Tài khoản nhận tiền, Vietcombank, số cuối 6 7 8 9"].waitForExistence(timeout: 10))
     }
 
     /// Chỉ đổi tên thì không qua màn xem lại: ô phải hiện đúng tên sẽ lưu.
