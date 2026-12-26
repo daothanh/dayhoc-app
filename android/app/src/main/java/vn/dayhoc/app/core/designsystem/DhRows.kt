@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -78,10 +79,10 @@ fun DhBottomActionBar(modifier: Modifier = Modifier, content: @Composable Column
     }
 }
 
-/** Icon Button chuẩn 44 (Figma Actions/Icon Button): icon 24, tô màu onSurface. */
+/** Icon Button (Figma Actions/Icon Button): chiếm chỗ 44, icon 24, tô màu onSurface; vùng chạm 48 lấn ra ngoài mỗi phía 2. */
 @Composable
 fun DhIconButton(iconRes: Int, description: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick, modifier.size(44.dp)) {
+    IconButton(onClick, modifier.size(44.dp).requiredSize(48.dp)) {
         Icon(painterResource(iconRes), description, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
