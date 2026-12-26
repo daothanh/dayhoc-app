@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
@@ -22,7 +22,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * App Bar `Root` (Figma Navigation/App Bar, A01): [leading] (chip vai trò), [title] H2 tuỳ chọn,
- * [trailing] bên phải. Khoảng cách giữa các phần tử 4 (Figma A02/A25); tiêu đề co trước, chip và nút không co, cắt bằng "…". Biến thể `Detail` (A03): [onBack] thêm nút quay lại 44 ở đầu, [subtitle] là dòng Caption dưới tiêu đề. Cao 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề nhường chỗ trước.
+ * [trailing] bên phải. Khoảng cách giữa các phần tử 4 (Figma A02/A25); tiêu đề co trước, chip và nút không co, cắt bằng "…". Biến thể `Detail` (A03): [onBack] thêm nút quay lại 44 ở đầu, [subtitle] là dòng Caption dưới tiêu đề. Cao ít nhất 56 (chữ lớn thì cao theo chữ), nền surface, viền dưới outlineVariant 1.5. Tiêu đề nhường chỗ trước.
  */
 @Composable
 fun DhAppBar(
@@ -39,7 +39,7 @@ fun DhAppBar(
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(start = if (onBack != null) Dimens.spacingInline else Dimens.spacingPage, end = Dimens.spacingInline),
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack != null) Dimens.spacingInline else Dimens.spacingPage, end = Dimens.spacingInline),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.spacingInline),
             ) {

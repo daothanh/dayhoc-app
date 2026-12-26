@@ -167,7 +167,8 @@ class ComplianceFlowTest {
         Espresso.pressBackUnconditionally()
         compose.waitForIdle()
         waitText("Đang lưu…")
-        compose.onNode(hasSetTextAction()).assertIsNotEnabled()
+        // Ô khóa thì không còn thao tác nhập.
+        assertEquals(0, count(hasSetTextAction()))
         gate.complete(Unit)
         waitText("Đã lưu: MAU-1")
     }
