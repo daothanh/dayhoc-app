@@ -76,7 +76,7 @@ struct ReceivablesView: View {
                 DhSpinner().frame(maxWidth: .infinity)
             } else if model.listFailed {
                 HStack {
-                    DebtCaption(text: String(localized: "fees.list.failed"))
+                    DebtCaption(text: String(localized: "debts.list.failed"))
                     Spacer()
                     DhTextButton(title: "retry") { Task { await model.refresh() } }
                 }

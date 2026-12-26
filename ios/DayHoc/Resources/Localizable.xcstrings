@@ -11122,6 +11122,17 @@
         }
       }
     },
+    "debts.list.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được danh sách."
+          }
+        }
+      }
+    },
     "debts.checkNetwork": {
       "extractionState": "manual",
       "localizations": {

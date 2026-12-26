@@ -245,8 +245,9 @@ struct TeacherSpaceView: View {
                             timeZone: today.timeZone,
                             section: $feesSection,
                             toast: Binding(get: { app.toast }, set: { app.toast = $0 }),
-                            onOpenStudent: { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) },
-                            onOpenInvoice: { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) }
+                            // Chạm nhanh hai lần, hai dòng: giữ màn đang mở, không đổi route giữa chừng.
+                            onOpenStudent: { if debtRoute == nil { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) } },
+                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
                         )
                     } else {
                         ScrollView {
