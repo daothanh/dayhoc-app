@@ -190,7 +190,7 @@ class FeeOverrideViewModel(private val api: ClassesApi, private val studentId: S
             try {
                 val r = keys.run("fee", body) { key -> apiCall { api.putFeeOverride(enrollmentId, key, body) } }
                 // Tháng vừa bị chốt ở máy khác: báo tháng thật theo phản hồi.
-                val moved = r.appliesFromMonth.isNotEmpty() && r != p.result
+                val moved = r.appliesFromMonth.isNotEmpty() && r.appliesFromMonth != p.result.appliesFromMonth
                 val snack = if (moved) {
                     Snack(R.string.fee_override_done_changed, args = listOf(s.studentName, periodLabel(r.appliesFromMonth)))
                 } else {

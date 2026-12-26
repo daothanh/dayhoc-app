@@ -356,12 +356,12 @@ class FeeOverrideViewModelTest {
     }
 
     @Test
-    fun `cung thang ap dung ma ky duoc tinh lai khac ban xem truoc thi van bao`() = runTest {
+    fun `cung thang ap dung, chi khac ky duoc tinh lai thi khong bao thang khac`() = runTest {
         api.feeResult = { dry -> FeeOverrideResultDto(if (dry) listOf("2026-11", "2026-12") else listOf("2026-11"), "2026-11") }
         val vm = previewed()
         vm.save()
         advanceUntilIdle()
-        assertEquals(R.string.fee_override_done_changed, (vm.s.result as EditResult.Done).snack.res)
+        assertEquals(R.string.fee_override_done, (vm.s.result as EditResult.Done).snack.res)
     }
 
     @Test
