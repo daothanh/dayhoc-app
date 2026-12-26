@@ -513,21 +513,24 @@ private struct ClaimCard: View {
     }
 }
 
-/// Nhãn và giá trị, VoiceOver đọc liền; giá trị dài xuống dòng, căn phải. Không có giá trị thì ẩn.
+/// Nhãn và giá trị, VoiceOver đọc liền; giá trị dài xuống dòng, căn phải; chữ rất lớn thì giá trị nằm dưới nhãn. Không có giá trị thì ẩn.
 private struct InfoRow: View {
     let label: LocalizedStringKey
     let value: String?
     var bold = false
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let value, !value.isEmpty {
-            HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingControl) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: TeachHubTokens.Dimens.spacingControl))
+            layout {
                 Text(label).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant).layoutPriority(1)
                 Text(verbatim: value).dhText(bold ? TeachHubTokens.Typo.bodyBold : TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }
             .accessibilityElement(children: .combine)
         }
