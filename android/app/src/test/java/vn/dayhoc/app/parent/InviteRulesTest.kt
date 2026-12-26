@@ -26,6 +26,53 @@ class InviteRulesTest {
     }
 
     @Test
+    fun `link mo app chi nhan dung scheme, host, duong dan`() {
+        assertEquals(InviteLink("q3Zp8mT1_x-V0k"), parseInviteLink("https://dayhoc.app/i/#t=q3Zp8mT1_x-V0k"))
+        assertEquals(InviteLink("abc"), parseInviteLink("https://dayhoc.app/i/?utm_source=zalo#x=1&t=abc&y=2"))
+        for (other in listOf(
+            null,
+            "",
+            "http://dayhoc.app/i/#t=abc",
+            "dayhoc://dayhoc.app/i/#t=abc",
+            "https://evil.app/i/#t=abc",
+            "https://dayhoc.app.evil.com/i/#t=abc",
+            "https://dayhoc.app@evil.com/i/#t=abc",
+            "https://x@dayhoc.app/i/#t=abc",
+            "https://dayhoc.app:8443/i/#t=abc",
+            "https://dayhoc.app/i#t=abc",
+            "https://dayhoc.app/i/x#t=abc",
+            "https://dayhoc.app/terms#t=abc",
+            "https://evil.app/#https://dayhoc.app/i/#t=abc",
+        )) assertNull(other, parseInviteLink(other))
+    }
+
+    @Test
+    fun `link cua DayHoc nhung mat ma hoac ma hong thi van nhan de bao khong dung duoc`() {
+        for (broken in listOf("", "#", "#t=", "?t=abc", "#t=a%20b", "#t=" + "a".repeat(129))) {
+            assertEquals(broken, InviteLink(null), parseInviteLink("https://dayhoc.app/i/$broken"))
+        }
+    }
+
+    @Test
+    fun `link dai hon 2048 ky tu thi bo qua`() {
+        val base = "https://dayhoc.app/i/?x=#t=abc"
+        val longest = base.replace("x=", "x=" + "a".repeat(2048 - base.length))
+        assertEquals(InviteLink("abc"), parseInviteLink(longest))
+        assertNull(parseInviteLink(longest.replace("x=", "x=a")))
+    }
+
+    @Test
+    fun `ma moi khong lo khi in ra`() {
+        assertEquals("InviteLink", parseInviteLink("https://dayhoc.app/i/#t=bimat").toString())
+    }
+
+    @Test
+    fun `han ket noi theo mui gio may, ngay sai dinh dang thi an`() {
+        assertEquals("17:30, 16/11/2026", formatInviteExpiry("2026-11-16T10:30:00.000Z", VN))
+        assertNull(formatInviteExpiry("hôm qua", VN))
+    }
+
+    @Test
     fun `dan nguyen tin nhan moi cua giao vien`() {
         val share = "Mời anh/chị theo dõi việc học của Nguyễn Minh Anh trên DayHoc: https://dayhoc.app/i#t=q3Zp8mT1_x-V0k\n" +
             "Hoặc nhập mã 7K3QZ9XM trong ứng dụng (mã dùng trong 48 giờ, link hết hạn sau 7 ngày)."

@@ -30,8 +30,10 @@ fun guardianRelationRes(relation: String): Int = when (relation) {
 private const val INVITE_DAYS = 7L
 
 /** [T07] Số ngày từ lúc mời (= hạn − 7 ngày); `null` = phụ huynh không có lời mời hiệu lực. */
-fun invitedDaysAgo(g: GuardianDto, now: Instant): Long? =
-    g.latestInvite
+fun invitedDaysAgo(g: GuardianDto, now: Instant): Long? = daysSinceInvite(g.latestInvite, now)
+
+fun daysSinceInvite(invite: LatestInviteDto?, now: Instant): Long? =
+    invite
         ?.let { runCatching { OffsetDateTime.parse(it.expiresAt).toInstant() }.getOrNull() }
         ?.let { exp -> Duration.between(exp.minus(Duration.ofDays(INVITE_DAYS)), now).toDays().coerceIn(0, INVITE_DAYS) }
 

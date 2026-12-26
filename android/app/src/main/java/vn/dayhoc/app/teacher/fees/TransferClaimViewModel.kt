@@ -198,6 +198,16 @@ class TransferClaimViewModel(
         if (s.form == null || s.locked || s.confirming) s else s.copy(form = change(s.form).copy(rejected = s.form.rejected - field), error = null)
     }
 
+    /** Lần báo chưa xử lý mà giáo viên đã sửa số điền sẵn, gõ lý do, hoặc đã gửi mà chưa rõ kết quả. */
+    fun hasUnsavedChanges(): Boolean {
+        val s = _state.value
+        val form = s.form
+        if (s.done != null || s.data == null || form == null || s.data.mode != ClaimMode.Open && !s.data.mode.closable) return false
+        if (s.unsure) return true
+        val filled = claimForm(s.data.claim, form.invoice, LocalDate.now(clock), clock.zone)
+        return form.typed != filled.typed || form.paidOn != filled.paidOn || s.rejectReason.isNotBlank() || s.closeTyped != null
+    }
+
     fun setAmount(v: String) = edit(RecordField.Amount) { it.copy(typed = amountDigits(v, PAYMENT_AMOUNT_MAX), missing = false) }
     fun setPaidOn(d: LocalDate) = edit(RecordField.PaidOn) {
         if (canPayOn(it.invoice, d, LocalDate.now(clock), clock.zone)) it.copy(paidOn = d) else it

@@ -44,6 +44,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +62,7 @@ import vn.dayhoc.app.core.notifications.NotificationDto
 import vn.dayhoc.app.core.notifications.NotificationPageDto
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
+import vn.dayhoc.app.core.push.PushTap
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.ActiveMembershipRequest
 import vn.dayhoc.app.core.session.AddRoleRequest
@@ -101,7 +103,6 @@ class ParentSpaceFlowTest {
                     onDeleteAccount = { deletes++ },
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
-                    openNotifications = MutableStateFlow(false),
                     invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
@@ -150,7 +151,6 @@ class ParentSpaceFlowTest {
                             onDeleteAccount = {},
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
-                            openNotifications = MutableStateFlow(false),
                             invoices = viewModel { InvoicesViewModel(api) },
                         )
                     }
@@ -208,7 +208,6 @@ class ParentSpaceFlowTest {
                     onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
-                    openNotifications = MutableStateFlow(false),
                     invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
@@ -245,7 +244,7 @@ class ParentSpaceFlowTest {
     fun cham_push_mo_tab_Thong_bao_cham_dong_het_huy_hieu() {
         val api = FlowParentApi(consented = true)
         val notifications = FlowNotificationsApi()
-        val push = MutableStateFlow(false)
+        val push = MutableStateFlow<PushTap?>(null)
         val store = MembershipStore(
             FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
             MemoryDataStore(),
@@ -263,7 +262,7 @@ class ParentSpaceFlowTest {
                     onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
-                    openNotifications = push,
+                    pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
@@ -271,9 +270,9 @@ class ParentSpaceFlowTest {
 
         compose.waitForText("Tuần này")
         compose.waitForText("1")
-        push.value = true
+        push.value = PushTap("khac", null)
         compose.waitForText("Học phí tháng 11 của Nguyễn Nam")
-        compose.runOnIdle { assertEquals(false, push.value) }
+        compose.runOnIdle { assertNull(push.value) }
         compose.onNodeWithText("Học phí tháng 11 của Nguyễn Nam").performClick()
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("1")).fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle { assertEquals(listOf("n1"), notifications.read) }
@@ -284,7 +283,7 @@ class ParentSpaceFlowTest {
     fun nhap_ma_moi_tu_man_trong_them_con() {
         val api = FlowParentApi(consented = true, linked = false)
         val notifications = FlowNotificationsApi()
-        val push = MutableStateFlow(false)
+        val push = MutableStateFlow<PushTap?>(null)
         val store = MembershipStore(
             FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh")), "m1")),
             MemoryDataStore(),
@@ -302,7 +301,7 @@ class ParentSpaceFlowTest {
                     onDeleteAccount = {},
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
-                    openNotifications = push,
+                    pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
                 )
             }
@@ -347,11 +346,14 @@ class ParentSpaceFlowTest {
                             onDeleteAccount = {},
                             onReportAbsence = {},
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
-                            openNotifications = MutableStateFlow(false),
                             invoices = viewModel { InvoicesViewModel(api) },
                             onOpenInvoice = { id ->
                                 opened += id
                                 nav.navigate("invoice/$id")
+                            },
+                            onOpenNotifiedInvoice = {
+                                opened += it.invoiceId
+                                nav.navigate("invoice/${it.invoiceId}")
                             },
                         )
                     }
@@ -554,6 +556,8 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
         linked = true
         return InviteAcceptedDto("m1", "s1", "Nguyễn Nam")
     }
+
+    override suspend fun previewInvite(body: InviteTokenRequest): InvitePreviewDto = error("không dùng")
 
     override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto = error("không dùng")
 

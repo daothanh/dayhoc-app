@@ -49,6 +49,7 @@ import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhSwitch
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
 /** Chữ của từng loại thông báo ngoài tên ([ParentNotice.title]); nội dung xem trước chép từ push-copy của backend. */
 private data class NoticeText(@param:StringRes val subtitle: Int, @param:StringRes val pushTitle: Int, @param:StringRes val pushBody: Int)
@@ -173,7 +174,7 @@ private fun reminderLabel(minutes: Int?, inSheet: Boolean): String = when {
  * mở sheet xem trước (I20). Tắt Hóa đơn mới phải xác nhận (I19). Dùng chung [ClassDetailViewModel] với màn chi tiết lớp.
  */
 @Composable
-internal fun ParentNoticesContent(d: ClassDetailDto, onNotice: (ParentNotice, Boolean) -> Unit) {
+internal fun ParentNoticesContent(d: ClassDetailDto, quiet: QuietHoursDto?, onNotice: (ParentNotice, Boolean) -> Unit) {
     var preview by rememberSaveable { mutableStateOf<ParentNotice?>(null) }
     var confirmInvoiceOff by rememberSaveable { mutableStateOf(false) }
     val set: (ParentNotice, Boolean) -> Unit = { n, on -> if (confirmsNotice(n, on)) confirmInvoiceOff = true else onNotice(n, on) }
@@ -182,7 +183,8 @@ internal fun ParentNoticesContent(d: ClassDetailDto, onNotice: (ParentNotice, Bo
         DhListGroup {
             ParentNotice.entries.forEach { n -> NoticeRow(n, d.notificationSettings.isOn(n), { set(n, it) }, { preview = n }) }
         }
-        Text(stringResource(R.string.class_settings_notify_caption), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val hours = if (quiet == null) stringResource(R.string.quiet_caption_unknown) else stringResource(R.string.quiet_caption, quiet.start, quiet.end)
+        Text(stringResource(R.string.class_settings_notify_caption, hours), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     preview?.let { n ->
         NoticePreviewSheet(n, on = d.notificationSettings.isOn(n), onToggle = { set(n, it) }, onDismiss = { preview = null })

@@ -13,6 +13,7 @@ import vn.dayhoc.app.core.localdb.PaymentAttempt
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.classes.DunningRequest
 import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
@@ -80,6 +81,19 @@ class FakeReceivablesApi : ReceivablesApi {
             val at = "2026-12-07T09:00:0${doneKeys.size}+07:00"
             debt = debt.copy(reminders = listOf(ReceivableReminderDto(invoiceId, "TH-$invoiceId", 2, at, "sent", at, "manual")) + debt.reminders)
         }
+    }
+
+    /** (id ghi danh, bật) của `setDunning`; [dunningErrors] theo id ghi danh, ném mỗi lần gọi. */
+    val dunningCalls = mutableListOf<Pair<String, Boolean>>()
+    val dunningErrors = mutableMapOf<String, ApiError>()
+    var dunningGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun setDunning(enrollmentId: String, body: DunningRequest) {
+        dunningCalls += enrollmentId to body.enabled
+        dunningGate?.await()
+        dunningErrors[enrollmentId]?.let { throw it }
+        val list = debt.enrollments.map { if (it.enrollmentId == enrollmentId) it.copy(dunningEnabled = body.enabled) else it }
+        debt = debt.copy(enrollments = list, dunningEnabled = list.any { it.dunningEnabled })
     }
 
     private suspend fun write(key: String, apply: () -> Unit) {

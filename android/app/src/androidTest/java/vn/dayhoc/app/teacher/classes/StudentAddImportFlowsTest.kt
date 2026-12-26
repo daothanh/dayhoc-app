@@ -116,6 +116,7 @@ private object UnusedOnboardingApi : OnboardingApi {
     override suspend fun createClass(key: String, body: CreateClassRequest): ClassDto = error("không dùng")
     override suspend fun setFee(id: String, key: String, body: FeePatch): ClassDto = error("không dùng")
     override suspend fun putRules(id: String, key: String, body: RulesRequest) = error("không dùng")
+    override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) = error("không dùng")
     override suspend fun students(classId: String, pageSize: Int): StudentPage = error("không dùng")
     override suspend fun createStudent(key: String, body: CreateStudentRequest): StudentDto = error("không dùng")
     override suspend fun enroll(classId: String, key: String, body: EnrollRequest) = error("không dùng")
