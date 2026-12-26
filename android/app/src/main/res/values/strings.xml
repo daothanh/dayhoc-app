@@ -746,6 +746,26 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="parent_invite_locked_title">Tạm khóa nhập mã</string>
     <string name="parent_invite_locked_body">Nhập sai nhiều lần. Thử lại sau %1$s hoặc nhờ giáo viên gửi link mới.</string>
     <string name="parent_invite_added">Đã thêm %1$s</string>
+    <!-- [P05c] Thẻ lời mời từ link (Figma M19, M20) -->
+    <string name="invite_login_banner">Đăng nhập để xem lời mời</string>
+    <string name="invite_title">Lời mời</string>
+    <string name="invite_from">Lời mời từ</string>
+    <string name="invite_body">mời anh/chị theo dõi việc học của %1$s.</string>
+    <string name="invite_expiry">Hạn kết nối</string>
+    <string name="invite_signed_in">Đang đăng nhập</string>
+    <string name="invite_wrong_account">Không phải tài khoản này? Bấm Để sau, đăng xuất rồi mở lại link.</string>
+    <string name="invite_connect">Kết nối</string>
+    <string name="invite_connecting">Đang kết nối…</string>
+    <string name="invite_later">Để sau</string>
+    <string name="invite_invalid_title">Link mời không dùng được</string>
+    <string name="invite_invalid_body">Link đã hết hạn, đã được dùng hoặc không đúng. Nhờ giáo viên gửi link mới. Nếu đã kết nối trước đó, mở vai trò Phụ huynh để xem con.</string>
+    <string name="invite_failed_title">Chưa mở được lời mời</string>
+    <string name="invite_failed_offline">Kiểm tra mạng rồi thử lại. Lời mời vẫn được giữ khi app còn mở.</string>
+    <string name="invite_failed_generic">Thử lại sau ít phút. Lời mời vẫn được giữ khi app còn mở.</string>
+    <string name="invite_not_connected">Chưa kết nối được. Thử lại.</string>
+    <string name="invite_unsure">Chưa rõ đã kết nối chưa. Bấm Kết nối để kiểm tra lại.</string>
+    <string name="invite_not_opened">Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Kiểm tra mạng rồi bấm lại.</string>
+    <string name="invite_rate_limited">Bạn thao tác quá nhanh, thử lại sau.</string>
     <string name="parent_week_title">Tuần này</string>
     <string name="parent_week_attended">Có mặt %1$d/%2$d</string>
     <string name="parent_week_legend">● có mặt · ○ vắng · ◌ sắp tới</string>

@@ -38,6 +38,7 @@ import vn.dayhoc.app.core.push.PushApi
 import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
+import vn.dayhoc.app.parent.InviteFlow
 import vn.dayhoc.app.parent.ParentApi
 import vn.dayhoc.app.shell.AccountApi
 import vn.dayhoc.app.shell.AccountDeletion
@@ -142,6 +143,15 @@ class AppContainer(
 
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)
+
+    /** Lời mời từ link; chỉ trong bộ nhớ. */
+    val invites = InviteFlow(
+        network.noResendRetrofit.create(ParentApi::class.java), membershipStore, parentSelectedChild, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    )
+
+    /** Con vừa thêm qua lời mời: không gian phụ huynh báo một lần rồi đặt lại `null`. */
+    val childAdded = MutableStateFlow<String?>(null)
+
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
@@ -323,6 +333,7 @@ class AppContainer(
      */
     suspend fun forgetSession() {
         accountDeletion.reset()
+        invites.sessionEnded()
         membershipStore.clear()
         parentSelectedChild.value = null
         push.forgetToken()

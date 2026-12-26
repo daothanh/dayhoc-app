@@ -66,6 +66,7 @@ import vn.dayhoc.app.core.session.roleNameRes
 import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
+import vn.dayhoc.app.parent.InviteDialog
 import vn.dayhoc.app.parent.InvoiceDetailScreen
 import vn.dayhoc.app.parent.InvoiceDetailViewModel
 import vn.dayhoc.app.parent.InvoicesViewModel
@@ -324,6 +325,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
         }
     }
+    val invite by container.invites.state.collectAsState()
     CompositionLocalProvider(LocalTenantZone provides activeMembership.active.zone(), LocalAccountEmail provides email) {
         NavHost(navController = nav, startDestination = SplashRoute) {
             composable<SplashRoute> {
@@ -356,6 +358,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     },
                     accountDeleted = accountDeleted,
                     onAccountDeletedShown = { container.accountDeletion.completed.value = false },
+                    inviteWaiting = invite != null,
                 )
             }
             composable<RolePickerRoute> { entry ->
@@ -556,6 +559,11 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
             composable<ParentRoute> {
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
+                val childAdded by container.childAdded.collectAsState()
+                LaunchedEffect(childAdded) {
+                    childAdded?.let(parentVm::childAdded)
+                    container.childAdded.value = null
+                }
                 ParentSpace(
                     vm = parentVm,
                     store = container.membershipStore,
@@ -571,6 +579,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
                     // Không launchSingleTop: so theo đích chứ không theo id, mở hóa đơn khác sẽ bị nuốt.
                     onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) },
+                    onInviteLink = container.invites::receive,
                 )
             }
             composable<InvoiceRoute> { entry ->
@@ -591,6 +600,21 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             composable<StudentRoute> {
                 PlaceholderSpace(container.membershipStore, nav, logout)
             }
+        }
+    }
+
+    // Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
+    val entry by nav.currentBackStackEntryAsState()
+    val inside = activeMembership.loaded && !deleting &&
+        entry?.destination?.let { !it.hasRoute<SplashRoute>() && !it.hasRoute<LoginRoute>() } == true
+    invite?.takeIf { inside }?.let { i ->
+        val connected = i.connected
+        if (connected == null) InviteDialog(container.invites, i, email)
+        LaunchedEffect(connected) {
+            if (connected == null) return@LaunchedEffect
+            container.childAdded.value = connected
+            container.invites.close()
+            nav.resetTo(ParentRoute)
         }
     }
 

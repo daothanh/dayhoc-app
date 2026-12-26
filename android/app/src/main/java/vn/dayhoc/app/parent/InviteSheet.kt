@@ -21,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +45,8 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onClearError: () -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+    // Không rememberSaveable: ô này có thể chứa mã mời.
+    var text by remember { mutableStateOf("") }
     var remaining by remember { mutableLongStateOf(0L) }
     // Mở hay đóng sheet đều bắt đầu sạch, không mang lỗi của lần trước.
     DisposableEffect(Unit) {

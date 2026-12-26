@@ -113,6 +113,8 @@ fun ParentSpace(
     invoices: InvoicesViewModel,
     /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí, chạm thông báo về hóa đơn. */
     onOpenInvoice: (String) -> Unit = {},
+    /** Dán link ở P05a: mở thẻ lời mời với mã trong link ([InviteFlow]). */
+    onInviteLink: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notif by notifications.state.collectAsStateWithLifecycle()
@@ -169,7 +171,7 @@ fun ParentSpace(
         },
     ) {
         if (consent) {
-            ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
+            ConsentContent(state.termsVersion, state.accepting, state.consentError, vm::accept) { AccountTextButtons(onLogout, onDeleteAccount) }
             return@RoleSpaceScaffold
         }
         if (tab == TAB_NOTIFICATIONS) {
@@ -206,7 +208,16 @@ fun ParentSpace(
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
                 else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
-                    InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
+                    val redeem = { raw: String ->
+                        when (val input = parseInviteInput(raw)) {
+                            is InviteInput.Token -> {
+                                onDismiss()
+                                onInviteLink(input.token)
+                            }
+                            else -> vm.redeem(raw)
+                        }
+                    }
+                    InviteSheet(state, redeem, vm::clearInviteError, onDismiss)
                 }
             }
         }
@@ -240,9 +251,9 @@ private fun Skeleton() {
 /** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+internal fun ConsentContent(termsVersion: String?, accepting: Boolean, error: ConsentError?, onAccept: () -> Unit, footer: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
+    var checked by rememberSaveable(termsVersion) { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -267,7 +278,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 }
                 DhTextButton(stringResource(R.string.parent_consent_details), { details = true })
             }
-            state.consentError?.let { e ->
+            error?.let { e ->
                 Text(
                     stringResource(
                         when (e) {
@@ -285,8 +296,8 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
             Modifier.navigationBarsPadding().padding(Dimens.spacingPage),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         ) {
-            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
-            AccountTextButtons(onLogout, onDeleteAccount)
+            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = accepting)
+            footer()
         }
     }
     if (details) {
@@ -298,7 +309,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 Text(stringResource(R.string.parent_consent_sheet_title), style = TeachHubText.h3, color = colors.onSurface)
                 // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
                 Text(stringResource(R.string.parent_consent_sheet_body), style = TeachHubText.body, color = colors.onSurface)
-                state.termsVersion?.let {
+                termsVersion?.let {
                     Text(stringResource(R.string.parent_consent_version, it), style = TeachHubText.caption, color = colors.onSurfaceVariant)
                 }
             }
