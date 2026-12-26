@@ -28,6 +28,8 @@ final class NotificationsModel {
     private var nextCursor: String?
     private let source: any NotificationsDataSource
     private let tz: TimeZone
+    /// Server trả tin theo vai trò nó biết là đang mở: chờ nó biết rồi mới tải; `true` = mở từ push (`MembershipStore.awaitReported`).
+    private let ready: (Bool) async throws -> Void
     private let pageSize = 30
     private var loaded = false
     /// Đang tải trang đầu: lần gọi `refresh()` chồng lên bị bỏ qua.
@@ -37,7 +39,10 @@ final class NotificationsModel {
     /// Lượt tải cũ hơn số này thì bỏ kết quả.
     private var generation = 0
 
-    init(source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent) {
+    init(
+        source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent, ready: @escaping (Bool) async throws -> Void = { _ in }
+    ) {
+        self.ready = ready
         self.source = source
         tz = timeZone
     }
@@ -58,10 +63,15 @@ final class NotificationsModel {
 
     /// Chạm push: tải lại trang đầu rồi mở tin `id`. Không thấy tin (của không gian khác, đã cũ) thì ở lại danh sách.
     func openPushed(_ id: String) async {
+        expectPushed(id)
+        await refresh()
+    }
+
+    /// Phần đầu của `openPushed`, khi chưa tải được ngay.
+    func expectPushed(_ id: String) {
         pushed = id
         generation += 1
         refreshing = false
-        await refresh()
     }
 
     func opened() { open = nil }
@@ -76,6 +86,7 @@ final class NotificationsModel {
         if first { loading = true }
         failed = false
         do {
+            try await ready(pushed != nil)
             let page = try await source.page(cursor: nil, limit: pageSize)
             if Task.isCancelled || mine != generation { return }
             let built = build(page.items)

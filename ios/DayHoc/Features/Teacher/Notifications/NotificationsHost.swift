@@ -18,7 +18,7 @@ struct NotificationsHost: View {
         self.context = context
         self.onClose = onClose
         let today = app.today
-        let m = NotificationsModel(source: NotificationsAPI(api: app.api), timeZone: today.timeZone)
+        let m = NotificationsModel(source: NotificationsAPI(api: app.api), timeZone: today.timeZone, ready: app.memberships.awaitReported)
         m.onUnreadChange = { [weak today] in today?.setUnread($0) }
         _model = State(initialValue: m)
     }
@@ -54,11 +54,22 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Màn Thông báo phủ lên mọi thứ đang mở (hóa đơn, điểm danh, lần báo đang gửi…), đóng thì về đúng chỗ cũ.
+    /// Màn Thông báo phủ lên mọi thứ đang mở (hóa đơn, điểm danh, sheet đang nhập, lần báo đang gửi…), đóng thì về đúng chỗ cũ.
     func notificationsCover(app: AppModel, context: FeesContext, isPresented: Binding<Bool>) -> some View {
-        fullScreenCover(isPresented: isPresented, onDismiss: { app.coverCloses += 1 }) {
-            NavigationStack { NotificationsHost(app: app, context: context, onClose: { isPresented.wrappedValue = false }) }
-                .overlay(alignment: .bottom) { AppToast(model: app) }
+        windowCover(isPresented: isPresented.wrappedValue, onDismiss: { app.coverCloses += 1 }) {
+            NotificationsCover(app: app, context: context, onClose: { isPresented.wrappedValue = false })
         }
+    }
+}
+
+private struct NotificationsCover: View {
+    let app: AppModel
+    let context: FeesContext
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack { NotificationsHost(app: app, context: context, onClose: onClose) }
+            .overlay(alignment: .bottom) { AppToast(model: app) }
+            .environment(\.coverCloses, app.coverCloses)
     }
 }

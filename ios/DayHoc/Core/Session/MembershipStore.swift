@@ -76,6 +76,11 @@ final class MembershipStore {
     /// Như `workspaceKey` cho `POST /me/roles`, theo vai trò.
     @ObservationIgnored private var roleKeys: [String: String] = [:]
 
+    /// Vai trò server đang giữ, theo lần tải hoặc lần báo gần nhất; `nil` = chưa biết hoặc lần báo gần nhất hỏng.
+    @ObservationIgnored private var serverId: String?
+    /// Lần báo vai trò gần nhất; lần sau chờ nó xong rồi mới gửi.
+    @ObservationIgnored private var reporting: Task<Void, any Error>?
+
     private static let activeKey = "active_membership_id"
 
     init(api: APIClient, defaults: UserDefaults = .standard) {
@@ -83,21 +88,47 @@ final class MembershipStore {
         self.defaults = defaults
     }
 
-    /// Vai trò mở lại: lần chọn trên máy này, rồi lần dùng gần nhất trên server, rồi vai trò duy nhất.
+    /// Vai trò mở lại: vai trò đang mở, rồi lần chọn trên máy này, rồi lần dùng gần nhất trên server, rồi vai trò duy nhất.
     func load() async throws {
         let res: MembershipsDTO = try await api.request("GET", "me/memberships")
+        // Hết phiên giữa chừng: không ghi vai trò của người cũ.
+        try Task.checkCancellation()
         func byId(_ id: String?) -> MembershipDTO? { res.items.first { $0.id == id } }
         items = res.items
-        active = byId(defaults.string(forKey: Self.activeKey)) ?? byId(res.lastMembershipId)
+        serverId = res.lastMembershipId
+        active = byId(active?.id) ?? byId(defaults.string(forKey: Self.activeKey)) ?? byId(res.lastMembershipId)
             ?? (res.items.count == 1 ? res.items.first : nil)
     }
 
     func select(_ membership: MembershipDTO) {
         active = membership
         defaults.set(membership.id, forKey: Self.activeKey)
-        // Chỉ để máy khác mở đúng vai trò; lỗi bỏ qua.
-        let api = api
-        Task { try? await api.send("PUT", "me/active-membership", body: ActiveMembershipRequest(membershipId: membership.id)) }
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, `awaitReported` báo lại.
+        report(again: true)
+    }
+
+    /// `GET /notifications` lọc theo vai trò server giữ: chờ lần báo đang chạy, lần đó hỏng thì báo lại.
+    /// `again`: báo lại dù đã báo, vì máy khác có thể vừa đổi. Chưa rõ server nhận chưa thì ném lỗi, kẻo tải tin của vai trò kia.
+    func awaitReported(again: Bool = false) async throws {
+        do {
+            try await report(again: again).value
+        } catch let error as APIError where !error.retryable {
+            // Server từ chối hẳn: gửi lại cũng vậy, vẫn cho tải.
+        }
+    }
+
+    @discardableResult
+    private func report(again: Bool) -> Task<Void, any Error> {
+        let previous = reporting
+        let task = Task {
+            _ = await previous?.result
+            guard let id = active?.id, again || serverId != id else { return }
+            serverId = nil
+            try await api.send("PUT", "me/active-membership", body: ActiveMembershipRequest(membershipId: id))
+            serverId = id
+        }
+        reporting = task
+        return task
     }
 
     /// Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`.
@@ -152,6 +183,7 @@ final class MembershipStore {
         roleKeys = [:]
         items = []
         active = nil
+        serverId = nil
         defaults.removeObject(forKey: Self.activeKey)
     }
 }
