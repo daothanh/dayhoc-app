@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.core.designsystem.nearest
 import vn.dayhoc.app.core.network.ApiError
 
 /** T12, T12b: luật và ViewModel với API giả, cùng ca với `OverviewTests` bên iOS. */
@@ -63,6 +64,11 @@ class OverviewRulesTest {
     }
 
     @Test
+    fun `cham chon cot gan nhat, re ra ngoai giu cot ngoai cung`() {
+        assertEquals(listOf(0, 0, 6, 11, 11), listOf(-9f, 0f, 60f, 119f, 500f).map { nearest(it, 120, 12) })
+    }
+
+    @Test
     fun `gia tri la cua server van doc duoc`() {
         val json = Json { ignoreUnknownKeys = true }
         val e = json.decodeFromString<RevenueEntryDto>(
@@ -95,10 +101,14 @@ class OverviewViewModelTest {
         val vm = OverviewViewModel(api)
         assertNull(vm.s.month)
         assertFalse(vm.s.canGoBack)
+        val gate = CompletableDeferred<Unit>().also { api.gates[null] = it }
         vm.refresh()
         advanceUntilIdle()
+        assertEquals(listOf("overview:null", "class:null", "chart:null"), api.calls)
+        gate.complete(Unit)
+        advanceUntilIdle()
         assertEquals("2031-05", vm.s.month)
-        assertEquals(listOf("chart:null", "class:null", "overview:null", "period:2031-05"), api.calls.sorted())
+        assertEquals("period:2031-05", api.calls.last())
         assertFalse(vm.s.canGoForward)
         vm.next()
         advanceUntilIdle()
@@ -126,7 +136,11 @@ class OverviewViewModelTest {
     @Test
     fun `sang thang giua ba lenh dau thi moi khoi van cung mot thang`() = runTest {
         api.classNow = "2031-06"
+        val gate = CompletableDeferred<Unit>().also { api.gates[null] = it }
         val vm = vm()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("class:null" in api.calls)
         assertEquals("2031-05", vm.s.month)
         assertEquals("class:2031-05", api.calls.last { it.startsWith("class") })
         assertEquals("Lớp 2031-05", vm.s.classes.data!!.first().className)

@@ -10,8 +10,8 @@ class FakeReportsApi : ReportsApi {
     var classNow: String? = null
     val calls = mutableListOf<String>()
     var fail: (String) -> ApiError? = { null }
-    /** Lời gọi của tháng này chờ tới khi hoàn tất. */
-    val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
+    /** Lời gọi của tháng này (`null` = không kèm tháng) chờ tới khi hoàn tất. */
+    val gates = mutableMapOf<String?, CompletableDeferred<Unit>>()
     var periodGate: CompletableDeferred<Unit>? = null
     var periods: List<BillingPeriodDto> = emptyList()
 

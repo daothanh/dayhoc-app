@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +27,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,13 +70,15 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatVnd
 
-/** Vị trí của mục Công nợ trong tab Học phí. */
+/** Vị trí của mục Công nợ, Tổng quan trong tab Học phí. */
 const val DEBTS_SECTION = 1
+private const val OVERVIEW_SECTION = 2
 
 private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: date
 
 /**
- * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ ([debts], T11) · Tổng quan (làm ở PR kế, tạm hiện "đang hoàn thiện").
+ * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ ([debts], T11) · Tổng quan ([overview], T12).
+ * Mở Kỳ này, Công nợ từ Tổng quan thì Back về lại Tổng quan, giữ vị trí cuộn.
  * [section] do nơi gọi giữ để đổi tab rồi quay lại vẫn đúng mục, và để Hôm nay mở thẳng [DEBTS_SECTION].
  * Nơi gọi tự gọi `refresh()` khi mở tab; kết quả "Chốt & gửi" và lỗi làm mới báo qua [snackbar] của không gian giáo viên.
  * [onAddPayout] mở thẳng màn thêm tài khoản nhận tiền (M18), [payoutAdded] báo khi quay về mà đã thêm xong.
@@ -88,6 +93,7 @@ fun FeesContent(
     debts: @Composable () -> Unit,
     onAddPayout: () -> Unit = {},
     payoutAdded: MutableStateFlow<Boolean> = remember { MutableStateFlow(false) },
+    overview: @Composable (LazyListState, onOpenPeriod: (String) -> Unit, onOpenDebts: () -> Unit) -> Unit = { _, _, _ -> },
     onOpenInvoice: ((String) -> Unit)? = null,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -112,21 +118,37 @@ fun FeesContent(
     val issueLabel = stringResource(R.string.fees_issue_confirm)
     PayoutAddedEffect(payoutAdded, snackbar, stringResource(R.string.fees_payout_added, issueLabel))
     var sub by section
+    val overviewList = rememberLazyListState()
+    var fromOverview by rememberSaveable { mutableStateOf(false) }
+    BackHandler(fromOverview && sub != OVERVIEW_SECTION) {
+        fromOverview = false
+        sub = OVERVIEW_SECTION
+    }
     Column(Modifier.fillMaxSize()) {
         DhTabs(
             listOf(stringResource(R.string.fees_tab_period), stringResource(R.string.fees_tab_debts), stringResource(R.string.fees_tab_overview)),
             sub,
-            { sub = it },
+            {
+                fromOverview = false
+                if (it == 0) vm.showPeriod(null)
+                sub = it
+            },
         )
         when (sub) {
             0 -> PeriodTab(s, vm, zone, onOpenInvoice)
             DEBTS_SECTION -> debts()
-            else -> DhEmptyState(
-                title = stringResource(R.string.coming_soon),
-                description = null,
-                actionText = null,
-                onAction = {},
-                illustration = DhIllustrationType.Wallet,
+            else -> overview(
+                overviewList,
+                { periodId ->
+                    vm.showPeriod(periodId)
+                    vm.refresh()
+                    fromOverview = true
+                    sub = 0
+                },
+                {
+                    fromOverview = true
+                    sub = DEBTS_SECTION
+                },
             )
         }
     }
@@ -236,6 +258,7 @@ private fun PeriodTab(s: FeesUiState, vm: FeesViewModel, zone: ZoneId, onOpenInv
                             )
                         }
                     } else {
+                        if (s.older) item { DhTextButton(stringResource(R.string.fees_period_latest), { vm.showPeriod(null) }) }
                         item { PeriodCard(period) }
                         item { Chips(s.chip, vm::select) }
                         if (s.listLoading) {

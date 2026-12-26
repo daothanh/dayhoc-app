@@ -139,6 +139,10 @@ import vn.dayhoc.app.teacher.settings.checked
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
+import vn.dayhoc.app.teacher.fees.OverviewViewModel
+import vn.dayhoc.app.teacher.fees.PaymentsScreen
+import vn.dayhoc.app.teacher.fees.ReportsApi
+import vn.dayhoc.app.teacher.fees.RevenueListViewModel
 import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
 import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
@@ -242,6 +246,10 @@ data object StudentRoute
 /** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
+
+/** [T12b] Khoản thu của tháng [month] (`YYYY-MM`). */
+@Serializable
+data class PaymentsRoute(val month: String)
 
 /** [T10a] Chi tiết hóa đơn của giáo viên. [replaced] = hóa đơn thay thế vừa tạo, mở ngay sau khi hủy hóa đơn cũ. */
 @Serializable
@@ -520,10 +528,12 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
+                    overview = viewModel { OverviewViewModel(container.reportsApi) },
                     more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.bankCatalog::get) },
                     landing = container.teacherLanding,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
+                    onOpenPayments = { month -> nav.navigate(PaymentsRoute(month)) { launchSingleTop = true } },
                     onOpenClaim = { invoiceId, claimId -> nav.navigate(TransferClaimRoute(invoiceId, claimId)) { launchSingleTop = true } },
                     claimDone = container.claimDone,
                     onOpenStudentDebt = { id, name -> nav.navigate(StudentDebtRoute(id, name)) { launchSingleTop = true } },
@@ -617,6 +627,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 AttendanceScreen(vm, route.endsAt, zone, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
+            payments(nav, container.reportsApi)
             teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, container.connectivity.online, invoiceChanged)
             studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container.connectivity.online, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
@@ -814,6 +825,19 @@ private fun PlaceholderSpace(store: MembershipStore, nav: NavHostController, log
             Text(stringResource(R.string.space_no_invite), style = MaterialTheme.typography.bodyLarge)
             AccountSection(onLogout = logout, onDelete = { nav.navigate(DeleteAccountRoute) { launchSingleTop = true } })
         }
+    }
+}
+
+/** [T12b] Khoản thu của một tháng. */
+internal fun NavGraphBuilder.payments(nav: NavHostController, api: ReportsApi) {
+    composable<PaymentsRoute> { entry ->
+        val month = entry.toRoute<PaymentsRoute>().month
+        PaymentsScreen(
+            viewModel { RevenueListViewModel { page -> api.payments(month, page) } },
+            month,
+            onBack = { nav.popBackStack() },
+            onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
+        )
     }
 }
 
