@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -25,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.scrollAndClick
 
 /**
  * Test UI/E2E luồng onboarding giáo viên (T02, Figma B07–B09). Hermetic: dựng trực tiếp
@@ -152,10 +154,10 @@ class OnboardingScreenTest {
 
         compose.onNodeWithText("Họ tên học sinh *").performTextInput("Nguyễn Văn Nam")
         compose.onNodeWithText("Số điện thoại phụ huynh").performTextInput("0912345678")
-        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).performClick()
+        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).scrollAndClick()
 
         waitForText("ĐÃ THÊM (1)")
-        compose.onNodeWithText("Nguyễn Văn Nam").assertIsDisplayed()
+        compose.onNodeWithText("Nguyễn Văn Nam").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Tiếp tục (1 học sinh)").assertIsEnabled()
     }
 
@@ -168,7 +170,7 @@ class OnboardingScreenTest {
         waitForText("Thêm học sinh")
 
         compose.onNodeWithText("Họ tên học sinh *").performTextInput("Nguyễn Văn Nam")
-        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).performClick()
+        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).scrollAndClick()
 
         waitForText("Có phải cùng một em?")
         compose.onNodeWithText("Đúng, là em này").assertIsDisplayed()
@@ -185,7 +187,7 @@ class OnboardingScreenTest {
         waitForText("Thêm học sinh")
 
         compose.onNodeWithText("Họ tên học sinh *").performTextInput("Nguyễn Văn Nam")
-        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).performClick()
+        compose.onNode(hasText("Thêm học sinh") and hasClickAction()).scrollAndClick()
         waitForText("Có phải cùng một em?")
 
         compose.onNodeWithText("Đúng, là em này").performClick()

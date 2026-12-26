@@ -158,11 +158,14 @@ class ParentSpaceFlowTest {
         compose.waitForText("Đã báo vắng buổi", substring = true)
         compose.onNodeWithText("Về trang của con").performClick()
 
-        compose.waitForText("Đã báo vắng T", substring = true)
+        // Thẻ ở tab Con ("Đã báo vắng CN 13/12 · Ốm"), khác "Đã báo vắng buổi …" ở P04a; buổi tới rơi vào thứ nào cũng khớp.
+        val reported = hasText("Đã báo vắng", substring = true) and hasText(" · Ốm", substring = true)
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(reported).fetchSemanticsNodes().size == 1 }
         compose.onNode(hasText("Hủy") and hasClickAction()).performClick()
         compose.waitForText("Hủy báo vắng?")
         compose.onNode(hasText("Hủy báo vắng") and hasClickAction()).performClick()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Đã báo vắng T", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(reported).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Tuần này").assertExists()
         // Tab Con tải tuần, P04 tải tuần này (tuần sau không ghi), rồi gửi và hủy.
         compose.runOnIdle { assertEquals(listOf("attendance", "attendance", "report", "cancel"), api.calls.filter { it != "students" }) }
     }
