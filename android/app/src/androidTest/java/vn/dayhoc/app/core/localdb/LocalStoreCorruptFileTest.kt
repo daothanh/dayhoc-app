@@ -66,4 +66,29 @@ class LocalStoreCorruptFileTest {
         store().removePaymentAttempt("k1")
         assertEquals(0, store().paymentAttemptCountOf("A"))
     }
+
+    /** D1-16: bản lưu còn sau khi mở lại app; đăng xuất thì mất, ghi muộn của người vừa đăng xuất bị bỏ. */
+    @Test
+    fun ban_luu_con_sau_khi_mo_lai_va_mat_khi_dang_xuat() = runBlocking {
+        val a = OutboxOwner("A", "t1")
+        store().apply {
+            rememberUser("A")
+            adopt(a)
+            enqueue(batch("k").copy(owner = OutboxOwner("B", "t1")))
+            cache("schedule", "A", "t1", "{}")
+            put("s1", a, "{}")
+        }
+        val reopened = store()
+        assertEquals("{}", reopened.cached("schedule", "A", "t1")?.json)
+        assertEquals("{}", reopened.get("s1", a))
+
+        reopened.wipe("A")
+        reopened.cache("schedule", "A", "t1", "muộn")
+        reopened.put("s1", a, "muộn")
+        assertEquals(null, reopened.cached("schedule", "A", "t1"))
+        assertEquals(null, reopened.get("s1", a))
+        // Điểm danh chưa gửi của người khác còn nguyên.
+        assertEquals(listOf("k"), reopened.all().map { it.idempotencyKey })
+        reopened.remove("k")
+    }
 }

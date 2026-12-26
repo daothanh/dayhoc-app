@@ -119,13 +119,13 @@ internal class FakeAttendanceApi : AttendanceApi {
         SyncResultDto(req.sessionId, "planned", req.mutations.map { MutationResultDto(it.clientMutationId, it.studentId, "rejected", ApiError.READONLY_PLAN_LIMIT) }, 0)
     }
     @Volatile var getCalls = 0
-    /** `true`: GET điểm danh lỗi 500 (mở T04 không tải được). */
+    /** `true`: GET điểm danh bị từ chối (mở T04 không tải được; lỗi mạng hay 5xx thì T04 mở bằng bản chụp). */
     @Volatile var getFails = false
     @Volatile var syncCalls = 0
 
     override suspend fun get(sessionId: String): SessionAttendanceDto {
         getCalls++
-        if (getFails) throw ApiError.Http("INTERNAL_ERROR", 500)
+        if (getFails) throw ApiError.Http("FORBIDDEN", 403)
         return attendance
     }
     override suspend fun sync(key: String, body: SyncRequestDto): SyncResultDto { syncCalls++; return syncHandler(body) }

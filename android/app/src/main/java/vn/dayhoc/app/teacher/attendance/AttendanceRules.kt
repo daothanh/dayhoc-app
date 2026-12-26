@@ -1,11 +1,40 @@
 package vn.dayhoc.app.teacher.attendance
 
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.format.toInstantOrNull
+
+/**
+ * Lý do T04 chỉ xem; `null` = sửa được. Có mạng thì theo `canEdit`. [fromCache]: `canEdit` là của lúc lưu, nên bản lưu trước
+ * ngày học (server trả `false` cho buổi tương lai) tính lại theo ngày tenant, còn bản lưu khi đã trong hạn thì vẫn đúng là bị khóa.
+ */
+fun readOnlyOf(dto: SessionAttendanceDto, now: Instant, fromCache: Boolean): ReadOnly? {
+    val until = dto.editableUntil?.let(::toInstantOrNull)
+    // Giờ của API mang độ lệch múi giờ tenant.
+    val today = offsetOrNull(dto.startsAt)?.let { now.atOffset(it.offset).toLocalDate().toString() }
+    val savedOn = dto.serverTime?.let(::offsetOrNull)?.toLocalDate()?.toString()
+    return when {
+        dto.sessionStatus == "cancelled" -> ReadOnly.Cancelled
+        until != null && now > until && (fromCache || !dto.canEdit) -> ReadOnly.Expired
+        dto.canEdit -> null
+        today != null && today < dto.sessionDate -> ReadOnly.NotYet
+        until == null -> ReadOnly.Expired
+        fromCache && (savedOn == null || savedOn < dto.sessionDate) -> null
+        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
+        else -> ReadOnly.PlanLimit
+    }
+}
+
+private fun offsetOrNull(iso: String): OffsetDateTime? = try {
+    OffsetDateTime.parse(iso)
+} catch (e: DateTimeParseException) {
+    null
+}
 
 /** Trạng thái điểm danh. [wire] là giá trị của API (`AttendanceStatus`). */
 enum class AttStatus(val wire: String) {

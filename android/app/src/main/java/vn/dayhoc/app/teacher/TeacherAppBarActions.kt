@@ -22,8 +22,9 @@ fun RowScope.TeacherAppBarActions(state: TodayUiState, onBell: () -> Unit) {
         } else {
             stringResource(
                 when {
-                    state.offline -> R.string.today_sync_offline
+                    state.offline || state.nothingSaved -> R.string.today_sync_offline
                     state.syncing -> R.string.today_sync_busy
+                    state.stale -> R.string.saved_stale_title
                     else -> R.string.today_sync_done
                 },
             )

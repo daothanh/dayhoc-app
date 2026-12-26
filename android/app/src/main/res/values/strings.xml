@@ -95,6 +95,7 @@
     <string name="role_chip_action">mở để chuyển hoặc thêm vai trò</string>
     <string name="role_switch_title">Chuyển vai trò</string>
     <string name="role_add">Thêm vai trò</string>
+    <string name="role_removed">Bạn không còn vai trò %1$s.</string>
     <string name="role_switched_to">Đang ở vai trò %1$s</string>
 
     <!-- [T01d] Đăng ký sớm Chủ trung tâm -->
@@ -189,6 +190,18 @@
     <string name="today_retry">Thử lại</string>
     <string name="today_offline_title">Đang ngoại tuyến</string>
     <string name="today_offline_body">Bạn vẫn điểm danh được. Dữ liệu tự đồng bộ khi có mạng.</string>
+    <string name="saved_stale_title">Chưa làm mới được</string>
+    <string name="saved_stale_body">Đang hiện dữ liệu đã lưu. Bạn vẫn điểm danh được.</string>
+    <string name="saved_updated">Cập nhật lúc %1$s</string>
+    <string name="saved_date_updated">%1$s · Cập nhật lúc %2$s</string>
+    <string name="saved_none_title">Chưa có lịch trên máy</string>
+    <string name="saved_none_body">Cần có mạng để tải lịch dạy.</string>
+    <string name="saved_day_missing">Cần có mạng để xem ngày này</string>
+    <string name="today_saved_footer">Cần có mạng để xem hóa đơn quá hạn và việc cần xử lý.</string>
+    <string name="session_no_roster">Chưa có danh sách</string>
+    <string name="session_chip_needs_network">Cần mạng</string>
+    <string name="session_needs_network">Cần có mạng để tải danh sách học sinh của buổi này.</string>
+    <string name="session_sheet_locked">Cần có mạng để dời, hủy hoặc tạo buổi bù.</string>
     <string name="today_refresh_failed">Không làm mới được, thử lại sau.</string>
     <string name="coming_soon">Tính năng đang hoàn thiện</string>
 
@@ -321,6 +334,7 @@
     <string name="attendance_edit_banner_title_none">Đang sửa điểm danh</string>
     <string name="attendance_edit_banner_body">Thay đổi sẽ báo lại cho phụ huynh liên quan.</string>
     <string name="attendance_readonly_expired">Buổi đã quá 7 ngày, chỉ xem được.</string>
+    <string name="attendance_readonly_not_yet">Chưa đến ngày học, chưa điểm danh được.</string>
     <string name="attendance_readonly_cancelled">Buổi đã hủy, không điểm danh được.</string>
     <string name="attendance_load_failed">Không tải được danh sách học sinh. Kiểm tra mạng rồi thử lại.</string>
     <string name="attendance_discard_title">Bỏ thay đổi điểm danh?</string>
@@ -810,12 +824,12 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invoice_badge_void">Đã hủy</string>
     <string name="invoice_badge_carried">Đã chuyển sang kỳ sau</string>
     <string name="invoice_partial_title">Đã trả một phần</string>
-    <string name="invoice_partial_body">Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới.</string>
+    <string name="invoice_partial_body">Hãy chuyển khoản số còn lại với nội dung bên dưới.</string>
     <string name="invoice_carried_title">Đã chuyển sang kỳ sau</string>
     <string name="invoice_carried_body">Số còn nợ %1$s đã chuyển sang hóa đơn kỳ sau.</string>
     <string name="invoice_section_pay">Quét để chuyển khoản</string>
     <string name="invoice_qr_hint">Mở app ngân hàng, chọn Quét QR rồi quét mã này. Hoặc chuyển khoản theo thông tin bên dưới.</string>
-    <string name="invoice_qr_desc">Mã VietQR chuyển khoản %1$s</string>
+    <string name="invoice_qr_desc">Mã VietQR chuyển khoản %1$s, nội dung %2$s</string>
     <string name="invoice_qr_failed_title">Chưa tạo được mã VietQR</string>
     <string name="invoice_qr_failed_body">Bạn vẫn chuyển khoản được bằng thông tin bên dưới.</string>
     <string name="invoice_account">Số tài khoản</string>

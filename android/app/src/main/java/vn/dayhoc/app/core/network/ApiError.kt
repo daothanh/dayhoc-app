@@ -56,7 +56,17 @@ sealed class ApiError : Exception() {
             is Http -> httpStatus >= 500 || httpStatus == 401 || httpStatus == 429 || code == IDEMPOTENCY_IN_PROGRESS
         }
 
+    /**
+     * Được dùng dữ liệu đã lưu: mất mạng, hết giờ, 5xx, hoặc access token hết hạn mà chưa làm mới được vì mạng
+     * (phiên bị từ chối hẳn thì `sessionExpired` đã đưa về Đăng nhập).
+     */
+    val allowsCache: Boolean
+        get() = this == Network || this == Timeout || this is Http && (httpStatus >= 500 || code == TOKEN_EXPIRED)
+
     companion object {
+        /** Đã có dữ liệu lưu thì chỉ chờ mạng chừng này (D1). */
+        const val CACHE_WAIT_MS = 5_000L
+
         // shortcut: chỉ khai mã cần cho đăng nhập; sinh đủ từ error_codes.json bằng script khi làm các feature sau.
         const val OTP_INVALID = "OTP_INVALID"
         const val OTP_LOCKED = "OTP_LOCKED"
