@@ -228,3 +228,20 @@ private struct EqualPair: Layout {
 
     private func half(_ width: CGFloat) -> ProposedViewSize { ProposedViewSize(width: (width - spacing) / 2, height: nil) }
 }
+
+/// Nhãn khối (Figma DayHoc/Section), đứng trên `DhListGroup`. VoiceOver coi là tiêu đề.
+struct SectionLabel: View {
+    let key: LocalizedStringResource
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        Text(String(localized: key).uppercased()).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// VoiceOver tự đọc khi hiện.
+    func announced(_ text: String) -> some View { onAppear { AccessibilityNotification.Announcement(text).post() } }
+}

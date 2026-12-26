@@ -17,6 +17,20 @@ struct RootView: View {
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
             }
+            .fullScreenCover(isPresented: Binding(get: { model.deletingAccount }, set: { model.deletingAccount = $0 })) {
+                DeleteAccountHost(app: model)
+            }
+            // Đăng xuất xóa điểm danh chưa gửi trên máy này, ở mọi vai trò.
+            .alert(
+                model.unsyncedPrompt?.count.map { Text("logout.pending.title \($0)") } ?? Text("logout.pending.titleUnknown"),
+                isPresented: Binding(get: { model.unsyncedPrompt != nil }, set: { if !$0 { model.unsyncedPrompt = nil } })
+            ) {
+                Button("logout.pending.stay", role: .cancel) {}
+                Button("logout.pending.confirm", role: .destructive) { Task { await model.logout() } }
+            } message: {
+                Text("logout.pending.body")
+            }
+            .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
             .task { await model.start() }
@@ -37,7 +51,7 @@ struct RootView: View {
             case .login(let login):
                 LoginView(model: login)
             case .rolePicker(let picker):
-                RolePickerView(model: picker, api: api)
+                RolePickerView(model: picker, api: api, onLogout: model.requestLogout, onDeleteAccount: { model.deletingAccount = true })
             case .teacher:
                 // Đổi sang tenant khác: dựng lại không gian (Lịch, sheet) theo múi giờ và dữ liệu của tenant mới.
                 TeacherSpaceView(app: model).id(model.memberships.active?.tenantId)

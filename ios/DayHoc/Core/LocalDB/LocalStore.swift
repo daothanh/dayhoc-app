@@ -3,12 +3,15 @@ import os
 
 /// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh và bản chụp danh sách
 /// học sinh. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
-/// `wipe` xóa CSDL và khóa khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
+/// `wipe` dọn dữ liệu của một người khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
 actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
     private static let log = Logger(subsystem: "vn.dayhoc.app", category: "localdb")
     private let directory: URL
     private let key: DatabaseKey
     nonisolated(unsafe) private let defaults: UserDefaults // UserDefaults an toàn đa luồng; SDK chưa khai Sendable
+    private let openFile: @Sendable (String, Data) throws -> SQLiteDB
+    /// Chờ rồi thử lại khi đọc danh sách lô gặp lỗi tạm.
+    private let retry: Duration
     private var db: SQLiteDB?
     private let changes = Broadcaster<[OutboxBatch]>(replayLast: true, buffer: 1)
     /// Tạo mã thiết bị phải có khóa: hai luồng gọi cùng lúc không được sinh hai mã.
@@ -16,7 +19,13 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
 
     private static let rosterTTL: Int64 = 14 * 24 * 3600 * 1000
 
-    init(directory: URL? = nil, key: DatabaseKey = DatabaseKey(), defaults: UserDefaults = .standard) {
+    /// - Parameter openFile: mở tệp CSDL; test thay để giả lỗi đĩa.
+    init(
+        directory: URL? = nil, key: DatabaseKey = DatabaseKey(), defaults: UserDefaults = .standard, retry: Duration = .seconds(5),
+        openFile: @escaping @Sendable (String, Data) throws -> SQLiteDB = { try SQLiteDB(path: $0, key: $1) }
+    ) {
+        self.retry = retry
+        self.openFile = openFile
         self.directory = directory ?? URL.applicationSupportDirectory
         self.key = key
         self.defaults = defaults
@@ -26,8 +35,51 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
 
     // MARK: Mở CSDL
 
+    /// Người có dữ liệu phải dọn mà chưa dọn xong; lưu bền để app bị tắt giữa chừng cũng không sót.
+    private nonisolated var pendingWipes: Set<String> { Set(defaults.stringArray(forKey: "localdb.pendingWipes") ?? []) }
+
+    /// `recordWipe` gọi từ ngoài actor nên đọc rồi ghi phải có khóa.
+    private static let wipesLock = NSLock()
+
+    private nonisolated func updatePendingWipes(_ change: (inout Set<String>) -> Void) {
+        Self.wipesLock.withLock {
+            var users = pendingWipes
+            change(&users)
+            users.isEmpty ? defaults.removeObject(forKey: "localdb.pendingWipes") : defaults.set(users.sorted(), forKey: "localdb.pendingWipes")
+        }
+    }
+
+    /// Ghi bền là phải dọn dữ liệu của `userId`, không đợi CSDL: app bị tắt trước khi `wipe` chạy xong cũng không sót.
+    nonisolated func recordWipe(userId: String?) { updatePendingWipes { $0.insert(userId ?? "") } }
+
+    private var exists: Bool { db != nil || FileManager.default.fileExists(atPath: path) }
+
+    /// Mở và dọn bù phần chưa xong trước khi cho dùng. Chỉ khi chắc chắn tệp hỏng mới xóa và tạo lại một lần, nếu không máy
+    /// không bao giờ lưu được điểm danh nữa. Lỗi khác (hết chỗ, đọc đĩa, Keychain) thì ném và giữ tệp, lần gọi sau thử lại.
     private func open() throws -> SQLiteDB {
-        if let db { return db }
+        do {
+            return try prepare()
+        } catch let e as SQLiteError where e.isCorruptFile {
+            removeFiles()
+            return try prepare()
+        }
+    }
+
+    private func prepare() throws -> SQLiteDB {
+        let ready = try db ?? openChecked()
+        db = ready
+        let left = pendingWipes
+        if !left.isEmpty {
+            for user in left {
+                try ready.run("DELETE FROM outbox_batches WHERE ownerUserId IN (?, '')", [.text(user)])
+                try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
+            }
+            updatePendingWipes { $0.subtract(left) }
+        }
+        return ready
+    }
+
+    private func openChecked() throws -> SQLiteDB {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var data = try key.load()
         if data == nil {
@@ -35,13 +87,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
             removeFiles()
             data = try key.create()
         }
-        let opened: SQLiteDB
-        do {
-            opened = try SQLiteDB(path: path, key: data!)
-        } catch let e as SQLiteError where e.isNotADatabase {
-            removeFiles()
-            opened = try SQLiteDB(path: path, key: data!)
-        }
+        let opened = try openFile(path, data!)
         try opened.run("""
             CREATE TABLE IF NOT EXISTS outbox_batches(
               idempotencyKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL,
@@ -53,6 +99,8 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
               sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
               cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
             """)
+        // Tệp hỏng một phần vẫn mở được: đọc thử để `open` thấy lỗi mà tạo lại.
+        _ = try opened.query("SELECT count(*) FROM outbox_batches") { $0.int(0) }
         // Bản sao lưu iCloud/máy tính không được mang tên học sinh đi.
         for suffix in ["", "-wal", "-shm"] {
             var url = URL(fileURLWithPath: path + suffix)
@@ -62,7 +110,6 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
                 Self.log.error("Không đặt được isExcludedFromBackup: \(error.localizedDescription, privacy: .public)")
             }
         }
-        db = opened
         return opened
     }
 
@@ -72,10 +119,23 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
         for suffix in ["", "-wal", "-shm", "-journal"] { try? FileManager.default.removeItem(atPath: path + suffix) }
     }
 
-    /// Đăng xuất: xóa CSDL và khóa. Gọi sau khi đã hủy việc đồng bộ nền.
-    func wipe() {
+    /// Xóa dữ liệu của `userId` ở mọi tenant (đăng xuất, xóa tài khoản). Máy còn điểm danh của người khác thì giữ CSDL và
+    /// khóa cho họ, không thì xóa cả hai. Dọn lỗi thì cũng giữ, không ném: lần mở sau dọn bù trước khi cho dùng.
+    /// Gọi sau khi đã hủy việc đồng bộ nền.
+    func wipe(userId: String?) {
+        recordWipe(userId: userId)
+        if exists {
+            do {
+                let left = try open().query("SELECT count(*) FROM outbox_batches") { $0.int(0) }.first ?? 0
+                if left > 0 { return publishCurrent() }
+            } catch {
+                Self.log.error("Chưa dọn được CSDL cục bộ, giữ tệp để dọn bù: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+        }
         removeFiles()
         key.delete()
+        updatePendingWipes { $0 = [] }
         changes.send([])
     }
 
@@ -141,14 +201,17 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider {
     /// Đăng ký đồng bộ trước khi trả về; người nghe mới nhận ngay danh sách hiện tại.
     nonisolated func batches() -> AsyncStream<[OutboxBatch]> {
         let stream = changes.stream()
-        Task { await self.publishSnapshotIfPresent() }
+        // Lỗi mở tạm thời (Keychain bận, hết chỗ) thì thử lại: màn đang theo dõi không bị thiếu lô mãi.
+        Task { while !(await self.publishSnapshot()) { try await Task.sleep(for: self.retry) } }
         return stream
     }
 
-    /// Chưa có CSDL (chưa đăng nhập, vừa đăng xuất) thì phát danh sách rỗng, không tạo CSDL mới.
-    private func publishSnapshotIfPresent() {
-        if db == nil && !FileManager.default.fileExists(atPath: path) { changes.send([]); return }
-        publishCurrent()
+    /// Chưa có CSDL (chưa đăng nhập, vừa đăng xuất) thì phát danh sách rỗng, không tạo CSDL mới. `false` = chưa đọc được.
+    private func publishSnapshot() -> Bool {
+        guard exists else { changes.send([]); return true }
+        guard let list = try? all() else { return false }
+        changes.send(list)
+        return true
     }
 
     /// Lỗi đọc sau khi ghi không được làm hỏng thao tác ghi đã xong.

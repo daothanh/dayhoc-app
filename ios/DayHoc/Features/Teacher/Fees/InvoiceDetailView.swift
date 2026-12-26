@@ -297,17 +297,6 @@ private struct TeacherInvoiceBody: View {
     }
 }
 
-struct SectionLabel: View {
-    let key: LocalizedStringResource
-
-    @Environment(\.dhColors) private var colors
-
-    var body: some View {
-        Text(String(localized: key).uppercased()).dhText(TeachHubTokens.Typo.section).foregroundStyle(colors.onSurfaceVariant)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// "So với hóa đơn đã hủy": tổng cũ (chạm mở), tổng mới, chênh lệch; đang tải, tải lỗi kèm Thử lại. Còn nháp thì thêm chú thích điểm danh.
 private struct CompareSection: View {
     let invoice: TeacherInvoiceDTO
@@ -692,11 +681,6 @@ struct ErrorText: View {
             .accessibilityIdentifier(identifier)
             .announced(text)
     }
-}
-
-private extension View {
-    /// VoiceOver tự đọc khi hiện.
-    func announced(_ text: String) -> some View { onAppear { AccessibilityNotification.Announcement(text).post() } }
 }
 
 /// Chữ toast cho kết quả điều chỉnh / hủy.

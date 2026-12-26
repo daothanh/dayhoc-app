@@ -1,4 +1,6 @@
 import Foundation
+import os
+import Security
 import Testing
 @testable import DayHoc
 
@@ -53,7 +55,7 @@ struct LocalStoreTests {
         defer { cleanup() }
         let s = store()
         try await s.enqueue(makeBatch("a"))
-        await s.wipe()
+        await s.wipe(userId: "u1")
         #expect(!FileManager.default.fileExists(atPath: dbPath))
         #expect(try await store().all().isEmpty)
     }
@@ -126,5 +128,263 @@ struct LocalStoreTests {
         try await s.enqueue(makeBatch("x"))
         #expect(await a.next()?.count == 1)
         #expect(await b.next()?.count == 1)
+    }
+}
+
+/// D1-24: dọn lỗi không được làm mất điểm danh của người khác, và phải dọn bù trước lần dùng sau.
+/// Cùng ca kiểm thử với `LocalDbTest`, `LocalDaoWipeTest`, `LocalStoreCorruptFileTest` bên Android, trên SQLCipher thật.
+final class LocalStoreWipeTests: Sendable {
+    /// Lỗi giả của đĩa, Keychain; đếm số lần mở.
+    private struct Disk { var openError: (any Error)?; var blockDelete = false; var opened = 0 }
+
+    private let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-localdb-\(UUID().uuidString)")
+    private let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
+    private let suite = UUID().uuidString
+    private let disk = OSAllocatedUnfairLock(initialState: Disk())
+    private var dbPath: String { dir.appending(path: "dayhoc_local.db").path }
+    private var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
+    private var pendingWipes: [String] { defaults.stringArray(forKey: "localdb.pendingWipes") ?? [] }
+    private var fileExists: Bool { FileManager.default.fileExists(atPath: dbPath) }
+
+    deinit {
+        key.delete()
+        try? FileManager.default.removeItem(at: dir)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    /// Tiến trình mới: kết nối mới, tệp và cờ cũ.
+    private func store() -> LocalStore {
+        LocalStore(directory: dir, key: key, defaults: defaults, retry: .milliseconds(20)) { [disk] path, data in
+            let (error, block) = disk.withLock { d in
+                d.opened += 1
+                return (d.openError, d.blockDelete)
+            }
+            if let error { throw error }
+            let db = try SQLiteDB(path: path, key: data)
+            if block {
+                try db.run("CREATE TABLE IF NOT EXISTS outbox_batches(\(Self.columns))")
+                try db.run("CREATE TEMP TRIGGER full BEFORE DELETE ON outbox_batches BEGIN SELECT RAISE(ABORT, 'full'); END")
+            }
+            return db
+        }
+    }
+
+    private static let columns = """
+        idempotencyKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL,
+        deviceId TEXT NOT NULL, deviceTime TEXT NOT NULL, mutationsJson TEXT NOT NULL, markSessionTaught INTEGER NOT NULL,
+        createdAt INTEGER NOT NULL, attempts INTEGER NOT NULL, state TEXT NOT NULL, errorCode TEXT
+        """
+
+    private func owner(_ user: String, _ tenant: String = "t1") -> OutboxOwner { OutboxOwner(userId: user, tenantId: tenant) }
+
+    private func seed(_ users: String...) async throws {
+        let s = store()
+        for u in users {
+            try await s.enqueue(makeBatch("k-\(u)", owner: owner(u)))
+            await s.put(sessionId: "s", owner: owner(u), json: "{}")
+        }
+    }
+
+    private func keysOnDevice(_ s: LocalStore) async throws -> [String] { try await s.all().map(\.idempotencyKey) }
+
+    @Test func keepsFileWhileSomeoneElseHasDataElseRemovesFileAndKey() async throws {
+        try await seed("A", "B")
+        await store().wipe(userId: "B")
+        #expect(try await keysOnDevice(store()) == ["k-A"])
+        #expect(pendingWipes.isEmpty)
+        await store().wipe(userId: "A")
+        #expect(!fileExists)
+        #expect(try key.load() == nil)
+        #expect(pendingWipes.isEmpty)
+    }
+
+    /// `LocalDaoWipeTest`: mọi tenant của người đó, cả dòng cũ không ghi chủ; bản chụp danh sách cũng vậy.
+    @Test func wipesEveryTenantOfThatUserOnly() async throws {
+        let s = store()
+        for b in [("a1", "A", "t1"), ("b1", "B", "t1"), ("b2", "B", "t2"), ("old", "", "")] {
+            try await s.enqueue(makeBatch(b.0, owner: owner(b.1, b.2)))
+        }
+        await s.put(sessionId: "s1", owner: owner("A"), json: "{}")
+        await s.put(sessionId: "s1", owner: owner("B"), json: "{}")
+        await s.wipe(userId: "B")
+        #expect(try await keysOnDevice(s) == ["a1"])
+        #expect(await s.get(sessionId: "s1", owner: owner("A")) != nil)
+        #expect(await s.get(sessionId: "s1", owner: owner("B")) == nil)
+    }
+
+    @Test func busyKeychainKeepsFileAndCleansBeforeNextUse() async throws {
+        try await seed("A", "B")
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        await store().wipe(userId: "B")
+        #expect(fileExists)
+        #expect(pendingWipes == ["B"])
+        disk.withLock { $0.openError = nil }
+        let s = store()
+        #expect(try await keysOnDevice(s) == ["k-A"])
+        #expect(await s.get(sessionId: "s", owner: owner("B")) == nil)
+        #expect(await s.get(sessionId: "s", owner: owner("A")) != nil)
+        #expect(pendingWipes.isEmpty)
+    }
+
+    @Test func deleteFailureKeepsFileAndBlocksUseUntilCleaned() async throws {
+        try await seed("A", "B")
+        disk.withLock { $0.blockDelete = true }
+        let s = store()
+        await s.wipe(userId: "B")
+        #expect(fileExists)
+        await #expect(throws: SQLiteError.self) { try await s.all() }
+        #expect(pendingWipes == ["B"])
+        disk.withLock { $0.blockDelete = false }
+        #expect(try await keysOnDevice(store()) == ["k-A"])
+    }
+
+    @Test func twoFailedWipesAreBothCompletedLater() async throws {
+        try await seed("A", "B")
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        await store().wipe(userId: "B")
+        await store().wipe(userId: "A")
+        #expect(pendingWipes == ["A", "B"])
+        disk.withLock { $0.openError = nil }
+        await store().wipe(userId: "C")
+        #expect(!fileExists)
+        #expect(pendingWipes.isEmpty)
+    }
+
+    @Test func corruptFileIsRecreatedOnceAndUsable() async throws {
+        try await seed("A")
+        for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbPath + suffix) }
+        try Data((0..<8_192).map { _ in UInt8.random(in: 0...255) }).write(to: URL(fileURLWithPath: dbPath))
+        defaults.set(["B"], forKey: "localdb.pendingWipes")
+        let s = store()
+        #expect(try await s.all().isEmpty)
+        #expect(pendingWipes.isEmpty)
+        try await s.enqueue(makeBatch("new"))
+        #expect(try await keysOnDevice(store()) == ["new"])
+    }
+
+    /// Trang đầu còn tốt, các trang sau hỏng: mở được nhưng không đọc được lô nào.
+    @Test func partlyCorruptFileIsRecreated() async throws {
+        try await seed("A")
+        let file = try FileHandle(forUpdating: URL(fileURLWithPath: dbPath))
+        let size = try file.seekToEnd()
+        try file.seek(toOffset: 4096)
+        try file.write(contentsOf: Data(repeating: 0x5A, count: Int(size) - 4096))
+        try file.close()
+        let s = store()
+        try await s.enqueue(makeBatch("new", owner: owner("A")))
+        #expect(try await keysOnDevice(s) == ["new"])
+    }
+
+    /// SQLITE_FULL, SQLITE_IOERR, SQLITE_ERROR.
+    @Test(arguments: [13, 10, 1] as [Int32])
+    func otherSQLiteErrorsKeepTheFile(code: Int32) async throws {
+        try await seed("A")
+        disk.withLock { $0.openError = SQLiteError(code: code, message: "") }
+        await #expect(throws: SQLiteError(code: code, message: "")) { try await self.store().all() }
+        #expect(fileExists)
+        disk.withLock { $0.openError = nil }
+        #expect(try await keysOnDevice(store()) == ["k-A"])
+    }
+
+    @Test func lateCleanupDoesNotTouchNewBatchesOfSameUser() async throws {
+        try await seed("A", "B")
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        await store().wipe(userId: "B")
+        disk.withLock { $0.openError = nil }
+        let s = store()
+        try await s.enqueue(makeBatch("new", owner: owner("B")))
+        #expect(try await keysOnDevice(s) == ["k-A", "new"])
+        #expect(try await keysOnDevice(store()) == ["k-A", "new"])
+    }
+
+    @Test func concurrentUseOpensOnce() async throws {
+        try await seed("A", "B")
+        defaults.set(["B"], forKey: "localdb.pendingWipes")
+        disk.withLock { $0.opened = 0 }
+        let s = store()
+        async let a = s.all()
+        async let b = s.all()
+        _ = try await (a, b)
+        #expect(disk.withLock { $0.opened } == 1)
+    }
+
+    @Test func wipeWithoutDatabaseDoesNotCreateOne() async {
+        await store().wipe(userId: "A")
+        #expect(!fileExists)
+        #expect(pendingWipes.isEmpty)
+    }
+
+    @Test func batchesStreamRetriesWhenOpenFailsTemporarily() async throws {
+        try await seed("A")
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        var it = store().batches().makeAsyncIterator()
+        try await Task.sleep(for: .milliseconds(60))
+        disk.withLock { $0.openError = nil }
+        #expect(await it.next()?.count == 1)
+    }
+}
+
+/// `AttendanceServices` với CSDL và cờ riêng.
+final class AttendanceServicesTests: Sendable {
+    private let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-services-\(UUID().uuidString)")
+    private let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
+    private let suite = UUID().uuidString
+
+    deinit {
+        key.delete()
+        try? FileManager.default.removeItem(at: dir)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    private func services(_ server: MockServer) -> AttendanceServices {
+        let tokens = InMemoryTokenStore(Tokens(accessToken: "at", refreshToken: "rt"))
+        let defaults = UserDefaults(suiteName: suite)!
+        return AttendanceServices(
+            api: server.makeClient(tokenStore: tokens), tokenStore: tokens,
+            store: LocalStore(directory: dir, key: key, defaults: UserDefaults(suiteName: suite)!), defaults: defaults
+        )
+    }
+
+    /// Gắn chủ xong thì gửi ngay điểm danh còn lại của người đó (`LogoutPromptTest` bên Android).
+    @Test func adoptSendsRemainingAttendanceAtOnce() async throws {
+        let server = MockServer { _ in .error(500, "INTERNAL") }
+        let s = services(server)
+        try await s.store.enqueue(makeBatch("k1"))
+        #expect(server.requests.isEmpty)
+        await s.adopt(testOwner)
+        for _ in 0..<200 where server.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.requests.first?.value(forHTTPHeaderField: "Idempotency-Key") == "k1")
+    }
+
+    /// App bị tắt khi còn đợi lần gửi đang chạy thì lần mở sau vẫn dọn.
+    @Test func wipeIsRecordedBeforeWaitingForTheRunningSync() async throws {
+        let s = services(MockServer { _ in .error(500, "INTERNAL") })
+        try await s.store.enqueue(makeBatch("mine"))
+        let gate = AsyncGate()
+        let running = Task { await s.engine.exclusive { await gate.wait() } }
+        try await Task.sleep(for: .milliseconds(50))
+        let wipe = Task { await s.wipe(userId: "u1") }
+        try await Task.sleep(for: .milliseconds(100))
+        let recorded = UserDefaults(suiteName: suite)!.stringArray(forKey: "localdb.pendingWipes")
+        await gate.open()
+        await running.value
+        await wipe.value
+        #expect(recorded == ["u1"])
+        #expect(try await s.store.all().isEmpty)
+        #expect(UserDefaults(suiteName: suite)!.stringArray(forKey: "localdb.pendingWipes") == nil)
+    }
+
+    /// Đăng xuất chỉ xóa của người đó; đếm mọi tenant của người đang đăng nhập.
+    @Test func wipeAndUnsyncedAreScopedToTheUser() async throws {
+        let s = services(MockServer { _ in .error(500, "INTERNAL") })
+        try await s.store.enqueue(makeBatch("mine", session: "a"))
+        try await s.store.enqueue(makeBatch("mine2", session: "b", owner: OutboxOwner(userId: "u1", tenantId: "t2")))
+        try await s.store.enqueue(makeBatch("theirs", session: "c", owner: OutboxOwner(userId: "u2", tenantId: "t1")))
+        #expect(try await s.unsyncedSessions() == OutboxSessions())
+        s.rememberUser("u1")
+        #expect(try await s.unsyncedSessions().pending == ["a", "b"])
+        await s.wipe(userId: "u1")
+        #expect(try await s.store.all().map(\.idempotencyKey) == ["theirs"])
+        #expect(s.userId == nil)
     }
 }
