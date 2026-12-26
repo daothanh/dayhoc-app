@@ -45,7 +45,14 @@ interface ParentApi {
     @POST("invites/redeem-code")
     suspend fun redeemCode(@Header("Idempotency-Key") key: String, @Body body: RedeemCodeRequest): InviteAcceptedDto
 
-    /** Nhận lời mời bằng token lấy từ link `https://dayhoc.app/i#t=<token>`. */
+    /** Xem trước lời mời, không cần đăng nhập. 410 `INVITE_INVALID` = sai, hết hạn, đã dùng hoặc bị thu hồi; 429. */
+    @POST("invites/preview")
+    suspend fun previewInvite(@Body body: InviteTokenRequest): InvitePreviewDto
+
+    /**
+     * Nhận lời mời bằng token lấy từ link `https://dayhoc.app/i/#t=<token>`; server tự tạo vai trò Phụ huynh. 403 `CONSENT_REQUIRED` trước khi
+     * xét token. Gửi lại cùng [key] sau 10 phút thì 409 `CONFLICT_STALE`: lần trước đã nhận xong, server không phát lại nội dung nữa.
+     */
     @POST("invites/accept")
     suspend fun acceptInvite(@Header("Idempotency-Key") key: String, @Body body: InviteTokenRequest): InviteAcceptedDto
 
@@ -162,6 +169,9 @@ data class RedeemCodeRequest(val code: String)
 
 @Serializable
 data class InviteTokenRequest(val token: String)
+
+@Serializable
+data class InvitePreviewDto(val teacherName: String, val studentGivenName: String, val expiresAt: String)
 
 @Serializable
 data class InviteAcceptedDto(val membershipId: String, val studentId: String, val studentName: String)

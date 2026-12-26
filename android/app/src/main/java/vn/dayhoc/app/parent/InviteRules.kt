@@ -1,6 +1,33 @@
 package vn.dayhoc.app.parent
 
-/** Ô "Dán link hoặc nhập mã mời" (P05a) đã đọc: mã ngắn → `redeem-code`, link → `accept` bằng token. */
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.core.format.toInstantOrNull
+import vn.dayhoc.app.core.network.ApiError
+
+/** Link mời mở app. [token] `null` = đúng link mời của DayHoc nhưng mất hoặc hỏng mã. */
+data class InviteLink(val token: String?) {
+    /** Mã là bí mật: không in ra. */
+    override fun toString() = "InviteLink"
+}
+
+private val APP_LINK = Regex("https://dayhoc\\.app/i/(?:\\?[^#]*)?(?:#(.*))?")
+private val FRAGMENT_TOKEN = Regex("(?:.*&)?t=([A-Za-z0-9_-]{1,128})(?:&.*)?")
+
+/** Chỉ nhận `https://dayhoc.app/i/`, khớp cả chuỗi; `null` = không phải link mời, bỏ qua. */
+fun parseInviteLink(link: String?): InviteLink? {
+    val fragment = APP_LINK.matchEntire(link ?: return null)?.groupValues?.get(1) ?: return null
+    return InviteLink(FRAGMENT_TOKEN.matchEntire(fragment)?.groupValues?.get(1))
+}
+
+private val EXPIRY = DateTimeFormatter.ofPattern("HH:mm, dd/MM/yyyy")
+
+fun formatInviteExpiry(iso: String, zone: ZoneId): String? = toInstantOrNull(iso)?.atZone(zone)?.let(EXPIRY::format)
+
+/** Token sai, hết hạn, đã dùng, bị thu hồi (410) hoặc sai định dạng (422): xin link mới, thử lại vô ích. */
+fun ApiError.inviteUnusable() = this is ApiError.Http && (httpStatus == 410 || code == ApiError.VALIDATION_FAILED)
+
+/** Ô "Dán link hoặc nhập mã mời" (P05a) đã đọc: mã ngắn → `redeem-code`, link → thẻ lời mời ([InviteFlow]). */
 sealed interface InviteInput {
     data class Code(val code: String) : InviteInput
 
@@ -10,14 +37,14 @@ sealed interface InviteInput {
 /** Crockford base32 theo `RedeemInviteCodeRequest.code`: server tự đổi `I`/`L` → `1`, `O` → `0`, chỉ cấm `U`. */
 private val CODE = Regex("^[0-9A-TV-Z]{8}$")
 
-/** Token base64url trong link `https://dayhoc.app/i#t=<token>`, ở bất kỳ đâu trong chữ dán vào. */
+/** Token base64url trong link `https://dayhoc.app/i/#t=<token>` (link cũ thiếu `/` cuối), ở bất kỳ đâu trong chữ dán vào. */
 private val LINK_TOKEN = Regex("#(?:[^&\\s]*&)*t=([A-Za-z0-9_-]{1,128})")
 
 /** Một mã 8 ký tự đứng riêng trong câu; biên là chữ/số Unicode để không cắt giữa chữ có dấu. */
 private val LONE_CODE = Regex("(?<![\\p{L}\\p{N}])[0-9A-TV-Za-tv-z]{8}(?![\\p{L}\\p{N}])")
 
 /**
- * Đọc ô nhập, kể cả khi dán nguyên tin nhắn mời của giáo viên ("…: https://dayhoc.app/i#t=… Hoặc nhập mã 7K3QZ9XM …"):
+ * Đọc ô nhập, kể cả khi dán nguyên tin nhắn mời của giáo viên ("…: https://dayhoc.app/i/#t=… Hoặc nhập mã 7K3QZ9XM …"):
  * có link thì lấy token (link thắng); không thì cả ô là mã ("7k3q-z9xm" → "7K3QZ9XM", bỏ khoảng trắng và gạch);
  * không thì tìm đúng một mã đứng riêng trong câu. `null` = không đọc được: báo sai định dạng, không gọi server.
  */

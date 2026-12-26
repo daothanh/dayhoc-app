@@ -529,6 +529,8 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
         return InviteAcceptedDto("m1", "s1", "Nguyễn Nam")
     }
 
+    override suspend fun previewInvite(body: InviteTokenRequest): InvitePreviewDto = error("không dùng")
+
     override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto = error("không dùng")
 
     override suspend fun invoices(studentId: String?, cursor: String?): FamilyInvoiceListDto {

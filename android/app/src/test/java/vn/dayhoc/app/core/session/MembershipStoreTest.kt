@@ -182,7 +182,9 @@ internal class FakeSessionApi : SessionApi {
     val roleCalls = mutableListOf<Pair<String, AddRoleRequest>>()
     val waitlistCalls = mutableListOf<Pair<String, CenterWaitlistRequest>>()
 
-    override suspend fun memberships() = memberships
+    var membershipsError: ApiError? = null
+
+    override suspend fun memberships() = membershipsError?.let { throw it } ?: memberships
 
     override suspend fun setActive(body: ActiveMembershipRequest) {
         activeCalls += body.membershipId

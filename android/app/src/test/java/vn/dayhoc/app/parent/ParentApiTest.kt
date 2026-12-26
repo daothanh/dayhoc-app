@@ -137,6 +137,12 @@ class ParentApiTest {
         assertEquals("k-4", req.headers["Idempotency-Key"])
         assertEquals("""{"code":"7K3QZ9XM"}""", req.body!!.utf8())
 
+        enqueue(200, """{"teacherName":"Cô Lan","studentGivenName":"Anh","expiresAt":"2026-12-21T09:00:00+07:00"}""")
+        assertEquals("Anh", api.previewInvite(InviteTokenRequest("q3Zp8mT1")).studentGivenName)
+        with(server.takeRequest()) {
+            assertEquals("/v1/invites/preview", url.encodedPath)
+            assertEquals("""{"token":"q3Zp8mT1"}""", body!!.utf8())
+        }
         enqueue(200, ok)
         assertEquals("st1", api.acceptInvite("k-5", InviteTokenRequest("q3Zp8mT1")).studentId)
         req = server.takeRequest()
