@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -211,6 +212,27 @@ class FeesReplacementViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("p1"), api.issuePeriods)
         assertEquals(listOf(IssueRequest(null)), api.issueBodies)
+    }
+
+    @Test
+    fun `chot tat ca mat phan hoi, ky khong doi thi giu khoa, ky doi thi khoa moi`() = runTest {
+        val vm = loaded()
+        fun send(totals: BillingPeriodDto, result: Any) {
+            api.totals = totals
+            api.issueQueue += result
+            vm.askIssue()
+            advanceUntilIdle()
+            vm.issue()
+            advanceUntilIdle()
+        }
+        val before = period(draftCount = 1, issuedCount = 2)
+        send(before, ApiError.Network)
+        send(before.copy(), ApiError.Network)
+        assertEquals(api.issueKeys[0], api.issueKeys[1])
+        // Hủy A, B thay thế bằng đúng số tiền: chỉ cần voidCount khác là khóa mới.
+        send(before.copy(voidCount = 1), IssueResultDto(1, emptyList(), 1_000_000))
+        assertNotEquals(api.issueKeys[1], api.issueKeys[2])
+        assertEquals(FeesNotice.Sent(1), vm.state.value.notice)
     }
 
     @Test

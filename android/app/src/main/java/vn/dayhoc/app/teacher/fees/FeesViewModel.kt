@@ -269,7 +269,8 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         viewModelScope.launch {
             val body = IssueRequest(invoiceIds = null)
             try {
-                val result = keys.run("issue:${period.id}", body) { key -> apiCall { api.issue(period.id, key, body) } }
+                // Khóa gắn với số liệu trong hộp thoại: lần trước mất phản hồi rồi kỳ đổi (hủy kèm hóa đơn thay thế) thì không được nhận kết quả cũ.
+                val result = keys.run("issue:${period.id}", body to period) { key -> apiCall { api.issue(period.id, key, body) } }
                 _state.update {
                     it.copy(
                         // Hết bản nháp ngay trên máy: nút tắt cho tới khi tải lại xong.
