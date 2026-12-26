@@ -58,7 +58,6 @@ import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
 import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhIconButton
-import vn.dayhoc.app.core.designsystem.DhOfflineBanner
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
@@ -68,7 +67,10 @@ import vn.dayhoc.app.teacher.classes.SelectInput
 import vn.dayhoc.app.teacher.onboarding.DateDialog
 import vn.dayhoc.app.teacher.onboarding.TimeDialog
 import vn.dayhoc.app.teacher.today.SessionKind
+import vn.dayhoc.app.teacher.today.NothingSaved
+import vn.dayhoc.app.teacher.today.SavedDataBanner
 import vn.dayhoc.app.teacher.today.TodaySession
+import vn.dayhoc.app.teacher.today.formatUpdatedAt
 import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.teacher.today.formatSheetDay
 import vn.dayhoc.app.core.format.formatTime
@@ -92,9 +94,7 @@ fun ScheduleContent(
     val colors = MaterialTheme.colorScheme
     val sessions = state.sessions?.let { mergePending(it, state.pending, state.syncFailed, state.awaitingUpgrade) }
     Column(Modifier.fillMaxSize()) {
-        if (state.offline) {
-            DhOfflineBanner(stringResource(R.string.today_offline_title), stringResource(R.string.today_offline_body))
-        }
+        SavedDataBanner(state.offline, state.stale)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Dimens.spacingPage, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -104,6 +104,14 @@ fun ScheduleContent(
             DhIconButton(R.drawable.ic_arrow_right, stringResource(R.string.schedule_next_week), { onShiftWeek(1) })
         }
         DayStrip(state.week, state.selected, sessions?.let { dotsByDay(it, zone) }.orEmpty(), LocalDate.now(zone), onSelect)
+        if (state.usingSaved && state.updatedAt != null) {
+            Text(
+                stringResource(R.string.saved_updated, formatUpdatedAt(state.updatedAt, Instant.now(), zone)),
+                Modifier.padding(horizontal = Dimens.spacingPage).padding(top = 8.dp),
+                style = TeachHubText.caption,
+                color = colors.onSurfaceVariant,
+            )
+        }
         val day = sessions?.filter { dayOf(it, zone) == state.selected }
         PullToRefreshBox(isRefreshing = state.loading && sessions != null, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
             LazyColumn(
@@ -115,6 +123,10 @@ fun ScheduleContent(
                     Text(formatSheetDay(state.selected).uppercase(Locale.ROOT), style = TeachHubText.section, color = colors.onSurfaceVariant)
                 }
                 when {
+                    day == null && state.nothingSaved -> item { NothingSaved(onRefresh) }
+                    day != null && state.usingSaved && state.savedDays?.contains(state.selected) == false -> item {
+                        DhEmptyState(stringResource(R.string.saved_day_missing), null, stringResource(R.string.retry), onRefresh)
+                    }
                     day == null && state.failed -> item {
                         DhEmptyState(stringResource(R.string.today_load_failed), null, stringResource(R.string.today_retry), onRefresh)
                     }
@@ -176,6 +188,8 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
             add(formatTimeRange(s.start, s.end, zone))
             if (cancelled) {
                 add(stringResource(R.string.schedule_not_charged))
+            } else if (s.showsNeedsNetwork) {
+                add(stringResource(R.string.session_no_roster))
             } else {
                 s.enrolled?.let { add(stringResource(R.string.today_students, it)) }
                 s.location?.let { add(it) }
@@ -200,6 +214,7 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                 if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
                 when {
                     cancelled -> DhChip(stringResource(R.string.today_chip_cancelled), style = DhChipStyle.DangerFilled)
+                    s.showsNeedsNetwork -> DhChip(stringResource(R.string.session_chip_needs_network))
                     clashWith != null -> DhChip(stringResource(R.string.schedule_conflict, clashWith), style = DhChipStyle.Warning)
                     s.kind == SessionKind.Taught -> if (!s.pending) DhChip(stringResource(R.string.today_chip_taught), style = DhChipStyle.Success)
                     s.kind == SessionKind.Teaching -> DhChip(stringResource(R.string.today_chip_teaching), style = DhChipStyle.Filled)

@@ -189,7 +189,7 @@ class TodayViewModelTest {
         val vm = vm()
         vm.refresh()
         advanceUntilIdle()
-        api.sessionsError = ApiError.Http("X", 500)
+        api.sessionsError = ApiError.InvalidResponse
         vm.refresh()
         advanceUntilIdle()
 

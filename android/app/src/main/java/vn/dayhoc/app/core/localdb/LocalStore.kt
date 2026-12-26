@@ -40,7 +40,7 @@ class LocalStore(
     context: Context,
     /** Test dùng khóa riêng để không đụng khóa của app trên máy. */
     keyAlias: String = KEY_ALIAS,
-) : OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore {
+) : OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore, JsonCache {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val cipher = KeystoreCipher(keyAlias)
@@ -65,7 +65,7 @@ class LocalStore(
         override fun open(): OpenDb {
             System.loadLibrary("sqlcipher")
             val db = Room.databaseBuilder(app, LocalDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase()))
                 .build()
             return OpenDb(db.dao(), db::close)
@@ -130,8 +130,38 @@ class LocalStore(
 
     override suspend fun put(sessionId: String, owner: OutboxOwner, json: String) {
         val now = System.currentTimeMillis()
-        dao().putRoster(RosterEntity(sessionId, owner.userId, owner.tenantId, json, now))
-        dao().deleteRosterBefore(now - ROSTER_TTL_MS)
+        db.use { dao ->
+            // Tải trước chạy nền: đã đăng xuất hoặc đổi tenant thì bỏ.
+            if (_owner.value != owner) return@use
+            dao.putRoster(RosterEntity(sessionId, owner.userId, owner.tenantId, json, now))
+            dao.deleteRosterBefore(now - ROSTER_TTL_MS)
+        }
+    }
+
+    override suspend fun cached(kind: String, userId: String, tenantId: String): CachedJson? = orNull {
+        if (!db.exists()) null else dao().cached(kind, userId, tenantId)?.let { CachedJson(it.json, it.cachedAt) }
+    }
+
+    override suspend fun cache(kind: String, userId: String, tenantId: String, json: String) {
+        orNull {
+            db.use { dao ->
+                if (userId() != userId) return@use
+                dao.deleteForeignCache(userId)
+                dao.putCache(JsonCacheEntity(kind, userId, tenantId, json, System.currentTimeMillis()))
+            }
+        }
+    }
+
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) {
+        orNull { db.use { dao -> if (userId() == userId) dao.deleteCacheOutside(userId, tenantIds) } }
+    }
+
+    private inline fun <T> orNull(block: () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     override suspend fun removeRoster(sessionId: String) = dao().deleteRoster(sessionId)
@@ -153,7 +183,7 @@ class LocalStore(
         prefs.edit().putString(USER_ID, userId).commit()
     }
 
-    fun userId(): String? = prefs.getString(USER_ID, null)
+    override fun userId(): String? = prefs.getString(USER_ID, null)
 
     /**
      * Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lần ghi thu chưa rõ của chủ cũ giữ nguyên, lô của chủ cũ giữ nguyên trong outbox, không gửi,
@@ -183,6 +213,9 @@ class LocalStore(
 
     /** Số lần ghi thu chưa rõ kết quả của [userId] ở mọi tenant. Chưa có CSDL thì không tạo. */
     suspend fun paymentAttemptCountOf(userId: String): Int = if (db.exists()) dao().paymentAttemptCountOf(userId) else 0
+
+    /** Gọi ngay khi chắc chắn phải [wipe], trước mọi việc phải chờ: app bị tắt lúc đó thì lần mở CSDL sau dọn bù. */
+    suspend fun markWipe(userId: String?) = db.markWipe(userId)
 
     /**
      * Đăng xuất hoặc xóa tài khoản: xóa dữ liệu của [userId], xem [LocalDb.wipe]. Gọi sau khi đã hủy việc đồng bộ nền.

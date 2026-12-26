@@ -132,6 +132,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }
 
 // CI không có google-services.json (file bí mật theo môi trường): thiếu cả ba thì không áp plugin, push tự tắt lúc chạy.
