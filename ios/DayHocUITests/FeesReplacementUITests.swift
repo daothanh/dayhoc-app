@@ -34,7 +34,7 @@ final class FeesReplacementUITests: XCTestCase {
     /// Bấm "Mở" ở banner (tìm hóa đơn lâu) rồi chạm một dòng: lượt tìm bị bỏ, quay lại danh sách cũng không tự mở hóa đơn kia.
     func testRowTapCancelsSlowBannerOpen() {
         let app = openFees("slow-open")
-        let open = app.buttons["Mở hóa đơn thay thế của Học viên Chi, kỳ 12/2026"]
+        let open = app.buttons["Mở hóa đơn thay thế của Học viên Chi, kỳ 11/2026"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
         app.staticTexts["Học viên Một"].tap()

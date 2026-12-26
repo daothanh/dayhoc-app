@@ -1,6 +1,6 @@
 import XCTest
 
-/// UI test hermetic Công nợ chỉ xem (T11, T11d), cùng ca với `ReceivablesFlowTest` bên Android, thêm hai lối vào từ Hôm nay và hồ sơ.
+/// UI test hermetic Công nợ (T11, T11d), hủy khoản thu (T11e), gửi lời nhắc (T11f), cùng ca với `ReceivablesFlowTest` bên Android, thêm hai lối vào từ Hôm nay và hồ sơ.
 /// `-uiTestMode fees-debts`: học viên Một quá hạn 2 ngày, học viên Hai chưa tới hạn (xem `UITestSupport.swift`).
 final class ReceivablesUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -135,7 +135,120 @@ final class ReceivablesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Kỳ tháng 11/2026"].waitForExistence(timeout: 10), "Không được chồng thêm màn")
     }
 
+    // MARK: - T11e, T11f
+
+    /// Thiếu lý do → mất mạng → thử lại → đã hủy; T11 và Kỳ này (AC-19) có số mới.
+    func testVoidPaymentMissingReasonNetworkErrorThenRetry() {
+        let app = openDebts(scenario: "write-flaky")
+        let student = app.staticTexts["Học viên Một"]
+        XCTAssertTrue(student.waitForExistence(timeout: 10))
+        student.tap()
+        openVoidDialog(app, amount: "200.000 đ")
+        XCTAssertTrue(app.staticTexts["Hóa đơn TH-i1 (T11/2026) sẽ nợ trở lại số tiền này."].exists)
+        XCTAssertTrue(contains(app, "có thể nhận lời nhắc nợ tiếp theo"))
+        XCTAssertTrue(app.staticTexts["Không hoàn tác được."].exists)
+        let confirm = app.buttons["debt.void.confirm"]
+        confirm.tap()
+        XCTAssertTrue(contains(app, "Bắt buộc nhập"), "Thiếu lý do phải báo dưới ô")
+
+        typeReason(app)
+        tapWhenStill(confirm)
+        XCTAssertTrue(contains(app, "Chưa rõ đã hủy chưa"), "Mất mạng phải giữ hộp và nói chưa rõ")
+        tapWhenStill(confirm)
+        XCTAssertTrue(app.staticTexts["Đã hủy khoản thu 200.000 đ"].waitForExistence(timeout: 10), "Phải báo toast")
+        XCTAssertTrue(contains(app, "Lý do hủy: Nhầm học sinh"))
+        XCTAssertFalse(app.buttons["Thao tác khác"].exists, "Khoản đã hủy không còn menu")
+        app.buttons["Quay lại"].tap()
+        XCTAssertTrue(contains(app, "1.500.000 đ"), "Danh sách phải có tổng mới")
+        app.buttons["Kỳ này"].tap()
+        XCTAssertTrue(contains(app, "Chưa trả"), "Kỳ này phải có trạng thái mới của hóa đơn")
+    }
+
+    func testVoidDialogOverpaidWhenAutoReminderOff() {
+        let app = openStudent(scenario: "overpaid")
+        openVoidDialog(app, amount: "1.300.000 đ")
+        XCTAssertTrue(app.staticTexts["Hóa đơn TH-i1 (T11/2026) sẽ được tính lại số còn nợ."].waitForExistence(timeout: 5))
+        XCTAssertTrue(contains(app, "Phần trả thừa 300.000 đ bị rút khỏi số dư của học sinh."))
+        XCTAssertTrue(app.staticTexts["Phụ huynh không nhận báo riêng về việc hủy."].exists)
+        app.buttons["Giữ lại"].tap()
+        waitGone(app.staticTexts["Hủy khoản thu 1.300.000 đ?"])
+    }
+
+    func testVoidWhenInvoiceCannotLoadStillWorks() {
+        let app = openStudent(scenario: "overpaid-old")
+        openVoidDialog(app, amount: "1.300.000 đ")
+        XCTAssertTrue(contains(app, "Hóa đơn TH-i1 sẽ được tính lại số còn nợ. Nếu khoản này có phần trả thừa"))
+        typeReason(app)
+        tapWhenStill(app.buttons["debt.void.confirm"])
+        XCTAssertTrue(app.staticTexts["Đã hủy khoản thu 1.300.000 đ"].waitForExistence(timeout: 10))
+    }
+
+    func testRemindThenLimitedTo24Hours() {
+        let app = openStudent()
+        let remind = app.buttons["debt.remind.i1"]
+        XCTAssertTrue(remind.waitForExistence(timeout: 10))
+        remind.tap()
+        XCTAssertTrue(app.staticTexts["Gửi lời nhắc cho phụ huynh em Học viên Một?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hóa đơn T11/2026 (TH-i1) còn nợ 800.000 đ, quá hạn 2 ngày."].exists)
+        app.buttons["Gửi nhắc"].tap()
+        XCTAssertTrue(app.staticTexts["Đã ghi nhận lời nhắc cho phụ huynh em Học viên Một"].waitForExistence(timeout: 10))
+        XCTAssertTrue(contains(app, "Nhắc tay"))
+
+        remind.tap()
+        let send = app.buttons["Gửi nhắc"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
+        XCTAssertTrue(app.staticTexts["Hóa đơn này vừa được nhắc tay. Nhắc lại được từ 15:30 08/12/2026."].waitForExistence(timeout: 10))
+        app.buttons["Đóng"].tap()
+        waitGone(app.staticTexts["Chưa gửi lời nhắc"])
+    }
+
+    func testPendingInvoiceShowsBannerWithoutRemindButton() {
+        let app = openStudent("Học viên Hai")
+        XCTAssertTrue(contains(app, "Chưa ghi thu hoặc nhắc được cho tới khi bạn xác nhận lần báo này."))
+        XCTAssertFalse(app.buttons["Gửi lời nhắc"].exists)
+    }
+
     // MARK: - Tiện ích
+
+    private func openStudent(_ name: String = "Học viên Một", scenario: String? = nil) -> XCUIApplication {
+        let app = openDebts(scenario: scenario)
+        let row = app.staticTexts[name]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        return app
+    }
+
+    private func openVoidDialog(_ app: XCUIApplication, amount: String) {
+        let more = app.buttons["debt.payment.more.p1"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "Khoản chưa hủy phải có menu Thao tác khác")
+        XCTAssertEqual(app.buttons.matching(identifier: "Thao tác khác").count, 1, "Khoản đã hủy không có menu")
+        for _ in 0..<3 where !more.isHittable { app.swipeUp() }
+        more.tap()
+        let action = app.buttons["Hủy khoản thu"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
+        XCTAssertTrue(app.staticTexts["Hủy khoản thu \(amount)?"].waitForExistence(timeout: 5))
+    }
+
+    private func typeReason(_ app: XCUIApplication) {
+        let reason = app.descendants(matching: .any)["debt.void.reason"].firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        reason.tap()
+        reason.typeText("Nhầm học sinh")
+    }
+
+    /// Bàn phím vừa mở hoặc đóng thì nút còn trượt: đợi đứng yên rồi mới chạm.
+    private func tapWhenStill(_ button: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = button.frame
+            if now == last, button.isHittable { break }
+            last = now
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        button.tap()
+    }
 
     private func launch(_ mode: String, scenario: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
