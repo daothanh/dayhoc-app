@@ -8,13 +8,13 @@ func isPayable(_ status: InvoiceStatus?) -> Bool { status == .issued || status =
 /// Hiện khối chuyển khoản (tài khoản, số tiền, nội dung): trạng thái còn trả được và còn nợ.
 func showPaySection(_ invoice: FamilyInvoiceDTO) -> Bool { isPayable(InvoiceStatus(rawValue: invoice.status)) && invoice.remainingAmount > 0 }
 
-/// Chuỗi VietQR để vẽ. Chỉ khi chưa trả đồng nào (còn nợ = tổng) và chưa báo chuyển khoản: mã ghi tổng tiền lúc phát hành.
-/// `nil` khi đã trả một phần, chờ xác nhận, đã thu đủ (contract: client ẩn), đã hủy (server không gửi) hoặc rỗng.
-/// shortcut: QR theo tổng tiền nên ẩn khi trả một phần; hiện lại khi backend dựng VietQR theo số còn nợ (daothanh/teachhub-backend#236).
+/// Chuỗi VietQR để vẽ. Chỉ khi còn nợ và số tiền trong mã đúng bằng số còn nợ, kể cả đã trả một phần.
+/// Server cũ không trả `qrAmount`: mã ghi tổng tiền nên chỉ hiện khi chưa trả đồng nào.
+/// `nil` khi lệch số, chờ xác nhận (tránh chuyển hai lần), hết nợ, đã hủy hoặc server không dựng được mã.
 func qrToShow(_ invoice: FamilyInvoiceDTO) -> String? {
     let status = InvoiceStatus(rawValue: invoice.status)
-    let unpaid = invoice.remainingAmount > 0 && invoice.remainingAmount == invoice.totalAmount
-    guard let qr = invoice.qrPayload, !qr.isEmpty, unpaid, status == .issued || status == .partiallyPaid else { return nil }
+    let amountMatches = invoice.remainingAmount > 0 && invoice.remainingAmount == (invoice.qrAmount ?? invoice.totalAmount)
+    guard let qr = invoice.qrPayload, !qr.isEmpty, amountMatches, status == .issued || status == .partiallyPaid else { return nil }
     return qr
 }
 
