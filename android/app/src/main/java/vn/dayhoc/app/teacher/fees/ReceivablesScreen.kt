@@ -56,7 +56,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatVnd
 
-private val DM = DateTimeFormatter.ofPattern("dd/MM")
+internal val DM = DateTimeFormatter.ofPattern("dd/MM")
 
 /**
  * [T11] Mục Công nợ: thẻ tổng, chip lọc, sắp xếp, học viên còn nợ. Tải lại mỗi lần hiện ra (mở mục, quay về từ màn khác).

@@ -39,6 +39,14 @@ class ReceivablesRulesTest {
     }
 
     @Test
+    fun `han cua hoa don tinh so ngay qua han tu han`() {
+        assertEquals(DueState.Overdue(37), invoiceDue("2026-10-31", TODAY))
+        assertEquals(DueState.Today, invoiceDue("2026-12-07", TODAY))
+        assertEquals(DueState.Due(LocalDate.of(2027, 1, 5)), invoiceDue("2027-01-05", TODAY))
+        assertNull(invoiceDue("la", TODAY))
+    }
+
+    @Test
     fun `AC2 AC5 so cua the tong va chip lay tu summary`() {
         val s = ReceivablesSummaryDto(600, listOf(AgingBucketDto("0-30", 3, 300), AgingBucketDto("over-60", 1, 300)), OverdueDebtDto(2, 400))
         assertEquals(listOf(300L, 0L, 300L), listOf(DebtChip.UpTo30, DebtChip.UpTo60, DebtChip.Over60).map { bucketAmount(s, it) })

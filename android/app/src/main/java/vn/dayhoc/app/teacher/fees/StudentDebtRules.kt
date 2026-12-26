@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.fees
 import java.time.LocalDate
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.parseDay
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
@@ -79,3 +80,49 @@ fun ledgerNote(d: StudentReceivableHistoryDto): LedgerNote? {
 fun autoDunning(d: StudentReceivableHistoryDto): Boolean? = d.tenantDunningEnabled?.let { it && d.dunningEnabled }
 
 fun sentReminders(d: StudentReceivableHistoryDto): List<ReceivableReminderDto> = d.reminders.filter { it.status == "sent" }
+
+/** Giờ gửi các lời nhắc tay của một hóa đơn; so hai lần tải để biết có lời nhắc mới. */
+fun manualReminderTimes(d: StudentReceivableHistoryDto, invoiceId: String): Set<String> =
+    sentReminders(d).filter { it.invoiceId == invoiceId && it.kind == "manual" }.map { it.sentAt ?: it.scheduledFor }.toSet()
+
+// Hủy khoản thu (T11e) và gửi lời nhắc (T11f).
+
+/** Phần trả thừa bị rút khỏi số dư khi hủy khoản [amount] của [inv]: phần giảm đi, không phải toàn bộ phần thừa. */
+fun overpaidRemoved(inv: ReceivableInvoiceDto, amount: Long): Long {
+    val over = inv.paidAmount - inv.totalAmount
+    return over.coerceAtLeast(0) - (over - amount).coerceAtLeast(0)
+}
+
+/** Trạng thái lạ thì không nhắc: có thể là trạng thái phụ huynh không còn phải trả. */
+fun canRemind(inv: ReceivableInvoiceDto): Boolean =
+    inv.remainingAmount > 0 && InvoiceStatus.fromWire(inv.status).let { it == InvoiceStatus.Issued || it == InvoiceStatus.PartiallyPaid }
+
+/** Server từ chối nhắc, không gửi gì. */
+sealed interface RemindRejection {
+    /** Mỗi hóa đơn một lời nhắc tay trong 24 giờ; [until] ISO, `null` khi server không cho biết. */
+    data class TooSoon(val until: String?) : RemindRejection
+    data object NoParentAccount : RemindRejection
+    data object StudentLeft : RemindRejection
+    data object ClassDunningDisabled : RemindRejection
+    data object Settled : RemindRejection
+    /** [status]: đã thu đủ, đã hủy hoặc chờ xác nhận chuyển khoản. */
+    data class Changed(val status: InvoiceStatus) : RemindRejection
+    data object Other : RemindRejection
+}
+
+/** `null` = lỗi khác, xem [invoiceWriteError]. */
+fun remindRejection(e: ApiError): RemindRejection? = when ((e as? ApiError.Http)?.code) {
+    "REMINDER_TOO_SOON" -> RemindRejection.TooSoon(e.detailString("retryAfter"))
+    "INVOICE_NOT_REMINDABLE" -> when (e.detailString("reason")) {
+        "no_parent_account" -> RemindRejection.NoParentAccount
+        "student_left" -> RemindRejection.StudentLeft
+        "class_dunning_disabled" -> RemindRejection.ClassDunningDisabled
+        "settled" -> RemindRejection.Settled
+        "status" -> when (val status = e.detailString("status")?.let(InvoiceStatus::fromWire)) {
+            InvoiceStatus.Paid, InvoiceStatus.Void, InvoiceStatus.PendingConfirmation -> RemindRejection.Changed(status)
+            else -> RemindRejection.Other
+        }
+        else -> RemindRejection.Other
+    }
+    else -> null
+}

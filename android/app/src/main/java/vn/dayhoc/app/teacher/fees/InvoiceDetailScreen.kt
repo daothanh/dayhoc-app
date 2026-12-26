@@ -94,7 +94,6 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.format.formatVnd
 
-private val DM = DateTimeFormatter.ofPattern("dd/MM")
 internal val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private val HM_DMY = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")
 
@@ -501,7 +500,7 @@ internal fun Section(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun problemText(p: FieldProblem?, field: AdjustField?, max: Int): String? = when (p) {
+internal fun problemText(p: FieldProblem?, field: AdjustField?, max: Int): String? = when (p) {
     null -> null
     FieldProblem.Required -> stringResource(if (field == AdjustField.Amount) R.string.fees_field_amount_required else R.string.fees_field_required)
     FieldProblem.TooLong -> if (field == AdjustField.Amount) stringResource(R.string.fees_field_amount_max) else stringResource(R.string.fees_field_too_long, max)
@@ -687,7 +686,7 @@ private fun WriteError(e: InvoiceWriteError, voiding: Boolean, modifier: Modifie
 
 /** TalkBack tự đọc khi hiện. */
 @Composable
-private fun ErrorText(text: String, modifier: Modifier = Modifier) {
+internal fun ErrorText(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = TeachHubText.caption,

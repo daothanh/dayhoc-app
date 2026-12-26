@@ -1,6 +1,7 @@
 package vn.dayhoc.app.teacher.fees
 
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import vn.dayhoc.app.core.billing.parseDay
 
 // Luật của mục Công nợ (T11). Số nợ, tuổi nợ và số ngày quá hạn lấy nguyên từ server.
@@ -25,6 +26,10 @@ fun dueState(oldestDueDate: String?, overdueDays: Int, today: LocalDate): DueSta
     val due = parseDay(oldestDueDate) ?: return null
     return if (due == today) DueState.Today else DueState.Due(due)
 }
+
+/** Hạn của một hóa đơn còn nợ. */
+fun invoiceDue(dueDate: String, today: LocalDate): DueState? =
+    dueState(dueDate, parseDay(dueDate)?.until(today, ChronoUnit.DAYS)?.toInt() ?: 0, today)
 
 fun bucketAmount(s: ReceivablesSummaryDto, chip: DebtChip): Long = s.buckets.firstOrNull { it.agingBucket == chip.bucket }?.totalAmount ?: 0
 

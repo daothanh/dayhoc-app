@@ -106,7 +106,7 @@ fun adjustLimitReached(inv: InvoiceDto): Boolean = isDraft(inv) && adjustmentCou
 
 fun canAdjust(inv: InvoiceDto): Boolean = showAdjust(inv) && !adjustLimitReached(inv)
 
-/** "Hủy hóa đơn" trong menu: ẩn, bật, hoặc tắt kèm "Hủy các khoản thu trước" (hủy khoản thu làm ở PR sau). */
+/** "Hủy hóa đơn" trong menu: ẩn, bật, hoặc tắt kèm "Hủy các khoản thu trước" (hủy ở T11d). */
 enum class VoidAction { Hidden, Enabled, PaymentsFirst }
 
 /**
