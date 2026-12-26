@@ -24,6 +24,16 @@ fun parseDay(s: String?): LocalDate? = try {
     null
 }
 
+private val ISO_DAY = Regex("""\b\d{4}-(\d{2})-(\d{2})\b""")
+
+/**
+ * Mô tả dòng hóa đơn để hiện: dòng buổi server ghi "Buổi 2026-12-19 (không tính)" → "Buổi 19/12 (không tính)".
+ * Dòng khác giữ nguyên vì mô tả có thể do giáo viên gõ.
+ * shortcut: sửa trong chuỗi vì `FamilyInvoiceLine` chưa có `sessionDate`; có thì định dạng theo trường đó.
+ */
+fun lineDescription(kind: String, description: String): String =
+    if (kind == "session") ISO_DAY.replace(description, "$2/$1") else description
+
 /** "2026-11-01" → "11/2026". */
 fun periodLabel(periodMonth: String): String = parseDay(periodMonth)?.let { "%02d/%d".format(it.monthValue, it.year) } ?: periodMonth
 
