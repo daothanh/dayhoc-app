@@ -71,10 +71,10 @@ fun DhCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier
 
 /** Vòng xoay chờ của DS, màu mực (lime trên nền sáng không đọc được). [small] = 24, dùng trong hàng danh sách. */
 @Composable
-fun DhSpinner(modifier: Modifier = Modifier, small: Boolean = false) {
+fun DhSpinner(modifier: Modifier = Modifier, small: Boolean = false, color: Color = MaterialTheme.colorScheme.onSurface) {
     CircularProgressIndicator(
         modifier.then(if (small) Modifier.size(24.dp) else Modifier),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = color,
         strokeWidth = if (small) 2.dp else 4.dp,
     )
 }

@@ -349,8 +349,7 @@ class StudentDebtViewModel(
     fun setMethod(m: PayMethod) = edit(null) { it.copy(method = m) }
     fun setNote(v: String) = edit(RecordField.Note) { it.copy(note = v) }
     fun setPaidOn(d: LocalDate) = edit(RecordField.PaidOn) {
-        val first = firstPayDay(it.invoice, clock.zone)
-        if (d > LocalDate.now(clock) || first != null && d < first) it else it.copy(paidOn = d)
+        if (canPayOn(it.invoice, d, LocalDate.now(clock), clock.zone)) it.copy(paidOn = d) else it
     }
 
     /** "Ghi đã thu X"; sau khi tải số mới lỗi thì nút này là "Tải lại". */
@@ -365,7 +364,7 @@ class StudentDebtViewModel(
             return
         }
         val checked = form.copy(missing = form.amount == 0L)
-        if (amountNote(checked, debt)?.blocks == true || form.note.trim().length > PAYMENT_NOTE_MAX || form.rejected.isNotEmpty()) {
+        if (recordHasProblem(checked, debt) || form.note.trim().length > PAYMENT_NOTE_MAX) {
             _state.update { it.copy(record = checked) }
             return
         }

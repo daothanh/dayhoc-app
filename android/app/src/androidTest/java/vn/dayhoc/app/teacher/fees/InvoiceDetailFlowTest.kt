@@ -61,7 +61,7 @@ class InvoiceDetailFlowTest {
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding())
                     } else {
                         val vm = viewModel(key = id) { InvoiceDetailViewModel(api, id, onChanged = { fees.markChanged(listOf(it)) }) }
-                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it }, onOpenDebt = { _, _ -> }, onAddPayout = {}, payoutAdded = remember { MutableStateFlow(false) })
+                        InvoiceDetailScreen(vm, ZONE, onBack = { open = null }, onReplaced = { open = it }, onOpenInvoice = { open = it }, onOpenDebt = { _, _ -> }, onAddPayout = {}, payoutAdded = MutableStateFlow(false), onOpenClaim = {}, claimDone = MutableStateFlow(null))
                     }
                 }
             }

@@ -86,7 +86,7 @@ class PayoutShortcutFlowTest {
                                 }
                             }
                         }
-                        teacherInvoice(nav, api, added) {}
+                        teacherInvoice(nav, api, MutableStateFlow(null), added) {}
                         composable<PayoutRoute> { entry ->
                             val vm = viewModel {
                                 PayoutViewModel(

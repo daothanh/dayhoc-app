@@ -38,7 +38,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 @Composable
 fun DhInfoBanner(
     title: String,
-    description: String,
+    description: String?,
     modifier: Modifier = Modifier,
     actionText: String? = null,
     onAction: () -> Unit = {},
@@ -73,7 +73,7 @@ fun DhInfoBanner(
         Spacer(Modifier.width(Dimens.spacingContent))
         Column(Modifier.weight(1f)) {
             Text(title, style = TeachHubText.bodyBold, color = colors.onSurface)
-            Text(description, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            if (description != null) Text(description, style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
         if (actionText != null) {
             Spacer(Modifier.width(Dimens.spacingContent))

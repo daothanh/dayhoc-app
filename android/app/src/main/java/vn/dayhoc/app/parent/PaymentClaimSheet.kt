@@ -45,7 +45,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +62,7 @@ import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.files.PickedFile
+import vn.dayhoc.app.core.files.decodeScaled
 import vn.dayhoc.app.core.format.ThousandsTransformation
 
 /** "1,2 MB" (MB thập phân như trần 10 MB của backend). */
@@ -213,10 +213,7 @@ private fun Thumbnail(photo: PickedFile) {
     val bitmap by produceState<Bitmap?>(null, photo) {
         value = withContext(Dispatchers.Default) {
             try {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(photo.bytes))) { decoder, info, _ ->
-                    val scale = 168f / max(info.size.width, info.size.height)
-                    if (scale < 1f) decoder.setTargetSize(max(1, (info.size.width * scale).toInt()), max(1, (info.size.height * scale).toInt()))
-                }
+                decodeScaled(photo.bytes, 168)
             } catch (e: Exception) {
                 null
             }

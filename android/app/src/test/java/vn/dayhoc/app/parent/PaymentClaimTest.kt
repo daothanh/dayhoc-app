@@ -48,6 +48,8 @@ class PaymentClaimTest {
             completeError?.let { throw it }
             return FileRecordDto(id, "ready")
         }
+
+        override suspend fun downloadUrl(id: String) = error("không dùng")
     }
     private val putter = BlobPutter { url, _, _ ->
         calls += "put:${url.substringAfterLast('/')}"

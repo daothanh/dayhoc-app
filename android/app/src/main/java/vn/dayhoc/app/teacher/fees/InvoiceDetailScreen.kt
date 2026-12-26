@@ -120,10 +120,13 @@ fun InvoiceDetailScreen(
     onOpenDebt: (studentId: String, name: String) -> Unit,
     onAddPayout: () -> Unit,
     payoutAdded: MutableStateFlow<Boolean>,
+    onOpenClaim: () -> Unit,
+    claimDone: MutableStateFlow<ClaimDone?>,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.reload() }
     val snackbar = remember { SnackbarHostState() }
+    ClaimDoneEffect(claimDone, snackbar)
     val scope = rememberCoroutineScope()
     val noticeText = s.notice?.let(::noticeRes)?.let { stringResource(it) }
     LaunchedEffect(s.notice) {
@@ -159,7 +162,7 @@ fun InvoiceDetailScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice, onOpenDebt)
+                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice, onOpenDebt, onOpenClaim)
                 s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                     DhSkeletonText()
                     DhSkeletonCard()
@@ -235,6 +238,7 @@ private fun InvoiceBody(
     vm: InvoiceDetailViewModel,
     onOpenInvoice: (String) -> Unit,
     onOpenDebt: (studentId: String, name: String) -> Unit,
+    onOpenClaim: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val status = InvoiceStatus.fromWire(inv.status)
@@ -293,6 +297,7 @@ private fun InvoiceBody(
             )
             Text(meta.joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
+        if (status == InvoiceStatus.PendingConfirmation) PendingClaimEntry(onOpenClaim)
         debtStudentId(inv)?.let { id ->
             DhListGroup {
                 DhListRow(stringResource(R.string.debt_from_invoice), onClick = { onOpenDebt(id, inv.studentName) }, trailing = { DhChevron() })
