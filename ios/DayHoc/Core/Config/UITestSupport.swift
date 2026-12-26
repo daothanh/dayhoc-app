@@ -64,7 +64,7 @@ enum UITestLaunch {
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
     /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
     /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử),
-    /// `payout-two` (có hai tài khoản nhận tiền), `payout-failed` (danh sách tài khoản nhận tiền mất mạng ở hai lần tải đầu).
+    /// `payout-two` (có hai tài khoản nhận tiền), `payout-push` (chạm push đúng lúc lệnh lưu mất phản hồi), `payout-failed` (danh sách tài khoản nhận tiền mất mạng ở hai lần tải đầu).
     static let scenario = argument("-uiTestScenario")
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -445,6 +445,13 @@ final class UITestBackend: @unchecked Sendable {
         if body["otpCode"] as? String == "999999" {
             guard let lost = payoutLostKey else {
                 payoutLostKey = key
+                if UITestLaunch.scenario == "payout-push" {
+                    // Sau khi màn đã báo chưa rõ kết quả.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        PushController.shared.tapped(opensNotifications: true)
+                    }
+                }
                 return .lost
             }
             if lost != key { return .error(401, "OTP_INVALID") }

@@ -176,7 +176,7 @@ final class PayoutModel {
 
     func setBank(_ bin: String) { edit { $0 = pickBank($0, bin) } }
     func setNumber(_ input: String) { edit { $0.accountNo = cleanAccountNo(input) } }
-    func setName(_ input: String) { edit { $0.accountName = String(input.prefix(maxAccountName)) } }
+    func setName(_ input: String) { edit { $0.accountName = input } }
 
     /// Rời ô tên: hiện đúng tên sẽ gửi. Không đổi chữ lúc đang gõ vì làm hỏng bộ gõ Telex.
     func normalizeName() { edit { $0.accountName = cleanAccountName($0.accountName) } }

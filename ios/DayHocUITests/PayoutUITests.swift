@@ -151,6 +151,41 @@ final class PayoutUITests: XCTestCase {
         see("Chưa có tài khoản nhận tiền")
     }
 
+    /// Chưa rõ kết quả mà chạm push: màn Thông báo phủ lên, quay lại vẫn gửi tiếp đúng yêu cầu cũ (khóa khác thì server giả báo sai mã).
+    func testPushWhileUnknownKeepsPendingRequest() {
+        launch("payout-push")
+        fillFirstAccount()
+        tap("Đúng rồi, gửi mã")
+        enterCode("Nhập mã để thêm tài khoản nhận tiền", "999999")
+        tap("payout.confirm")
+        XCTAssertTrue(app.staticTexts["Thông báo"].waitForExistence(timeout: 15), "Push phải mở màn Thông báo")
+        tap("Quay lại")
+        see("Chưa rõ đã lưu chưa do lỗi kết nối. Thử lại sẽ không tạo tài khoản trùng.")
+        tap("Thử lại")
+        see("Đang có 1/5 tài khoản")
+    }
+
+    /// Chỉ đổi tên thì không qua màn xem lại: ô phải hiện đúng tên sẽ lưu.
+    func testNameFieldStopsAtFiftyCharacters() {
+        launch("payout-two")
+        tap("Tài khoản nhận tiền, Vietcombank, số cuối 6 7 8 9")
+        tap("Techcombank, LE LAN, số cuối 1 1 1 1")
+        type("payout.name", String(repeating: "A", count: 60))
+        XCTAssertEqual((app.textFields["payout.name"].value as? String)?.count, 50)
+    }
+
+    func testLargestTextEmptyListFitsScreen() {
+        launch(nil, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        tap("Tài khoản nhận tiền, Chưa có. Cần có để gửi hóa đơn.")
+        let add = app.buttons["Thêm tài khoản"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(add.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(add.frame.maxX, window.maxX)
+        tap("Thêm tài khoản")
+        see("Đây sẽ là tài khoản nhận tiền chính.")
+    }
+
     /// Cỡ chữ lớn nhất: mọi bước cuộn tới được, nút đáy bấm được.
     func testLargestTextReachesEveryStep() {
         launch("payout-two", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")

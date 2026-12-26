@@ -340,13 +340,8 @@ struct TeacherSpaceView: View {
                     schedule.noticeShown()
                     if !isFailed(notice) { Task { await today.refresh() } }
                 }
-                .navigationDestination(isPresented: $notifications) {
-                    NotificationsHost(
-                        app: app,
-                        onClose: { notifications = false },
-                        onError: { app.toast = String(localized: "notifications.refreshFailed") }
-                    )
-                }
+                // T17 đang mở thì T17 tự đẩy: hai màn cùng cấp sẽ thay nhau, mất lệnh chưa rõ kết quả.
+                .navigationDestination(isPresented: Binding(get: { notifications && !payout }, set: { notifications = $0 })) { notificationsHost }
                 .navigationDestination(item: $classDetail) { route in
                     ClassDetailHost(
                         app: app,
@@ -365,7 +360,10 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $debtRoute) { route in
                     StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
                 }
-                .navigationDestination(isPresented: $payout) { PayoutHost(app: app, onClose: { payout = false }) }
+                .navigationDestination(isPresented: $payout) {
+                    PayoutHost(app: app, onClose: { payout = false })
+                        .navigationDestination(isPresented: $notifications) { notificationsHost }
+                }
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(
                         app: app,
@@ -402,6 +400,14 @@ struct TeacherSpaceView: View {
                 }
                 .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
             }
+        )
+    }
+
+    private var notificationsHost: some View {
+        NotificationsHost(
+            app: app,
+            onClose: { notifications = false },
+            onError: { app.toast = String(localized: "notifications.refreshFailed") }
         )
     }
 

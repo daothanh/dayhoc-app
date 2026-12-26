@@ -59,12 +59,20 @@ struct PayoutView: View {
                 .presentationBackground(colors.surface)
         }
         .onChange(of: model.step) { AccessibilityNotification.ScreenChanged().post() }
+        // Cắt ở đây chứ không trong `setName`: giá trị không đổi thì ô vẫn hiện phần gõ thừa.
+        .onChange(of: model.form.accountName) { _, name in if name.count > maxAccountName { model.setName(String(name.prefix(maxAccountName))) } }
         .onChange(of: focus) { old, _ in if old == .name { model.normalizeName() } }
         .onChange(of: model.message) { _, message in
             guard let message else { return }
             let text = String(localized: Self.text(message))
             onToast(text)
-            AccessibilityNotification.Announcement(text).post()
+            // `ScreenChanged` phát cùng lúc sẽ nuốt mất thông báo: chờ nó xong, và không để câu khác cắt ngang.
+            var spoken = AttributedString(text)
+            spoken.accessibilitySpeechAnnouncementPriority = .high
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                AccessibilityNotification.Announcement(spoken).post()
+            }
             model.messageShown()
         }
     }
@@ -308,7 +316,7 @@ struct PayoutView: View {
             caption(String(localized: "payout.replaces \(bank(current.bankBin)) \(last4(current.accountNoMasked))"))
         }
         caption(String(localized: use(op)))
-        if let email = model.email { caption(String(localized: "payout.codeTo \(email)")) }
+        if let email = model.email ?? model.otp.email { caption(String(localized: "payout.codeTo \(email)")) }
     }
 
     /// Tài khoản này sẽ được dùng thế nào sau khi lưu.

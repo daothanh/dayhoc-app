@@ -48,6 +48,7 @@ final class PayoutModelTests {
     private var refresh: () async throws -> Void = { Issue.record("không được làm mới phiên") }
     private var banks: () async throws -> [BankDTO] = { [vcb, tcb, oldBank] }
     private var emailGate: AsyncGate?
+    private var emailFails = false
     private var otpSent = 0
     private var ids = 0
     private let invalid = apiError(401, "OTP_INVALID")
@@ -57,7 +58,10 @@ final class PayoutModelTests {
             loadAccounts: { [api] in try await api.list() },
             sender: PayoutSender(tokens: tokens, refresh: { [unowned self] _ in try await refresh() }, write: { [api] in await api.send($0, $1, $2) }),
             loadBanks: { [unowned self] in try await banks() },
-            loadEmail: { "lan@example.com" },
+            loadEmail: { [unowned self] in
+                if emailFails { throw APIError(kind: .offline) }
+                return "lan@example.com"
+            },
             otp: OtpEntry(
                 loadEmail: { [unowned self] in
                     await emailGate?.wait()
@@ -798,6 +802,16 @@ final class PayoutModelTests {
         #expect(api.calls.count == 1)
         #expect(m.message == .added)
         #expect(m.form == PayoutForm())
+        await end(m)
+    }
+
+    @Test func emailFailedAtFirstIsTakenFromTheSentCode() async {
+        emailFails = true
+        let m = await atCode()
+        #expect(m.email == nil)
+        #expect(m.back())
+        #expect(m.step == .review)
+        #expect(m.otp.email == "lan@example.com")
         await end(m)
     }
 
