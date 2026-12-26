@@ -2,12 +2,11 @@ import SwiftUI
 
 /// Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con, Học phí (P03) và Thông báo chạy; Lịch
 /// `Disabled` như P05 tới khi có màn (#47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
-/// Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
+/// Đăng xuất, Xóa tài khoản: khối "Tài khoản" ở cuối tab Con (không gian phụ huynh không có tab Thêm).
 struct ParentSpaceView: View {
     let app: AppModel
     @State private var model: ParentModel
     @State private var notifications: NotificationsModel
-    @State private var loggingOut = false
     @State private var tab = 0
     @Environment(\.scenePhase) private var scenePhase
     /// P04 đang mở (màn đẩy).
@@ -53,7 +52,7 @@ struct ParentSpaceView: View {
             // ZStack, không Group: `.task` trên Group gắn vào từng con, đổi P01a ↔ tab Con sẽ tải lại mãi khi tuần trả 403.
             ZStack {
                 if consent {
-                    ParentConsentView(model: model, logout: logout)
+                    ParentConsentView(model: model, onLogout: app.requestLogout, onDelete: deleteAccount)
                 } else if tab == parentNotificationsTab {
                     VStack(spacing: 0) {
                         if model.offline || notifications.offline {
@@ -87,10 +86,10 @@ struct ParentSpaceView: View {
                         case .failed:
                             ScrollView {
                                 DhEmptyState(title: "parent.loadFailed", actionTitle: "retry") { Task { await model.load() } }
-                                LogoutButton(action: logout)
+                                AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:
-                            ChildTab(model: model, logout: logout) { child in
+                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount) { child in
                                 absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
                             }
                         }
@@ -149,14 +148,7 @@ struct ParentSpaceView: View {
         }
     }
 
-    private func logout() {
-        guard !loggingOut else { return }
-        loggingOut = true
-        Task {
-            await app.logout()
-            loggingOut = false
-        }
-    }
+    private func deleteAccount() { app.deletingAccount = true }
 }
 
 let parentFeesTab = 2
@@ -215,14 +207,6 @@ private struct InvoiceHost: View {
     }
 }
 
-private struct LogoutButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        DhTextButton(title: "logout", action: action).frame(maxWidth: .infinity)
-    }
-}
-
 private struct ParentSkeleton: View {
     var body: some View {
         VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -237,7 +221,8 @@ private struct ParentSkeleton: View {
 /// [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục".
 private struct ParentConsentView: View {
     let model: ParentModel
-    let logout: () -> Void
+    let onLogout: () async -> Void
+    let onDelete: () -> Void
 
     @State private var checked = false
     @State private var details = false
@@ -281,7 +266,7 @@ private struct ParentConsentView: View {
                     Task { await model.accept() }
                 }
                 .disabled(!checked)
-                LogoutButton(action: logout)
+                AccountTextButtons(onLogout: onLogout, onDelete: onDelete)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
@@ -319,7 +304,8 @@ private struct ParentConsentView: View {
 /// Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần.
 private struct ChildTab: View {
     let model: ParentModel
-    let logout: () -> Void
+    let onLogout: () async -> Void
+    let onDelete: () -> Void
     let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
@@ -347,7 +333,7 @@ private struct ChildTab: View {
                         actionTitle: "parent.invite.open", illustration: .student
                     ) { invite = true }
                 }
-                LogoutButton(action: logout)
+                AccountSection(onLogout: onLogout, onDelete: onDelete)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }

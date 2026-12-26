@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Testing
 @testable import DayHoc
 
@@ -93,5 +94,67 @@ struct AppModelRoutingTests {
         await model.start()
 
         #expect(name(model.route) == expected, "route thực tế: \(name(model.route))")
+    }
+
+    // MARK: Tab Thêm, xóa tài khoản (APP-2)
+
+    @Test func unsyncedPromptAsksWhenAnythingIsLeftOrUnknown() async {
+        #expect(await UnsyncedPrompt.make { OutboxSessions() } == nil)
+        #expect(await UnsyncedPrompt.make { OutboxSessions(pending: ["a", "b"]) } == UnsyncedPrompt(count: 2))
+        #expect(await UnsyncedPrompt.make { throw KeychainError(status: errSecNotAvailable) } == UnsyncedPrompt(count: nil))
+    }
+
+    /// Còn lớp mà đang ở vai trò khác: chuyển sang Giáo viên rồi mở tab Lớp, đóng màn xóa.
+    @Test func openClassesSwitchesToTeacherAndClosesDelete() async throws {
+        let memberships = #"{"items":[{"id":"p1","role":"parent","label":"P"},{"id":"m1","role":"tenant_owner","label":"GV","tenantId":"t1"}],"lastMembershipId":"p1"}"#
+        let model = makeModel { $0.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: memberships) : Stub(status: 200, json: "{}") }
+        await model.start()
+        #expect(name(model.route) == "parent")
+        model.deletingAccount = true
+        await model.openClasses()
+        #expect(name(model.route) == "teacher")
+        #expect(model.openClassesTab)
+        #expect(!model.deletingAccount)
+    }
+
+    /// Hết phiên khi lệnh xóa chưa rõ kết quả thì ở lại M09; "Đăng nhập lại" mới về Đăng nhập, không gọi server.
+    @Test func sessionLostWhileDeletionUnconfirmedStaysUntilSignInAgain() async throws {
+        let memberships = Self.memberships
+        let model = makeModel { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("DELETE", "/v1/me"): .error(401, "TOKEN_EXPIRED")
+            case (_, "/v1/auth/refresh"): .error(401, "UNAUTHENTICATED")
+            case (_, "/v1/me/memberships"): Stub(status: 200, json: memberships)
+            default: Stub(status: 200, json: "{}")
+            }
+        }
+        await model.start()
+        model.deletingAccount = true
+        #expect(await model.deletion.start(otp: "123456") == .unconfirmed(signedIn: false))
+        for _ in 0..<200 where !model.deletion.sessionLost { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.deletion.sessionLost)
+        #expect(name(model.route) == "teacher")
+        model.dropSession()
+        #expect(name(model.route) == "login")
+        #expect(!model.deletingAccount)
+        #expect(!model.deletion.pending)
+    }
+
+    @Test func deletedAccountReturnsToLoginWithToast() async {
+        let memberships = Self.memberships
+        let model = makeModel { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("DELETE", "/v1/me"): .noContent
+            case (_, "/v1/me/memberships"): Stub(status: 200, json: memberships)
+            default: Stub(status: 200, json: "{}")
+            }
+        }
+        await model.start()
+        model.deletingAccount = true
+        #expect(await model.deletion.start(otp: "123456") == .deleted)
+        #expect(name(model.route) == "login")
+        #expect(model.toast == "Đã xóa tài khoản")
+        #expect(store.load() == nil)
+        #expect(!model.deletingAccount)
     }
 }

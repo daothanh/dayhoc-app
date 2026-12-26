@@ -110,7 +110,10 @@ final class LoginModel {
 
     /// Chỉ giữ chữ số, tối đa 6.
     func enterCode(_ value: String) {
-        code = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
+        let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
+        // Ô nhập lấy lại focus cũng ghi lại đúng giá trị cũ: không được xóa câu báo sai mã.
+        guard digits != code else { return }
+        code = digits
         if case .otpInvalid = failure { failure = nil }
     }
 

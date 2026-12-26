@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UserNotifications
 
 /// Điều hướng gốc của app: khởi động, đăng nhập, chọn vai trò, không gian vai trò, onboarding, hết phiên.
 @Observable @MainActor
@@ -32,6 +33,21 @@ final class AppModel {
     /// Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con.
     var parentSelectedChild: String?
 
+    /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
+    var deletingAccount = false
+    /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ.
+    var unsyncedPrompt: UnsyncedPrompt?
+    /// Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`.
+    var openClassesTab = false
+    /// Email đang đăng nhập, chỉ để hiện; `nil` khi chưa tải được thì ẩn dòng đó.
+    private(set) var accountEmail: String?
+    /// Lệnh xóa tài khoản, sống theo phiên app để giữ khóa của lệnh chưa rõ kết quả.
+    @ObservationIgnored private(set) lazy var deletion = AccountDeletion.live(
+        api: env.api, tokens: env.auth.tokenStore,
+        userId: { [attendance] in attendance.userId },
+        cleanUp: { [weak self] in await self?.cleanUpDeletedAccount($0) }
+    )
+
     let memberships: MembershipStore
     private let env: AppEnvironment
     var api: APIClient { env.api }
@@ -57,7 +73,7 @@ final class AppModel {
         memberships = MembershipStore(api: env.api)
         today = Self.makeToday(env)
         expiryListener = Task { [weak self, stream = env.api.sessionExpired] in
-            for await _ in stream { self?.showLogin() }
+            for await _ in stream { self?.sessionEnded() }
         }
         push.onToken = { [weak self] in Task { await self?.registerPush() } }
         push.onForegroundPush = { [weak self] in
@@ -78,13 +94,84 @@ final class AppModel {
 
     func retry() async { await enter() }
 
+    /// Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ, lỗi thì hỏi trước.
+    func requestLogout() async {
+        unsyncedPrompt = await UnsyncedPrompt.make(env.attendance.unsyncedSessions)
+        if unsyncedPrompt == nil { await logout() }
+    }
+
     func logout() async {
+        // Hết phiên giữa chừng thì quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
+        let userId = env.attendance.userId
         // Trước khi thu hồi phiên (cần token); không bao giờ chặn đăng xuất.
         await unregisterPush()
         await env.auth.logout()
-        // Đăng xuất thì xóa dữ liệu ngoại tuyến (CSDL, khóa, chủ); hết phiên thì giữ lô để gửi sau khi đăng nhập lại.
-        await env.attendance.wipe()
+        // Hết phiên thì không qua đây: giữ lô để gửi sau khi đăng nhập lại.
+        await env.attendance.wipe(userId: userId)
         showLogin()
+    }
+
+    /// Đang xóa tài khoản thì hết phiên có thể vì đã xóa xong: màn đó tự báo (M09), không kéo về Đăng nhập.
+    private func sessionEnded() {
+        if deletingAccount && deletion.pending { deletion.sessionExpired() } else { showLogin() }
+    }
+
+    /// M09 "Đăng nhập lại": phiên không dùng được nữa mà chưa rõ đã xóa chưa. Bỏ phiên, giữ mọi dữ liệu trên máy.
+    func dropSession() {
+        env.auth.tokenStore.clear()
+        showLogin()
+    }
+
+    /// Tài khoản đã xóa trên server (server cũng đã gỡ thiết bị nhận push): dọn mọi dữ liệu của người này trên máy.
+    /// Không gọi server vì phiên đã chết.
+    private func cleanUpDeletedAccount(_ userId: String?) async {
+        env.auth.tokenStore.clear()
+        await env.attendance.wipe(userId: userId)
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        showLogin()
+        toast = String(localized: "delete.done")
+    }
+
+    /// Nguồn của màn Xóa tài khoản.
+    var deleteAccountSource: DeleteAccountSource {
+        let (api, auth, attendance) = (env.api, env.auth, env.attendance)
+        return DeleteAccountSource(
+            // Tải thẳng, không qua MembershipStore: chỉ đọc, không đổi vai trò đang mở.
+            roles: {
+                let res: MembershipsDTO = try await api.request("GET", "me/memberships")
+                return res.items.map(\.role)
+            },
+            // Ghi luôn mã người dùng nếu máy chưa có, để tìm đúng điểm danh chưa gửi của họ.
+            email: {
+                let me = try await auth.me()
+                if attendance.userId == nil { attendance.rememberUser(me.id) }
+                return me.email
+            },
+            sendOtp: { try await auth.sendDeleteAccountOtp(email: $0) },
+            countActiveClasses: { try await ClassesAPI(api: api).activeCount() },
+            unsynced: { try await attendance.unsyncedSessions() },
+            sync: { try await attendance.syncAllTenants() }
+        )
+    }
+
+    /// M05 "Mở danh sách lớp" / "Mở không gian Giáo viên".
+    func openClasses() async {
+        openClassesTab = true
+        if memberships.active?.role != Roles.teacher {
+            if let teacher = memberships.items.first(where: { $0.role == Roles.teacher }) {
+                memberships.select(teacher)
+                await open(teacher.role)
+            } else {
+                // Vai trò trên máy đã cũ: tải lại từ đầu.
+                await enter()
+            }
+        }
+        deletingAccount = false
+    }
+
+    private func loadAccountEmail() async {
+        guard accountEmail == nil, let me = try? await env.auth.me(), env.auth.hasSession else { return }
+        accountEmail = me.email
     }
 
     /// [T00] Đổi vai trò: không đăng nhập lại, chỉ đổi không gian.
@@ -92,6 +179,7 @@ final class AppModel {
         memberships.select(membership)
         // Nút "Hoàn tác" thuộc không gian cũ: bỏ.
         toastAction = nil
+        Task { await loadAccountEmail() }
         toast = String(localized: "role.switchedTo \(String(localized: Roles.name(membership.role)))")
         await open(membership.role)
     }
@@ -159,6 +247,7 @@ final class AppModel {
             // shortcut: chưa cache vai trò nên mất mạng lúc mở app thì báo lỗi; làm cache ở NA-07 (ngoại tuyến).
             return fail(error)
         }
+        Task { await loadAccountEmail() }
         if let active = memberships.active {
             await open(active.role)
         } else {
@@ -232,6 +321,11 @@ final class AppModel {
 
     /// Về Đăng nhập và quên mọi trạng thái của phiên trên máy.
     private func showLogin() {
+        deletion.reset()
+        deletingAccount = false
+        unsyncedPrompt = nil
+        openClassesTab = false
+        accountEmail = nil
         // Học phí Trọn khóa đang chờ thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
         memberships.clear()
         addingRole = nil
@@ -253,5 +347,20 @@ final class AppModel {
             self?.env.attendance.rememberUser(user.id)
             await self?.enter()
         })
+    }
+}
+
+/// Hộp hỏi trước khi đăng xuất. `count` `nil` = không đọc được máy còn gì: vẫn hỏi.
+struct UnsyncedPrompt: Equatable {
+    let count: Int?
+
+    /// `nil` = chắc chắn không còn gì, đăng xuất luôn.
+    @MainActor static func make(_ unsynced: () async throws -> OutboxSessions) async -> UnsyncedPrompt? {
+        do {
+            let n = try await unsynced().pending.count
+            return n > 0 ? UnsyncedPrompt(count: n) : nil
+        } catch {
+            return UnsyncedPrompt(count: nil)
+        }
     }
 }

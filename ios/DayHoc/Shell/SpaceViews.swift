@@ -134,12 +134,11 @@ private struct RoleAvatar: View {
 }
 
 /// Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
-/// Nội dung các tab làm ở NA-06, NA-08; Học phí có mục Kỳ này (T10) và Công nợ (T11); tab Thêm có Đăng xuất.
+/// Nội dung các tab làm ở NA-06, NA-08; Học phí có mục Kỳ này (T10) và Công nợ (T11); tab Thêm (T15).
 struct TeacherSpaceView: View {
     let app: AppModel
 
     @State private var tab = 0
-    @State private var loggingOut = false
     /// Buổi đang mở ở sheet T05a, và buổi đang mở ở T04 (màn đẩy, không bottom nav).
     @State private var sheet: TodaySession?
     @State private var attendance: AttendanceRoute?
@@ -152,8 +151,6 @@ struct TeacherSpaceView: View {
     @State private var classDetail: ClassDetailRoute?
     /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
     @State private var classForm: ClassFormRoute?
-    /// Số buổi chưa đồng bộ khi bấm Đăng xuất: có thì hỏi lại trước khi xóa.
-    @State private var unsyncedOnLogout: Int?
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
     @State private var classes: ClassesModel
     /// [T05] Lịch tuần, giữ suốt đời không gian giáo viên.
@@ -163,6 +160,8 @@ struct TeacherSpaceView: View {
     /// [T11] Học phí · Công nợ, giữ suốt đời không gian giáo viên.
     @State private var debts: ReceivablesModel
     @State private var feesSection = FeesSection.period
+    /// [T15] Thêm, giữ suốt đời không gian giáo viên.
+    @State private var more: MoreModel
     /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
     @State private var debtRoute: StudentDebtRoute?
@@ -174,6 +173,7 @@ struct TeacherSpaceView: View {
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
         _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
+        _more = State(initialValue: MoreModel(timeZone: app.today.timeZone) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
     }
 
@@ -250,16 +250,7 @@ struct TeacherSpaceView: View {
                             onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
                         )
                     } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                                Text("space.coming").foregroundStyle(colors.onSurfaceVariant)
-                                if tab == items.count - 1 {
-                                    DhPrimaryButton(title: "logout", isLoading: loggingOut) { Task { await requestLogout() } }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(TeachHubTokens.Dimens.spacingPage)
-                        }
+                        MoreView(model: more, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true })
                     }
                 }
                 .task(id: tab) {
@@ -267,6 +258,7 @@ struct TeacherSpaceView: View {
                     if tab == 1 { await schedule.refresh() }
                     if tab == 2 { await classes.refresh() }
                     if tab == 3 { await fees.refresh() }
+                    if tab == 4 { await more.refresh() }
                 }
                 .task { app.attendance.requestSync() }
                 // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.
@@ -378,14 +370,10 @@ struct TeacherSpaceView: View {
                         onMessage: { app.toast = $0 }
                     )
                 }
-                .alert(
-                    Text("logout.pending.title \(unsyncedOnLogout ?? 0)"),
-                    isPresented: Binding(get: { unsyncedOnLogout != nil }, set: { if !$0 { unsyncedOnLogout = nil } })
-                ) {
-                    Button("logout.pending.stay", role: .cancel) {}
-                    Button("logout.pending.confirm", role: .destructive) { doLogout() }
-                } message: {
-                    Text("logout.pending.body")
+                .onChange(of: app.openClassesTab, initial: true) { _, open in
+                    guard open else { return }
+                    app.openClassesTab = false
+                    tab = 2
                 }
                 // Chạm vào push (kể cả lúc app khởi động nguội) → mở Thông báo, tiêu thụ một lần.
                 .onChange(of: app.push.openNotificationsRequested, initial: true) {
@@ -422,36 +410,23 @@ struct TeacherSpaceView: View {
         default: String(localized: "attendance.dropped")
         }
     }
-
-    private func requestLogout() async {
-        let n = await app.attendance.unsyncedSessionCount()
-        if n > 0 { unsyncedOnLogout = n } else { doLogout() }
-    }
-
-    private func doLogout() {
-        loggingOut = true
-        Task { await app.logout() }
-    }
 }
 
 /// Không gian học sinh ở trạng thái chưa có lời mời (US-0.10 AC3).
-/// shortcut: chỉ có chip vai trò và đăng xuất; màn thật và bottom nav `Student` làm ở NA-12.
+/// shortcut: chỉ có chip vai trò và khối Tài khoản; màn thật và bottom nav `Student` làm ở NA-12.
 struct PlaceholderSpaceView: View {
     let app: AppModel
 
-    @State private var loggingOut = false
-
     var body: some View {
         RoleSpace(app: app) {
-            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                Text("space.noInvite")
-                Spacer()
-                DhPrimaryButton(title: "logout", isLoading: loggingOut) {
-                    loggingOut = true
-                    Task { await app.logout() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                    Text("space.noInvite")
+                    AccountSection(onLogout: app.requestLogout, onDelete: { app.deletingAccount = true })
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(TeachHubTokens.Dimens.spacingPage)
             }
-            .padding(TeachHubTokens.Dimens.spacingPage)
         }
     }
 }

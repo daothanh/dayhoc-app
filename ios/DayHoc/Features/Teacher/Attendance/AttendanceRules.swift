@@ -169,15 +169,17 @@ enum ErrorDecision: Equatable, Sendable {
 }
 
 let maxAttempts = 10
+private let outOfAttempts = "MAX_ATTEMPTS"
+private let noCodePrefix = "HTTP_"
 
 func decideOnError(_ e: APIError, attempts: Int) -> ErrorDecision {
     switch e.kind {
     case .offline, .timeout: return .keep(countAttempt: false)
     case .http where e.status == 401 || e.status == 429: return .keep(countAttempt: false)
     case .http where !e.retryable:
-        return .drop(e.code.flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP_\(e.status ?? 0)")
+        return .drop(e.code.flatMap { $0.isEmpty ? nil : $0 } ?? "\(noCodePrefix)\(e.status ?? 0)")
     default:
-        return attempts + 1 >= maxAttempts ? .drop("MAX_ATTEMPTS") : .keep(countAttempt: true)
+        return attempts + 1 >= maxAttempts ? .drop(outOfAttempts) : .keep(countAttempt: true)
     }
 }
 
@@ -186,6 +188,11 @@ func decideOnError(_ e: APIError, attempts: Int) -> ErrorDecision {
 /// thái `failed` để giáo viên gửi lại hoặc sửa.
 func isDeletableError(_ code: String) -> Bool {
     ["SESSION_CANCELLED", editWindowClosed, "NOT_FOUND"].contains(code)
+}
+
+/// Lô `failed` mà API chưa từng từ chối: hết lượt thử vì lỗi server, hoặc 4xx không mã (proxy trả). Gửi lại cùng khóa được.
+func isResendable(_ errorCode: String?) -> Bool {
+    errorCode == outOfAttempts || errorCode?.hasPrefix(noCodePrefix) == true
 }
 
 /// `2026-11-09T17:45:00.123+07:00`: có mili giây, đúng mẫu `date-time` của hợp đồng.

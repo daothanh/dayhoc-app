@@ -23,11 +23,9 @@ final class AttendanceServices: Sendable {
     /// Số lần gửi đang chạy hoặc đang chờ: nhiều yêu cầu dồn lại, tối đa một lần chạy và một lần chờ.
     private let syncRequests = OSAllocatedUnfairLock(initialState: 0)
 
-    init(api: APIClient, tokenStore: any TokenStore) {
+    init(api: APIClient, tokenStore: any TokenStore, store: LocalStore = LocalStore(), defaults: UserDefaults = .standard) {
         self.tokenStore = tokenStore
-        let defaults = UserDefaults.standard
         self.defaults = defaults
-        let store = LocalStore()
         let service = AttendanceAPI(api: api)
         let box = Unchecked(value: defaults)
         let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store) { Self.owner(box.value) }
@@ -58,11 +56,12 @@ final class AttendanceServices: Sendable {
     func rememberUser(_ id: String) { defaults.set(id, forKey: Self.userKey) }
 
     /// Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lô của chủ cũ giữ nguyên trong outbox, không
-    /// gửi; chỉ bản chụp danh sách của chủ khác bị xóa.
+    /// gửi; chỉ bản chụp danh sách của chủ khác bị xóa. Xong thì gửi ngay điểm danh còn lại của người đó trên máy.
     func adopt(_ owner: OutboxOwner) async {
         defaults.set(try? JSONEncoder().encode(owner), forKey: Self.ownerKey)
         ownerChanges.send(owner)
         try? await store.purgeForeignRosters(owner: owner)
+        requestSync()
     }
 
     /// Hết phiên: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
@@ -72,20 +71,28 @@ final class AttendanceServices: Sendable {
         ownerChanges.send(nil)
     }
 
-    /// Số buổi còn điểm danh chưa đồng bộ (đang chờ hoặc lỗi) của phiên hiện tại, cho hộp thoại đăng xuất.
-    func unsyncedSessionCount() async -> Int {
-        guard let owner = currentOwner, let all = try? await store.all() else { return 0 }
-        return Set(all.filter { $0.owner == owner }.map(\.sessionId)).count
+    /// Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết.
+    func unsyncedSessions() async throws -> OutboxSessions {
+        guard let userId else { return OutboxSessions() }
+        return OutboxSessions(try await store.all().filter { $0.owner.userId == userId })
     }
 
-    /// Đăng xuất: hủy tác vụ nền, đợi lần gửi đang chạy xong rồi xóa CSDL và khóa. Bỏ gắn chủ trong cùng khóa nên
-    /// lần gửi sau thấy chưa có chủ và không mở lại CSDL. Hết phiên thì không gọi (giữ lô).
-    func wipe() async {
+    /// Gửi điểm danh của người đang đăng nhập ở mọi tenant, kể cả khi đang ở vai trò khác (trước khi xóa tài khoản);
+    /// trả các buổi bị bỏ.
+    func syncAllTenants() async throws -> Set<String> {
+        guard let userId else { return [] }
+        let box = Unchecked(value: defaults)
+        return try await engine.flushAllOf(userId: userId) { box.value.string(forKey: Self.userKey) }
+    }
+
+    /// Đăng xuất, xóa tài khoản: hủy tác vụ nền, đợi lần gửi đang chạy xong rồi xóa dữ liệu của `userId`, giữ điểm danh của
+    /// người khác. Bỏ gắn chủ trong cùng khóa nên lần gửi sau thấy chưa có chủ. Hết phiên thì không gọi (giữ lô).
+    func wipe(userId: String?) async {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskId)
         let store = store
         await engine.exclusive { [self] in
             unbindOwner()
-            await store.wipe()
+            await store.wipe(userId: userId)
         }
     }
 

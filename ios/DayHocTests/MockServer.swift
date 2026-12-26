@@ -6,6 +6,8 @@ import os
 struct Stub: Sendable {
     var status: Int
     var json = ""
+    /// Chuyển hướng tới đường dẫn này (mã 3xx).
+    var location: String?
 
     static let noContent = Stub(status: 204)
 
@@ -78,6 +80,11 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
             let stub = server.respond(to: request)
             let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: nil, headerFields: nil)!
+            if let location = stub.location, let to = URL(string: location, relativeTo: url)?.absoluteURL {
+                var next = request
+                next.url = to
+                self.client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             self.client?.urlProtocol(self, didLoad: Data(stub.json.utf8))
             self.client?.urlProtocolDidFinishLoading(self)

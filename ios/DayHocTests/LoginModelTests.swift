@@ -66,6 +66,10 @@ struct LoginModelTests {
         #expect(model.failure == .otpInvalid(attemptsLeft: 3))
         #expect(model.invalidAttemptsLeft == 3)
 
+        // Ô nhập lấy lại focus ghi lại giá trị đang có: câu báo lỗi vẫn còn.
+        model.enterCode("")
+        #expect(model.invalidAttemptsLeft == 3)
+
         // Gõ lại thì xoá báo lỗi cũ để ô mã không còn ở trạng thái lỗi.
         model.enterCode("12345")
         #expect(model.failure == nil)
