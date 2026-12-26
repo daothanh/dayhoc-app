@@ -14,6 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,12 +36,15 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.teacher.payout.bankTitle
+import vn.dayhoc.app.teacher.payout.maskedNumber
+import vn.dayhoc.app.teacher.payout.maskedSpoken
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
-/** [T15] Tab Thêm (Figma M01): chỉ mục chạy được. Tài khoản nhận tiền thêm vào khi có màn T17. */
+/** [T15] Tab Thêm (Figma M01): chỉ mục chạy được. */
 @Composable
-fun MoreContent(vm: MoreViewModel, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+fun MoreContent(vm: MoreViewModel, onPayout: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
     Column(
@@ -44,6 +52,7 @@ fun MoreContent(vm: MoreViewModel, onLogout: suspend () -> Unit, onDeleteAccount
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
         Block(stringResource(R.string.more_plan_section)) { PlanRow(state, vm::refresh) }
+        Block(stringResource(R.string.nav_fees)) { PayoutAccountRow(state.payout, onPayout) }
         Block(stringResource(R.string.more_about_section)) {
             DhListRow(stringResource(R.string.login_terms_link_terms), onClick = { uri.open(DayHocLinks.TERMS) }, trailing = { DhChevron() })
             DhListRow(stringResource(R.string.login_terms_link_privacy), onClick = { uri.open(DayHocLinks.PRIVACY) }, trailing = { DhChevron() })
@@ -86,6 +95,32 @@ private fun PlanRow(state: MoreUiState, onRetry: () -> Unit) {
             DhSkeletonBar(100.dp, 9.dp)
         }
     }
+}
+
+/** Lỗi thì bỏ phụ đề, dòng vẫn mở được T17. */
+@Composable
+private fun PayoutAccountRow(row: PayoutRow, onOpen: () -> Unit) {
+    val title = stringResource(R.string.payout_title)
+    if (row == PayoutRow.Loading) {
+        return Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+            Text(title, style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurface)
+            DhSkeletonBar(140.dp, 9.dp)
+        }
+    }
+    val bank = (row as? PayoutRow.Primary)?.let { bankTitle(it.bank, it.bin) }
+    val missing = stringResource(R.string.payout_missing)
+    val spoken = listOfNotNull(title, bank, (row as? PayoutRow.Primary)?.let { maskedSpoken(it.last4) }, missing.takeIf { row == PayoutRow.Missing }).joinToString(", ")
+    DhListRow(
+        title,
+        Modifier.clearAndSetSemantics {
+            contentDescription = spoken
+            role = Role.Button
+            onClick { onOpen(); true }
+        },
+        subtitle = if (row is PayoutRow.Primary) "$bank · ${maskedNumber(row.last4)}" else missing.takeIf { row == PayoutRow.Missing },
+        onClick = onOpen,
+        trailing = { DhChevron() },
+    )
 }
 
 @Composable

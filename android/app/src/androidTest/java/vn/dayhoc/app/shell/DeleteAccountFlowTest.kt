@@ -47,6 +47,8 @@ import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.more.PlanDto
 import vn.dayhoc.app.teacher.more.PlanUsageDto
+import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
+import vn.dayhoc.app.teacher.payout.PayoutApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 
 private const val TIMEOUT_MS = 10_000L
@@ -84,8 +86,8 @@ class DeleteAccountFlowTest {
             LaunchedEffect(deleted) { if (deleted) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } } }
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh")).also { it.refresh() } }
-                    MoreContent(more, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
+                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout) { emptyList() }.also { it.refresh() } }
+                    MoreContent(more, onPayout = {}, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
                 }
                 composable("login") {
                     LoginScreen(
@@ -298,6 +300,10 @@ private object OneToken : TokenStore {
     override suspend fun load() = tokens
     override suspend fun save(tokens: Tokens) = Unit
     override suspend fun clear() = Unit
+}
+
+private object NoPayout : PayoutApi {
+    override suspend fun list() = PayoutAccountListDto()
 }
 
 /** Không gọi API đăng nhập nào trong các ca này. */
