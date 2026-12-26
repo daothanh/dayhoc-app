@@ -21,7 +21,7 @@ final class ParentInviteUITests: XCTestCase {
         let input = app.textFields["parent.invite.input"]
         input.tap()
         input.typeText("7k3q-z9xm")
-        XCTAssertTrue(next.isEnabled)
+        XCTAssertTrue(next.waitUntilEnabled())
         next.tap()
 
         XCTAssertTrue(app.staticTexts["Đã thêm Nguyễn Nam"].waitForExistence(timeout: 10), "Thêm xong phải báo toast")
