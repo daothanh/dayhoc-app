@@ -251,8 +251,12 @@ fun issueMode(inv: InvoiceDto): IssueMode = when {
     else -> IssueMode.Settle
 }
 
-/** Nút chốt riêng: chỉ ở hóa đơn thay thế còn nháp, không xét trạng thái kỳ. */
-fun showIssue(inv: InvoiceDto): Boolean = isDraft(inv) && inv.replacesInvoiceId != null && inv.periodId != null
+/** Nút chốt riêng ở bản nháp, không xét trạng thái kỳ. Không có phát sinh: nháp thường không có nút, hóa đơn thay thế có nút khóa. */
+fun showIssue(inv: InvoiceDto): Boolean =
+    isDraft(inv) && inv.periodId != null && (inv.replacesInvoiceId != null || issueMode(inv) != IssueMode.Blocked)
+
+/** Server không chốt vì tổng tính lại khác `expectedTotalAmount`. */
+fun totalChanged(e: ApiError): Boolean = e is ApiError.Http && e.code == ApiError.CONFLICT_STALE && e.detailString("reason") == "total_changed"
 
 /** Dòng tay của [original] chưa có ở [replacement]: khớp theo loại và số tiền, mỗi dòng chỉ khớp một lần. */
 fun missingAdjustments(original: InvoiceDto, replacement: InvoiceDto): List<InvoiceLineDto> {

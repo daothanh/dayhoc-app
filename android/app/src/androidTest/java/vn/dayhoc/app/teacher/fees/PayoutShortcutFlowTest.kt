@@ -212,6 +212,21 @@ class PayoutShortcutFlowTest {
     }
 
     @Test
+    fun chot_mot_nhap_thuong_bi_chan_them_tai_khoan_ve_dung_hoa_don() {
+        api.plain = true
+        show()
+        compose.onNode(hasText("Học viên 00") and hasClickAction()).performClick()
+        issueBlocked("Chốt & gửi hóa đơn này")
+        openForm()
+        addAccount()
+        waitFor(hasText(ADDED))
+        compose.onNode(hasText("Hóa đơn · Học viên 00")).assertExists()
+        issue("Chốt & gửi hóa đơn này")
+        waitFor(hasText("Đã gửi hóa đơn của Học viên 00"))
+        assertNotEquals(api.issueKeys[0], api.issueKeys[1])
+    }
+
+    @Test
     fun hoa_don_0_dong_bi_chan_thi_nhac_dung_nhan_nut_chot() {
         api.settled = true
         show()
@@ -219,7 +234,25 @@ class PayoutShortcutFlowTest {
         issueBlocked("Chốt hóa đơn này", "Chốt")
         openForm()
         addAccount()
-        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để gửi hóa đơn."))
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để tiếp tục."))
+    }
+
+    /** Server đòi tài khoản nhận tiền cả khi hóa đơn 0 đ. */
+    @Test
+    fun nhap_thuong_0_dong_bi_chan_them_tai_khoan_ve_dung_hoa_don_roi_chot_duoc() {
+        api.plain = true
+        api.settled = true
+        show()
+        compose.onNode(hasText("Học viên 00") and hasClickAction()).performClick()
+        issueBlocked("Chốt hóa đơn này", "Chốt")
+        openForm()
+        addAccount()
+        waitFor(hasText("Đã thêm tài khoản nhận tiền. Bấm Chốt hóa đơn này để tiếp tục."))
+        compose.onNode(hasText("Hóa đơn · Học viên 00")).assertExists()
+        assertEquals(1, api.issueKeys.size)
+        issue("Chốt hóa đơn này", "Chốt")
+        waitFor(hasText("Đã chốt hóa đơn của Học viên 00. Phụ huynh không phải trả thêm."))
+        assertNotEquals(api.issueKeys[0], api.issueKeys[1])
     }
 }
 
@@ -233,6 +266,10 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
     /** Hóa đơn thay thế 0 đ: số dư kỳ trước trả đủ. */
     @Volatile
     var settled = false
+
+    /** `i0` là nháp thường, không thay hóa đơn nào. */
+    @Volatile
+    var plain = false
     val pages = CopyOnWriteArrayList<Int>()
     val issueKeys = CopyOnWriteArrayList<String>()
 
@@ -260,7 +297,7 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
             InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -1_000_000).takeIf { settled },
         )
         val inv = InvoiceDto(id, "2026-12-01", null, status, "Học viên 00", lines.sumOf { it.amount }, dueDate = due, periodId = "p1", lines = lines)
-        return if (id == "a0") inv.copy(status = "void", replacementInvoiceId = "i0") else inv.copy(replacesInvoiceId = "a0")
+        return if (id == "a0") inv.copy(status = "void", replacementInvoiceId = "i0") else inv.copy(replacesInvoiceId = "a0".takeIf { !plain })
     }
 
     override suspend fun issue(id: String, key: String, body: IssueRequest): IssueResultDto {
@@ -268,7 +305,7 @@ private class ShortcutFeesApi(private val hasPayout: () -> Boolean) : FeesApi {
         if (!hasPayout()) throw ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)
         issued = true
         val count = body.invoiceIds?.size ?: 30
-        return IssueResultDto(count, emptyList(), count * 1_000_000L)
+        return IssueResultDto(count, emptyList(), if (settled) 0 else count * 1_000_000L)
     }
 
     override suspend fun adjust(id: String, key: String, body: AdjustmentRequest): InvoiceDto = error("không dùng ở test này")
