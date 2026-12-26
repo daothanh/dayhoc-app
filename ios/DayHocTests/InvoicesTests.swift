@@ -13,7 +13,7 @@ func invoiceSummary(_ id: String, status: String = "issued", studentId: String =
 }
 
 func invoiceDetail(
-    _ id: String, status: String = "issued", qrPayload: String?? = .none, payments: [FamilyPaymentDTO] = [], paid: Int = 0
+    _ id: String, status: String = "issued", qrPayload: String?? = .none, qrAmount: Int? = nil, payments: [FamilyPaymentDTO] = [], paid: Int = 0
 ) -> FamilyInvoiceDTO {
     FamilyInvoiceDTO(
         id: id, code: "TH-25K7Q9", status: status, studentId: "a", studentName: "Nguyễn Nam", teacherName: "Cô Lan",
@@ -24,7 +24,7 @@ func invoiceDetail(
             FamilyInvoiceLineDTO(kind: "discount", className: nil, description: "Giảm trừ anh chị em", amount: -100_000),
         ],
         payments: payments, transferNote: "TH 25K7Q9",
-        qrPayload: qrPayload ?? (status == "void" ? nil : sampleQr),
+        qrPayload: qrPayload ?? (status == "void" ? nil : sampleQr), qrAmount: qrAmount,
         payout: status == "void" ? nil : PayoutDTO(bankBin: "970436", bankName: "Vietcombank", accountNo: "0000000000001", accountName: "NGUYEN VAN A"),
         voidedAt: status == "void" ? "2026-12-02T03:00:00Z" : nil
     )
@@ -53,14 +53,27 @@ struct InvoicesTests {
         #expect(!isOverdue(.issued, dueDate: "sai", remaining: 100, today: today))
     }
 
-    @Test func qrOnlyWhenNothingPaidPaySectionWhileOwing() {
+    @Test func qrWhenAmountMatchesRemainingPaySectionWhileOwing() {
         #expect(qrToShow(invoiceDetail("i")) == sampleQr)
-        // QR ghi tổng tiền lúc phát hành: trả một phần thì ẩn (teachhub-backend#236), vẫn chép được số còn lại.
-        let partial = invoiceDetail("i", status: "partially_paid", paid: 500_000)
+        #expect(qrToShow(invoiceDetail("i", qrAmount: 2_500_000)) == sampleQr)
+        // Trả một phần: server mới ghi số còn nợ vào mã.
+        var partial = invoiceDetail("i", status: "partially_paid", qrAmount: 2_000_000, paid: 500_000)
+        #expect(qrToShow(partial) == sampleQr)
+        // Server cũ (không có qrAmount): mã ghi tổng tiền nên ẩn, vẫn chép được số còn lại.
+        partial.qrAmount = nil
         #expect(qrToShow(partial) == nil)
         #expect(showPaySection(partial))
-        // Chờ xác nhận: ẩn QR, giữ dòng sao chép.
-        let pending = invoiceDetail("i", status: "pending_confirmation")
+        // Số trong mã lệch số còn nợ: ẩn.
+        partial.qrAmount = 2_500_000
+        #expect(qrToShow(partial) == nil)
+        #expect(qrToShow(invoiceDetail("i", qrAmount: 2_000_000)) == nil)
+        // Server không dựng được mã: vẫn còn khối chuyển khoản.
+        partial.qrPayload = nil
+        partial.qrAmount = nil
+        #expect(qrToShow(partial) == nil)
+        #expect(showPaySection(partial))
+        // Chờ xác nhận: ẩn QR dù số khớp, giữ dòng sao chép.
+        let pending = invoiceDetail("i", status: "pending_confirmation", qrAmount: 2_500_000)
         #expect(qrToShow(pending) == nil)
         #expect(showPaySection(pending))
         // Nợ đã chuyển sang kỳ sau: không còn gì để trả.
@@ -77,6 +90,7 @@ struct InvoicesTests {
         #expect(!showPaySection(invoiceDetail("i", status: "void")))
         #expect(qrToShow(invoiceDetail("i", status: "paid", qrPayload: .some(sampleQr))) == nil)
         #expect(!showPaySection(invoiceDetail("i", status: "paid", paid: 2_500_000)))
+        #expect(qrToShow(invoiceDetail("i", status: "paid", qrPayload: .some(sampleQr), qrAmount: 0)) == nil)
         #expect(qrToShow(invoiceDetail("i", qrPayload: .some(""))) == nil)
     }
 
@@ -131,9 +145,10 @@ struct InvoicesTests {
         "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
         "lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi","amount":1300000},{"kind":"future_kind","className":null,"description":"Giảm","amount":-100000}],
         "payments":[{"id":"p1","amount":500000,"method":"bank_transfer","paidOn":"2027-01-05","recordedAt":"2027-01-05T09:12:00+07:00","voidedAt":null}],
-        "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}
+        "transferNote":"TH 25K7Q9","qrPayload":"000201","qrAmount":700000,"payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}
         """#.utf8))
         #expect(inv.totalAmount == 100_000_000_000)
+        #expect(inv.qrAmount == 700_000)
         #expect(inv.lines[1].amount == -100_000)
         #expect(inv.lines[1].className == nil)
         #expect(bankLabel(try #require(inv.payout)) == "970436")
@@ -144,6 +159,7 @@ struct InvoicesTests {
         "lines":[],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":null,"payout":null,"voidedAt":"2027-01-03T09:00:00+07:00"}
         """#.utf8))
         #expect(void.qrPayload == nil)
+        #expect(void.qrAmount == nil) // server cũ không trả trường này
         #expect(void.payout == nil)
         #expect(qrToShow(void) == nil)
     }
@@ -235,6 +251,17 @@ struct InvoicesTests {
             #expect((qrToShow(inv) != nil) == (status == "issued"))
             #expect((inv.payout != nil) == (status != "void"))
         }
+    }
+
+    @Test func reloadAfterPartialPaymentShowsNewQr() async throws {
+        let source = FakeParentSource()
+        source.invoiceFor = { invoiceDetail($0, qrAmount: 2_500_000) }
+        let m = InvoiceDetailModel(source: source, invoiceId: "i")
+        await m.load()
+        #expect(qrToShow(try #require(m.invoice)) == sampleQr)
+        source.invoiceFor = { invoiceDetail($0, status: "partially_paid", qrPayload: .some("moi"), qrAmount: 2_000_000, paid: 500_000) }
+        await m.load()
+        #expect(qrToShow(try #require(m.invoice)) == "moi")
     }
 
     @Test func detailNotFoundNetworkRetryAndConsent() async {
