@@ -1,0 +1,399 @@
+package vn.dayhoc.app.teacher.classes
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import vn.dayhoc.app.R
+import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.attendance.PendingAttendance
+import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
+import vn.dayhoc.app.teacher.onboarding.Snack
+
+sealed interface ChangeProblem {
+    data object SaveFailed : ChangeProblem
+
+    /** Mất phản hồi: bấm lại thì gửi lại cùng khóa. */
+    data object Unsure : ChangeProblem
+    data object RateLimited : ChangeProblem
+
+    /** Máy khác vừa đổi hồ sơ; form đã tải lại, lệnh vẫn còn hợp. */
+    data object Conflict : ChangeProblem
+
+    /** Học lại vượt số học sinh của gói. */
+    data object PlanLimit : ChangeProblem
+
+    /** Lớp định học lại vừa thành chỉ đọc. */
+    data object ReadOnlyClass : ChangeProblem
+    data class Rejected(val message: String) : ChangeProblem
+}
+
+data class StudentChangeUiState(
+    val kind: String,
+    /** Lớp muốn rời. */
+    val enrollmentId: String? = null,
+    /** Hồ sơ vừa tải; `null` = đang tải, trừ khi [loadFailed]. */
+    val profile: StudentProfileDto? = null,
+    val loadFailed: Boolean = false,
+    /** Lớp để học lại; `null` = không phải chọn lớp (mọi lệnh khác, và học lại từ tạm nghỉ). */
+    val classes: List<ReturnClass>? = null,
+    val classId: String? = null,
+    /** Đang tạm nghỉ mà lớp giữ chỗ chỉ đọc: chưa học lại được. */
+    val lockedClass: String? = null,
+    /** Ngày đang chọn; `null` = chưa có ngày mặc định của server. */
+    val date: LocalDate? = null,
+    /** Giáo viên đã tự chọn ngày. */
+    val datePicked: Boolean = false,
+    val earliestOn: String? = null,
+    val latestOn: String? = null,
+    val dateBlock: DateBlock? = null,
+    /** Đổi lớp làm ngày đang chọn hết hợp lệ nên về mặc định. */
+    val dateMoved: Boolean = false,
+    val previewing: Boolean = false,
+    val previewFailed: Boolean = false,
+    /** Bản xem trước của đúng [date] và [classId]. */
+    val impact: StudentChangeImpactDto? = null,
+    val reason: LeaveReason? = null,
+    val reasonText: String = "",
+    val showErrors: Boolean = false,
+    /** Điểm danh có em còn trên máy, từ [date] trở đi: phải gửi trước. */
+    val waiting: List<WaitingSession> = emptyList(),
+    /** Ngày các buổi cũ hơn [date] mà chưa gửi được. */
+    val missing: List<LocalDate> = emptyList(),
+    val sending: Boolean = false,
+    val sendFailed: Boolean = false,
+    /** Hộp xác nhận đang mở. */
+    val confirming: Boolean = false,
+    val saving: Boolean = false,
+    /** Có lần gửi mất phản hồi: lệnh có thể đã vào server. */
+    val unsure: Boolean = false,
+    val problem: ChangeProblem? = null,
+    val result: EditResult? = null,
+) {
+    val name get() = profile?.fullName.orEmpty()
+    val picked get() = classes?.firstOrNull { it.classId == classId }
+    val leavingName get() = profile?.enrollments?.firstOrNull { it.enrollmentId == enrollmentId }?.className
+    val reasonRequired get() = kind == ChangeKind.LEAVE
+    val reasonMissing get() = reasonRequired && (reason == null || (reason == LeaveReason.Other && reasonText.isBlank()))
+    val locked get() = saving || sending || result != null
+    val dirty get() = datePicked || classId != null || reason != null || reasonText.isNotBlank()
+    val unsaved get() = dirty || unsure
+
+    /** Số xem trước đúng với ngày đang chọn và không còn điểm danh chặn. */
+    val ready get() = impact != null && !previewing && waiting.isEmpty() && dateBlock == null
+    val canSubmit get() = !locked && lockedClass == null && ready && problem != ChangeProblem.PlanLimit && problem != ChangeProblem.ReadOnlyClass
+}
+
+/**
+ * [T07h] nghỉ hẳn, tạm nghỉ, rời lớp và [T07i] học lại. Ngày, khoảng ngày, nợ và học phí dự kiến đều do server tính (`dryRun`);
+ * nghỉ hẳn và rời lớp còn hỏi lại bằng số vừa tính lại. Máy còn điểm danh của em từ ngày hiệu lực thì phải gửi trước (C9).
+ */
+class StudentChangeViewModel(
+    private val api: ClassesApi,
+    private val attendance: PendingAttendance,
+    private val studentId: String,
+    private val kind: String,
+    enrollmentId: String? = null,
+    /** Chữ của lý do có sẵn, để gửi server. */
+    private val label: (Int) -> String,
+) : ViewModel() {
+    private val _state = MutableStateFlow(StudentChangeUiState(kind, enrollmentId))
+    val state: StateFlow<StudentChangeUiState> = _state.asStateFlow()
+
+    private val keys = IdempotencyKeys()
+
+    /** Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi"). */
+    private var lost: StudentChangeRequest? = null
+
+    /** Tải hồ sơ hoặc xem trước; lần mới hủy lần cũ nên kết quả muộn không ghi đè. */
+    private var job: Job? = null
+
+    init {
+        load()
+    }
+
+    fun load() = load(conflict = false)
+
+    private fun load(conflict: Boolean) {
+        if (_state.value.saving) return
+        job?.cancel()
+        _state.update { it.copy(loadFailed = false, previewing = false) }
+        job = viewModelScope.launch {
+            try {
+                reload(conflict)
+            } catch (e: ApiError) {
+                if (!gone(e)) _state.update { it.copy(profile = null, loadFailed = true) }
+            }
+        }
+    }
+
+    /** Lệnh không còn hợp với hồ sơ vừa tải thì về T07 kèm câu báo. */
+    private suspend fun reload(conflict: Boolean) {
+        val p = apiCall { api.studentProfile(studentId) }
+        if (!changeAllowed(p, kind, _state.value.enrollmentId)) {
+            // Lần gửi mất phản hồi có thể chính là thay đổi này: chỉ tải lại, T07 cho biết.
+            val result = if (lost != null) EditResult.Unknown else EditResult.Done(Snack(R.string.change_conflict, args = listOf(p.fullName)))
+            _state.update { it.copy(result = result) }
+            return
+        }
+        var classes: List<ReturnClass>? = null
+        var lockedClass: String? = null
+        if (kind == ChangeKind.RETURN) {
+            if (p.status == "left") {
+                classes = returnClasses(apiCall { api.list("active") }.items, p.pastEnrollments)
+            } else {
+                // Không tải được danh sách lớp thì thôi: server vẫn từ chối khi có lớp chỉ đọc.
+                val readOnly = try {
+                    apiCall { api.list("active") }.items.filter { it.readOnly }.map { it.id }.toSet()
+                } catch (e: ApiError) {
+                    emptySet()
+                }
+                lockedClass = currentEnrollments(p).filter { it.classId in readOnly }.joinToString { it.className }.ifEmpty { null }
+            }
+        }
+        _state.update { s ->
+            s.copy(
+                profile = p, classes = classes, lockedClass = lockedClass,
+                classId = s.classId?.takeIf { id -> classes?.any { it.classId == id && !it.readOnly } == true },
+                impact = null, dateBlock = null, previewFailed = false,
+                problem = if (conflict) ChangeProblem.Conflict else null,
+            )
+        }
+        classes?.forEach(::loadFee)
+        preview(_state.value.date, fallback = true)
+    }
+
+    /** Học phí của lớp chỉ để giáo viên dễ chọn: lỗi thì hàng đó không ghi. */
+    private fun loadFee(c: ReturnClass) {
+        if (c.readOnly) return
+        viewModelScope.launch {
+            val detail = try {
+                apiCall { api.get(c.classId) }
+            } catch (e: ApiError) {
+                return@launch
+            }
+            _state.update { s -> s.copy(classes = s.classes?.map { if (it.classId == c.classId) it.copy(detail = detail) else it }) }
+        }
+    }
+
+    private fun gone(e: ApiError): Boolean {
+        if ((e as? ApiError.Http)?.httpStatus != 404) return false
+        _state.update { it.copy(saving = false, confirming = false, previewing = false, result = EditResult.Unknown) }
+        return true
+    }
+
+    private fun request(s: StudentChangeUiState, date: LocalDate?, dryRun: Boolean) = StudentChangeRequest(
+        kind = kind,
+        effectiveOn = date?.toString(),
+        reason = if (dryRun) null else reasonOf(s),
+        enrollmentId = s.enrollmentId,
+        classId = s.classId,
+        dryRun = dryRun,
+    )
+
+    private fun reasonOf(s: StudentChangeUiState): String? = when {
+        s.reasonRequired && s.reason != null && s.reason != LeaveReason.Other -> label(s.reason.label)
+        else -> s.reasonText.trim().ifEmpty { null }
+    }
+
+    /** Hỏi server cho [date] (`null` = ngày mặc định). [fallback]: ngày không hợp lệ thì về mặc định. Chạy trong [job]. */
+    private suspend fun preview(date: LocalDate?, fallback: Boolean = false) {
+        if (_state.value.classes != null && _state.value.classId == null) return
+        _state.update {
+            it.copy(
+                previewing = true, previewFailed = false, impact = null, dateBlock = null, dateMoved = false,
+                waiting = emptyList(), missing = emptyList(), sendFailed = false,
+            )
+        }
+        try {
+            var moved = false
+            var impact = try {
+                dryRun(date)
+            } catch (e: ApiError) {
+                if (!fallback || date == null || dateBlockOf(e) == null) throw e
+                moved = true
+                dryRun(null)
+            }
+            val on = LocalDate.parse(impact.effectiveOn)
+            _state.update { it.copy(date = on, earliestOn = impact.earliestOn, latestOn = impact.latestOn, dateMoved = moved) }
+            var waiting = attendance.of(studentId)
+            // Buổi cũ hơn ngày hiệu lực: tự gửi rồi tính lại, vì số của tháng gồm cả buổi đó.
+            if (waiting.any { !it.blocks(on) && !it.planLimited }) {
+                attendance.send()
+                val left = attendance.of(studentId)
+                if (left != waiting) {
+                    waiting = left
+                    impact = dryRun(on)
+                }
+            }
+            val earliest = impact.earliestOn
+            _state.update {
+                it.copy(
+                    previewing = false, impact = impact, earliestOn = earliest, latestOn = impact.latestOn,
+                    waiting = waiting.filter { w -> w.blocks(on) },
+                    missing = waiting.filter { w -> !w.blocks(on) }.mapNotNull { w -> w.date },
+                    // Chưa chọn được ngày nào.
+                    dateBlock = if (earliest != null && earliest > impact.latestOn) DateBlock(earliest, impact.latestOn) else null,
+                )
+            }
+        } catch (e: ApiError) {
+            failed(e, saving = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Outbox không đọc được: không biết còn điểm danh của em không nên không cho tiếp.
+            _state.update { it.copy(previewing = false, previewFailed = true) }
+        }
+    }
+
+    private suspend fun dryRun(date: LocalDate?) = apiCall { api.changeStudent(studentId, null, request(_state.value, date, dryRun = true)) }.impact
+
+    private fun startPreview(date: LocalDate?, fallback: Boolean = false, then: () -> Unit = {}) {
+        job?.cancel()
+        job = viewModelScope.launch {
+            preview(date, fallback)
+            then()
+        }
+    }
+
+    fun retryPreview() {
+        if (!_state.value.locked) startPreview(_state.value.date)
+    }
+
+    fun setDate(date: LocalDate) {
+        val s = _state.value
+        if (s.locked || s.confirming || date == s.date) return
+        _state.update { it.copy(date = date, datePicked = true, problem = null) }
+        startPreview(date)
+    }
+
+    fun pickClass(classId: String) {
+        val s = _state.value
+        if (s.locked || s.classId == classId || s.classes?.any { it.classId == classId && !it.readOnly } != true) return
+        _state.update { it.copy(classId = classId, problem = null) }
+        startPreview(s.date, fallback = true)
+    }
+
+    fun setReason(reason: LeaveReason) = _state.update { if (it.locked) it else it.copy(reason = reason) }
+
+    fun setReasonText(text: String) = _state.update { if (it.locked) it else it.copy(reasonText = text.take(CHANGE_REASON_MAX)) }
+
+    /** "Gửi ngay". */
+    fun sendWaiting() = clearWaiting { attendance.send() }
+
+    /** "Bỏ điểm danh này" đã xác nhận: chỉ bỏ lô bị từ chối vì vượt gói. */
+    fun discardWaiting() = clearWaiting { ids -> attendance.discard(ids) }
+
+    private fun clearWaiting(act: suspend (Set<String>) -> Unit) {
+        val s = _state.value
+        val on = s.date ?: return
+        if (s.locked || s.waiting.isEmpty()) return
+        _state.update { it.copy(sending = true, sendFailed = false) }
+        job?.cancel()
+        job = viewModelScope.launch {
+            val left = try {
+                act(s.waiting.map { it.sessionId }.toSet())
+                attendance.of(studentId).filter { it.blocks(on) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                s.waiting
+            }
+            _state.update { it.copy(sending = false, waiting = left, sendFailed = left.isNotEmpty()) }
+            if (left.isEmpty()) preview(on)
+        }
+    }
+
+    /** Nút chính. Nghỉ hẳn, rời lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn. */
+    fun submit() {
+        val s = _state.value
+        if (!s.canSubmit) return
+        if (s.reasonMissing) {
+            _state.update { it.copy(showErrors = true) }
+            return
+        }
+        val body = request(s, s.date, dryRun = false)
+        if (body == lost || (kind != ChangeKind.LEAVE && kind != ChangeKind.LEAVE_CLASS)) return send(body)
+        startPreview(s.date) { _state.update { if (it.ready && !it.locked) it.copy(confirming = true) else it } }
+    }
+
+    /** "Xem lại". */
+    fun dismissConfirm() = _state.update { if (it.saving) it else it.copy(confirming = false) }
+
+    fun confirm() {
+        val s = _state.value
+        if (s.confirming && s.canSubmit) send(request(s, s.date, dryRun = false))
+    }
+
+    private fun send(body: StudentChangeRequest) {
+        val s = _state.value
+        _state.update { it.copy(saving = true, problem = null) }
+        viewModelScope.launch {
+            try {
+                // Lô vừa lưu trên máy sau lần xem trước vẫn phải gửi trước.
+                val waiting = if (body == lost) emptyList() else attendance.of(studentId).filter { it.blocks(LocalDate.parse(body.effectiveOn)) }
+                if (waiting.isNotEmpty()) {
+                    _state.update { it.copy(saving = false, confirming = false, waiting = waiting) }
+                    return@launch
+                }
+                val r = keys.run("change", body) { key -> apiCall { api.changeStudent(studentId, key, body) } }
+                _state.update { it.copy(saving = false, confirming = false, result = EditResult.Done(doneSnack(kind, s.name, s.leavingName, r.impact))) }
+            } catch (e: ApiError) {
+                failed(e, saving = true, sent = body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(saving = false, confirming = false, problem = ChangeProblem.SaveFailed) }
+            }
+        }
+    }
+
+    private fun failed(e: ApiError, saving: Boolean, sent: StudentChangeRequest? = null) {
+        if (gone(e)) return
+        val http = e as? ApiError.Http
+        // 401 và 429 bị chặn trước khi tới lệnh: lần này chắc chắn chưa lưu.
+        val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
+        val unsure = saving && e.retryable && !blocked
+        if (unsure) lost = sent
+        if (http?.code == ApiError.CONFLICT_STALE) {
+            _state.update { it.copy(saving = false, confirming = false, previewing = false) }
+            load(conflict = true)
+            return
+        }
+        // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
+        if (saving && !unsure && !blocked) lost = null
+        val block = dateBlockOf(e)
+        val problem = when {
+            block != null -> null
+            http?.code == ApiError.PLAN_LIMIT_EXCEEDED -> ChangeProblem.PlanLimit
+            http?.code == ApiError.READONLY_PLAN_LIMIT -> ChangeProblem.ReadOnlyClass
+            http?.httpStatus == 429 -> ChangeProblem.RateLimited
+            !saving -> null
+            unsure -> ChangeProblem.Unsure
+            else -> http?.takeIf { it.httpStatus == 422 }?.firstFieldError()?.let(ChangeProblem::Rejected) ?: ChangeProblem.SaveFailed
+        }
+        _state.update {
+            it.copy(
+                saving = false,
+                previewing = false,
+                // Hộp xác nhận không có chỗ nêu lỗi: đóng lại, lỗi nằm ngay trên nút.
+                confirming = false,
+                unsure = lost != null,
+                problem = problem,
+                previewFailed = !saving && block == null && problem != ChangeProblem.PlanLimit && problem != ChangeProblem.ReadOnlyClass,
+                impact = it.impact.takeIf { block == null },
+                dateBlock = block,
+                earliestOn = if (block != null) block.earliestOn else it.earliestOn,
+                latestOn = block?.latestOn ?: it.latestOn,
+            )
+        }
+    }
+}
