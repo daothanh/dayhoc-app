@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.classes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,17 +11,24 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import java.time.LocalDate
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
+import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.onboarding.ClassDto
 import vn.dayhoc.app.teacher.onboarding.ClassPage
 import vn.dayhoc.app.teacher.onboarding.CreateClassRequest
 import vn.dayhoc.app.teacher.onboarding.CreateStudentRequest
 import vn.dayhoc.app.teacher.onboarding.EnrollRequest
+import vn.dayhoc.app.teacher.onboarding.EnrollmentDto
+import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
 import vn.dayhoc.app.teacher.onboarding.FeePatch
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
@@ -56,6 +64,43 @@ class StudentAddImportFlowsTest {
         compose.waitForText("Bỏ thay đổi?")
         compose.onNode(hasText("Bỏ thay đổi") and !hasText("Bỏ thay đổi?")).performClick()
         compose.waitUntil(TIMEOUT_MS) { done }
+    }
+
+    @Test
+    fun em_da_co_hoa_don_thang_nay_thi_hoi_roi_cho_vao_lop_tu_thang_sau() {
+        val candidate = JsonObject(mapOf("id" to JsonPrimitive("s9"), "fullName" to JsonPrimitive("Lê Minh Châu")))
+        val message = "Tháng 12 đã gửi hóa đơn. Chọn từ 01/01."
+        val api = FakeOnboardingApi().apply {
+            createStudentError = ApiError.Http(ApiError.STUDENT_POSSIBLE_DUPLICATE, 409, JsonObject(mapOf("candidates" to JsonArray(listOf(candidate)))))
+            enrollError = { body ->
+                if (body.joinedOn != null) null
+                else ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = JsonObject(mapOf("joinedOn" to JsonArray(listOf(JsonPrimitive(message))))))
+            }
+        }
+        val vm = AddStudentViewModel(api, CLASS_ID) { LocalDate.of(2026, 12, 27) }
+        compose.setContent { TeachHubTheme { AddStudentScreen(vm, fromContacts = false, onDone = {}) } }
+        compose.waitForText("Họ tên học sinh *")
+        compose.onNodeWithText("Họ tên học sinh *").performTextInput("Lê Minh Châu")
+        compose.onNode(ADD).performClick()
+        compose.waitForText("Đúng, là em này")
+        compose.onNodeWithText("Đúng, là em này").performClick()
+        compose.waitForText("Tháng 12 đã gửi hóa đơn")
+        compose.onNodeWithText(
+            "Em vào lớp từ 01/01 và có tên trong điểm danh từ ngày đó. Nếu em học buổi nào trong tháng 12, bạn thêm phụ thu khi chốt tháng 1.",
+        ).assertIsDisplayed()
+
+        // "Để sau": tên vừa gõ còn nguyên.
+        compose.onNodeWithText("Để sau").performClick()
+        compose.waitGone("Tháng 12 đã gửi hóa đơn")
+        compose.onNodeWithText("Lê Minh Châu").assertIsDisplayed()
+
+        compose.onNode(ADD).performClick()
+        compose.waitForText("Đúng, là em này")
+        compose.onNodeWithText("Đúng, là em này").performClick()
+        compose.waitForText("Cho vào lớp từ 01/01")
+        compose.onNodeWithText("Cho vào lớp từ 01/01").performClick()
+        compose.waitForText("Lê Minh Châu vào lớp từ 01/01.")
+        compose.runOnIdle { assertEquals(listOf(null, null, "2027-01-01"), api.enrolls.map { it.joinedOn }) }
     }
 
     @Test
@@ -108,6 +153,9 @@ class StudentAddImportFlowsTest {
     }
 }
 
+/** Nút thêm em, không lẫn với tiêu đề màn. */
+private val ADD = hasText("Thêm học sinh", substring = true) and hasClickAction()
+
 /** Màn Thêm học sinh chỉ gõ rồi bỏ: không lời gọi API nào được chạy tới. */
 private object UnusedOnboardingApi : OnboardingApi {
     override suspend fun get(): OnboardingDto = error("không dùng")
@@ -119,5 +167,5 @@ private object UnusedOnboardingApi : OnboardingApi {
     override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) = error("không dùng")
     override suspend fun students(classId: String, pageSize: Int): StudentPage = error("không dùng")
     override suspend fun createStudent(key: String, body: CreateStudentRequest): StudentDto = error("không dùng")
-    override suspend fun enroll(classId: String, key: String, body: EnrollRequest) = error("không dùng")
+    override suspend fun enroll(classId: String, key: String, body: EnrollRequest): EnrollmentDto = error("không dùng")
 }

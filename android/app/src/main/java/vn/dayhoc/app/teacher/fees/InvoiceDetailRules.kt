@@ -239,14 +239,15 @@ fun hasLockedSession(inv: InvoiceDto, today: LocalDate): Boolean = inv.lines.any
     LineKind.fromWire(l.kind) == LineKind.Session && parseDay(l.sessionDate)?.let { today.isAfter(it.plusDays(ATTENDANCE_EDIT_DAYS)) } == true
 }
 
-/** Phát sinh: tổng các dòng ngoài `carry_over`. Bằng 0 thì server không phát hành (`ZERO_AMOUNT`). */
+/** Phát sinh: tổng các dòng ngoài `carry_over`. */
 fun incurred(inv: InvoiceDto): Long = inv.lines.filter { LineKind.fromWire(it.kind) != LineKind.CarryOver }.sumOf { it.amount }
 
-/** [Send]: còn phải thu, gửi kèm VietQR. [Settle]: 0 đ do số dư trả đủ, chốt thành đã thanh toán. [Blocked]: không có phát sinh. */
+/** [Send]: còn phải thu, gửi kèm VietQR. [Settle]: 0 đ do số dư hoặc điều chỉnh kỳ trước, chốt thành đã thanh toán. [Blocked]: không có gì để chốt. */
 enum class IssueMode { Send, Settle, Blocked }
 
+/** Chốt được hay không theo `issuable` của server; server cũ không trả thì phát sinh 0 đ là không chốt được. */
 fun issueMode(inv: InvoiceDto): IssueMode = when {
-    incurred(inv) == 0L -> IssueMode.Blocked
+    !(inv.issuable ?: (incurred(inv) != 0L)) -> IssueMode.Blocked
     inv.totalAmount > 0 -> IssueMode.Send
     else -> IssueMode.Settle
 }

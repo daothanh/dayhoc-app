@@ -92,6 +92,8 @@ data class InvoiceSummaryDto(
     val hasOverride: Boolean = false,
     /** Khác `null`: hóa đơn thay thế. */
     val replacesInvoiceId: String? = null,
+    /** Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `null` = server cũ. */
+    val issuable: Boolean? = null,
 )
 
 /**
@@ -135,6 +137,8 @@ data class InvoiceDto(
     val studentId: String? = null,
     /** Lúc phát hành (ISO); `null` = bản nháp hoặc server cũ. */
     val issuedAt: String? = null,
+    /** Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `null` = server cũ ([issueMode] tự xét các dòng). */
+    val issuable: Boolean? = null,
 )
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */

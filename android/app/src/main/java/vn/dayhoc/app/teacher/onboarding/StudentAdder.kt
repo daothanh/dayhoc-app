@@ -1,5 +1,7 @@
 package vn.dayhoc.app.teacher.onboarding
 
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,6 +24,8 @@ class StudentAdder(
     private val form: () -> StudentsForm,
     private val setForm: ((StudentsForm) -> StudentsForm) -> Unit,
     private val snack: (Snack) -> Unit,
+    /** Hôm nay theo múi giờ tenant. */
+    private val today: () -> LocalDate,
 ) {
     private val keys = IdempotencyKeys()
 
@@ -29,6 +33,9 @@ class StudentAdder(
     private var draftStudentId: String? = null
     private var pendingStudent: AddedStudent? = null
     private var pendingStudentId: String? = null
+
+    /** Ngày vào lớp giáo viên đã đồng ý cho em đang chờ; `null` = hôm nay. */
+    private var pendingJoinedOn: LocalDate? = null
     private var guardianName: String = ""
 
     /** Không còn học viên đang tạo dở hay chờ ghi danh. */
@@ -115,6 +122,26 @@ class StudentAdder(
         scope.launch { enroll() }
     }
 
+    /** "Cho vào lớp từ 01/01": gửi lại với ngày đề nghị; nội dung đổi nên khóa cũng mới. */
+    fun joinLater() {
+        val from = form().blocked?.from ?: return
+        pendingJoinedOn = from
+        setForm { it.copy(blocked = null, busy = true) }
+        scope.launch { enroll() }
+    }
+
+    /** "Để sau": thôi em này, phần đã nhập còn nguyên. */
+    fun dismissBlocked() {
+        forgetPending()
+        setForm { it.copy(blocked = null) }
+    }
+
+    private fun forgetPending() {
+        pendingStudentId = null
+        pendingStudent = null
+        pendingJoinedOn = null
+    }
+
     private suspend fun enroll() {
         val classId = classId()
         val studentId = pendingStudentId
@@ -122,26 +149,34 @@ class StudentAdder(
             setForm { it.copy(busy = false) }
             return
         }
-        val body = EnrollRequest(studentId)
-        try {
+        val body = EnrollRequest(studentId, pendingJoinedOn?.toString())
+        val enrolled = try {
             keys.run("enroll", classId to body) { apiCall { api.enroll(classId, it, body) } }
         } catch (e: ApiError) {
+            val dateError = (e as? ApiError.Http)?.takeIf { "joinedOn" in it.errors }?.firstFieldError()
             if (e.retryable) {
                 setForm { it.copy(busy = false, enrollFailed = true) }
+            } else if (dateError != null) {
+                // Đã gửi lại với ngày đề nghị mà vẫn bị chặn: chỉ báo, không đề nghị nữa.
+                val from = if (pendingJoinedOn == null) earliestJoin(dateError, today()) else null
+                setForm { it.copy(busy = false, enrollFailed = false, blocked = EnrollBlock(dateError, from)) }
             } else {
                 // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
-                pendingStudentId = null
-                pendingStudent = null
+                forgetPending()
                 setForm { it.copy(busy = false, enrollFailed = false) }
                 snack(studentError(e))
             }
             return
         }
         val added = pendingStudent
-        pendingStudentId = null
-        pendingStudent = null
+        forgetPending()
         // Thêm xong: form trống cho học viên tiếp theo.
         setForm { StudentsForm(added = it.added + listOfNotNull(added)) }
+        // Chưa tới ngày thì danh sách lớp chưa có em: nói rõ để giáo viên không thêm lại.
+        val joinedOn = enrolled.joinedOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (added != null && joinedOn != null && joinedOn > today()) {
+            snack(Snack(R.string.student_joins_from, args = listOf(added.name, DAY_MONTH.format(joinedOn))))
+        }
     }
 
     private fun candidates(e: ApiError.Http): List<StudentCandidate> = try {
@@ -170,3 +205,5 @@ class StudentAdder(
         val candidateJson = Json { ignoreUnknownKeys = true }
     }
 }
+
+internal val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")

@@ -26,6 +26,18 @@ fun normalizePhone(raw: String?): String? {
     return if (intl) "+$digits" else digits
 }
 
+private val MONTH_ISSUED = Regex("""^Tháng (\d{1,2}) đã gửi hóa đơn\. Chọn từ 01/(\d{2})\.$""")
+
+/**
+ * Ngày sớm nhất em vào lớp được khi tháng này đã gửi hóa đơn: ngày 1 tháng sau. Server chỉ trả ngày trong câu chữ, nên
+ * chỉ nhận khi câu [message] khớp đúng tháng của [today] (múi giờ tenant); lệch thì `null`, không đoán năm hay tháng.
+ */
+fun earliestJoin(message: String, today: LocalDate): LocalDate? {
+    val (blocked, from) = MONTH_ISSUED.find(message)?.destructured ?: return null
+    val next = today.withDayOfMonth(1).plusMonths(1)
+    return next.takeIf { blocked.toInt() == today.monthValue && from.toInt() == next.monthValue }
+}
+
 /** Trần `feeAmount` của lớp. */
 const val CLASS_FEE_MAX = 1_000_000_000L
 

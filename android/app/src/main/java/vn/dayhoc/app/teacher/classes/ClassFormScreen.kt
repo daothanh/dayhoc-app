@@ -549,16 +549,16 @@ private fun FeeBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifi
 }
 
 @Composable
-internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = TeachHubText.body)
             Text(subtitle, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DhSwitch(checked, null)
+        DhSwitch(checked, null, enabled = enabled)
     }
 }
 
