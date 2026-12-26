@@ -209,7 +209,7 @@ struct ClassDetailView: View {
                 onContacts: { afterSheet = { onAddStudent(true) }; addSheet = false },
                 onExcel: { afterSheet = onImportExcel; addSheet = false }
             )
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
         }
     }
 

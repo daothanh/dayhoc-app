@@ -289,15 +289,20 @@ private struct ParentConsentView: View {
         .sheet(isPresented: $details) {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSheetHeader(title: "parent.consent.sheetTitle") { details = false }
-                // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
-                Text("parent.consent.sheetBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                if let version = model.termsVersion {
-                    Text("parent.consent.version \(version)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                        // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
+                        Text("parent.consent.sheetBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                        if let version = model.termsVersion {
+                            Text("parent.consent.version \(version)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
+                .scrollBounceBehavior(.basedOnSize)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
             .presentationBackground(colors.surface)
         }
     }
