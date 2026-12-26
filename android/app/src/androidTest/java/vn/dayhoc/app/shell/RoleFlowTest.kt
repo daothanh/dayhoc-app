@@ -17,6 +17,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.auth.TokenStore
@@ -113,17 +116,18 @@ class RoleFlowTest {
         compose.onNodeWithContentDescription("Vai trò Giáo viên").assertIsDisplayed().assertHasClickAction()
     }
 
-    /** Như AppRoot, với [store] rỗng ở lần khôi phục: tiến trình mới sau khi hệ điều hành tắt app ở nền. */
-    private fun launchRestorable(vararg items: MembershipDto): Pair<StateRestorationTester, () -> NavHostController> {
+    /** Như AppRoot. [newProcess]: lần khôi phục có [store] rỗng (hệ điều hành đã tắt app); `false` = xoay màn, giữ [store]. */
+    private fun launchRestorable(vararg items: MembershipDto, newProcess: Boolean = true): Pair<StateRestorationTester, () -> NavHostController> {
         fun newStore() = MembershipStore(
             FakeSessionApi(MembershipsResponse(items.toList(), items.firstOrNull()?.id)),
             MemoryDataStore(),
             CoroutineScope(Dispatchers.IO),
         )
+        val kept = newStore()
         val tester = StateRestorationTester(compose)
         lateinit var nav: NavHostController
         tester.setContent {
-            store = remember { newStore() }
+            store = remember { if (newProcess) newStore() else kept }
             nav = rememberSessionNavController(store)
             TeachHubTheme {
                 NavHost(nav, startDestination = SplashRoute) {
@@ -132,7 +136,7 @@ class RoleFlowTest {
                             nav.navigate(spaceRoute((dest as SplashDest.Space).role)) { popUpTo(nav.graph.id) { inclusive = true } }
                         }
                     }
-                    composable<LoginRoute> { Text("Đăng nhập") }
+                    composable<AttendanceRoute> { Text("Điểm danh") }
                     composable<TeacherRoute> {
                         RoleSpaceScaffold(store, onSwitched = {}, onAddRole = { nav.navigate(RolePickerRoute(adding = true)) }) {
                             Text("Không gian")
@@ -169,15 +173,30 @@ class RoleFlowTest {
     }
 
     @Test
-    fun tien_trinh_bi_tat_o_Dang_nhap_mo_lai_van_o_Dang_nhap() {
-        val (tester, nav) = launchRestorable(TEACHER)
+    fun xoay_man_o_Them_vai_tro_thi_o_nguyen() {
+        val (tester, nav) = launchRestorable(TEACHER, newProcess = false)
         openAddRole()
-        compose.runOnIdle { nav().navigate(LoginRoute) { popUpTo(nav().graph.id) { inclusive = true } } }
-        waitForText("Đăng nhập")
 
         tester.emulateSavedInstanceStateRestore()
 
-        compose.onNodeWithText("Đăng nhập").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(nav().currentDestination!!.hasRoute<RolePickerRoute>()) }
+        compose.onNodeWithText("Bạn là…?").assertIsDisplayed()
+    }
+
+    @Test
+    fun tien_trinh_bi_tat_o_diem_danh_mo_lai_van_o_diem_danh() {
+        val (tester, nav) = launchRestorable(TEACHER)
+        waitForText("Không gian")
+        compose.runOnIdle { nav().navigate(AttendanceRoute("s1", "2026-12-26T19:00:00+07:00")) }
+        waitForText("Điểm danh")
+
+        tester.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertFalse(store.state.value.loaded)
+            assertTrue(nav().currentDestination!!.hasRoute<AttendanceRoute>())
+        }
+        compose.onNodeWithText("Điểm danh").assertIsDisplayed()
     }
 
     @Test

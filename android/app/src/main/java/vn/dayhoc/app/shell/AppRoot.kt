@@ -168,19 +168,20 @@ internal fun spaceRoute(role: String): Any = when (role) {
 }
 
 /**
- * Hệ điều hành tắt tiến trình khi app ở nền: Navigation khôi phục màn cũ nhưng [store] rỗng (mất chip, tenant, vai trò đã có).
- * Khi đó bỏ ngăn xếp cũ, đi lại từ Splash; riêng Đăng nhập không cần vai trò nên giữ (mã xác minh Apple đang dở).
+ * Hệ điều hành tắt tiến trình khi app ở "Bạn là…?": Navigation khôi phục màn này nhưng [store] rỗng nên thiếu vai trò đã có.
+ * Khi đó đi lại từ Splash. Màn khác khôi phục như thường, để điểm danh dở vẫn mở lại được khi mất mạng.
+ * shortcut: màn khác khôi phục khi [store] còn rỗng thì thiếu chip vai trò, tới khi có cache vai trò (APP-4).
  */
 @Composable
 internal fun rememberSessionNavController(store: MembershipStore): NavHostController {
-    var onLogin by rememberSaveable { mutableStateOf(false) }
+    var onRolePicker by rememberSaveable { mutableStateOf(false) }
     var generation by rememberSaveable { mutableIntStateOf(0) }
     // Khóa mới thì `rememberSaveable` bên trong không thấy trạng thái cũ, nên không màn cũ nào kịp vẽ.
-    val current = remember { if (onLogin || store.state.value.loaded) generation else generation + 1 }
+    val current = remember { if (onRolePicker && !store.state.value.loaded) generation + 1 else generation }
     SideEffect { generation = current }
     val nav = key(current) { rememberNavController() }
     val entry by nav.currentBackStackEntryAsState()
-    LaunchedEffect(entry) { entry?.let { onLogin = it.destination.hasRoute<LoginRoute>() } }
+    LaunchedEffect(entry) { entry?.let { onRolePicker = it.destination.hasRoute<RolePickerRoute>() } }
     return nav
 }
 
