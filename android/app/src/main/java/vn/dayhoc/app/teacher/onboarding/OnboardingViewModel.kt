@@ -14,6 +14,10 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.classes.WarningAnswer
+import vn.dayhoc.app.teacher.classes.WarningAsk
+import vn.dayhoc.app.teacher.classes.WarningPrompt
+import vn.dayhoc.app.teacher.classes.needsAcknowledge
 
 /** Thông báo một lần (snackbar): chuỗi của app, hoặc lời server trả theo trường. */
 data class Snack(@param:StringRes val res: Int? = null, val text: String? = null)
@@ -72,6 +76,8 @@ data class OnboardingUiState(
     val rows: List<ScheduleRow> = emptyList(),
     /** Bước 3: học phí Trọn khóa đang chờ lịch của lớp này (nhắc giáo viên: bỏ qua thì chưa ghi học phí). */
     val pendingCourseFee: Long? = null,
+    /** "Sửa lớp" ở hộp Thông tư 29: màn mở J02 của lớp này. */
+    val editClass: String? = null,
 ) {
     /** Bước hiện tại có phần đã gõ mà chưa gửi. */
     val hasInput: Boolean
@@ -109,6 +115,10 @@ class OnboardingViewModel(
     private var createdClassId: String? = null
     private var draftClassId: String? = null
 
+    /** Thông tư 29 (V16). Hỏi xong mới ghi bước 1 và sang bước 2. */
+    val warning = WarningAsk(viewModelScope, api::acknowledgeWarning)
+    private var warned = false
+
     /** Bước 2: thêm từng học viên vào lớp đang làm. */
     val adder = StudentAdder(
         api,
@@ -134,6 +144,20 @@ class OnboardingViewModel(
                 _state.update { it.copy(loading = false, loadFailed = true) }
             }
         }
+    }
+
+    private var editing = false
+
+    fun editClassShown() {
+        editing = true
+        _state.update { it.copy(editClass = null) }
+    }
+
+    /** Màn hiện lại: vừa sửa lớp ở J02 thì tải lại tên, lịch của lớp. Đang ghi bước 1 thì bước sau tự tải. */
+    fun shown() {
+        val s = _state.value
+        if (editing && !s.saving && s.step != OnboardingStep.CreateClass) retryStep()
+        editing = false
     }
 
     fun snackShown() = _state.update { it.copy(snack = null) }
@@ -183,7 +207,7 @@ class OnboardingViewModel(
                         endDate = if (course) f.endDate.toString() else null,
                     )
                     try {
-                        keys.run("class", body) { apiCall { api.createClass(it, body) } }
+                        warned = needsAcknowledge(keys.run("class", body) { apiCall { api.createClass(it, body) } }.warnings)
                     } catch (e: ApiError) {
                         // Lần trước lỗi mạng nhưng server đã tạo lớp với id này; giáo viên sửa form nên body khác
                         // và server trả CONFLICT_STALE: coi như đã tạo, không sinh lớp thứ hai.
@@ -199,7 +223,7 @@ class OnboardingViewModel(
                     }
                 } else {
                     val fee = FeePatch(f.feeType, amount)
-                    keys.run("fee", id to fee) { apiCall { api.setFee(id, it, fee) } }
+                    warned = needsAcknowledge(keys.run("fee", id to fee) { apiCall { api.setFee(id, it, fee) } }.warnings)
                 }
             } catch (e: ApiError) {
                 // Server từ chối hẳn lệnh tạo: lần bấm sau là lớp mới (id mới).
@@ -208,8 +232,16 @@ class OnboardingViewModel(
                 return@launch
             }
             // Lớp đã có: ẩn form để không tạo lần nữa, chỉ còn ghi bước.
-            _state.update { it.copy(classItem = ClassDto(createdClassId!!, f.name.trim(), today().toString())) }
-            markNow(OnboardingStep.CreateClass)
+            val cls = ClassDto(createdClassId!!, f.name.trim(), today().toString())
+            _state.update { it.copy(classItem = cls) }
+            if (warned) {
+                warning.ask(WarningPrompt(cls.id, cls.name, created = true)) { answer ->
+                    if (answer == WarningAnswer.Edit) _state.update { it.copy(editClass = cls.id) }
+                    mark(OnboardingStep.CreateClass, "done")
+                }
+            } else {
+                markNow(OnboardingStep.CreateClass)
+            }
         }
     }
 

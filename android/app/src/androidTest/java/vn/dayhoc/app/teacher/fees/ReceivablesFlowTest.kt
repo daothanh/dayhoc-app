@@ -271,6 +271,7 @@ class ReceivablesFlowTest {
                     attendanceNotice = remember { MutableStateFlow(null) },
                     loadRepeat = { null },
                     onOpenAttendance = { _, _, _ -> },
+                    onOpenHistory = {},
                     onOpenNotifications = {},
                     classNotice = remember { MutableStateFlow(null) },
                     onOpenClassForm = {},

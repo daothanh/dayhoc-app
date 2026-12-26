@@ -63,6 +63,15 @@ open class FakeClassesApi : ClassesApi {
 
     override suspend fun archive(id: String, key: String) = hit("archive")
 
+    /** Khóa của mỗi lần gửi xác nhận Thông tư 29. */
+    val ackKeys = mutableListOf<String>()
+
+    override suspend fun acknowledgeWarning(id: String, key: String, body: AcknowledgeRequest) {
+        ackKeys += key
+        hit("ack", body)
+        detail = detail?.let { d -> d.copy(warnings = d.warnings.map { it.copy(acknowledged = true) }) }
+    }
+
     var roster = RosterDto(emptyList())
 
     override suspend fun roster(id: String): RosterDto {

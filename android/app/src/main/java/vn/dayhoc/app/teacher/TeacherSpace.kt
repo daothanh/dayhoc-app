@@ -106,6 +106,7 @@ fun TeacherSpace(
     loadRepeat: suspend (classId: String) -> String?,
     /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
     onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
+    onOpenHistory: (TodaySession) -> Unit,
     onOpenNotifications: () -> Unit,
     classNotice: MutableStateFlow<ClassFormDone?>,
     /** `null` = tạo lớp mới. */
@@ -183,6 +184,7 @@ fun TeacherSpace(
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val isOnline by online.collectAsStateWithLifecycle()
     ClaimDoneEffect(claimDone, snackbar)
     val comingSoon = stringResource(R.string.coming_soon)
     val land by landing.collectAsStateWithLifecycle()
@@ -334,6 +336,11 @@ fun TeacherSpace(
                     onOpenAttendance(session.id, session.end.toString(), null)
                 },
                 onDismiss = { sheet = null },
+                online = isOnline,
+                onHistory = {
+                    sheet = null
+                    onOpenHistory(session)
+                },
                 usingSaved = if (tab == 1) scheduleState.usingSaved else todayState.usingSaved,
                 onReschedule = {
                     sheet = null

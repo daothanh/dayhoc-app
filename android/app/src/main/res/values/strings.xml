@@ -1656,4 +1656,33 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="debt_dunning_partial_on_body">Lớp %1$s chưa lưu được.</string>
     <string name="debt_dunning_unknown">Chưa rõ đã đổi chưa do lỗi kết nối.</string>
     <string name="debt_dunning_reload">Tải lại</string>
+
+    <!-- Lịch sử sửa điểm danh (T05d) -->
+    <string name="history_row">Lịch sử sửa</string>
+    <string name="history_row_hint">Ai sửa, lúc nào, trước và sau</string>
+    <string name="history_offline">Cần có mạng để xem lịch sử sửa.</string>
+    <string name="history_title">Lịch sử sửa điểm danh</string>
+    <string name="history_pending">Thay đổi chờ đồng bộ chưa có trong lịch sử.</string>
+    <string name="history_empty_title">Chưa sửa lần nào</string>
+    <string name="history_empty_body">Điểm danh buổi này giữ nguyên từ lần lưu đầu.</string>
+    <string name="history_load_failed">Chưa tải được lịch sử sửa</string>
+    <string name="history_more">Xem thêm</string>
+    <string name="history_loading_more">Đang tải…</string>
+    <string name="history_more_failed">Chưa tải thêm được.</string>
+    <string name="history_change">%1$s → %2$s</string>
+    <string name="history_change_spoken">%1$s đổi thành %2$s</string>
+    <string name="history_note">Ghi chú: %1$s</string>
+    <string name="history_note_only">Đổi ghi chú (%1$s)</string>
+    <string name="history_note_before">Trước: %1$s</string>
+    <string name="history_note_after">Sau: %1$s</string>
+    <string name="history_note_none">Không có</string>
+    <string name="history_unknown_editor">Không rõ người sửa</string>
+
+    <!-- Thông tư 29: hỏi xác nhận khi tạo và khi mở lớp -->
+    <string name="class_warning_title">Lớp tiểu học môn văn hóa bị hạn chế</string>
+    <string name="class_warning_created">Đã tạo lớp %1$s. Thông tư 29 không cho dạy thêm học sinh tiểu học, trừ nghệ thuật, thể dục thể thao và kỹ năng sống. Bấm “Tôi đã hiểu” để ghi xác nhận của bạn vào nhật ký.</string>
+    <string name="class_warning_open">Thông tư 29 không cho dạy thêm học sinh tiểu học, trừ nghệ thuật, thể dục thể thao và kỹ năng sống. Bấm “Tôi đã hiểu” để ghi xác nhận của bạn cho lớp %1$s vào nhật ký.</string>
+    <string name="class_warning_edit">Sửa lớp</string>
+    <string name="class_warning_confirm">Tôi đã hiểu</string>
+    <string name="class_warning_failed">Chưa lưu được xác nhận. Thử lại.</string>
 </resources>

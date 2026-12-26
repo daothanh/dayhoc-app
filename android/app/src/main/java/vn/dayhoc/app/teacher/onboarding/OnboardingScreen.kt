@@ -96,6 +96,7 @@ import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.LocalButtonBorderColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.teacher.classes.WarningDialog
 
 private const val TOTAL_STEPS = 3
 internal val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
@@ -105,10 +106,18 @@ internal val DURATIONS = listOf(60, 90, 120)
 /** [T02] Thiết lập lớp học 3 bước (Figma B07–B09). Thiết lập bắt buộc, chỉ rời khi hoàn tất. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: () -> Unit) {
+fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: () -> Unit, onEditClass: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
+    WarningDialog(viewModel.warning)
+    LaunchedEffect(Unit) { viewModel.shown() }
+    LaunchedEffect(state.editClass) {
+        state.editClass?.let {
+            viewModel.editClassShown()
+            onEditClass(it)
+        }
+    }
     LaunchedEffect(state.finished) { if (state.finished) onFinished() }
     val snackText = state.snack?.let { it.text ?: it.res?.let { res -> stringResource(res) } }
     LaunchedEffect(state.snack) {

@@ -57,6 +57,7 @@ import vn.dayhoc.app.core.designsystem.DhDialog
 import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -85,6 +86,8 @@ import vn.dayhoc.app.teacher.TAB_MORE
 import vn.dayhoc.app.teacher.TAB_TODAY
 import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.attendance.AttendanceHistoryScreen
+import vn.dayhoc.app.teacher.attendance.AttendanceHistoryViewModel
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceScreen
 import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
@@ -145,6 +148,7 @@ import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.TransferClaimScreen
 import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
 import vn.dayhoc.app.core.files.ImageLoader
+import vn.dayhoc.app.teacher.today.formatTimeRange
 
 @Serializable
 data object SplashRoute
@@ -167,6 +171,10 @@ data object DeleteAccountRoute
 data object TeacherRoute
 
 /** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
+/** T05d. */
+@Serializable
+data class AttendanceHistoryRoute(val sessionId: String, val subtitle: String, val pending: Boolean)
+
 /** T18. */
 @Serializable
 object DunningRoute
@@ -181,9 +189,9 @@ data class PayoutRoute(val adding: Boolean = false)
 @Serializable
 data object NotificationsRoute
 
-/** [T06] Chi tiết lớp. */
+/** [T06] Chi tiết lớp. [warned]: vừa hỏi Thông tư 29 ở màn tạo lớp. */
 @Serializable
-data class ClassDetailRoute(val classId: String)
+data class ClassDetailRoute(val classId: String, val warned: Boolean = false)
 
 /** [T06i] Thông báo cho phụ huynh của lớp (Figma I18), con của [ClassDetailRoute]: dùng chung ViewModel của chi tiết lớp. */
 @Serializable
@@ -515,6 +523,10 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                             null
                         }
                     },
+                    onOpenHistory = {
+                        val day = "${formatShortDay(it.start.atZone(zone).toLocalDate())} · ${formatTimeRange(it.start, it.end, zone)}"
+                        nav.navigate(AttendanceHistoryRoute(it.id, "${it.className} · $day", it.pending)) { launchSingleTop = true }
+                    },
                     onOpenAttendance = { id, endsAt, undoKey -> nav.navigate(AttendanceRoute(id, endsAt, undoKey)) { launchSingleTop = true } },
                     onOpenNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
                     classNotice = container.classNotice,
@@ -531,6 +543,11 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                 )
+            }
+            composable<AttendanceHistoryRoute> { entry ->
+                val route = entry.toRoute<AttendanceHistoryRoute>()
+                val vm = viewModel { AttendanceHistoryViewModel(container.attendanceApi, route.sessionId) }
+                AttendanceHistoryScreen(vm, route.subtitle, route.pending, LocalTenantZone.current, onBack = { nav.popBackStack() })
             }
             composable<DunningRoute> {
                 DunningScreen(viewModel { DunningViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
@@ -595,15 +612,22 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val route = entry.toRoute<ClassFormRoute>()
                 val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
                 val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
-                ClassFormScreen(vm, onClose = close, onDone = { done ->
-                    // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
-                    container.classNotice.value = done
+                ClassFormScreen(vm, onClose = close, onOpenCreated = { id, edit ->
+                    if (nav.currentBackStackEntry?.id == entry.id) {
+                        if (!edit) container.classNotice.value = ClassFormDone.Created
+                        nav.navigate(ClassDetailRoute(id, warned = !edit)) { popUpTo<ClassFormRoute> { inclusive = true } }
+                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info))
+                    }
+                }, onDone = { done ->
+                    // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi". Từ onboarding thì không có T06 để báo.
+                    if (nav.previousBackStackEntry?.destination?.hasRoute<OnboardingRoute>() != true) container.classNotice.value = done
                     close()
                 })
             }
             composable<ClassDetailRoute> { entry ->
-                val id = entry.toRoute<ClassDetailRoute>().classId
-                val vm = viewModel { ClassDetailViewModel(container.classesApi, id) }
+                val route = entry.toRoute<ClassDetailRoute>()
+                val id = route.classId
+                val vm = viewModel { ClassDetailViewModel(container.classesApi, id, warned = route.warned) }
                 ClassDetailScreen(
                     vm,
                     notice = container.classNotice,
@@ -648,7 +672,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
                 val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
-                OnboardingScreen(viewModel = vm, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
+                OnboardingScreen(viewModel = vm, onEditClass = { nav.navigate(ClassFormRoute(it, ClassSection.Info)) { launchSingleTop = true } }, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }

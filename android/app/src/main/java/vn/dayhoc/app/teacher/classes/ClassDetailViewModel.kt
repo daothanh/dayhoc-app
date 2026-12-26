@@ -41,6 +41,8 @@ data class ClassDetailUiState(
     val archiving: Boolean = false,
     /** Lưu trữ xong: màn rời về danh sách lớp. */
     val archived: Boolean = false,
+    /** "Sửa lớp" ở hộp Thông tư 29: màn mở J02. */
+    val editInfo: Boolean = false,
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
@@ -53,12 +55,34 @@ data class ClassDetailUiState(
 class ClassDetailViewModel(
     private val api: ClassesApi,
     private val classId: String,
+    /** Vừa hỏi ở màn tạo lớp: lần mở này không hỏi lại. */
+    warned: Boolean = false,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ClassDetailUiState())
     val state: StateFlow<ClassDetailUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+
+    /** Thông tư 29 (E3): mỗi lần mở lớp hỏi một lần; hỏi lại khi khối, môn vừa đổi hoặc vừa chọn "Sửa lớp". */
+    val warning = WarningAsk(viewModelScope, api::acknowledgeWarning)
+    private var skipFirst = warned
+    private var askedFor: Pair<Int, String>? = null
+
+    private fun askWarning(d: ClassDetailDto) {
+        val now = d.grade to d.subject
+        val skip = skipFirst || askedFor == now
+        skipFirst = false
+        askedFor = now
+        if (skip || d.readOnly || d.status == "archived" || !needsAcknowledge(d.warnings)) return
+        warning.ask(WarningPrompt(d.id, d.name, created = false)) { answer ->
+            if (answer != WarningAnswer.Edit) return@ask
+            askedFor = null
+            _state.update { it.copy(editInfo = true) }
+        }
+    }
+
+    fun editInfoShown() = _state.update { it.copy(editInfo = false) }
 
     /** PATCH lần lượt (thứ tự trên server = thứ tự bấm). Chỉ đọc/ghi trên luồng chính. */
     private val patchLock = Mutex()
@@ -102,6 +126,7 @@ class ClassDetailViewModel(
                     }
                     it.copy(detail = fresh, rows = roster.items.map { r -> toStudentRow(r, t) }, loading = false, refreshing = false)
                 }
+                askWarning(detail)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

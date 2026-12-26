@@ -106,15 +106,21 @@ fun ClassDetailScreen(
     // Quay lại từ form sửa: tải lại thông tin lớp.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val saved by notice.collectAsStateWithLifecycle()
-    val savedText = stringResource(R.string.class_form_done_saved)
+    val savedText = stringResource(if (saved == ClassFormDone.Created) R.string.class_form_done_created else R.string.class_form_done_saved)
     LaunchedEffect(saved) {
-        if (saved == ClassFormDone.Saved) {
+        if (saved == ClassFormDone.Saved || saved == ClassFormDone.Created) {
             // Xóa trước để rời màn rồi quay lại không hiện lần hai; hiện trong scope của màn vì xóa đổi khóa và hủy effect này.
             notice.value = null
             scope.launch { snackbar.showSnackbar(savedText) }
         }
     }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
+    WarningDialog(viewModel.warning)
+    LaunchedEffect(s.editInfo) {
+        if (!s.editInfo) return@LaunchedEffect
+        viewModel.editInfoShown()
+        onEdit(ClassSection.Info)
+    }
 
     val d = s.detail
     val res = LocalResources.current
