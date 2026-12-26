@@ -3,10 +3,13 @@ package vn.dayhoc.app.teacher.fees
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,6 +22,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -195,6 +201,35 @@ class TransferClaimFlowTest {
         compose.runOnIdle { assertEquals("reject", server.sent.single().decision) }
     }
 
+    @Test
+    fun ngay_bi_tu_choi_bam_lai_thi_focus_ve_o_ngay() {
+        val server = ClaimServer(claimed = 1_200_000)
+        show(server)
+        click("Xác nhận đã nhận 1.200.000 đ")
+        waitFor(hasText("Ghi thu") and hasClickAction())
+        server.reject = ApiError.Http("VALIDATION_FAILED", 422, errors = JsonObject(mapOf("paidOn" to JsonArray(listOf(JsonPrimitive("sai"))))))
+        click("Ghi thu")
+        val error = hasText("Ngày thu phải từ", substring = true)
+        waitFor(error)
+        compose.onNode(hasText("Kiểm tra tiền đã về tài khoản")).performScrollTo()
+        click("Xác nhận đã nhận 1.200.000 đ")
+        waitFor(isFocused() and hasAnyDescendant(error))
+        compose.waitUntil(TIMEOUT_MS) { runCatching { compose.onNode(error).assertIsDisplayed() }.isSuccess }
+        compose.onNode(hasText("Ghi thu") and hasClickAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun no_da_chuyen_sang_ky_sau_thi_ly_do_de_trong() {
+        val server = ClaimServer(claimed = 1_200_000).apply { carried = 1_000_000; paid = 200_000 }
+        show(server)
+        waitFor(hasText("Nợ đã chuyển sang kỳ sau"))
+        compose.onNode(hasText("Đã thu") and hasText("200.000 đ")).assertExists()
+        compose.onNode(hasText("Hóa đơn đã thu đủ")).assertDoesNotExist()
+        click("Đóng lần báo")
+        waitFor(hasText("Bắt buộc nhập"))
+        compose.runOnIdle { assertTrue(server.sent.isEmpty()) }
+    }
+
     private fun click(text: String) {
         val node = hasText(text) and hasClickAction()
         waitFor(node)
@@ -222,13 +257,16 @@ private class ClaimServer(claimed: Long, private val other: Long = 0) : Transfer
     private var payment: ReceivablePaymentDto? = null
 
     @Volatile var paid = 0L
+    @Volatile var carried = 0L
+    /** Từ chối một lần, không xử lý. */
+    @Volatile var reject: ApiError? = null
     /** Xử lý xong rồi mất phản hồi, sau đó mất mạng tới khi đặt lại [offline]. */
     @Volatile var loseReply = false
     @Volatile var offline = false
     val sent = mutableListOf<ResolveClaimRequest>()
 
     private val status get() = if (paid >= total) "paid" else if (claim.status == "pending") "pending_confirmation" else if (paid > 0) "partially_paid" else "issued"
-    private val left get() = (total - paid).coerceAtLeast(0)
+    private val left get() = (total - paid - carried).coerceAtLeast(0)
 
     private fun online() {
         if (offline) throw ApiError.Network
@@ -250,13 +288,13 @@ private class ClaimServer(claimed: Long, private val other: Long = 0) : Transfer
         val shown = if (paid >= total && claim.status == "pending") "pending_confirmation" else status
         return InvoiceDto(
             id = "i1", periodMonth = "2026-11-01", code = "TH-GIA1", status = shown, studentName = "Học viên Một",
-            totalAmount = total, paidAmount = paid, remainingAmount = left, dueDate = due, lines = emptyList(), studentId = "s1", issuedAt = issuedAt,
+            totalAmount = total, paidAmount = paid, remainingAmount = left, dueDate = due, carriedAmount = carried, lines = emptyList(), studentId = "s1", issuedAt = issuedAt,
         )
     }
 
     override suspend fun studentDebt(studentId: String): StudentReceivableHistoryDto {
         online()
-        val invoices = listOf(ReceivableInvoiceDto("i1", "TH-GIA1", "2026-11-01", status, total, paid, left, due, issuedAt = issuedAt)) +
+        val invoices = listOf(ReceivableInvoiceDto("i1", "TH-GIA1", "2026-11-01", status, total, paid, left, due, carried, issuedAt = issuedAt)) +
             if (other > 0) listOf(ReceivableInvoiceDto("i2", "TH-GIA2", "2026-10-01", "issued", other, 0, other, due, issuedAt = issuedAt)) else emptyList()
         val owed = invoices.sumOf { it.remainingAmount }
         return StudentReceivableHistoryDto(
@@ -268,6 +306,7 @@ private class ClaimServer(claimed: Long, private val other: Long = 0) : Transfer
 
     override suspend fun resolve(claimId: String, key: String, body: ResolveClaimRequest): ResolveClaimResultDto {
         online()
+        reject?.let { reject = null; throw it }
         sent += body
         apply(body)
         if (loseReply) {
