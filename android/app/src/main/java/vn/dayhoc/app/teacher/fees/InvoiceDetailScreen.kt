@@ -64,6 +64,7 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.invoiceBadge
+import vn.dayhoc.app.core.billing.lineDescription
 import vn.dayhoc.app.core.billing.parseDay
 import vn.dayhoc.app.core.billing.periodLabel
 import vn.dayhoc.app.core.billing.signedVnd
@@ -465,7 +466,7 @@ internal fun DialogTitle(text: String) {
 
 @Composable
 private fun SessionRow(line: InvoiceLineDto) {
-    val title = listOfNotNull(day(line.sessionDate, DM), line.className).joinToString(" · ").ifEmpty { line.description }
+    val title = listOfNotNull(day(line.sessionDate, DM), line.className).joinToString(" · ").ifEmpty { lineDescription(line.kind, line.description) }
     val reason = notCharged(line)?.let {
         stringResource(
             when (it) {
