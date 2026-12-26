@@ -28,7 +28,15 @@ private val Polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
 /** Nội dung màn nhập mã (Figma M08), chưa gồm App Bar và nút gửi. [title]: việc cần mã, vd "Nhập mã để xóa tài khoản". [busy]: đang gửi lệnh, khóa mọi thao tác. */
 @Composable
-fun OtpForm(title: String, state: OtpUiState, busy: Boolean, onCodeChange: (String) -> Unit, onSendCode: () -> Unit) {
+fun OtpForm(
+    title: String,
+    state: OtpUiState,
+    busy: Boolean,
+    onCodeChange: (String) -> Unit,
+    onSendCode: () -> Unit,
+    /** Dòng dưới tiêu đề: thứ sẽ bị đổi. */
+    subtitle: @Composable () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val locked = state.lockedFor > 0
@@ -37,6 +45,7 @@ fun OtpForm(title: String, state: OtpUiState, busy: Boolean, onCodeChange: (Stri
     val limited = state.error == OtpError.SendLimited && state.resendIn > OtpEntry.RESEND_AFTER_SEC
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage)) {
         Text(title, Modifier.semantics { heading() }, style = TeachHubText.h1, color = colors.onSurface)
+        subtitle()
         val email = state.email
         when {
             state.sending -> Note(stringResource(R.string.login_sending))

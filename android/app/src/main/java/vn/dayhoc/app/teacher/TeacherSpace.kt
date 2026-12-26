@@ -97,6 +97,7 @@ fun TeacherSpace(
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
+    onOpenPayout: () -> Unit,
     onLogout: suspend () -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
@@ -272,7 +273,7 @@ fun TeacherSpace(
         } else if (tab == 3) {
             FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, zone, snackbar, onOpenStudentDebt) }, onOpenInvoice)
         } else {
-            MoreContent(more, onLogout, onDeleteAccount)
+            MoreContent(more, onOpenPayout, onLogout, onDeleteAccount)
         }
         sheet?.let { session ->
             SessionSheet(

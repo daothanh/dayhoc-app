@@ -1,8 +1,6 @@
 package vn.dayhoc.app.shell
 
-import java.io.IOException
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -12,8 +10,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import retrofit2.HttpException
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.HTTP
@@ -21,8 +17,7 @@ import retrofit2.http.Header
 import vn.dayhoc.app.core.auth.TokenStore
 import vn.dayhoc.app.core.auth.Tokens
 import vn.dayhoc.app.core.network.ApiError
-import vn.dayhoc.app.core.network.apiCall
-import vn.dayhoc.app.core.network.neverLeftDevice
+import vn.dayhoc.app.core.network.sendOnce
 
 interface AccountApi {
     /** Chỉ 204 là xong. Phải tạo từ `Network.manualRetrofit`. */
@@ -149,31 +144,9 @@ class AccountDeletion(
 
     /** `null` = 204. */
     private suspend fun send(c: Command, token: String): ApiError? {
-        var unsent = false
-        val error = try {
-            apiCall {
-                try {
-                    val response = api.delete("Bearer $token", c.key, DeleteAccountRequest(c.otp))
-                    // 2xx khác hoặc chuyển hướng không phải câu trả lời của API: chưa rõ.
-                    if (response.code() in 200..399 && response.code() != 204) throw SerializationException("HTTP ${response.code()}")
-                    if (!response.isSuccessful) throw HttpException(response)
-                } catch (e: IOException) {
-                    unsent = neverLeftDevice(e)
-                    throw e
-                }
-            }
-            return null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ApiError) {
-            e
-        } catch (e: Exception) {
-            // Lỗi lạ sau khi có thể đã gửi: coi như mất phản hồi.
-            ApiError.InvalidResponse
-        }
-        val answeredBeforeCommand = error is ApiError.Http && (error.httpStatus == 401 || error.httpStatus == 429)
-        if (error.retryable && !unsent && !answeredBeforeCommand) c.maybeSent = true
-        return error
+        val failure = sendOnce(expected = 204) { api.delete("Bearer $token", c.key, DeleteAccountRequest(c.otp)) } ?: return null
+        if (failure.maybeApplied) c.maybeSent = true
+        return failure.error
     }
 
     private fun unconfirmed() = DeletionResult.Unconfirmed(signedIn = tokens.tokens != null)

@@ -126,6 +126,12 @@ class OtpEntry(
         }
     }
 
+    /** Mã vừa dùng xong: lần [open] sau không ghi là mã cũ còn trong hộp thư. */
+    fun consumed() {
+        sentAt = null
+        expiredCodeSentAt = null
+    }
+
     /** Server từ chối mã. [attemptsLeft] `null` = mã không còn dùng được. */
     fun rejected(attemptsLeft: Int?) {
         val sent = sentAt

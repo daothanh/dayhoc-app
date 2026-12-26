@@ -23,6 +23,8 @@ class AuthRepository(
 
     suspend fun sendDeleteAccountOtp(email: String) = apiCall { api.sendOtp(SendOtpRequest(email, "delete_account")) }
 
+    suspend fun sendPayoutOtp(email: String) = apiCall { api.sendOtp(SendOtpRequest(email, "payout_account")) }
+
     suspend fun login(email: String, code: String): UserDto {
         val response = apiCall { api.login(LoginRequest(method = "email_otp", email = email, code = code)) }
         return saveSession(response)

@@ -102,7 +102,7 @@ fun DhDialog(onDismiss: () -> Unit, buttons: @Composable () -> Unit, content: @C
     }
 }
 
-/** Hộp thoại xác nhận: tiêu đề H3, nội dung, hai nút ngang nhau (phụ bên trái để thoát, chính bên phải để làm). */
+/** Hộp thoại xác nhận: tiêu đề H3, nội dung (rỗng thì bỏ), hai nút ngang nhau (phụ bên trái để thoát, chính bên phải để làm). */
 @Composable
 fun DhConfirmDialog(
     title: String,
@@ -114,7 +114,7 @@ fun DhConfirmDialog(
 ) {
     DhDialog(onDismiss, buttons = { DhDialogButtons(dismissText, onDismiss, confirmText, onConfirm) }) {
         Text(title, style = TeachHubText.h3)
-        Text(body, style = TeachHubText.body)
+        if (body.isNotEmpty()) Text(body, style = TeachHubText.body)
     }
 }
 
