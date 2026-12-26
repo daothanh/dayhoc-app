@@ -56,11 +56,6 @@ struct ClassInfoDTO: Decodable, Equatable, Sendable {
     }
 }
 
-struct ReceivableRowDTO: Decodable, Equatable, Sendable {
-    let outstandingAmount: Int
-    let overdueDays: Int
-}
-
 /// Sĩ số = số học viên của buổi; có mặt = present + late (đi muộn vẫn có mặt).
 struct AttendanceDTO: Decodable, Equatable, Sendable {
     struct Row: Decodable, Equatable, Sendable { let studentId: String }
@@ -81,7 +76,8 @@ protocol TodayDataSource: Sendable {
     func onboarding() async throws -> OnboardingDTO
     func sessions(from: String, to: String) async throws -> [SessionDTO]
     func classes() async throws -> [ClassInfoDTO]
-    func receivables() async throws -> [ReceivableRowDTO]
+    /// Chỉ dùng `summary.overdue`: cùng luật và đơn vị đếm với chip Quá hạn của T11.
+    func receivables() async throws -> ReceivablesDTO
     func unreadCount() async throws -> Int
     func attendance(sessionId: String) async throws -> AttendanceDTO
 }
@@ -107,11 +103,8 @@ struct TodayAPI: TodayDataSource {
         return page.items
     }
 
-    func receivables() async throws -> [ReceivableRowDTO] {
-        let page: Page<ReceivableRowDTO> = try await api.request(
-            "GET", "receivables", query: [URLQueryItem(name: "pageSize", value: "100")]
-        )
-        return page.items
+    func receivables() async throws -> ReceivablesDTO {
+        try await api.request("GET", "receivables", query: [URLQueryItem(name: "pageSize", value: "1")])
     }
 
     func unreadCount() async throws -> Int {

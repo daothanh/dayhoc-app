@@ -14,7 +14,7 @@ struct TodayData: Equatable, Sendable {
     let next: NextSession?
     let setupSteps: [OnboardingStep]
     /// `nil` khi không lấy được công nợ: ẩn cả section "Cần xử lý".
-    let overdue: Overdue?
+    let overdue: OverdueDebtDTO?
     var unread: Int
 }
 
@@ -177,8 +177,7 @@ final class TodayModel {
             sessions: sortSessions(list),
             next: next,
             setupSteps: onboarding.map(skippedSetupSteps) ?? [],
-            // shortcut: chỉ trang đầu 100 học viên nợ, nâng cấp khi backend có endpoint tổng hợp
-            overdue: receivables.map(overdueSummary),
+            overdue: receivables?.summary.overdue,
             unread: unread ?? 0
         )
     }
