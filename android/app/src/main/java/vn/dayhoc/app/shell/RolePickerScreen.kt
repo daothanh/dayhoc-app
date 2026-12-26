@@ -1,14 +1,16 @@
 package vn.dayhoc.app.shell
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -41,7 +43,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -57,11 +62,14 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhTextField
+import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.CenterWaitlistRequest
+import vn.dayhoc.app.core.session.LocalAccountEmail
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.Roles
@@ -125,6 +133,8 @@ fun RolePickerScreen(
     onOpened: (MembershipDto) -> Unit,
     onCenterOwner: () -> Unit,
     onBack: (() -> Unit)?,
+    onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -153,40 +163,59 @@ fun RolePickerScreen(
             }
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Dimens.spacingPage, vertical = Dimens.spacingSection),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
-        ) {
-            Text(stringResource(R.string.role_who_are_you), style = MaterialTheme.typography.headlineLarge)
-            Text(
-                stringResource(R.string.role_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            state.roles.forEach { role ->
-                val selected = state.selected == role
-                RoleCard(
-                    title = stringResource(roleNameRes(role)),
-                    caption = stringResource(roleDescRes(role)),
-                    selected = selected,
-                    tag = when {
-                        selected -> stringResource(R.string.role_selected)
-                        role in state.owned -> stringResource(R.string.role_owned)
-                        else -> null
-                    },
-                    onClick = { viewModel.select(role) },
-                )
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            // Cao ít nhất bằng màn để phần tài khoản nằm sát thanh đáy; chữ lớn thì cả khối cuộn, không đè lên thẻ.
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(start = Dimens.spacingPage, end = Dimens.spacingPage, top = Dimens.spacingSection, bottom = Dimens.spacingControl),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
+                    Text(stringResource(R.string.role_who_are_you), style = MaterialTheme.typography.headlineLarge)
+                    Text(
+                        stringResource(R.string.role_intro),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    state.roles.forEach { role ->
+                        val selected = state.selected == role
+                        RoleCard(
+                            title = stringResource(roleNameRes(role)),
+                            caption = stringResource(roleDescRes(role)),
+                            selected = selected,
+                            tag = when {
+                                selected -> stringResource(R.string.role_selected)
+                                role in state.owned -> stringResource(R.string.role_owned)
+                                else -> null
+                            },
+                            onClick = { viewModel.select(role) },
+                        )
+                    }
+                    RoleCard(
+                        title = stringResource(R.string.role_center_owner),
+                        caption = stringResource(R.string.role_center_owner_desc),
+                        comingSoon = stringResource(R.string.role_coming_soon),
+                        onClick = onCenterOwner,
+                    )
+                }
+                // Lần đầu chưa vào không gian nào nên đây là chỗ duy nhất để đăng xuất, xóa tài khoản (M03).
+                if (onBack == null && state.owned.isEmpty()) {
+                    Column(Modifier.padding(top = Dimens.spacingContent)) {
+                        LocalAccountEmail.current?.let {
+                            Text(
+                                stringResource(R.string.account_signed_in_as, it),
+                                Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        AccountTextButtons(onLogout, onDeleteAccount)
+                    }
+                }
             }
-            RoleCard(
-                title = stringResource(R.string.role_center_owner),
-                caption = stringResource(R.string.role_center_owner_desc),
-                comingSoon = stringResource(R.string.role_coming_soon),
-                onClick = onCenterOwner,
-            )
         }
     }
 }
@@ -203,7 +232,9 @@ private fun RoleCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val warning = if (isSystemInDarkTheme()) TeachHubTokens.Dark.warningColor else TeachHubTokens.Light.warningColor
+    // onClick của Surface cắt lớp nhấn theo bo góc.
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(Dimens.cardRadius),
         color = colors.surface,
         border = when {
@@ -214,11 +245,11 @@ private fun RoleCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (comingSoon != null) Modifier.dashedBorder(warning, Dimens.cardRadius) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick),
+            .semantics { role = Role.Button },
     ) {
         Row(Modifier.padding(Dimens.spacingContent), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = TeachHubText.h3, color = colors.onSurface)
                 Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             when {
@@ -342,6 +373,8 @@ fun CenterWaitlistScreen(viewModel: CenterWaitlistViewModel, onBack: () -> Unit)
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // Báo đã chừa thanh điều hướng, nếu không imePadding chừa thêm lần nữa.
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(Dimens.spacingPage),

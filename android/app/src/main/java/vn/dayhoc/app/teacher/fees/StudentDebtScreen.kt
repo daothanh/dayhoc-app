@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,6 +64,7 @@ import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
@@ -67,7 +75,8 @@ import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 /**
- * [T11d] Công nợ của học sinh: nợ ròng, hóa đơn, khoản thu, lời nhắc; chạm hóa đơn mở T10a. Hủy khoản thu (T11e), gửi lời nhắc (T11f).
+ * [T11d] Công nợ của học sinh: nợ ròng, hóa đơn, khoản thu, lời nhắc; chạm hóa đơn mở T10a. Ghi thu (T11a), hủy khoản thu (T11e), gửi lời nhắc (T11f).
+ * Hóa đơn còn lần ghi chưa rõ kết quả: chỉ gửi lại, hoặc đối chiếu ở mục Khoản thu (L16b).
  * [name] lấy từ nơi mở, hiện trên thanh đầu khi đang tải. Tải lại mỗi lần hiện ra, kể cả quay về từ T10a.
  */
 @Composable
@@ -90,6 +99,21 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
         DebtNotice.PaymentGone -> stringResource(R.string.debt_void_gone)
         DebtNotice.ReminderSent -> stringResource(R.string.debt_remind_done, debt?.studentName ?: name)
         DebtNotice.InvoiceGone -> stringResource(R.string.fees_write_not_found)
+        is DebtNotice.PaymentRecorded -> stringResource(R.string.record_done, formatVnd(n.amount))
+        DebtNotice.RecordedThenVoided -> stringResource(R.string.record_done_voided)
+        is DebtNotice.NotRecorded -> stringResource(
+            when (n.why) {
+                RecordBlock.ClaimPending -> R.string.record_blocked_claim
+                RecordBlock.Paid -> R.string.record_blocked_paid
+                RecordBlock.Void -> R.string.record_blocked_void
+                RecordBlock.Carried -> R.string.record_blocked_carried
+                null -> R.string.record_error_generic
+            },
+        )
+        is DebtNotice.AttemptSeen -> stringResource(R.string.unsure_seen_done, formatVnd(n.amount))
+        is DebtNotice.AttemptDiscarded -> stringResource(R.string.unsure_discard_done, formatVnd(n.amount))
+        DebtNotice.ResendOffline -> stringResource(R.string.unsure_still)
+        DebtNotice.StoreFailed -> stringResource(R.string.unsure_store_failed)
     }
     LaunchedEffect(s.notice) {
         if (noticeText == null) return@LaunchedEffect
@@ -102,6 +126,17 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
     }
     s.voiding?.let { VoidPaymentDialog(it, s, autoReminds = debt != null && autoDunning(debt) == true, vm) }
     s.reminding?.let { RemindDialog(it, debt?.studentName ?: name, s, zone, vm) }
+    // Tăng một = cuộn tới mục Khoản thu.
+    var toPayments by remember { mutableIntStateOf(0) }
+    if (debt != null) {
+        s.record?.let {
+            RecordPaymentSheet(it, debt, s, zone, vm, onViewPayments = {
+                vm.dismissRecord()
+                toPayments++
+            })
+        }
+    }
+    s.discarding?.let { DiscardDialog(it, vm) }
     s.rejection?.let { r ->
         DhDialog(vm::dismissRejection, buttons = { DhPrimaryButton(stringResource(R.string.debt_remind_close), vm::dismissRejection) }) {
             DialogTitle(stringResource(R.string.debt_remind_rejected))
@@ -121,7 +156,7 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                debt != null -> DebtBody(debt, zone, onOpenInvoice, vm)
+                debt != null -> DebtBody(debt, s, zone, onOpenInvoice, vm, toPayments) { toPayments++ }
                 s.notFound -> DhEmptyState(
                     title = stringResource(R.string.debt_not_found),
                     description = null,
@@ -145,24 +180,63 @@ fun StudentDebtScreen(vm: StudentDebtViewModel, name: String, zone: ZoneId, onBa
 }
 
 @Composable
-private fun DebtBody(d: StudentReceivableHistoryDto, zone: ZoneId, onOpenInvoice: (String) -> Unit, vm: StudentDebtViewModel) {
+private fun DebtBody(
+    d: StudentReceivableHistoryDto,
+    s: StudentDebtUiState,
+    zone: ZoneId,
+    onOpenInvoice: (String) -> Unit,
+    vm: StudentDebtViewModel,
+    toPayments: Int,
+    onViewPayments: () -> Unit,
+) {
     val today = LocalDate.now(zone)
     val (open, other) = d.invoices.partition(::isOpenInvoice)
+    val scroll = rememberScrollState()
+    var paymentsTop by remember { mutableIntStateOf(0) }
+    val paymentsFocus = remember { FocusRequester() }
+    LaunchedEffect(toPayments) {
+        if (toPayments == 0) return@LaunchedEffect
+        paymentsFocus.requestFocus()
+        scroll.animateScrollTo(paymentsTop)
+    }
+    val card: @Composable (ReceivableInvoiceDto) -> Unit = { inv ->
+        InvoiceCard(
+            inv, today, s, vm,
+            onViewPayments = onViewPayments,
+            onClick = { onOpenInvoice(inv.id) },
+        )
+    }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(Dimens.spacingPage),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
+        if (s.attemptsUnread) {
+            DhInfoBanner(
+                stringResource(R.string.unsure_unread_title),
+                stringResource(R.string.unsure_unread_body),
+                actionText = stringResource(R.string.retry),
+                onAction = vm::refresh,
+                warning = true,
+                actionEnabled = !s.loading,
+            )
+        }
         NetCard(d, today)
         if (open.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_open, open.size))
-            open.forEach { OpenInvoiceCard(it, today, onRemind = { vm.askRemind(it) }) { onOpenInvoice(it.id) } }
+            open.forEach { card(it) }
         }
-        Section(stringResource(R.string.debt_section_payments))
+        Section(
+            stringResource(R.string.debt_section_payments),
+            Modifier.onGloballyPositioned { paymentsTop = it.positionInParent().y.toInt() }.focusRequester(paymentsFocus).focusable(),
+        )
+        s.attempts.forEach { a -> ReconcileCard(a, listed = d.invoices.any { it.id == a.mark.invoiceId }, s, zone, vm) }
         if (d.payments.isEmpty()) Caption(stringResource(R.string.debt_no_payments)) else DhListGroup { d.payments.forEach { PaymentRow(it) { vm.askVoid(it) } } }
         if (d.payments.size >= DEBT_PAYMENTS_MAX) Caption(stringResource(R.string.debt_payments_cap, DEBT_PAYMENTS_MAX))
         if (other.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_other))
-            DhListGroup { other.forEach { OtherInvoiceRow(it) { onOpenInvoice(it.id) } } }
+            val (unsure, settled) = other.partition { s.attemptFor(it.id) != null }
+            unsure.forEach { card(it) }
+            if (settled.isNotEmpty()) DhListGroup { settled.forEach { OtherInvoiceRow(it) { onOpenInvoice(it.id) } } }
         }
         if (d.invoices.size >= DEBT_INVOICES_MAX) Caption(stringResource(R.string.debt_invoices_cap, DEBT_INVOICES_MAX))
         val reminders = sentReminders(d)
@@ -225,8 +299,9 @@ private fun ledgerNoteRes(n: LedgerNote): Int = when (n) {
 }
 
 @Composable
-private fun OpenInvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, onRemind: () -> Unit, onClick: () -> Unit) {
+private fun InvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, s: StudentDebtUiState, vm: StudentDebtViewModel, onViewPayments: () -> Unit, onClick: () -> Unit) {
     val status = rowStatus(inv.status)
+    val unsure = s.attemptFor(inv.id)
     DhCard(onClick = onClick, onClickLabel = stringResource(R.string.debt_open_invoice)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -249,11 +324,81 @@ private fun OpenInvoiceCard(inv: ReceivableInvoiceDto, today: LocalDate, onRemin
             stringResource(R.string.fees_status_issued)
         }
         Caption(listOfNotNull(inv.code, paid).joinToString(" · "))
-        if (canRemind(inv)) DhSecondaryButton(stringResource(R.string.debt_remind), onRemind, Modifier.fillMaxWidth())
+        if (unsure != null) {
+            UnsureActions(unsure, s, vm, onViewPayments)
+            return@DhCard
+        }
+        if (canRecord(inv) && !s.attemptsUnread) {
+            DhPrimaryButton(stringResource(R.string.record_action), { vm.askRecord(inv) })
+            DhSecondaryButton(stringResource(R.string.debt_remind), { vm.askRemind(inv) }, Modifier.fillMaxWidth())
+        }
         if (status == InvoiceStatus.PendingConfirmation) {
             DhInfoBanner(stringResource(R.string.debt_pending_title), stringResource(R.string.debt_pending_body))
         }
     }
+}
+
+/** Banner và lối xử lý thay nút ghi thu và nhắc khi hóa đơn còn lần ghi chưa rõ (TR62, TR64, TR65). */
+@Composable
+private fun UnsureActions(a: UnsureAttempt, s: StudentDebtUiState, vm: StudentDebtViewModel, onViewPayments: () -> Unit) {
+    val problem = a.problem
+    val refused = problem?.refused == true
+    DhInfoBanner(
+        if (refused) stringResource(R.string.unsure_refused_title) else stringResource(R.string.unsure_card_title, formatVnd(a.body.amount)),
+        when {
+            refused -> "${problemReason(problem)} ${stringResource(R.string.unsure_refused_check)}"
+            !a.resendable -> stringResource(R.string.unsure_expired)
+            problem != null -> problemReason(problem)
+            else -> stringResource(R.string.unsure_card_body)
+        },
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        warning = true,
+    )
+    val sending = s.resending == a.mark.invoiceId
+    val resend = { vm.resend(a.mark.invoiceId) }
+    if (a.resendable && !refused) {
+        ResendButton(sending, resend)
+        return
+    }
+    DhPrimaryButton(stringResource(R.string.unsure_view_payments), onViewPayments, loading = sending, loadingText = stringResource(R.string.unsure_resending))
+    if (a.resendable) DhTextButton(stringResource(R.string.unsure_resend), resend, Modifier.fillMaxWidth(), enabled = !sending)
+}
+
+/** Khối đối chiếu đầu mục Khoản thu, mỗi lần ghi chưa rõ một khối. [listed] = hóa đơn có thẻ riêng ở trên. */
+@Composable
+private fun ReconcileCard(a: UnsureAttempt, listed: Boolean, s: StudentDebtUiState, zone: ZoneId, vm: StudentDebtViewModel) {
+    val id = a.mark.invoiceId
+    DhCard {
+        if (!listed) {
+            a.problem?.let { Text(problemReason(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = TeachHubText.body) }
+            if (a.resendable) ResendButton(s.resending == id) { vm.resend(id) }
+        }
+        Text(
+            stringResource(R.string.unsure_question, formatVnd(a.body.amount), a.mark.invoiceCode.orEmpty()),
+            style = TeachHubText.bodyBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        when {
+            s.loading -> Caption(stringResource(R.string.unsure_loading))
+            s.fresh -> Caption(stringResource(R.string.unsure_detail, methodText(a.body.method).orEmpty(), day(a.body.paidOn, DMY).orEmpty(), sentAt(a, zone)))
+            else -> {
+                Caption(stringResource(R.string.unsure_not_loaded))
+                DhTextButton(stringResource(R.string.retry), vm::refresh, Modifier.fillMaxWidth())
+            }
+        }
+        DhSecondaryButton(stringResource(R.string.unsure_seen), { vm.markSeen(id) }, Modifier.fillMaxWidth(), enabled = s.canReconcile)
+        DhSecondaryButton(stringResource(R.string.unsure_discard), { vm.askDiscard(id) }, Modifier.fillMaxWidth(), enabled = s.canReconcile)
+    }
+}
+
+/** TR67. */
+@Composable
+private fun DiscardDialog(a: UnsureAttempt, vm: StudentDebtViewModel) = DhDialog(vm::dismissDiscard, buttons = {
+    DhDialogButtons(stringResource(R.string.back), vm::dismissDiscard, stringResource(R.string.unsure_discard_confirm), vm::confirmDiscard)
+}) {
+    DialogTitle(stringResource(R.string.unsure_discard_title, formatVnd(a.body.amount)))
+    Text(stringResource(R.string.unsure_discard_body, a.mark.invoiceCode.orEmpty()), style = TeachHubText.body)
+    Text(stringResource(R.string.unsure_discard_warning), style = TeachHubText.body)
 }
 
 @Composable
@@ -279,11 +424,7 @@ private fun OtherInvoiceRow(inv: ReceivableInvoiceDto, onClick: () -> Unit) {
 
 @Composable
 private fun PaymentRow(p: ReceivablePaymentDto, onVoid: () -> Unit) {
-    val method = when (p.method) {
-        "bank_transfer" -> stringResource(R.string.debt_method_transfer)
-        "cash" -> stringResource(R.string.debt_method_cash)
-        else -> null
-    }
+    val method = methodText(p.method)
     val voided = p.voidedAt != null
     DhListRow(
         title = formatVnd(p.amount),

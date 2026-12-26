@@ -41,6 +41,22 @@ data class RosterEntity(
     val cachedAt: Long,
 )
 
+/**
+ * Lần ghi thu chưa rõ kết quả ([PaymentAttempt]), mỗi hóa đơn tối đa một. Có số tiền và ghi chú, không có tên học sinh.
+ * [bodyJson] là đúng body đã gửi: backend băm cả body vào khóa idempotency.
+ */
+@Entity(tableName = "payment_attempts", primaryKeys = ["ownerUserId", "tenantId", "invoiceId"])
+data class PaymentAttemptEntity(
+    val ownerUserId: String,
+    val tenantId: String,
+    val invoiceId: String,
+    val studentId: String,
+    val invoiceCode: String?,
+    val idempotencyKey: String,
+    val bodyJson: String,
+    val createdAt: Long,
+)
+
 @Dao
 interface LocalDao {
     @Query("SELECT * FROM outbox_batches ORDER BY createdAt, idempotencyKey")
@@ -73,14 +89,44 @@ interface LocalDao {
     @Query("DELETE FROM roster_cache WHERE sessionId = :sessionId")
     suspend fun deleteRoster(sessionId: String)
 
+    /** Lô của [userId] ở mọi tenant và lô cũ không rõ chủ (không bao giờ gửi được). */
+    @Query("DELETE FROM outbox_batches WHERE ownerUserId IN (:userId, '')")
+    suspend fun deleteBatchesOf(userId: String)
+
+    @Query("SELECT COUNT(*) FROM outbox_batches")
+    suspend fun batchCount(): Int
+
+    @Query("DELETE FROM roster_cache WHERE ownerUserId IN (:userId, '')")
+    suspend fun deleteRostersOf(userId: String)
+
     @Query("DELETE FROM roster_cache WHERE cachedAt < :before")
     suspend fun deleteRosterBefore(before: Long)
 
     @Query("DELETE FROM roster_cache WHERE ownerUserId != :userId OR tenantId != :tenantId")
     suspend fun deleteForeignRosters(userId: String, tenantId: String)
+
+    @Query("SELECT * FROM payment_attempts WHERE ownerUserId = :userId AND tenantId = :tenantId AND studentId = :studentId ORDER BY createdAt")
+    suspend fun paymentAttempts(userId: String, tenantId: String, studentId: String): List<PaymentAttemptEntity>
+
+    /** Hóa đơn đã có dấu thì ném, không ghi đè khóa cũ. */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPaymentAttempt(attempt: PaymentAttemptEntity)
+
+    @Query("DELETE FROM payment_attempts WHERE idempotencyKey = :key")
+    suspend fun deletePaymentAttempt(key: String)
+
+    @Query("SELECT COUNT(*) FROM payment_attempts WHERE ownerUserId = :userId")
+    suspend fun paymentAttemptCountOf(userId: String): Int
+
+    @Query("SELECT COUNT(*) FROM payment_attempts")
+    suspend fun paymentAttemptCount(): Int
+
+    /** Dấu của [userId] ở mọi tenant. */
+    @Query("DELETE FROM payment_attempts WHERE ownerUserId = :userId")
+    suspend fun deletePaymentAttemptsOf(userId: String)
 }
 
-@Database(entities = [OutboxBatchEntity::class, RosterEntity::class], version = 2, exportSchema = true)
+@Database(entities = [OutboxBatchEntity::class, RosterEntity::class, PaymentAttemptEntity::class], version = 3, exportSchema = true)
 abstract class LocalDatabase : RoomDatabase() {
     abstract fun dao(): LocalDao
 }
@@ -105,5 +151,16 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
         db.execSQL("INSERT INTO roster_cache (sessionId, ownerUserId, tenantId, json, cachedAt) SELECT sessionId, '', '', json, cachedAt FROM roster_cache_old")
         db.execSQL("DROP TABLE roster_cache_old")
+    }
+}
+
+/** 2 → 3: thêm bảng lần ghi thu chưa rõ kết quả; không đụng điểm danh chưa gửi. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `payment_attempts` (`ownerUserId` TEXT NOT NULL, `tenantId` TEXT NOT NULL, " +
+                "`invoiceId` TEXT NOT NULL, `studentId` TEXT NOT NULL, `invoiceCode` TEXT, `idempotencyKey` TEXT NOT NULL, " +
+                "`bodyJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`ownerUserId`, `tenantId`, `invoiceId`))",
+        )
     }
 }

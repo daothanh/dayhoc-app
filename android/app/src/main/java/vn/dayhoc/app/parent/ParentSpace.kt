@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +50,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhBottomNav
@@ -82,6 +80,8 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.notifications.NotificationsList
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.notifications.notificationRole
+import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
@@ -90,7 +90,7 @@ import vn.dayhoc.app.core.session.Roles
 /**
  * Không gian phụ huynh: Bottom Nav `Parent` Con · Lịch · Học phí · Thông báo. Tab Con, Học phí (P03) và Thông báo chạy; Lịch
  * `Disabled` như P05 tới khi có màn (#47). Tab Thông báo có huy hiệu số chưa đọc. Chưa đồng ý điều khoản thì hiện P01a thay cho nội dung, ẩn Bottom Nav.
- * Đăng xuất: nút chữ ở cuối nội dung (không gian phụ huynh không có tab Thêm).
+ * Đăng xuất, Xóa tài khoản: khối "Tài khoản" ở cuối tab Con (không gian phụ huynh không có tab Thêm).
  */
 @Composable
 fun ParentSpace(
@@ -99,6 +99,7 @@ fun ParentSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
     /** Mở P04 cho con đang xem. */
     onReportAbsence: (FamilyStudentDto) -> Unit,
     notifications: NotificationsViewModel,
@@ -146,18 +147,6 @@ fun ParentSpace(
         snackbar.showSnackbar(addedText)
         vm.addedShown()
     }
-    val scope = rememberCoroutineScope()
-    var loggingOut by remember { mutableStateOf(false) }
-    val logout: () -> Unit = {
-        if (!loggingOut) {
-            loggingOut = true
-            scope.launch {
-                onLogout()
-                // Có hộp thoại "còn buổi chưa đồng bộ" thì chưa đăng xuất: trả nút về bình thường.
-                loggingOut = false
-            }
-        }
-    }
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
         DhNavItem(stringResource(R.string.nav_schedule), R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold, enabled = false),
@@ -175,7 +164,7 @@ fun ParentSpace(
         actions = { if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead) },
     ) {
         if (consent) {
-            ConsentContent(state, vm::accept, logout)
+            ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
             return@RoleSpaceScaffold
         }
         if (tab == TAB_NOTIFICATIONS) {
@@ -207,9 +196,9 @@ fun ParentSpace(
                         actionText = stringResource(R.string.retry),
                         onAction = vm::load,
                     )
-                    LogoutButton(logout)
+                    Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, logout) { onDismiss ->
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
                     InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
                 }
             }
@@ -234,13 +223,6 @@ internal fun tabAfterPush(open: MutableStateFlow<Boolean>, type: String?, curren
 }
 
 @Composable
-private fun LogoutButton(onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        DhTextButton(stringResource(R.string.logout), onClick)
-    }
-}
-
-@Composable
 private fun Skeleton() {
     Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
         DhSkeletonRow()
@@ -251,7 +233,7 @@ private fun Skeleton() {
 /** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: () -> Unit) {
+private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -297,7 +279,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         ) {
             DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
-            LogoutButton(onLogout)
+            AccountTextButtons(onLogout, onDeleteAccount)
         }
     }
     if (details) {
@@ -326,7 +308,8 @@ private fun ChildContent(
     onRetryWeek: () -> Unit,
     onReportAbsence: (FamilyStudentDto) -> Unit,
     onCancelAbsence: (String) -> Unit,
-    onLogout: () -> Unit,
+    onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
     /** P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18. */
     inviteSheet: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
@@ -355,7 +338,7 @@ private fun ChildContent(
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
             WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
         }
-        LogoutButton(onLogout)
+        AccountSection(onLogout, onDeleteAccount)
     }
     if (picker) {
         val addChild = {

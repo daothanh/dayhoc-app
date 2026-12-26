@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.billing.InvoiceStatus
+import vn.dayhoc.app.core.format.amountDigits
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
@@ -181,7 +182,7 @@ class InvoiceDetailViewModel(
         _state.update { it.copy(adjusting = null) }
     }
 
-    fun setAmount(v: String) = _state.update { it.copy(amount = v.filter(Char::isDigit).take(10), problems = it.problems - AdjustField.Amount) }
+    fun setAmount(v: String) = _state.update { it.copy(amount = amountDigits(v, ADJUST_AMOUNT_MAX), problems = it.problems - AdjustField.Amount) }
 
     fun setDescription(v: String) = _state.update { it.copy(description = v, problems = it.problems - AdjustField.Description) }
 

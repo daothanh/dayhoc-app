@@ -1,13 +1,8 @@
 package vn.dayhoc.app.teacher
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,8 +27,6 @@ import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhBottomNav
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhNavItem
-import vn.dayhoc.app.core.designsystem.DhPrimaryButton
-import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.core.push.AskNotificationPermissionOnce
@@ -41,6 +34,8 @@ import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipDto
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.RoleSpaceScaffold
+import vn.dayhoc.app.teacher.more.MoreContent
+import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -68,7 +63,6 @@ import vn.dayhoc.app.teacher.today.TodayViewModel
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
- * Hôm nay, Lịch, Lớp, Học phí (mục Kỳ này, Công nợ) đã có nội dung; tab Thêm có Đăng xuất.
  * Thiết lập lớp học là bắt buộc nên còn bước dở thì tự mở lại.
  */
 @Composable
@@ -83,6 +77,9 @@ fun TeacherSpace(
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
     debts: ReceivablesViewModel,
+    more: MoreViewModel,
+    /** `true` = mở tab Lớp (xóa tài khoản bị chặn vì còn lớp); mở rồi đặt lại `false`. */
+    openClassesTab: MutableStateFlow<Boolean>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
@@ -100,7 +97,9 @@ fun TeacherSpace(
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
+    onOpenPayout: () -> Unit,
     onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
 ) {
     var canAskPermission by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -119,7 +118,6 @@ fun TeacherSpace(
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val feesSection = rememberSaveable { mutableIntStateOf(0) }
-    var loggingOut by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_today), R.drawable.ic_nav_home_2, R.drawable.ic_nav_home_2_bold),
@@ -141,7 +139,10 @@ fun TeacherSpace(
         if (tab == 1) schedule.refresh()
         if (tab == 2) classes.refresh()
         if (tab == 3) fees.refresh()
+        if (tab == 4) more.refresh()
     }
+    val openClasses by openClassesTab.collectAsStateWithLifecycle()
+    LaunchedEffect(openClasses) { if (openClassesTab.compareAndSet(expect = true, update = false)) tab = 2 }
     val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
     LaunchedEffect(changedInvoices) {
         invoiceChanged.getAndUpdate { emptyList() }.takeIf { it.isNotEmpty() }?.let(fees::markChanged)
@@ -271,29 +272,8 @@ fun TeacherSpace(
             )
         } else if (tab == 3) {
             FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, zone, snackbar, onOpenStudentDebt) }, onOpenInvoice)
-        } else Column(
-            Modifier.fillMaxSize().padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
-        ) {
-            Text(
-                stringResource(R.string.space_coming),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (tab == items.lastIndex) {
-                DhPrimaryButton(
-                    text = stringResource(R.string.logout),
-                    loading = loggingOut,
-                    onClick = {
-                        loggingOut = true
-                        scope.launch {
-                            onLogout()
-                            // Có hộp thoại "còn buổi chưa đồng bộ" thì chưa đăng xuất: trả nút về trạng thái bình thường.
-                            loggingOut = false
-                        }
-                    },
-                )
-            }
+        } else {
+            MoreContent(more, onOpenPayout, onLogout, onDeleteAccount)
         }
         sheet?.let { session ->
             SessionSheet(
