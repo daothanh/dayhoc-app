@@ -21,6 +21,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
@@ -165,6 +168,31 @@ class ReceivablesFlowTest {
     }
 
     @Test
+    fun cong_tac_nhac_no_cua_mot_em_neu_lop_loi_roi_thu_lai() {
+        val api = DebtFlowApi()
+        api.change = { d ->
+            val list = listOf("Toán 9A", "Lý 9").map { ReceivableEnrollmentDto("e-$it", "c-$it", it, dunningEnabled = api.dunning["e-$it"] ?: true) }
+            d.copy(tenantDunningEnabled = true, dunningEnabled = list.any { it.dunningEnabled }, enrollments = list)
+        }
+        api.dunningFails = setOf("e-Lý 9")
+        show(api)
+        waitFor(hasText("CÒN NỢ (2)"))
+        scrollTo(hasText("Học viên Một"))
+        click("Học viên Một")
+        val switch = hasContentDescription("Nhắc nợ tự động cho mọi lớp của Học viên Một") and isToggleable()
+        waitFor(switch)
+        compose.onNode(switch).assertIsOn().performClick()
+        waitFor(hasText("Chưa tắt hết"))
+        waitFor(hasText("Lớp Lý 9 chưa lưu được nên phụ huynh của Học viên Một vẫn nhận lời nhắc."))
+        compose.onNode(switch).assertIsOn()
+        api.dunningFails = emptySet()
+        click("Thử lại")
+        waitFor(hasText("Đã tắt nhắc nợ cho Học viên Một"))
+        compose.onNode(switch).assertIsOff()
+        compose.onNode(hasText("Chưa tắt hết")).assertDoesNotExist()
+    }
+
+    @Test
     fun loc_qua_han_va_sap_xep() {
         val api = DebtFlowApi()
         show(api)
@@ -228,9 +256,11 @@ class ReceivablesFlowTest {
                     claims = viewModel { PendingClaimsViewModel(NoClaims) },
                     onOpenClaim = { _, _ -> },
                     claimDone = remember { MutableStateFlow(null) },
-                    more = viewModel { MoreViewModel(unused(), ZONE, unused()) { emptyList() } },
+                    more = viewModel { MoreViewModel(unused(), ZONE, unused(), unused()) { emptyList() } },
                     landing = remember { MutableStateFlow(null) },
                     onOpenPayout = {},
+                    onOpenDunning = {},
+                    onOpenQuietHours = {},
                     onAddPayout = {},
                     payoutAdded = remember { MutableStateFlow(false) },
                     onDeleteAccount = {},
@@ -638,6 +668,15 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
         failOnce()
         voidReason = body.reason
         rows = rows.map { if (it.studentId == "s1") it.copy(outstandingAmount = 1_000_000) else it }
+    }
+
+    /** Ghi danh báo lỗi khi đổi nhắc nợ. */
+    var dunningFails = emptySet<String>()
+    val dunning = mutableMapOf<String, Boolean>()
+
+    override suspend fun setDunning(enrollmentId: String, body: EnrollmentDunningRequest) {
+        if (enrollmentId in dunningFails) throw ApiError.Http("INTERNAL_ERROR", 500)
+        dunning[enrollmentId] = body.enabled
     }
 
     override suspend fun remind(invoiceId: String, key: String) {

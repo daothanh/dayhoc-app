@@ -15,6 +15,10 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.payout.PayoutApi
 import vn.dayhoc.app.teacher.payout.last4
+import vn.dayhoc.app.teacher.settings.DunningSettingsDto
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
+import vn.dayhoc.app.teacher.settings.SettingsApi
+import vn.dayhoc.app.teacher.settings.checked
 
 /** Dòng "Tài khoản nhận tiền". */
 sealed interface PayoutRow {
@@ -26,14 +30,28 @@ sealed interface PayoutRow {
     data class Primary(val bank: String?, val bin: String, val last4: String) : PayoutRow
 }
 
+/** Dòng cài đặt chung: đang tải, lỗi (bỏ phụ đề, vẫn mở được), hoặc giá trị. */
+sealed interface SettingRow<out T> {
+    data object Loading : SettingRow<Nothing>
+    data object Failed : SettingRow<Nothing>
+    data class Loaded<T>(val value: T) : SettingRow<T>
+}
+
 /** [plan] `null` và không [failed] = đang tải lần đầu. */
-data class MoreUiState(val plan: PlanView? = null, val failed: Boolean = false, val payout: PayoutRow = PayoutRow.Loading)
+data class MoreUiState(
+    val plan: PlanView? = null,
+    val failed: Boolean = false,
+    val payout: PayoutRow = PayoutRow.Loading,
+    val dunning: SettingRow<DunningSettingsDto> = SettingRow.Loading,
+    val quiet: SettingRow<QuietHoursDto> = SettingRow.Loading,
+)
 
 /** [T15] Tab Thêm. */
 class MoreViewModel(
     private val api: MoreApi,
     private val zone: ZoneId,
     private val payoutApi: PayoutApi,
+    private val settingsApi: SettingsApi,
     private val loadBanks: suspend () -> List<BankDto>,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MoreUiState())
@@ -41,10 +59,12 @@ class MoreViewModel(
 
     private var job: Job? = null
     private var payoutJob: Job? = null
+    private var settingsJob: Job? = null
 
     /** Mỗi lần mở tab. Đã có gói thì giữ khi tải lại lỗi. */
     fun refresh() {
         refreshPayout()
+        refreshSettings()
         if (job?.isActive == true) return
         _state.update { it.copy(failed = false) }
         job = viewModelScope.launch {
@@ -69,6 +89,25 @@ class MoreViewModel(
             }
             _state.update { it.copy(payout = row) }
         }
+    }
+
+    /** Như [refreshPayout]: vừa lưu ở T18, T19 về thì bỏ lần tải cũ. */
+    private fun refreshSettings() {
+        settingsJob?.cancel()
+        settingsJob = viewModelScope.launch {
+            launch {
+                val row = settingRow { settingsApi.dunning() }
+                _state.update { it.copy(dunning = row) }
+            }
+            val row = settingRow { checked(settingsApi.quietHours()) }
+            _state.update { it.copy(quiet = row) }
+        }
+    }
+
+    private suspend fun <T> settingRow(load: suspend () -> T): SettingRow<T> = try {
+        SettingRow.Loaded(apiCall(load))
+    } catch (e: ApiError) {
+        SettingRow.Failed
     }
 
     private suspend fun bankName(bin: String): String? = try {

@@ -6,6 +6,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.dayhoc.app.core.network.Network
@@ -45,6 +46,10 @@ interface ReceivablesApi {
     @POST("invoices/{id}/reminders")
     suspend fun remind(@Path("id") invoiceId: String, @Header("Idempotency-Key") key: String)
 
+    /** Lỗi 409 `CONFLICT_STALE`, 404: em vừa rời lớp. Đặt lại cùng giá trị là an toàn. */
+    @PUT("enrollments/{id}/dunning")
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: EnrollmentDunningRequest)
+
     /** Hóa đơn của khoản thu nằm ngoài [DEBT_INVOICES_MAX] hóa đơn của [studentDebt]. */
     @GET("invoices/{id}")
     suspend fun invoice(@Path("id") id: String): InvoiceDto
@@ -69,6 +74,9 @@ data class PaymentResultDto(val payment: RecordedPaymentDto)
 
 @Serializable
 data class RecordedPaymentDto(val id: String)
+
+@Serializable
+data class EnrollmentDunningRequest(val enabled: Boolean)
 
 /** [reason] 1–300 ký tự. */
 @Serializable

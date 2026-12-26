@@ -67,6 +67,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhTabs
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
 /**
  * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
@@ -264,7 +265,7 @@ internal fun SnackEffect(snack: Snack?, host: SnackbarHostState, onShown: () -> 
  * (cùng back stack entry) để công tắc, PATCH tuần tự và trả về khi lỗi giống hệt; lỗi PATCH báo snackbar ngay trên màn này.
  */
 @Composable
-fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
+fun ParentNoticesScreen(viewModel: ClassDetailViewModel, quiet: QuietHoursDto?, onBack: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
@@ -277,7 +278,7 @@ fun ParentNoticesScreen(viewModel: ClassDetailViewModel, onBack: () -> Unit) {
             if (d == null) {
                 DhSpinner(Modifier.align(Alignment.Center))
             } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, viewModel::setNotice) }
+                Column(Modifier.verticalScroll(rememberScrollState())) { ParentNoticesContent(d, quiet, viewModel::setNotice) }
             }
         }
     }

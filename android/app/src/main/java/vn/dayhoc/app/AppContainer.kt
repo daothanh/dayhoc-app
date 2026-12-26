@@ -71,6 +71,7 @@ import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
+import vn.dayhoc.app.teacher.settings.SettingsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
 import vn.dayhoc.app.teacher.today.TodayApi
@@ -181,6 +182,7 @@ class AppContainer(
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
+    val settingsApi: SettingsApi = network.retrofit.create(SettingsApi::class.java)
     val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)
     val payoutWriteApi: PayoutWriteApi = network.manualRetrofit.create(PayoutWriteApi::class.java)
     val payoutSender = PayoutSender(tokenStore, network.authenticator::refresh)

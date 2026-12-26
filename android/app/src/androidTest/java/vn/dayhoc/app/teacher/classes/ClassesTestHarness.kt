@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 
 /*
@@ -108,7 +109,7 @@ internal fun ClassesHarness(
             // Như AppRoot: dùng chung ViewModel của chi tiết lớp nằm dưới trong back stack.
             val parent = remember(entry) { nav.getBackStackEntry("detail") }
             val vm = viewModel(parent) { ClassDetailViewModel(api, CLASS_ID) }
-            ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
+            ParentNoticesScreen(vm, QuietHoursDto("22:00", "06:30"), onBack = { nav.popBackStack() })
         }
         composable("form/{section}") { entry ->
             val section = ClassSection.valueOf(entry.arguments!!.getString("section")!!)

@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -121,6 +122,12 @@ import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.payout.PayoutScreen
 import vn.dayhoc.app.teacher.payout.PayoutViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.settings.DunningScreen
+import vn.dayhoc.app.teacher.settings.DunningViewModel
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
+import vn.dayhoc.app.teacher.settings.QuietHoursScreen
+import vn.dayhoc.app.teacher.settings.QuietHoursViewModel
+import vn.dayhoc.app.teacher.settings.checked
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.TodayViewModel
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
@@ -160,6 +167,14 @@ data object DeleteAccountRoute
 data object TeacherRoute
 
 /** [T17] Tài khoản nhận tiền. [adding] = mở thẳng màn thêm (M18). Số tài khoản không được nằm trong route. */
+/** T18. */
+@Serializable
+object DunningRoute
+
+/** T19. */
+@Serializable
+object QuietHoursRoute
+
 @Serializable
 data class PayoutRoute(val adding: Boolean = false)
 
@@ -484,7 +499,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
-                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.bankCatalog::get) },
+                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.bankCatalog::get) },
                     landing = container.teacherLanding,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
@@ -510,10 +525,18 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
                     onOpenPayout = { nav.navigate(PayoutRoute()) { launchSingleTop = true } },
                     onAddPayout = { nav.navigate(PayoutRoute(adding = true)) { launchSingleTop = true } },
+                    onOpenDunning = { nav.navigate(DunningRoute) { launchSingleTop = true } },
+                    onOpenQuietHours = { nav.navigate(QuietHoursRoute) { launchSingleTop = true } },
                     payoutAdded = container.payoutAdded,
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                 )
+            }
+            composable<DunningRoute> {
+                DunningScreen(viewModel { DunningViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
+            }
+            composable<QuietHoursRoute> {
+                QuietHoursScreen(viewModel { QuietHoursViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
             }
             composable<PayoutRoute> { entry ->
                 val vm = viewModel {
@@ -565,7 +588,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
             teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, invoiceChanged)
-            studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container::currentOwner)
+            studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container.connectivity.online, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
             teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone, container.teacherLanding, container.membershipStore::awaitReported)
             composable<ClassFormRoute> { entry ->
@@ -601,7 +624,15 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
                 val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
                 val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
-                ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
+                // Lỗi thì chú thích chỉ nơi đặt giờ.
+                val quiet by produceState<QuietHoursDto?>(null) {
+                    value = try {
+                        checked(apiCall { container.settingsApi.quietHours() })
+                    } catch (e: ApiError) {
+                        null
+                    }
+                }
+                ParentNoticesScreen(vm, quiet, onBack = { nav.popBackStack() })
             }
             studentProfile(nav, container.classesApi)
             composable<StudentImportRoute> { entry ->
@@ -957,12 +988,13 @@ internal fun NavGraphBuilder.studentDebt(
     api: ReceivablesApi,
     claimDone: MutableStateFlow<ClaimDone?>,
     attempts: PaymentAttemptStore,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
     owner: suspend () -> OutboxOwner?,
 ) {
     composable<StudentDebtRoute> { entry ->
         val route = entry.toRoute<StudentDebtRoute>()
         val zone = LocalTenantZone.current
-        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone)) }
+        val vm = viewModel { StudentDebtViewModel(api, route.studentId, attempts, owner, Clock.system(zone), online) }
         val isTop = { nav.currentBackStackEntry?.id == entry.id }
         StudentDebtScreen(
             vm,

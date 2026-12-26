@@ -1,16 +1,19 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,8 +38,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,6 +74,8 @@ import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhSpinner
+import vn.dayhoc.app.core.designsystem.DhSwitch
 import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
@@ -107,9 +116,11 @@ fun StudentDebtScreen(
     UnsavedChanges.Report(
         // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
         unsaved = s.voiding != null && s.voidReason.isNotBlank() || s.record?.let { s.attemptFor(it.invoice.id) == null } == true,
-        saving = s.sending || s.record?.sending == true || s.resending != null,
+        saving = s.dunning.busy || s.sending || s.record?.sending == true || s.resending != null,
         prompt = if (s.voiding != null && s.writeError?.unsure == true) DiscardPrompt.Sent else DiscardPrompt.Form,
     )
+    // Đang đổi nhắc nợ từng lớp: rời màn sẽ bỏ dở các lớp sau.
+    BackHandler(enabled = s.dunning.busy) {}
     val scope = rememberCoroutineScope()
     val noticeText = when (val n = s.notice) {
         null -> null
@@ -131,6 +142,8 @@ fun StudentDebtScreen(
         is DebtNotice.AttemptSeen -> stringResource(R.string.unsure_seen_done, formatVnd(n.amount))
         is DebtNotice.AttemptDiscarded -> stringResource(R.string.unsure_discard_done, formatVnd(n.amount))
         DebtNotice.ResendOffline -> stringResource(R.string.unsure_still)
+        is DebtNotice.DunningChanged -> stringResource(if (n.on) R.string.debt_dunning_on_done else R.string.debt_dunning_off_done, debt?.studentName ?: name)
+        DebtNotice.DunningFailed -> stringResource(R.string.debt_dunning_failed)
         DebtNotice.StoreFailed -> stringResource(R.string.unsure_store_failed)
     }
     LaunchedEffect(s.notice) {
@@ -166,7 +179,7 @@ fun StudentDebtScreen(
             DhAppBar(
                 title = debt?.studentName ?: name,
                 subtitle = debt?.let { d -> classText(d.enrollments.map { it.className }) },
-                onBack = onBack,
+                onBack = { if (!s.dunning.busy) onBack() },
                 backDescription = stringResource(R.string.back),
             )
         },
@@ -240,7 +253,7 @@ private fun DebtBody(
                 actionEnabled = !s.loading,
             )
         }
-        NetCard(d, today)
+        NetCard(d, today, s.dunning, vm)
         if (open.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_open, open.size))
             open.forEach { card(it) }
@@ -268,7 +281,7 @@ private fun DebtBody(
 
 /** Thẻ nợ ròng: số nợ, chip, dòng chênh khi có số dư sổ, hạn, nhắc tự động. */
 @Composable
-private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate) {
+private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate, dunning: DunningSwitch, vm: StudentDebtViewModel) {
     DhCard {
         Caption(stringResource(R.string.fees_invoice_remaining))
         Text(formatVnd(d.outstandingAmount), style = TeachHubText.h1, color = MaterialTheme.colorScheme.onSurface)
@@ -303,9 +316,54 @@ private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate) {
             Caption(stringResource(res, DMY.format(due.date)))
         }
         if (ledger < 0) note()
-        autoDunning(d)?.let { on ->
-            MoneyLine(stringResource(R.string.debt_auto_dunning), stringResource(if (on) R.string.debt_auto_dunning_on else R.string.debt_auto_dunning_off))
+        // Server cũ không cho biết công tắc chung thì bỏ dòng này.
+        if (d.tenantDunningEnabled != null) DunningRow(d, dunning, vm)
+    }
+}
+
+/** V23: công tắc nhắc nợ của em, áp cho mọi lớp đang học. */
+@Composable
+private fun DunningRow(d: StudentReceivableHistoryDto, dunning: DunningSwitch, vm: StudentDebtViewModel) {
+    val online by vm.online.collectAsStateWithLifecycle()
+    val colors = MaterialTheme.colorScheme
+    val title = stringResource(R.string.debt_auto_dunning)
+    if (d.enrollments.isEmpty()) {
+        MoneyLine(title, stringResource(if (d.dunningEnabled) R.string.debt_auto_dunning_on else R.string.debt_auto_dunning_off))
+        Caption(stringResource(R.string.debt_dunning_no_class))
+        return
+    }
+    val spoken = stringResource(R.string.debt_dunning_spoken, d.studentName)
+    val enabled = online && !dunning.busy && !dunning.unknown
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(d.dunningEnabled, enabled = enabled, role = Role.Switch, onValueChange = vm::setDunning)
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, Modifier.clearAndSetSemantics {}, style = TeachHubText.body, color = colors.onSurface)
+            Text(stringResource(R.string.debt_dunning_scope, d.studentName), Modifier.clearAndSetSemantics {}, style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
+        if (dunning.busy) DhSpinner(small = true) else DhSwitch(d.dunningEnabled, null, enabled = enabled)
+    }
+    if (d.tenantDunningEnabled == false) Caption(stringResource(R.string.debt_dunning_tenant_off))
+    val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (dunning.unknown) {
+        DhInfoBanner(
+            stringResource(R.string.debt_dunning_unknown), null, polite,
+            actionText = stringResource(R.string.debt_dunning_reload), onAction = vm::refresh, warning = true,
+        )
+    } else if (dunning.unsaved.isNotEmpty() && !dunning.busy) {
+        val classes = dunning.unsaved.joinToString(", ") { it.className }
+        DhInfoBanner(
+            stringResource(if (dunning.on) R.string.debt_dunning_partial_on else R.string.debt_dunning_partial_off),
+            if (dunning.on) stringResource(R.string.debt_dunning_partial_on_body, classes) else stringResource(R.string.debt_dunning_partial_off_body, classes, d.studentName),
+            polite,
+            actionText = stringResource(R.string.retry), onAction = { vm.setDunning(dunning.on) }, warning = true, actionEnabled = online,
+        )
     }
 }
 

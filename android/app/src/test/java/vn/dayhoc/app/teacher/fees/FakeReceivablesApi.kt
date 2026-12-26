@@ -82,6 +82,19 @@ class FakeReceivablesApi : ReceivablesApi {
         }
     }
 
+    /** (id ghi danh, bật) của `setDunning`; [dunningErrors] theo id ghi danh, ném mỗi lần gọi. */
+    val dunningCalls = mutableListOf<Pair<String, Boolean>>()
+    val dunningErrors = mutableMapOf<String, ApiError>()
+    var dunningGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun setDunning(enrollmentId: String, body: EnrollmentDunningRequest) {
+        dunningCalls += enrollmentId to body.enabled
+        dunningGate?.await()
+        dunningErrors[enrollmentId]?.let { throw it }
+        val list = debt.enrollments.map { if (it.enrollmentId == enrollmentId) it.copy(dunningEnabled = body.enabled) else it }
+        debt = debt.copy(enrollments = list, dunningEnabled = list.any { it.dunningEnabled })
+    }
+
     private suspend fun write(key: String, apply: () -> Unit) {
         writeGate?.await()
         writeErrors.removeFirstOrNull()?.let { throw it }
