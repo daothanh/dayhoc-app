@@ -19,10 +19,12 @@ data class InvitePlan(
     val toCreate: List<Invitee>,
     /** Đang giữ link còn hạn: không đụng tới, chỉ tạo lại khi giáo viên bấm từng người. */
     val invited: List<Invitee>,
-    val activated: Int,
+    val activatedIds: Set<String>,
     /** (id, tên) học sinh chưa có phụ huynh. */
     val noGuardian: List<Pair<String, String>>,
-)
+) {
+    val activated get() = activatedIds.size
+}
 
 fun invitePlan(roster: RosterDto, now: Instant): InvitePlan {
     val all = roster.items.flatMap { s ->
@@ -38,7 +40,7 @@ fun invitePlan(roster: RosterDto, now: Instant): InvitePlan {
     return InvitePlan(
         toCreate = all.filter { it.state == InviteState.NotInvited || it.state == InviteState.Expired },
         invited = all.filter { it.state == InviteState.Invited },
-        activated = all.count { it.state == InviteState.Activated },
+        activatedIds = all.filter { it.state == InviteState.Activated }.map { it.guardianId }.toSet(),
         noGuardian = roster.items.filter { it.guardians.isEmpty() }.map { it.studentId to it.fullName },
     )
 }

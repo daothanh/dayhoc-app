@@ -32,6 +32,7 @@ data class InviteAllUiState(
     val batchRunning: Boolean = false,
     /** Đã chạy tạo cả lớp: chỉ còn các dòng vừa tạo (V12). */
     val batchRun: Boolean = false,
+    val elsewhere: Set<String> = emptySet(),
     /** Phụ huynh đang mở bảng chia sẻ. */
     val sharing: String? = null,
     val snack: Snack? = null,
@@ -40,6 +41,9 @@ data class InviteAllUiState(
     private val taken get() = links.map { it.who.guardianId }.toSet()
     val toCreate get() = plan?.toCreate.orEmpty().filter { it.guardianId !in taken }
     val invited get() = plan?.invited.orEmpty().filter { it.guardianId !in taken }
+
+    /** Định tạo lại thì thấy máy khác vừa mời: vẫn phải hiện ở V12 để giáo viên tự quyết "Tạo link mới". */
+    val invitedElsewhere get() = invited.filter { it.guardianId in elsewhere }
     val retryable get() = links.filter { canRetry(it.state) }
 }
 
@@ -59,6 +63,9 @@ class InviteAllViewModel(
     private var loadJob: Job? = null
     private val keys = IdempotencyKeys()
     private var stopAsked = false
+
+    /** Từng mất phản hồi: link đang chờ trên server là của lần đó, chưa ai cầm, nên được thay. */
+    private val lostReply = mutableSetOf<String>()
 
     init {
         refresh()
@@ -110,7 +117,40 @@ class InviteAllViewModel(
         loadJob?.cancel()
         stopAsked = false
         _state.update { it.copy(progress = LinkProgress(0, targets.size)) }
-        viewModelScope.launch { run(targets, batch = false) }
+        viewModelScope.launch {
+            val plan = try {
+                load()
+            } catch (e: ApiError) {
+                _state.update { it.copy(progress = null, snack = Snack(R.string.today_refresh_failed)) }
+                return@launch
+            }
+            val ready = reconcile(plan, targets)
+            if (stopAsked || ready.isEmpty()) _state.update { it.copy(progress = null) } else run(ready, batch = false)
+        }
+    }
+
+    /** Đối chiếu với roster vừa tải: bỏ người đã gỡ, đã kích hoạt, hoặc vừa được mời ở máy khác. */
+    private fun reconcile(plan: InvitePlan, targets: List<Invitee>): List<Invitee> {
+        val fresh = (plan.toCreate + plan.invited).associateBy { it.guardianId }
+        val states = _state.value.links.associate { it.who.guardianId to it.state }
+        val activated = targets.map { it.guardianId }.filter { it in plan.activatedIds }.toSet()
+        val elsewhere = targets.filter { who ->
+            val f = fresh[who.guardianId]
+            f != null && f.state == InviteState.Invited && f.action != who.action && who.guardianId !in lostReply
+        }.map { it.guardianId }.toSet()
+        val ready = targets.filter { it.guardianId in fresh && it.guardianId !in elsewhere }
+            // Chưa rõ thì gửi lại đúng lệnh cũ để nhận lại link đã tạo.
+            .map { if (states[it.guardianId] == LinkState.Unsure) it else fresh.getValue(it.guardianId) }
+        val dropped = targets.map { it.guardianId }.toSet() - activated - ready.map { it.guardianId }.toSet()
+        _state.update { s ->
+            s.copy(
+                plan = plan,
+                elsewhere = s.elsewhere + elsewhere,
+                snack = if (elsewhere.isEmpty()) s.snack else Snack(R.string.invite_all_elsewhere),
+                links = s.links.filter { it.who.guardianId !in dropped }.map { if (it.who.guardianId in activated) it.copy(state = LinkState.Activated) else it },
+            )
+        }
+        return ready
     }
 
     /** Lùi lúc đang tạo: xong link hiện tại thì dừng, để không có link nào tạo ra mà giáo viên không thấy. */
@@ -121,12 +161,12 @@ class InviteAllViewModel(
     private suspend fun run(targets: List<Invitee>, batch: Boolean) {
         val before = _state.value.links.associate { it.who.guardianId to it.state }
         _state.update { s ->
-            val ids = targets.map { it.guardianId }.toSet()
+            val byId = targets.associateBy { it.guardianId }
             s.copy(
                 progress = LinkProgress(0, targets.size),
                 batchRunning = batch,
                 batchRun = s.batchRun || batch,
-                links = s.links.map { if (it.who.guardianId in ids) it.copy(state = LinkState.Waiting) else it } +
+                links = s.links.map { row -> byId[row.who.guardianId]?.let { LinkRow(it, LinkState.Waiting) } ?: row } +
                     targets.filter { it.guardianId !in before }.map { LinkRow(it, LinkState.Waiting) },
             )
         }
@@ -170,10 +210,16 @@ class InviteAllViewModel(
                         _state.update { it.copy(snack = Snack(if (http.httpStatus == 429) R.string.invite_rate_limited else R.string.onboarding_error_generic)) }
                         return (if (unsure) LinkState.Unsure else LinkState.NotCreated) to true
                     }
-                    http?.code == ApiError.CONFLICT_STALE -> return LinkState.Activated to false
+                    // Chưa rõ thì 409 có thể chỉ là link lần trước đã quá hạn phát lại: lần sau tạo link mới.
+                    http?.code == ApiError.CONFLICT_STALE -> return (if (unsure) LinkState.Failed else LinkState.Activated) to false
+                    // Bị từ chối lần này không xóa được chỗ chưa rõ của lần trước.
+                    !e.retryable && unsure -> return LinkState.Unsure to false
                     http?.code == ApiError.READONLY_PLAN_LIMIT -> return LinkState.ReadOnly to false
                     !e.retryable -> return LinkState.Failed to false
-                    else -> unsure = true
+                    else -> {
+                        unsure = true
+                        lostReply += who.guardianId
+                    }
                 }
             }
         }

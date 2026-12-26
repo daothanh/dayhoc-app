@@ -62,6 +62,9 @@ class StudentEditViewModel(private val api: ClassesApi, profile: StudentProfileD
     /** Lần lưu chưa rõ đã gửi phụ huynh: từ đó luôn gửi cả danh sách, kẻo sửa về như cũ mà server giữ bản đã gửi. */
     private var guardiansSent = false
 
+    /** Id người có thể đã mất link ở lần lưu chưa rõ: nhắc mời lại dù sau đó trả số về như cũ. */
+    private val maybeLost = mutableSetOf<String>()
+
     /** Nội dung đã được đồng ý gỡ người: gửi lại thì không hỏi nữa. */
     private var confirmedEdit: StudentEdit? = null
 
@@ -118,7 +121,7 @@ class StudentEditViewModel(private val api: ClassesApi, profile: StudentProfileD
             try {
                 // Cùng nội dung thì cùng khóa; đã sửa thì khóa mới.
                 keys.run("save", body) { apiCall { api.updateStudent(s.base.id, it, body) } }
-                _state.update { it.copy(saving = false, result = EditResult.Saved(s.edit.guardians.filter(::losesInvite).map { g -> g.fullName.trim() })) }
+                _state.update { it.copy(saving = false, result = EditResult.Saved(s.edit.kept.filter { g -> losesInvite(g) || g.original?.id in maybeLost }.map { g -> g.fullName.trim() })) }
             } catch (e: ApiError) {
                 failed(e, s.edit, "guardians" in body)
             }
@@ -130,7 +133,10 @@ class StudentEditViewModel(private val api: ClassesApi, profile: StudentProfileD
         // 401 và 429 bị chặn trước khi tới lệnh: lần này chắc chắn chưa lưu.
         val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
         val unsure = e.retryable && !blocked
-        if (unsure && withGuardians) guardiansSent = true
+        if (unsure && withGuardians) {
+            guardiansSent = true
+            maybeLost += sent.guardians.filter(::losesInvite).mapNotNull { it.original?.id }
+        }
         val fields = if (http?.httpStatus == 422) serverFieldErrors(http.errors, sent.kept) else emptyMap()
         _state.update {
             it.copy(
@@ -158,6 +164,7 @@ class StudentEditViewModel(private val api: ClassesApi, profile: StudentProfileD
             try {
                 val fresh = apiCall { api.studentProfile(_state.value.base.id) }
                 guardiansSent = false
+                maybeLost.retainAll(fresh.guardians.filter { it.inviteStatus == "not_invited" }.map { it.id }.toSet())
                 _state.update {
                     it.copy(
                         base = fresh,

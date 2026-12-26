@@ -243,6 +243,8 @@ class StudentEditViewModelTest {
         assertNotEquals(api.studentKeys[1], api.studentKeys[2])
         assertTrue("guardians" in sent(2))
         assertEquals("0900000004", api.profile!!.guardians[1].phone)
+        // Lần chưa rõ có thể đã làm hết hiệu lực link cũ: vẫn nhắc mời lại.
+        assertEquals(EditResult.Saved(listOf("Trần Văn Mẫu")), vm.s.result)
     }
 
     @Test

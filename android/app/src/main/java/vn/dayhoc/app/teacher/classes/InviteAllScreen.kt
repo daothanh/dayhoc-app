@@ -124,7 +124,11 @@ fun InviteAllScreen(
                 s.plan == null -> repeat(5) { DhSkeletonRow() }
                 else -> {
                     if (s.links.isNotEmpty()) Links(s, pending, hasNetwork, viewModel)
-                    if (!s.batchRunning && !s.batchRun) Plan(s, hasNetwork, viewModel, onOpenStudent)
+                    when {
+                        s.batchRunning -> Unit
+                        s.batchRun -> Invited(s.invitedElsewhere, hasNetwork && !s.busy, viewModel)
+                        else -> Plan(s, hasNetwork, viewModel, onOpenStudent)
+                    }
                 }
             }
         }
@@ -284,20 +288,7 @@ private fun Plan(s: InviteAllUiState, online: Boolean, vm: InviteAllViewModel, o
             }
         }
     }
-    if (invited.isNotEmpty()) {
-        DhSectionLabel(stringResource(R.string.invite_all_invited, invited.size))
-        DhListGroup {
-            invited.forEachIndexed { i, who ->
-                if (i > 0) RowDivider()
-                val days = who.invitedDaysAgo?.toInt() ?: 0
-                val since = if (days > 0) stringResource(R.string.invite_all_invited_days, days) else stringResource(R.string.invite_all_invited_today)
-                PersonRow(who.studentName, stringResource(guardianRelationRes(who.relation)) + " · " + since) {
-                    SmallButton(R.string.invite_all_renew, R.string.invite_all_renew_a11y, who, online && !s.busy) { vm.create(who) }
-                }
-            }
-        }
-        Text(stringResource(R.string.invite_all_renew_note), style = TeachHubText.caption, color = muted)
-    }
+    Invited(invited, online && !s.busy, vm)
     if (plan.activated > 0 && (toCreate.isNotEmpty() || invited.isNotEmpty())) {
         Text(stringResource(R.string.invite_all_activated_count, plan.activated), style = TeachHubText.caption, color = muted)
     }
@@ -315,6 +306,24 @@ private fun Plan(s: InviteAllUiState, online: Boolean, vm: InviteAllViewModel, o
             }
         }
     }
+}
+
+/** Đang giữ link còn hạn: chỉ tạo lại khi bấm từng người. */
+@Composable
+private fun Invited(invited: List<Invitee>, canCreate: Boolean, vm: InviteAllViewModel) {
+    if (invited.isEmpty()) return
+    DhSectionLabel(stringResource(R.string.invite_all_invited, invited.size))
+    DhListGroup {
+        invited.forEachIndexed { i, who ->
+            if (i > 0) RowDivider()
+            val days = who.invitedDaysAgo?.toInt() ?: 0
+            val since = if (days > 0) stringResource(R.string.invite_all_invited_days, days) else stringResource(R.string.invite_all_invited_today)
+            PersonRow(who.studentName, stringResource(guardianRelationRes(who.relation)) + " · " + since) {
+                SmallButton(R.string.invite_all_renew, R.string.invite_all_renew_a11y, who, canCreate) { vm.create(who) }
+            }
+        }
+    }
+    Text(stringResource(R.string.invite_all_renew_note), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

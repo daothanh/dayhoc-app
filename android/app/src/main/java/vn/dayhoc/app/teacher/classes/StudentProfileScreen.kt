@@ -47,6 +47,7 @@ import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChevron
+import vn.dayhoc.app.core.designsystem.DhSectionLabel
 import vn.dayhoc.app.core.designsystem.DhSpinner
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
@@ -127,7 +128,11 @@ fun StudentProfileScreen(
                 )
                 p == null -> DhSpinner(Modifier.align(Alignment.Center))
                 else -> PullToRefreshBox(s.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = Dimens.spacingPage),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
+                    ) {
                         item { Header(p) }
                         item { GuardiansCard(p.guardians, s.invitingGuardianId, enabled = !s.busy, now, viewModel::invite) }
                         item { FeeCard(p, s, hasNetwork, viewModel) { onOpenDebt(p.fullName) } }
@@ -156,7 +161,7 @@ fun StudentProfileScreen(
 private fun Header(p: StudentProfileDto) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(Dimens.spacingPage),
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.spacingPage),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
@@ -179,7 +184,7 @@ private fun statusChipStyle(status: String) = when (status) {
 @Composable
 private fun GuardiansCard(guardians: List<GuardianDto>, invitingId: String?, enabled: Boolean, now: Instant, onInvite: (GuardianDto) -> Unit) {
     CardBox {
-        SectionLabel(stringResource(R.string.student_section_guardians))
+        DhSectionLabel(stringResource(R.string.student_section_guardians))
         if (guardians.isEmpty()) {
             Text(stringResource(R.string.student_no_guardian), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -237,7 +242,7 @@ internal fun inviteChip(g: GuardianDto, now: Instant): Pair<String, DhChipStyle>
 private fun FeeCard(p: StudentProfileDto, s: StudentProfileUiState, online: Boolean, vm: StudentProfileViewModel, onOpenDebt: () -> Unit) {
     val r = p.receivables
     CardBox {
-        SectionLabel(stringResource(R.string.student_section_fee))
+        DhSectionLabel(stringResource(R.string.student_section_fee))
         val lines = p.enrollments.mapNotNull { e -> feeLine(e)?.let { e.className to it } }
         if (lines.isEmpty()) {
             Text(stringResource(R.string.student_fee_none), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -333,7 +338,7 @@ private fun DebtLine(amount: Long, onOpen: () -> Unit) {
 private fun ClassesCard(enrollments: List<StudentProfileEnrollmentDto>) {
     val current = enrollments.filter { it.leftOn == null }
     CardBox {
-        SectionLabel(stringResource(R.string.student_section_classes))
+        DhSectionLabel(stringResource(R.string.student_section_classes))
         if (current.isEmpty()) {
             Text(stringResource(R.string.student_no_classes), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -345,7 +350,7 @@ private fun ClassesCard(enrollments: List<StudentProfileEnrollmentDto>) {
 @Composable
 private fun HistoryCard(history: List<StudentStatusChangeDto>) {
     CardBox {
-        SectionLabel(stringResource(R.string.student_section_history))
+        DhSectionLabel(stringResource(R.string.student_section_history))
         if (history.isEmpty()) {
             Text(stringResource(R.string.student_no_history), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -369,11 +374,6 @@ private fun CardBox(content: @Composable androidx.compose.foundation.layout.Colu
     Box(Modifier.padding(horizontal = Dimens.spacingPage)) {
         DhCard(content = content)
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(text, style = TeachHubText.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

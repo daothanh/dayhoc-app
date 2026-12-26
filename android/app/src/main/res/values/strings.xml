@@ -688,6 +688,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invite_all_create_one_a11y">Tạo link cho phụ huynh %1$s</string>
     <string name="invite_all_failed">Chưa tạo được link</string>
     <string name="invite_all_unsure">Chưa rõ đã tạo chưa</string>
+    <string name="invite_all_elsewhere">Có phụ huynh vừa được mời ở máy khác.</string>
     <string name="invite_all_retry">Tạo lại</string>
     <string name="invite_all_retry_a11y">Tạo lại link cho phụ huynh %1$s</string>
     <string name="invite_all_retry_n">Tạo lại %1$d link</string>

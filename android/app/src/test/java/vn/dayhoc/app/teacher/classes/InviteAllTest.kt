@@ -247,4 +247,82 @@ class InviteAllViewModelTest {
         assertFalse(vm.s.failed)
         assertEquals(10, vm.s.toCreate.size)
     }
+
+    private fun TestScope.unsureS1(roster: RosterDto): InviteAllViewModel {
+        api.roster = roster
+        val vm = vm()
+        api.fail = { if (it == "invite:s1") ApiError.Timeout else null }
+        vm.createAll()
+        advanceUntilIdle()
+        assertEquals(LinkState.Unsure, vm.stateOf("s1"))
+        api.calls.clear()
+        return vm
+    }
+
+    @Test
+    fun `chua ro ma 409 vi het han phat lai thi khong bao da kich hoat, tao lai bang link moi`() = runTest {
+        val vm = unsureS1(RosterDto(listOf(item("s1", guardian("g1", "not_invited")))))
+        // Server đã tạo link ở lần mất phản hồi.
+        api.roster = RosterDto(listOf(item("s1", guardian("g1", "invited", "i1"))))
+        api.fail = { if (it == "invite:s1") ApiError.Http(ApiError.CONFLICT_STALE, 409) else null }
+        vm.retryAll()
+        advanceUntilIdle()
+        assertEquals(LinkState.Failed, vm.stateOf("s1"))
+        vm.retryAll()
+        advanceUntilIdle()
+        assertEquals(listOf("invite:s1", "resend:i1"), invites)
+        assertTrue(vm.stateOf("s1") is LinkState.Ready)
+        assertEquals(2, api.inviteKeys.distinct().size)
+    }
+
+    @Test
+    fun `chua ro ma gap loi chac chan thi van chua ro`() = runTest {
+        val vm = unsureS1(RosterDto(listOf(item("s1", guardian("g1", "not_invited")))))
+        for (e in listOf(ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402), ApiError.Http("FORBIDDEN", 403), ApiError.Http("NOT_FOUND", 404))) {
+            api.fail = { if (it == "invite:s1") e else null }
+            vm.retryAll()
+            advanceUntilIdle()
+            assertEquals(LinkState.Unsure, vm.stateOf("s1"))
+        }
+        assertEquals(1, unshared(vm.s.links).size)
+    }
+
+    @Test
+    fun `tao lai tai roster truoc, khong thu hoi link may khac vua tao, nguoi da go thi bo dong`() = runTest {
+        api.roster = RosterDto((1..4).map { item("s$it", guardian("g$it", "not_invited")) })
+        val vm = vm()
+        api.fail = { if (it.startsWith("invite")) ApiError.Http("X", 403) else null }
+        vm.createAll()
+        advanceUntilIdle()
+        api.fail = { null }
+        api.calls.clear()
+        api.roster = RosterDto(
+            listOf(item("s1", guardian("g1", "invited", "i1")), item("s2"), item("s3", guardian("g3", "activated")), item("s4", guardian("g4", "not_invited"))),
+        )
+        vm.retryAll()
+        advanceUntilIdle()
+        assertEquals(listOf("roster", "invite:s4"), api.calls)
+        assertEquals(listOf("s3", "s4"), vm.s.links.map { it.who.studentId })
+        assertEquals(LinkState.Activated, vm.stateOf("s3"))
+        assertEquals(listOf("g1"), vm.s.invitedElsewhere.map { it.guardianId })
+        assertEquals(R.string.invite_all_elsewhere, vm.s.snack!!.res)
+
+        // Bấm "Tạo link mới" sau khi đã thấy: làm theo.
+        vm.create(vm.s.invitedElsewhere[0])
+        advanceUntilIdle()
+        assertEquals("resend:i1", api.calls.last())
+        assertEquals(0, vm.s.invitedElsewhere.size)
+    }
+
+    @Test
+    fun `tao lai ma khong tai duoc roster thi giu nguyen dong`() = runTest {
+        val vm = unsureS1(RosterDto(listOf(item("s1", guardian("g1", "not_invited")))))
+        api.fail = { ApiError.Network }
+        vm.retryAll()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), invites)
+        assertEquals(LinkState.Unsure, vm.stateOf("s1"))
+        assertFalse(vm.s.busy)
+        assertEquals(R.string.today_refresh_failed, vm.s.snack!!.res)
+    }
 }
