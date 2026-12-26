@@ -15,33 +15,37 @@ struct InviteSheetView: View {
             let locked = remaining > 0
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSheetHeader(title: "parent.invite.title", onClose: onClose)
-                if locked {
-                    DhInfoBanner(
-                        title: "parent.invite.lockedTitle",
-                        description: String(localized: "parent.invite.lockedBody \(formatCountdown(remaining))"),
-                        warning: true
-                    )
+                ScrollView {
+                    VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                        if locked {
+                            DhInfoBanner(
+                                title: "parent.invite.lockedTitle",
+                                description: String(localized: "parent.invite.lockedBody \(formatCountdown(remaining))"),
+                                warning: true
+                            )
+                        }
+                        DhTextField(
+                            label: "parent.invite.label",
+                            text: $text,
+                            helper: model.inviteError == nil ? "parent.invite.hint" : nil,
+                            error: model.inviteError.map(errorKey),
+                            identifier: "parent.invite.input"
+                        )
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { submit(locked) }
+                        .disabled(locked || model.redeeming)
+                        DhPrimaryButton(
+                            title: "parent.invite.continue",
+                            loadingTitle: "parent.invite.checking",
+                            isLoading: model.redeeming,
+                            identifier: "parent.invite.continue"
+                        ) { submit(locked) }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || locked)
+                    }
                 }
-                DhTextField(
-                    label: "parent.invite.label",
-                    text: $text,
-                    helper: model.inviteError == nil ? "parent.invite.hint" : nil,
-                    error: model.inviteError.map(errorKey),
-                    identifier: "parent.invite.input"
-                )
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit { submit(locked) }
-                .disabled(locked || model.redeeming)
-                DhPrimaryButton(
-                    title: "parent.invite.continue",
-                    loadingTitle: "parent.invite.checking",
-                    isLoading: model.redeeming,
-                    identifier: "parent.invite.continue"
-                ) { submit(locked) }
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || locked)
-                Spacer(minLength: 0)
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .padding(TeachHubTokens.Dimens.spacingPage)
@@ -49,7 +53,7 @@ struct InviteSheetView: View {
         // Mở hay đóng sheet đều bắt đầu sạch, không mang lỗi của lần trước.
         .onAppear { model.clearInviteError() }
         .onDisappear { model.clearInviteError() }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationBackground(colors.surface)
     }
 

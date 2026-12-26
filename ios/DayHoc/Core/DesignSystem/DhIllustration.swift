@@ -13,14 +13,24 @@ enum DhIllustrationType {
     case student
     /// Ví (glyph `nav.wallet` của Bottom Nav) cho P03 Chưa có hóa đơn.
     case wallet
+    /// Lỗi, chưa rõ kết quả (M09): tông lỗi, đĩa trắng viền liền.
+    case error
+    /// Đang chờ (M06): đĩa trắng viền đứt.
+    case pending
 
-    fileprivate var glyph: String { "ill_calendar_blank" }
+    fileprivate var glyph: String {
+        switch self {
+        case .error: "ill_error"
+        case .pending: "ill_pending"
+        default: "ill_calendar_blank"
+        }
+    }
     fileprivate var glyphShift: CGFloat { self == .calendarPlus ? -4 : 0 }
     fileprivate var hasBadge: Bool { self == .calendarPlus }
 }
 
 /// Minh hoạ 120×120 (Figma Display/Illustration): nền `primaryContainer`, đĩa `primary` 76 ở giữa,
-/// glyph 40 màu `onPrimary`; `.calendarPlus` thêm badge 30 nền `onPrimary` chứa dấu cộng 16 màu `primary`. Màu theo theme nên tự đổi Light/Dark.
+/// glyph 40 màu `onPrimary`; `.error`, `.pending`: đĩa `surface` có viền, glyph theo tông; `.calendarPlus` thêm badge 30 nền `onPrimary` chứa dấu cộng 16 màu `primary`. Màu theo theme nên tự đổi Light/Dark.
 struct DhIllustration: View {
     let type: DhIllustrationType
 
@@ -40,12 +50,26 @@ struct DhIllustration: View {
         }
     }
 
+    @ViewBuilder private var disc: some View {
+        switch type {
+        case .error:
+            Circle().fill(colors.surface).strokeBorder(colors.error, lineWidth: 2)
+        case .pending:
+            // Viền đứt 6-4, chia đều 24 nét để không lệch chỗ nối.
+            let step = 2 * CGFloat.pi * 37 / 24
+            Circle().fill(colors.surface)
+                .strokeBorder(colors.outline, style: StrokeStyle(lineWidth: 2, dash: [step * 0.6, step * 0.4], dashPhase: step * 0.3))
+        default:
+            Circle().fill(colors.primary)
+        }
+    }
+
     var body: some View {
         ZStack {
-            Circle().fill(colors.primary).frame(width: 76, height: 76)
+            disc.frame(width: 76, height: 76)
             glyph
                 .frame(width: 40, height: 40)
-                .foregroundStyle(colors.onPrimary)
+                .foregroundStyle(type == .error ? colors.onErrorContainer : type == .pending ? colors.onSurface : colors.onPrimary)
                 .offset(x: type.glyphShift, y: type.glyphShift)
             if type.hasBadge {
                 ZStack {
@@ -58,7 +82,7 @@ struct DhIllustration: View {
             }
         }
         .frame(width: 120, height: 120)
-        .background(colors.primaryContainer, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.sheetRadius))
+        .background(type == .error ? colors.errorContainer : colors.primaryContainer, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.sheetRadius))
         .accessibilityHidden(true)
     }
 }

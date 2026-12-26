@@ -5,8 +5,8 @@ struct SQLiteError: Error, Equatable {
     let code: Int32
     let message: String
 
-    /// Sai khóa hoặc file không phải CSDL SQLCipher (`SQLITE_NOTADB`): dữ liệu không đọc lại được.
-    var isNotADatabase: Bool { code == SQLITE_NOTADB }
+    /// Tệp hỏng thật (sai khóa, không phải CSDL SQLCipher, trang hỏng): dữ liệu không đọc lại được. Hết chỗ, lỗi đọc đĩa… thì không phải.
+    var isCorruptFile: Bool { code == SQLITE_NOTADB || code == SQLITE_CORRUPT }
 }
 
 enum SQLiteValue {

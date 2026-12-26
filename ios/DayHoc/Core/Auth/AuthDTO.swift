@@ -3,6 +3,8 @@
 /// Body `POST /v1/auth/otp/send`.
 struct SendOtpRequest: Encodable, Sendable {
     let email: String
+    /// Mã chỉ dùng được cho đúng mục đích; `nil` (không gửi) = `login`, mặc định của server.
+    var purpose: String?
 }
 
 /// Body `POST /v1/auth/login`.

@@ -206,6 +206,30 @@ final class TodayModel {
     }
 }
 
+/// Buổi có lô điểm danh trong outbox: `pending` = mọi lô (chờ và lỗi); `failed`, `awaitingUpgrade` như `classifyFailed`;
+/// `stalled` = phần của `failed` mà mọi lô lỗi đều gửi lại được (`isResendable`).
+struct OutboxSessions: Equatable, Sendable {
+    var pending: Set<String> = []
+    var failed: Set<String> = []
+    var awaitingUpgrade: Set<String> = []
+    var stalled: Set<String> = []
+
+    /// Buổi server từ chối (lô lỗi chặn các lô sau của cùng buổi).
+    var refused: Set<String> { failed.subtracting(stalled).union(awaitingUpgrade) }
+    /// Buổi còn gửi được.
+    var waiting: Set<String> { pending.subtracting(refused) }
+}
+
+extension OutboxSessions {
+    init(_ mine: [OutboxBatch]) {
+        let (failed, awaitingUpgrade) = classifyFailed(mine)
+        let refused = Set(mine.filter { $0.state == .failed && !isResendable($0.errorCode) }.map(\.sessionId))
+        self.init(
+            pending: Set(mine.map(\.sessionId)), failed: failed, awaitingUpgrade: awaitingUpgrade, stalled: failed.subtracting(refused)
+        )
+    }
+}
+
 /// Buổi có lô lỗi (đã lọc theo chủ): `awaitingUpgrade` = mọi lô lỗi của buổi đều `READONLY_PLAN_LIMIT`, `failed` = còn lại.
 func classifyFailed(_ batches: [OutboxBatch]) -> (failed: Set<String>, awaitingUpgrade: Set<String>) {
     let failed = batches.filter { $0.state == .failed }
