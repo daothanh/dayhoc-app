@@ -56,7 +56,8 @@ private val ZONE: ZoneId = ZoneId.systemDefault()
 private val ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
 // Buổi đang dạy (bắt đầu 30 phút trước): thẻ Hôm nay có nút "Điểm danh", còn trong hạn sửa.
-private val START = ZonedDateTime.now(ZONE).minusMinutes(30).withNano(0)
+/** Bắt đầu 30 phút trước, nhưng luôn trong hôm nay: chạy test lúc 0h–0h30 thì buổi không rơi về hôm qua. */
+private val START = ZonedDateTime.now(ZONE).withNano(0).let { maxOf(it.minusMinutes(30), it.toLocalDate().atStartOfDay(ZONE)) }
 
 internal fun failedBatch(code: String) = OutboxBatch(
     "k-$code", SESSION_ID, OWNER, "device-1", START.format(ISO),

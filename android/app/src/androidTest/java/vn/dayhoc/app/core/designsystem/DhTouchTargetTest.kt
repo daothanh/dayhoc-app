@@ -36,8 +36,9 @@ class DhTouchTargetTest {
             TeachHubTheme { Column(Modifier.padding(16.dp)) { Box(Modifier.testTag("slot")) { DhIconButton(R.drawable.ic_close, "Đóng", { clicked = true }) } } }
         }
         compose.onNodeWithTag("slot").assertWidthIsEqualTo(44.dp).assertHeightIsEqualTo(44.dp)
+        // Vùng chạm hình tròn: chạm giữa cạnh trái, ngoài chỗ chiếm 44.
         compose.onNode(hasContentDescription("Đóng")).assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
-            .performTouchInput { click(Offset(1f, 1f)) }
+            .performTouchInput { click(Offset(1f, height / 2f)) }
         compose.runOnIdle { assertTrue(clicked) }
     }
 
