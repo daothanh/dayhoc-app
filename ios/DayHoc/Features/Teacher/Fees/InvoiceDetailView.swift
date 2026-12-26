@@ -452,7 +452,7 @@ private struct SessionRow: View {
 
     var body: some View {
         let title = [line.sessionDate.map(invoiceDayMonth), line.className].compactMap { $0 }.joined(separator: " · ")
-        DhListRow(title: "\(title.isEmpty ? line.description : title)", subtitle: notCharged(line).map(reasonText)) {
+        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText)) {
             LineAmount(amount: line.amount)
         }
     }
@@ -560,7 +560,7 @@ private struct AdjustSheet: View {
 }
 
 /// Chữ lỗi dưới ô; `field` `nil` = lý do hủy.
-private func problemKey(_ p: FieldProblem?, _ field: AdjustField?, _ max: Int) -> LocalizedStringKey? {
+func problemKey(_ p: FieldProblem?, _ field: AdjustField?, _ max: Int) -> LocalizedStringKey? {
     switch p {
     case nil: nil
     case .required: field == .amount ? "fees.field.amountRequired" : "fees.field.required"
@@ -680,7 +680,8 @@ private struct WriteErrorText: View {
     var body: some View { ErrorText(text: writeErrorText(error, voiding: voiding), identifier: "invoice.writeError") }
 }
 
-private struct ErrorText: View {
+/// VoiceOver tự đọc khi hiện.
+struct ErrorText: View {
     let text: String
     let identifier: String
 

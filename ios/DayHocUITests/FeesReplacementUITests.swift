@@ -31,6 +31,19 @@ final class FeesReplacementUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chưa mở được hóa đơn thay thế. Thử lại sau."].waitForExistence(timeout: 10))
     }
 
+    /// Bấm "Mở" ở banner (tìm hóa đơn lâu) rồi chạm một dòng: lượt tìm bị bỏ, quay lại danh sách cũng không tự mở hóa đơn kia.
+    func testRowTapCancelsSlowBannerOpen() {
+        let app = openFees("slow-open")
+        let open = app.buttons["Mở hóa đơn thay thế của Học viên Chi, kỳ 11/2026"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        app.staticTexts["Học viên Một"].tap()
+        XCTAssertTrue(app.staticTexts["Hóa đơn · Học viên Một"].waitForExistence(timeout: 10), "Phải mở đúng dòng vừa chạm")
+        app.buttons["Quay lại"].tap()
+        XCTAssertTrue(app.staticTexts["Kỳ tháng 12/2026"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Hóa đơn · Học viên Chi"].waitForExistence(timeout: 15), "Không được tự mở hóa đơn đã thôi tìm")
+    }
+
     func testIssueAllTellsReplacementCountAndDuePassed() { checkIssueAll("overdue", warned: true) }
 
     func testIssueAllWithoutWarningBeforeDue() { checkIssueAll("all", warned: false) }

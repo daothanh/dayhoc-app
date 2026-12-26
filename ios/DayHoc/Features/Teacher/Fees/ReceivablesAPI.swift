@@ -1,6 +1,6 @@
 import Foundation
 
-// DTO viết tay theo teachhub-backend/contracts/openapi.json (receivables_list, receivables_get).
+// DTO viết tay theo teachhub-backend/contracts/openapi.json (receivables_list, receivables_get, hủy khoản thu, gửi lời nhắc).
 // Chỉ khai trường màn Công nợ dùng; JSONDecoder bỏ qua trường lạ.
 
 /// Nguồn dữ liệu của mục Công nợ (T11) và Công nợ của học sinh (T11d); test thay bằng bản giả.
@@ -9,7 +9,16 @@ protocol ReceivablesDataSource: Sendable {
     func receivables(page: Int, sortField: String, sortOrder: String, agingBucket: String?, overdue: String?) async throws -> ReceivablesDTO
     /// Học viên hết nợ vẫn xem được; không thuộc tenant thì 404.
     func studentDebt(studentId: String) async throws -> StudentDebtDTO
+    /// Hủy khoản đã hủy vẫn 200 và giữ lý do ban đầu. Không đọc body: màn tải lại `studentDebt` để có số mới.
+    func voidPayment(id: String, _ body: VoidPaymentRequest, key: String) async throws
+    /// 201 = đã xếp hàng gửi, chưa chắc phụ huynh đã nhận. Từ chối: 409 `INVOICE_NOT_REMINDABLE`, `REMINDER_TOO_SOON` (`remindRejection`).
+    func remind(invoiceId: String, key: String) async throws
+    /// Hóa đơn của khoản thu nằm ngoài `debtInvoicesMax` hóa đơn của `studentDebt`.
+    func invoice(id: String) async throws -> TeacherInvoiceDTO
 }
+
+/// `reason` 1–300 ký tự.
+struct VoidPaymentRequest: Encodable, Equatable, Sendable { let reason: String }
 
 /// Trần của server: gần như mọi giáo viên chỉ cần một trang.
 let receivablesPageSize = 100
@@ -121,7 +130,7 @@ struct DebtInvoiceDTO: Decodable, Equatable, Sendable, Identifiable {
     let periodMonth: String
     let status: String
     let totalAmount: Int
-    let paidAmount: Int
+    var paidAmount: Int
     let remainingAmount: Int
     let dueDate: String
 }
@@ -129,6 +138,7 @@ struct DebtInvoiceDTO: Decodable, Equatable, Sendable, Identifiable {
 /// `method` `bank_transfer` | `cash`; `voidedAt` khác `nil` = đã hủy.
 struct DebtPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
     let id: String
+    let invoiceId: String
     let amount: Int
     let method: String
     var note: String?
@@ -141,6 +151,7 @@ struct DebtPaymentDTO: Decodable, Equatable, Sendable, Identifiable {
 /// `status`: `pending` | `sent` | `cancelled`; `kind` `auto` | `manual`, thiếu (server cũ) hoặc lạ coi như `auto`;
 /// `offsetDays` so với hạn, âm = trước hạn.
 struct DebtReminderDTO: Decodable, Equatable, Sendable {
+    let invoiceId: String
     var invoiceCode: String?
     let offsetDays: Int
     let scheduledFor: String
@@ -165,4 +176,14 @@ struct ReceivablesAPI: ReceivablesDataSource {
     func studentDebt(studentId: String) async throws -> StudentDebtDTO {
         try await api.request("GET", "receivables/\(studentId)")
     }
+
+    func voidPayment(id: String, _ body: VoidPaymentRequest, key: String) async throws {
+        try await api.send("POST", "payments/\(id)/void", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func remind(invoiceId: String, key: String) async throws {
+        try await api.send("POST", "invoices/\(invoiceId)/reminders", headers: ["Idempotency-Key": key])
+    }
+
+    func invoice(id: String) async throws -> TeacherInvoiceDTO { try await api.request("GET", "invoices/\(id)") }
 }

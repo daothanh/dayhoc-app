@@ -344,4 +344,7 @@ final class IdempotencyKeys {
             throw error
         }
     }
+
+    /// Đã biết lệnh trước vào rồi (tải lại thấy): lần sau là lệnh mới, không nhận lại kết quả cũ.
+    func forget(_ op: String) { pending[op] = nil }
 }

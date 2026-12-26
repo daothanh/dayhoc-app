@@ -5,7 +5,9 @@ import Testing
 private let today = "2026-12-07"
 
 /// Lọc và phân trang như server; `summary` tính trên toàn bộ `debtors`. Dữ liệu giả rõ ràng (repo public).
-final class FakeReceivables: ReceivablesDataSource, @unchecked Sendable {
+/// `@MainActor`: hai lượt tải song song không cùng ghi một mảng từ hai luồng (từng làm sập bộ test).
+@MainActor
+final class FakeReceivables: ReceivablesDataSource {
     var debtors = [debtor(1, days: 40), debtor(2, days: 2), debtor(3)]
     /// `trang sortField sortOrder agingBucket overdue`, `-` = không gửi.
     var calls: [String] = []
@@ -46,6 +48,64 @@ final class FakeReceivables: ReceivablesDataSource, @unchecked Sendable {
         if let fail { throw fail }
         return snapshot
     }
+
+    /// (id, khóa, lý do) của `voidPayment`; (id hóa đơn, khóa) của `remind`.
+    var voidCalls: [(id: String, key: String, reason: String)] = []
+    var remindCalls: [(id: String, key: String)] = []
+    /// Mỗi lệnh ghi lấy một phần tử đầu để ném trước khi ghi; rỗng = ghi được.
+    var writeErrors: [APIError] = []
+    /// Ghi xong rồi mất phản hồi, một lần.
+    var loseReply = false
+    var writeGate: FeesGate?
+    private var doneKeys: Set<String> = []
+
+    func voidPayment(id: String, _ body: VoidPaymentRequest, key: String) async throws {
+        voidCalls.append((id, key, body.reason))
+        try await write(key) {
+            debt.payments = debt.payments.map {
+                guard $0.id == id, $0.voidedAt == nil else { return $0 }
+                var p = $0
+                p.voidedAt = "2026-12-07T09:00:00+07:00"
+                p.voidReason = body.reason
+                return p
+            }
+        }
+    }
+
+    func remind(invoiceId: String, key: String) async throws {
+        remindCalls.append((invoiceId, key))
+        try await write(key) {
+            debt.reminders.insert(manualReminder(invoiceId, at: "2026-12-07T09:00:0\(doneKeys.count)+07:00"), at: 0)
+        }
+    }
+
+    private func write(_ key: String, _ apply: () -> Void) async throws {
+        if let writeGate { await writeGate.wait() }
+        if !writeErrors.isEmpty { throw writeErrors.removeFirst() }
+        if doneKeys.insert(key).inserted { apply() }
+        if loseReply {
+            loseReply = false
+            throw APIError(kind: .timeout)
+        }
+    }
+
+    var invoices: [String: TeacherInvoiceDTO] = [:]
+    var invoiceGate: FeesGate?
+
+    func invoice(id: String) async throws -> TeacherInvoiceDTO {
+        if let invoiceGate { await invoiceGate.wait() }
+        guard let found = invoices[id] else { throw APIError(kind: .offline) }
+        return found
+    }
+}
+
+func debtPayment(_ id: String, _ amount: Int = 200_000, invoice: String = "i1", voidedAt: String? = nil, voidReason: String? = nil) -> DebtPaymentDTO {
+    DebtPaymentDTO(id: id, invoiceId: invoice, amount: amount, method: "cash", paidOn: "2026-12-01", voidedAt: voidedAt, voidReason: voidReason,
+                   invoiceCode: "TH-\(invoice)")
+}
+
+func manualReminder(_ invoiceId: String, at: String) -> DebtReminderDTO {
+    DebtReminderDTO(invoiceId: invoiceId, invoiceCode: "TH-\(invoiceId)", offsetDays: 2, scheduledFor: at, status: "sent", sentAt: at, kind: "manual")
 }
 
 private func bucketOf(_ r: ReceivableRowDTO) -> String { r.overdueDays > 60 ? "over-60" : r.overdueDays > 30 ? "31-60" : "0-30" }
