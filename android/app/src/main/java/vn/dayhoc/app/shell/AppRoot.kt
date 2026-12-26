@@ -31,6 +31,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -468,7 +469,7 @@ fun AppRoot(container: AppContainer) {
                         undoKey = route.undoKey,
                     )
                 }
-                AttendanceScreen(vm, route.endsAt, zone, onClose = { nav.popBackStack() })
+                AttendanceScreen(vm, route.endsAt, zone, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             val invoiceChanged = { inv: InvoiceDto -> container.invoiceChanged.update { it + inv } }
             teacherInvoice(nav, container.feesApi, container.claimDone, invoiceChanged)
@@ -478,10 +479,11 @@ fun AppRoot(container: AppContainer) {
             composable<ClassFormRoute> { entry ->
                 val route = entry.toRoute<ClassFormRoute>()
                 val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
-                ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
+                val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
+                ClassFormScreen(vm, onClose = close, onDone = { done ->
                     // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi".
                     container.classNotice.value = done
-                    nav.popBackStack()
+                    close()
                 })
             }
             composable<ClassDetailRoute> { entry ->
@@ -494,7 +496,7 @@ fun AppRoot(container: AppContainer) {
                     onEdit = { section -> nav.navigate(ClassFormRoute(id, section)) { launchSingleTop = true } },
                     onAddStudent = { contacts -> nav.navigate(AddStudentRoute(id, contacts)) { launchSingleTop = true } },
                     onImport = { nav.navigate(StudentImportRoute(id)) { launchSingleTop = true } },
-                    onArchived = {
+                    onArchived = rememberWhenTop(nav, entry) {
                         container.classNotice.value = ClassFormDone.Archived
                         nav.popBackStack(TeacherRoute, inclusive = false)
                     },
@@ -523,7 +525,7 @@ fun AppRoot(container: AppContainer) {
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
                 val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) }
-                OnboardingScreen(viewModel = vm, onFinished = { nav.popBackStack() })
+                OnboardingScreen(viewModel = vm, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> {
                 val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
@@ -673,6 +675,7 @@ internal fun NavGraphBuilder.transferClaim(
         val closeReason = stringResource(R.string.transfer_close_reason)
         val vm = viewModel { TransferClaimViewModel(api, images, route.invoiceId, route.claimId, Clock.system(zone), closeReason) }
         val isTop = { nav.currentBackStackEntry?.id == entry.id }
+        val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
         TransferClaimScreen(
             vm,
             zone,
@@ -680,7 +683,7 @@ internal fun NavGraphBuilder.transferClaim(
             onDone = { done ->
                 vm.state.value.data?.invoice?.let(onChanged)
                 claimDone.value = done
-                if (isTop()) nav.popBackStack()
+                close()
             },
             onOpenDebt = { studentId, name -> if (isTop()) nav.openDebt(studentId, name) },
         )
@@ -703,6 +706,22 @@ internal fun PushTapEffect(nav: NavHostController, open: MutableStateFlow<Boolea
         open.value = false
         nav.navigate(NotificationsRoute) { launchSingleTop = true }
     }
+}
+
+/**
+ * Hàm đóng màn [entry] khi nó xong việc (có thể muộn, sau lúc push mở màn Thông báo chồng lên): chỉ chạy [action] khi
+ * màn ở trên cùng, đang bị che thì chờ tới lúc lên lại. Màn đã rời hẳn giao diện thì tự gọi lại từ state của nó.
+ */
+@Composable
+internal fun rememberWhenTop(nav: NavHostController, entry: NavBackStackEntry, action: () -> Unit): () -> Unit {
+    var asked by remember { mutableStateOf(false) }
+    val top by nav.currentBackStackEntryAsState()
+    LaunchedEffect(asked, top) {
+        if (!asked || top?.id != entry.id) return@LaunchedEffect
+        asked = false
+        action()
+    }
+    return { asked = true }
 }
 
 /** [T03b] của giáo viên. [pushedId]: tin của push vừa chạm, tìm thấy ở trang đầu thì mở luôn màn đích. */
