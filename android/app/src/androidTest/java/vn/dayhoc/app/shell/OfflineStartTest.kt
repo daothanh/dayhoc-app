@@ -31,7 +31,14 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -40,6 +47,7 @@ import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -213,6 +221,41 @@ class OfflineStartTest {
         compose.onNodeWithText("Toán 9A").assertDoesNotExist()
         runBlocking { container.localStore.wipe("u2") }
     }
+
+    /** Một lần gửi điểm danh đang giữ khóa của SyncEngine; app bị tắt trong lúc [leave] chờ nó. Lần mở sau phải dọn bù. */
+    private fun killedWhileWaitingForSync(leave: suspend (AppContainer) -> Unit) = runBlocking {
+        val container = newProcess()
+        container.tokenStore.load()
+        container.localStore.adopt(OWNER)
+        container.localStore.cache("schedule", OWNER.userId, OWNER.tenantId, "{}")
+        val locked = CompletableDeferred<Unit>()
+        val sending = launch(Dispatchers.IO) {
+            container.syncEngine.exclusive {
+                locked.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        locked.await()
+        val leaving = launch(Dispatchers.IO) { leave(container) }
+        // Đã quên phiên, chưa dọn được vì còn chờ khóa. Lượt gửi vẫn đọc CSDL thì dấu cần dọn không được mất.
+        withTimeout(TIMEOUT_MS) { while (container.localStore.userId() != null) delay(20) }
+        delay(500)
+        assertTrue(leaving.isActive)
+        container.localStore.all()
+        assertEquals(setOf(OWNER.userId), context.getSharedPreferences("dayhoc_local_db", 0).getStringSet("pending_wipes", null).orEmpty())
+
+        val reopened = LocalStore(context, PREFIX + "key")
+        assertNull(reopened.cached("schedule", OWNER.userId, OWNER.tenantId))
+        sending.cancelAndJoin()
+        leaving.join()
+    }
+
+    @Test
+    fun app_bi_tat_khi_xoa_tai_khoan_dang_cho_dong_bo_thi_lan_sau_van_don() =
+        killedWhileWaitingForSync { it.accountDeletion.start("123456") }
+
+    @Test
+    fun app_bi_tat_khi_dang_xuat_dang_cho_dong_bo_thi_lan_sau_van_don() = killedWhileWaitingForSync { it.logout() }
 }
 
 /** Trả lời theo đường dẫn; đường khác 404 (các phần không bắt buộc tự ẩn). */
@@ -251,6 +294,7 @@ private class FakeServer {
                 return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
             }
             val body = when (request.url.encodedPath.removePrefix("/v1/")) {
+                "me" -> return MockResponse.Builder().code(204).build()
                 "me/memberships" -> """{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"$ZONE"}],"lastMembershipId":"m1"}"""
                 "sessions" -> {
                     val days = LocalDate.parse(request.url.queryParameter("from"))..LocalDate.parse(request.url.queryParameter("to"))
