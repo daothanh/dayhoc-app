@@ -503,7 +503,7 @@ private struct AdjustSheet: View {
                 DhSheetHeader(title: type == .discount ? "fees.adjust.titleDiscount" : "fees.adjust.titleSurcharge", onClose: model.dismissAdjust)
                 DhTextField(
                     label: "fees.adjust.amount",
-                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount($0) }),
+                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount(typedAmount($0, shown: thousands(model.amount))) }),
                     prompt: "fees.adjust.amountHint",
                     error: problemKey(model.problems[.amount], .amount, 0),
                     identifier: "adjust.amount",

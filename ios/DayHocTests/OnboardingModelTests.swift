@@ -88,6 +88,18 @@ struct OnboardingModelTests {
         #expect(model.step == .addStudents)
     }
 
+    @Test func feeFieldTakesPastedAmountAndRefusesOverMax() {
+        let model = makeModel(FakeBackend(current: "create_class").server())
+        model.setAmount("500.000,00")
+        #expect(model.classForm.amount == "500000")
+        for tooMuch in ["1000000001", "10000000000", String(repeating: "9", count: 30)] {
+            model.setAmount(tooMuch)
+            #expect(model.classForm.amount == "500000")
+        }
+        model.setAmount("1.000.000.000")
+        #expect(model.classForm.amount == "1000000000")
+    }
+
     @Test func retryAfterServerErrorReusesClassIdAndKey() async throws {
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         let server = FakeBackend(current: "create_class").server { request in

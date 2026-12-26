@@ -12848,6 +12848,886 @@
           }
         }
       }
+    },
+    "logout.attempts.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld lần ghi thu chưa rõ kết quả"
+          }
+        }
+      }
+    },
+    "logout.both.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn dữ liệu chưa xử lý xong"
+          }
+        }
+      }
+    },
+    "logout.both.body %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld buổi chưa đồng bộ. Đăng xuất sẽ xóa điểm danh chưa gửi trên máy này."
+          }
+        }
+      }
+    },
+    "logout.attempts.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng xuất sẽ xóa thông tin lần ghi này trên máy, nên không gửi lại được nữa."
+          }
+        }
+      }
+    },
+    "logout.attempts.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trước khi ghi thu lại, hãy xem mục Khoản thu của học sinh để không ghi hai lần."
+          }
+        }
+      }
+    },
+    "record.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đánh dấu đã thu"
+          }
+        }
+      }
+    },
+    "record.invoice %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Học phí T%2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "record.remaining %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn nợ %@"
+          }
+        }
+      }
+    },
+    "record.credit %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh đang có %1$@ trả thừa, sẽ trừ vào hóa đơn phát hành sau. Hóa đơn này vẫn cần thu %2$@."
+          }
+        }
+      }
+    },
+    "record.credit.no.class %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh đang có %1$@ trả thừa, đang giữ ở số dư. Hóa đơn này vẫn cần thu %2$@."
+          }
+        }
+      }
+    },
+    "record.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đủ"
+          }
+        }
+      }
+    },
+    "record.part": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Một phần"
+          }
+        }
+      }
+    },
+    "record.amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tiền thu *"
+          }
+        }
+      }
+    },
+    "record.amount.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn \"Một phần\" để nhập số khác."
+          }
+        }
+      }
+    },
+    "record.amount.short %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn thiếu %@"
+          }
+        }
+      }
+    },
+    "record.amount.exact": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vừa đủ số còn nợ"
+          }
+        }
+      }
+    },
+    "record.amount.max": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối đa 100.000.000.000 đ"
+          }
+        }
+      }
+    },
+    "record.amount.other.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn hóa đơn khác chưa thu. Ghi riêng từng hóa đơn."
+          }
+        }
+      }
+    },
+    "record.amount.carried %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển một phần nợ sang kỳ sau. Tối đa %@."
+          }
+        }
+      }
+    },
+    "record.paid.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày thu"
+          }
+        }
+      }
+    },
+    "record.paid.on.range %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày thu phải từ %@ đến hôm nay."
+          }
+        }
+      }
+    },
+    "record.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú (chỉ bạn thấy)"
+          }
+        }
+      }
+    },
+    "record.note.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không bắt buộc"
+          }
+        }
+      }
+    },
+    "record.over.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhiều hơn số còn nợ"
+          }
+        }
+      }
+    },
+    "record.over.next %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần thừa %@ sẽ trừ vào hóa đơn phát hành sau."
+          }
+        }
+      }
+    },
+    "record.over.keep %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần thừa %@ được giữ ở số dư của học sinh."
+          }
+        }
+      }
+    },
+    "record.stale.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi khoản thu này"
+          }
+        }
+      }
+    },
+    "record.stale.changed %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số còn nợ vừa đổi từ %1$@ thành %2$@."
+          }
+        }
+      }
+    },
+    "record.stale.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra rồi ghi lại."
+          }
+        }
+      }
+    },
+    "record.stale.over.next %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số đang nhập nhiều hơn %@, phần thừa sẽ trừ vào hóa đơn phát hành sau."
+          }
+        }
+      }
+    },
+    "record.stale.over.keep %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số đang nhập nhiều hơn %@, phần thừa được giữ ở số dư của học sinh."
+          }
+        }
+      }
+    },
+    "record.stale.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn vừa thay đổi nhưng chưa tải được số mới. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "record.reload": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải lại"
+          }
+        }
+      }
+    },
+    "record.submit %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi đã thu %@"
+          }
+        }
+      }
+    },
+    "record.submit.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi đã thu"
+          }
+        }
+      }
+    },
+    "record.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ghi…"
+          }
+        }
+      }
+    },
+    "record.error.not.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chưa lưu được thông tin lần ghi nên chưa gửi. Thử lại."
+          }
+        }
+      }
+    },
+    "record.error.generic": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "record.done %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã ghi thu %@"
+          }
+        }
+      }
+    },
+    "record.done.voided": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần ghi trước đã vào nhưng khoản thu đã bị hủy."
+          }
+        }
+      }
+    },
+    "record.blocked.claim": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu: phụ huynh vừa báo đã chuyển khoản."
+          }
+        }
+      }
+    },
+    "record.blocked.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu: hóa đơn đã được thu đủ."
+          }
+        }
+      }
+    },
+    "record.blocked.void": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu: hóa đơn đã hủy."
+          }
+        }
+      }
+    },
+    "record.blocked.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu: hóa đơn đã chuyển nợ sang kỳ sau."
+          }
+        }
+      }
+    },
+    "unsure.last %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần ghi trước: %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "unsure.sent %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày thu %1$@ · gửi lúc %2$@"
+          }
+        }
+      }
+    },
+    "unsure.sheet.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ lần ghi này đã vào chưa"
+          }
+        }
+      }
+    },
+    "unsure.sheet.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mất kết nối khi đang ghi. Gửi lại vẫn chỉ tính một lần, kể cả khi lần trước đã vào."
+          }
+        }
+      }
+    },
+    "unsure.in.progress": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần ghi trước đang được xử lý. Đợi vài giây rồi gửi lại."
+          }
+        }
+      }
+    },
+    "unsure.card.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ lần ghi %@ đã vào chưa"
+          }
+        }
+      }
+    },
+    "unsure.card.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lại vẫn chỉ tính một lần, kể cả khi lần trước đã vào. Hoặc đối chiếu ở mục Khoản thu bên dưới."
+          }
+        }
+      }
+    },
+    "unsure.expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã quá 47 giờ nên không gửi lại được. Xem mục Khoản thu rồi chọn."
+          }
+        }
+      }
+    },
+    "unsure.refused.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lại không được nhận"
+          }
+        }
+      }
+    },
+    "unsure.refused.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem mục Khoản thu để biết lần ghi trước đã vào chưa."
+          }
+        }
+      }
+    },
+    "unsure.reason.changed %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số còn nợ đã đổi từ %1$@ thành %2$@."
+          }
+        }
+      }
+    },
+    "unsure.reason.changed.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số còn nợ đã đổi."
+          }
+        }
+      }
+    },
+    "unsure.reason.claim": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh vừa báo đã chuyển khoản."
+          }
+        }
+      }
+    },
+    "unsure.reason.paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã được thu đủ."
+          }
+        }
+      }
+    },
+    "unsure.reason.void": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã hủy."
+          }
+        }
+      }
+    },
+    "unsure.reason.carried": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn đã chuyển nợ sang kỳ sau."
+          }
+        }
+      }
+    },
+    "unsure.reason.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ không nhận lần gửi lại."
+          }
+        }
+      }
+    },
+    "unsure.resend": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lại lần ghi trước"
+          }
+        }
+      }
+    },
+    "unsure.resending": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi lại…"
+          }
+        }
+      }
+    },
+    "unsure.view.payments": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem khoản thu"
+          }
+        }
+      }
+    },
+    "unsure.question %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có khoản %1$@ của %2$@ trong danh sách dưới đây không?"
+          }
+        }
+      }
+    },
+    "unsure.detail %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · ngày thu %2$@ · gửi lúc %3$@"
+          }
+        }
+      }
+    },
+    "unsure.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải khoản thu…"
+          }
+        }
+      }
+    },
+    "unsure.not.loaded": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được khoản thu mới nhất nên chưa chọn được."
+          }
+        }
+      }
+    },
+    "unsure.seen": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thấy khoản này"
+          }
+        }
+      }
+    },
+    "unsure.seen.done %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xong. Khoản %@ đã được ghi."
+          }
+        }
+      }
+    },
+    "unsure.discard": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có, bỏ lần ghi này"
+          }
+        }
+      }
+    },
+    "unsure.discard.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ lần ghi %@?"
+          }
+        }
+      }
+    },
+    "unsure.discard.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ bỏ khi mục Khoản thu không có khoản này. Bỏ xong thì ghi thu mới được cho hóa đơn %@."
+          }
+        }
+      }
+    },
+    "unsure.discard.warning": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu khoản này đã vào mà bạn ghi lại, học sinh sẽ bị tính thu hai lần."
+          }
+        }
+      }
+    },
+    "unsure.discard.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ lần ghi"
+          }
+        }
+      }
+    },
+    "unsure.discard.done %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bỏ lần ghi %@."
+          }
+        }
+      }
+    },
+    "unsure.still": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vẫn chưa rõ kết quả do lỗi kết nối. Thử lại sau."
+          }
+        }
+      }
+    },
+    "unsure.store.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu được trên máy. Thử lại."
+          }
+        }
+      }
+    },
+    "unsure.unread.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa ghi thu hoặc nhắc được"
+          }
+        }
+      }
+    },
+    "unsure.unread.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không đọc được dữ liệu trên máy nên chưa biết còn lần ghi thu nào chưa rõ kết quả không."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

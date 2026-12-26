@@ -159,6 +159,14 @@ struct PaymentClaimTests {
         #expect(m.amount == "")
         m.setAmount("1.200.000đ")
         #expect(m.amount == "1200000")
+        m.setAmount("500.000,00")
+        #expect(m.amount == "500000")
+        for tooMuch in ["100000000001", String(repeating: "9", count: 30)] {
+            m.setAmount(tooMuch) // quá trần: không nhận, không cắt
+            #expect(m.amount == "500000")
+        }
+        m.setAmount("100000000000")
+        #expect(m.amount == "100000000000")
         m.setNote(String(repeating: "x", count: 400))
         #expect(m.note.count == PaymentClaimModel.noteMax)
     }

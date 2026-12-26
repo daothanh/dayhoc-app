@@ -105,6 +105,9 @@ struct StudentCandidate: Decodable, Equatable, Identifiable, Sendable {
     let school: String?
 }
 
+/// Trần học phí của lớp, cùng số với server.
+let classFeeMax = 1_000_000_000
+
 enum FeeTypes {
     static let perSession = "per_session"
     static let monthly = "monthly"
