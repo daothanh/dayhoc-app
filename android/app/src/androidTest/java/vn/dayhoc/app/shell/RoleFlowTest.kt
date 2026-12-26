@@ -348,6 +348,7 @@ internal class FakeSessionApi(private val response: MembershipsResponse) : Sessi
 }
 
 private class MemoryCache : JsonCache {
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) = Unit
     private val entries = ConcurrentHashMap<String, CachedJson>()
     override fun userId() = "u1"
     override suspend fun cached(kind: String, userId: String, tenantId: String) = entries["$kind/$userId/$tenantId"]

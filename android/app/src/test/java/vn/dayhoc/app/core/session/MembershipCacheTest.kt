@@ -198,6 +198,43 @@ class MembershipCacheTest {
     }
 
     @Test
+    fun `het vai tro o tenant nao thi xoa ban luu cua tenant do`() = runTest {
+        newStore().open()
+        cache.cache("schedule", "u1", "t1", "{}")
+        cache.cache("schedule", "u1", "t2", "{}")
+        newStore().open()
+        assertEquals(setOf("" to "memberships", "t1" to "schedule"), cache.entries.keys.map { it.third to it.first }.toSet())
+        respond = { MembershipsResponse(listOf(parent)) }
+        newStore().open()
+        assertEquals(listOf("memberships"), cache.entries.keys.map { it.first })
+    }
+
+    @Test
+    fun `ban moi thay ban luu thi bao tai lai mot lan, dang xuat thi khong`() = runTest {
+        val store = seeded()
+        var count = 0
+        backgroundScope.launch { store.refreshed.collect { count++ } }
+        respond = { throw ApiError.Network }
+        store.open()
+        runCurrent()
+        assertEquals(0, count)
+        respond = { MembershipsResponse(listOf(teacher, parent)) }
+        store.load()
+        runCurrent()
+        store.load()
+        runCurrent()
+        assertEquals(1, count)
+
+        respond = { throw ApiError.Network }
+        store.clear()
+        store.open()
+        runCurrent()
+        store.clear()
+        runCurrent()
+        assertEquals(1, count)
+    }
+
+    @Test
     fun `ban luu hong thi nhu chua co`() = runTest {
         cache.cache("memberships", "u1", "", "{hỏng")
         respond = { throw ApiError.Network }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +67,8 @@ class ScheduleViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     outboxSessions: Flow<OutboxSessions> = flowOf(OutboxSessions()),
     private val offline: OfflineSchedule? = null,
+    /** Mỗi lần phát: dữ liệu trên server vừa đổi (đồng bộ xong điểm danh, vai trò vừa làm mới), tải lại và bỏ lượt đang bay. */
+    reloadOn: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ScheduleUiState(selected = LocalDate.now(clock)))
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
@@ -74,6 +77,7 @@ class ScheduleViewModel(
 
     init {
         viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed, awaitingUpgrade = o.awaitingUpgrade) } } }
+        viewModelScope.launch { reloadOn.collect { reload() } }
     }
 
     /** Chạm ô ngày; sang tuần khác thì tải tuần đó. */
@@ -88,7 +92,7 @@ class ScheduleViewModel(
 
     fun refresh() = load(force = false)
 
-    /** Mạng vừa đổi: bỏ lượt đang bay. */
+    /** Mạng hoặc dữ liệu trên server vừa đổi: bỏ lượt đang bay. */
     fun reload() = load(force = true)
 
     private fun load(force: Boolean) {

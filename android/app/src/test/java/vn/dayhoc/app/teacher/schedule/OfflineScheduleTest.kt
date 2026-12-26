@@ -7,7 +7,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -25,6 +25,11 @@ import org.junit.Test
 import vn.dayhoc.app.core.localdb.MemoryJsonCache
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.attendance.AttendanceApi
+import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
+import vn.dayhoc.app.teacher.attendance.AttendanceViewModel
+import vn.dayhoc.app.teacher.attendance.FakeConnectivity
+import vn.dayhoc.app.teacher.attendance.FixedDevice
+import vn.dayhoc.app.teacher.attendance.InMemoryOutbox
 import vn.dayhoc.app.teacher.attendance.FakeAttendanceApi
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.attendance.RosterCache
@@ -40,6 +45,7 @@ import vn.dayhoc.app.teacher.today.ClassInfoDto
 import vn.dayhoc.app.teacher.today.ClassInfoPage
 import vn.dayhoc.app.teacher.today.NotificationInfo
 import vn.dayhoc.app.teacher.today.SessionDto
+import vn.dayhoc.app.teacher.today.SessionKind
 import vn.dayhoc.app.teacher.today.SessionList
 import vn.dayhoc.app.teacher.today.TodayApi
 import vn.dayhoc.app.teacher.today.TodayViewModel
@@ -100,29 +106,44 @@ class OfflineScheduleTest {
     }
 
     @Test
-    fun `danh sach vua tai thi khong tai lai, bi xoa sau dong bo thi tai lai`() = runTest {
+    fun `moi lan lam moi deu tai lai danh sach hom nay va ngay mai`() = runTest {
         val o = offline()
-        val clock = Clock.fixed(wed, VN)
-        o.refresh(clock)
-        o.refresh(clock)
-        assertEquals(3, server.rosterCalls.size)
-        roster.removeRoster("now")
-        o.refresh(clock)
-        assertEquals("now", server.rosterCalls.last())
-        assertEquals(4, server.rosterCalls.size)
-        o.refresh(Clock.fixed(wed.plusSeconds(601), VN))
-        assertEquals(7, server.rosterCalls.size)
+        o.refresh(Clock.fixed(wed, VN))
+        o.refresh(Clock.fixed(wed.plusSeconds(1), VN))
+        assertEquals(listOf("taught", "now", "tomorrow", "taught", "now", "tomorrow"), server.rosterCalls)
     }
 
     @Test
-    fun `danh sach tai truoc luc dong bo xong thi tai lai du vua tai`() = runTest {
-        val o = offline()
-        val clock = Clock.fixed(wed, VN)
-        o.refresh(clock)
-        // Ghi muộn: danh sách của buổi đã dạy vẫn là bản lúc chưa điểm danh.
-        roster.map["taught" to A] = roster.map.getValue("taught" to A).replace("\"taught\"", "\"planned\"")
-        o.refresh(clock)
-        assertEquals(listOf("taught", "now", "tomorrow", "taught"), server.rosterCalls)
+    fun `tai truoc cham khong chan Hom nay`() = runTest {
+        server.rosterGate = CompletableDeferred()
+        val vm = today()
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.syncing)
+        assertEquals(3, vm.state.value.data!!.sessions.size)
+    }
+
+    @Test
+    fun `dong bo xong khi luot truoc con treo thi tai lai, ket qua cu khong hien`() = runTest {
+        val synced = MutableSharedFlow<Unit>()
+        val today = TodayViewModel(server.today, Clock.fixed(wed, VN), offline = offline(), reloadOn = synced)
+        val schedule = ScheduleViewModel(server, Clock.fixed(wed, VN), offline = offline(), reloadOn = synced)
+        val old = CompletableDeferred<Unit>()
+        server.gate = old
+        today.refresh()
+        schedule.refresh()
+        runCurrent()
+
+        server.gate = null
+        server.taught += "now"
+        synced.emit(Unit)
+        advanceUntilIdle()
+        old.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(SessionKind.Taught, today.state.value.data!!.sessions.single { it.id == "now" }.kind)
+        assertEquals(SessionKind.Taught, schedule.state.value.sessions!!.single { it.id == "now" }.kind)
+        // Danh sách lưu sẵn cũng là bản sau khi điểm danh.
+        assertTrue(roster.map.getValue("now" to A).contains("\"present\""))
     }
 
     @Test
@@ -165,6 +186,20 @@ class OfflineScheduleTest {
         assertTrue(byId.getValue("now").needsNetwork)
         assertFalse(byId.getValue("cancelled").needsNetwork)
         assertEquals(2 to 3, byId.getValue("taught").run { attended to total })
+        assertTrue(byId.getValue("now").showsNeedsNetwork)
+    }
+
+    @Test
+    fun `buoi da day thieu danh sach van hien da diem danh, chi can mang khi cham`() = runTest {
+        save()
+        roster.removeRoster("taught")
+        server.down = ApiError.Network
+        val vm = today()
+        vm.refresh()
+        advanceUntilIdle()
+        val taught = vm.state.value.data!!.sessions.single { it.id == "taught" }
+        assertTrue(taught.needsNetwork)
+        assertFalse(taught.showsNeedsNetwork)
     }
 
     @Test
@@ -181,6 +216,17 @@ class OfflineScheduleTest {
         assertEquals("tomorrow", s.id)
         assertFalse(s.needsNetwork)
         assertEquals(LocalDate.of(2026, 11, 12), vm.state.value.data!!.date)
+
+        // Hôm trước server trả `canEdit = false` cho buổi này; tới ngày thì điểm danh được.
+        assertTrue(roster.map.getValue("tomorrow" to A).contains("\"canEdit\":false"))
+        val outbox = InMemoryOutbox()
+        val attendance = AttendanceViewModel(
+            "tomorrow", server.attendance, outbox, roster, FixedDevice(), AttendanceSyncEngine(server.attendance, outbox, roster) { A },
+            FakeConnectivity(), { A }, {}, {}, Clock.fixed(thu, VN),
+        )
+        advanceUntilIdle()
+        assertNull(attendance.state.value.readOnly)
+        assertTrue(attendance.state.value.canSave)
     }
 
     @Test
@@ -370,7 +416,10 @@ class OfflineScheduleTest {
         private fun s(id: String, name: String, day: String, status: String = "planned", hour: String = "17") =
             SessionDto(id, "c1", name, "${day}T$hour:30:00+07:00", "${day}T$hour:59:00+07:00", status)
 
-        private val all = listOf(
+        val taught = mutableSetOf<String>()
+        var rosterGate: CompletableDeferred<Unit>? = null
+        private val all get() = planned.map { if (it.id in taught) it.copy(status = "taught") else it }
+        private val planned = listOf(
             s("past", "Lý 8", "2026-11-05", "taught"),
             s("taught", "Toán 7", "2026-11-11", "taught", "15"),
             s("now", "Toán 9A", "2026-11-11"),
@@ -385,9 +434,10 @@ class OfflineScheduleTest {
         }
 
         override suspend fun sessions(from: String, to: String): SessionList {
+            val now = all
             answer()
             calls += from to to
-            return SessionList(all.filter { it.startsAt.take(10) in from..to })
+            return SessionList(now.filter { it.startsAt.take(10) in from..to })
         }
 
         override suspend fun classes(status: String, pageSize: Int): ClassInfoPage {
@@ -402,17 +452,25 @@ class OfflineScheduleTest {
         val attendance = object : AttendanceApi by FakeAttendanceApi() {
             override suspend fun get(sessionId: String): vn.dayhoc.app.teacher.attendance.SessionAttendanceDto {
                 answer()
+                rosterGate?.await()
                 rosterCalls += sessionId
                 rosterError(sessionId)?.let { throw it }
                 onRoster()
-                val done = sessionId == "taught"
+                val s = all.single { it.id == sessionId }
+                val done = s.status == "taught"
+                val date = LocalDate.parse(s.startsAt.take(10))
+                val now = Instant.parse("2026-11-11T10:45:00Z").atZone(VN).toOffsetDateTime()
                 return attendanceDto(
                     listOf(
                         item("s1", "An", if (done) "present" else null),
                         item("s2", "Bình", if (done) "late" else null),
                         item("s3", "Chi", if (done) "excused" else null),
                     ),
-                ).copy(sessionStatus = if (done) "taught" else "planned")
+                ).copy(
+                    sessionId = sessionId, sessionStatus = s.status, sessionDate = "$date", startsAt = s.startsAt,
+                    // Như server: buổi tương lai chưa điểm danh được.
+                    canEdit = date <= now.toLocalDate(), editableUntil = "${date.plusDays(7)}T23:59:59+07:00", serverTime = "$now",
+                )
             }
         }
 

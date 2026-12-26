@@ -438,9 +438,13 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     push = container.push,
                     store = container.membershipStore,
                     onboardingApi = container.onboardingApi,
-                    today = viewModel { TodayViewModel(container.todayApi, Clock.system(zone), outboxSessions = container.outboxSessions, offline = container.offlineSchedule) },
+                    today = viewModel {
+                        TodayViewModel(container.todayApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged)
+                    },
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
-                    schedule = viewModel { ScheduleViewModel(container.scheduleApi, Clock.system(zone), outboxSessions = container.outboxSessions, offline = container.offlineSchedule) },
+                    schedule = viewModel {
+                        ScheduleViewModel(container.scheduleApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged)
+                    },
                     fees = viewModel { FeesViewModel(container.feesApi) },
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     more = viewModel { MoreViewModel(container.moreApi, zone) },
@@ -450,7 +454,6 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onOpenStudentDebt = { id, name -> nav.navigate(StudentDebtRoute(id, name)) { launchSingleTop = true } },
                     online = container.connectivity.online,
                     attendanceNotice = container.attendanceNotice,
-                    syncEvents = container.syncEngine.events,
                     loadRepeat = { classId ->
                         try {
                             repeatLabel(apiCall { container.attendanceApi.classDetail(classId) }.scheduleRules.map { it.weekday })

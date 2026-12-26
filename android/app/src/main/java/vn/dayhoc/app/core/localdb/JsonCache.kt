@@ -14,4 +14,7 @@ interface JsonCache {
 
     /** Bỏ qua khi [userId] không còn là người đang đăng nhập. Xóa luôn bản lưu của người khác. */
     suspend fun cache(kind: String, userId: String, tenantId: String, json: String)
+
+    /** Xóa bản lưu của [userId] ở tenant ngoài [tenantIds] (không còn vai trò ở đó); bản không gắn tenant giữ nguyên. */
+    suspend fun keepTenants(userId: String, tenantIds: Set<String>)
 }

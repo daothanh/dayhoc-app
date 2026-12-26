@@ -47,7 +47,10 @@ data class TodaySession(
     val isMakeup: Boolean = false,
     /** Đang dùng dữ liệu lưu mà máy chưa có danh sách học sinh của buổi: chưa điểm danh được. */
     val needsNetwork: Boolean = false,
-)
+) {
+    /** Thẻ báo "Cần mạng". Buổi đã điểm danh vẫn hiện "Đã điểm danh", chỉ báo cần mạng khi chạm. */
+    val showsNeedsNetwork get() = needsNetwork && kind != SessionKind.Taught
+}
 
 /** `null` khi giờ sai định dạng: bỏ buổi đó. */
 fun SessionDto.toSession(cls: ClassInfoDto?, now: Instant, attendance: AttendanceInfo? = null): TodaySession? {

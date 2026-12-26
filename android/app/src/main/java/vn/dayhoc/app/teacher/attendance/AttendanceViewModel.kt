@@ -37,7 +37,7 @@ sealed interface AttendanceNotice {
 }
 
 /** [PlanLimit]: lớp chỉ đọc vì vượt gói (`canEdit = false` khi còn hạn sửa, hoặc lô bị từ chối `READONLY_PLAN_LIMIT`). */
-enum class ReadOnly { Expired, Cancelled, PlanLimit }
+enum class ReadOnly { Expired, Cancelled, PlanLimit, NotYet }
 
 /** Lỗi lưu: [code] có thì hiện thông báo riêng; [retry] = có nút "Thử lại" (lô giữ nguyên khóa). */
 data class SaveError(val code: String?, val retry: Boolean)
@@ -160,9 +160,6 @@ class AttendanceViewModel(
                 _state.update { it.copy(loading = false, loadFailed = true) }
                 return@launch
             }
-            // Bản chụp có thể đã cũ: tính lại hạn sửa theo giờ hiện tại.
-            val until = dto.editableUntil?.let(::toInstantOrNull)
-            val expired = fromCache && until != null && clock.instant() > until
             val failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode
             _state.update {
                 it.copy(
@@ -172,13 +169,7 @@ class AttendanceViewModel(
                     rows = restoreEdits(overlayPending(rowsOf(dto.items), batches), restore),
                     editMode = dto.sessionStatus == "taught" || batches.any { b -> b.state == OutboxState.Pending } ||
                         (fromCache && dto.items.any { i -> i.status != null }),
-                    readOnly = when {
-                        dto.sessionStatus == "cancelled" -> ReadOnly.Cancelled
-                        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
-                        !dto.canEdit && until != null && clock.instant() <= until -> ReadOnly.PlanLimit
-                        !dto.canEdit || expired -> ReadOnly.Expired
-                        else -> null
-                    },
+                    readOnly = readOnlyOf(dto, clock.instant(), fromCache),
                     lastEditedAt = lastEdit(dto.items)?.at,
                     lastEditedBy = lastEdit(dto.items)?.by,
                     failedCode = failedCode,

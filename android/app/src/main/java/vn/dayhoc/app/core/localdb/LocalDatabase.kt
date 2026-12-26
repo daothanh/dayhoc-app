@@ -147,6 +147,9 @@ interface LocalDao {
 
     @Query("DELETE FROM json_cache WHERE ownerUserId != :userId")
     suspend fun deleteForeignCache(userId: String)
+
+    @Query("DELETE FROM json_cache WHERE ownerUserId = :userId AND tenantId != '' AND tenantId NOT IN (:tenantIds)")
+    suspend fun deleteCacheOutside(userId: String, tenantIds: Set<String>)
 }
 
 @Database(entities = [OutboxBatchEntity::class, RosterEntity::class, PaymentAttemptEntity::class, JsonCacheEntity::class], version = 4, exportSchema = true)

@@ -12,4 +12,8 @@ class MemoryJsonCache(var user: String? = "u1") : JsonCache {
         entries.keys.removeAll { it.second != userId }
         entries[Triple(kind, userId, tenantId)] = CachedJson(json, now)
     }
+
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) {
+        entries.keys.removeAll { it.second == userId && it.third != "" && it.third !in tenantIds }
+    }
 }

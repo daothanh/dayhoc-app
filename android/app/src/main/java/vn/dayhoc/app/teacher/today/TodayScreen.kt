@@ -190,10 +190,10 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
         SessionKind.Teaching, SessionKind.Missed -> DhCardStyle.Emphasis
         SessionKind.Upcoming -> DhCardStyle.Default
         SessionKind.Taught, SessionKind.Cancelled -> DhCardStyle.Muted
-    }.let { if (s.needsNetwork && it == DhCardStyle.Emphasis) DhCardStyle.Default else it }
+    }.let { if (s.showsNeedsNetwork && it == DhCardStyle.Emphasis) DhCardStyle.Default else it }
     val subtitle = buildList {
         add(formatTimeRange(s.start, s.end, zone))
-        if (s.needsNetwork) {
+        if (s.showsNeedsNetwork) {
             add(stringResource(R.string.session_no_roster))
         } else {
             s.enrolled?.let { add(stringResource(R.string.today_students, it)) }
@@ -207,7 +207,7 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
                 Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
             }
             if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
-            if (s.needsNetwork) DhChip(stringResource(R.string.session_chip_needs_network))
+            if (s.showsNeedsNetwork) DhChip(stringResource(R.string.session_chip_needs_network))
             else when (s.kind) {
                 SessionKind.Teaching -> DhChip(stringResource(R.string.today_chip_teaching), style = DhChipStyle.Filled)
                 SessionKind.Missed -> DhChip(stringResource(R.string.today_chip_missed), style = DhChipStyle.Filled)

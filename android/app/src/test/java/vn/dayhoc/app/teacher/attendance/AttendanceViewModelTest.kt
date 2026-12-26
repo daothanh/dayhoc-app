@@ -505,6 +505,41 @@ class AttendanceViewModelTest {
         assertEquals(ReadOnly.Expired, open().state.value.readOnly)
     }
 
+    /** Buổi ngày 09/11 đã tải lúc [savedAt], server trả `canEdit = false`; mở khi mất mạng lúc [at]. */
+    private suspend fun TestScope.openSaved(savedAt: String?, at: String, status: String = "planned"): AttendanceUiState {
+        val dto = attendanceDto(students, status = status, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00").copy(serverTime = savedAt)
+        roster.map["sess-1"] = kotlinx.serialization.json.Json.encodeToString(SessionAttendanceDto.serializer(), dto)
+        api.attendance = { throw ApiError.Network }
+        now = Instant.parse(at)
+        return AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock).also { advanceUntilIdle() }.state.value
+    }
+
+    @Test
+    fun `D1-28 danh sach tai truoc ngay hoc thi den ngay sua duoc, tinh theo ngay tenant`() = runTest {
+        val before = "2026-11-08T20:00:00+07:00"
+        val open = openSaved(before, "2026-11-08T17:00:00Z") // 00:00 ngày 09 giờ tenant
+        assertEquals(null, open.readOnly)
+        assertTrue(open.canSave)
+        assertEquals(null, openSaved(before, "2026-11-16T16:59:59Z").readOnly)
+        assertEquals(ReadOnly.NotYet, openSaved(before, "2026-11-08T16:59:59Z").readOnly)
+        assertEquals(ReadOnly.Expired, openSaved(before, "2026-11-16T17:00:00Z").readOnly)
+        assertEquals(ReadOnly.Cancelled, openSaved(before, "2026-11-09T10:00:00Z", status = "cancelled").readOnly)
+        // Bản chụp của bản app cũ chưa có giờ server.
+        assertEquals(null, openSaved(null, "2026-11-09T10:00:00Z").readOnly)
+    }
+
+    @Test
+    fun `luc luu da trong han ma server khong cho sua thi van khoa vi goi`() = runTest {
+        assertEquals(ReadOnly.PlanLimit, openSaved("2026-11-09T00:00:00+07:00", "2026-11-10T10:00:00Z").readOnly)
+    }
+
+    @Test
+    fun `co mang mo buoi chua toi ngay thi khong moi nang cap`() = runTest {
+        now = Instant.parse("2026-11-08T10:00:00Z")
+        val vm = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
+        assertEquals(ReadOnly.NotYet, vm.state.value.readOnly)
+    }
+
     @Test
     fun `mo tu ban chup da qua han sua thi chi xem`() = runTest {
         vm()

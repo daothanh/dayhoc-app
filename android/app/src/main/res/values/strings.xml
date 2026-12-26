@@ -334,6 +334,7 @@
     <string name="attendance_edit_banner_title_none">Đang sửa điểm danh</string>
     <string name="attendance_edit_banner_body">Thay đổi sẽ báo lại cho phụ huynh liên quan.</string>
     <string name="attendance_readonly_expired">Buổi đã quá 7 ngày, chỉ xem được.</string>
+    <string name="attendance_readonly_not_yet">Chưa đến ngày học, chưa điểm danh được.</string>
     <string name="attendance_readonly_cancelled">Buổi đã hủy, không điểm danh được.</string>
     <string name="attendance_load_failed">Không tải được danh sách học sinh. Kiểm tra mạng rồi thử lại.</string>
     <string name="attendance_discard_title">Bỏ thay đổi điểm danh?</string>

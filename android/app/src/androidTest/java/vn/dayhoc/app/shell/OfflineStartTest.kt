@@ -7,7 +7,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -23,14 +27,17 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -49,7 +56,7 @@ private val ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
 /**
  * APP-4 ở mức app: [AppRoot] với [AppContainer], Retrofit, SQLCipher và Keystore thật; server giả trong máy, CSDL, prefs, token riêng
- * nên không đụng dữ liệu của app trên máy. "Tắt hẳn app" = container mới trên cùng dữ liệu; "mất mạng" = server ngừng nghe.
+ * nên không đụng dữ liệu của app trên máy. "Tắt hẳn app" = container mới trên cùng dữ liệu; "mất mạng" = server đóng kết nối của mọi request.
  */
 class OfflineStartTest {
     @get:Rule
@@ -80,13 +87,12 @@ class OfflineStartTest {
 
     @Before
     fun setUp() {
-        api.start()
         LocalStore(context, PREFIX + "key").rememberUser(OWNER.userId)
     }
 
     @After
     fun clean() {
-        api.stop()
+        api.close()
         runBlocking { LocalStore(context, PREFIX + "key").wipe(OWNER.userId) }
     }
 
@@ -113,7 +119,7 @@ class OfflineStartTest {
         compose.setContent { TeachHubTheme { key(container) { AppRoot(container) } } }
         waitSaved(container)
 
-        api.stop()
+        api.online = false
         container = newProcess()
         waitForText("Đang ngoại tuyến")
         compose.onNodeWithText("Cập nhật lúc", substring = true).assertIsDisplayed()
@@ -124,14 +130,43 @@ class OfflineStartTest {
         openAttendance()
         compose.onNode(hasText("Lưu", substring = true) and hasClickAction()).performClick()
         compose.waitUntil(TIMEOUT_MS) { runBlocking { container.localStore.all().size == 1 } }
+        waitForText("Chờ đồng bộ")
         assertEquals(0, api.syncKeys.size)
+        assertTrue("mất mạng ở tầng HTTP", api.refused.get() > 0)
 
-        api.start()
+        api.online = true
         container.requestSync()
         compose.waitUntil(TIMEOUT_MS) { runBlocking { container.localStore.all().isEmpty() } }
         container.requestSync()
         compose.waitForIdle()
+        // Thẻ theo server sau đồng bộ, không cần kéo làm mới.
+        waitForText("Có mặt 1/1")
+        compose.onNodeWithText("Chờ đồng bộ", substring = true).assertDoesNotExist()
         assertEquals(1, api.syncKeys.size)
+    }
+
+    private fun openSheet() {
+        compose.onNode(hasText("Toán 9A") and hasClickAction()).performClick()
+        waitForText("Dời buổi")
+    }
+
+    @Test
+    fun D1_17_mat_mang_thi_khoa_doi_huy_co_mang_thi_mo() {
+        var container by mutableStateOf(newProcess())
+        compose.setContent { TeachHubTheme { key(container) { AppRoot(container) } } }
+        waitSaved(container)
+        openSheet()
+        listOf("Dời buổi", "Hủy buổi").forEach { compose.onNode(hasText(it)).assertIsEnabled().assertHasClickAction() }
+        compose.onNodeWithContentDescription("Đóng").performClick()
+
+        api.online = false
+        container = newProcess()
+        waitForText("Cập nhật lúc")
+        openSheet()
+        listOf("Dời buổi", "Hủy buổi").forEach { compose.onNode(hasText(it)).assertIsNotEnabled().assertHasNoClickAction() }
+        compose.onNodeWithText("Cần có mạng để dời, hủy hoặc tạo buổi bù.").assertIsDisplayed()
+        compose.onNodeWithText("Dời buổi").performClick()
+        waitForText("Hủy buổi")
     }
 
     @Test
@@ -144,7 +179,7 @@ class OfflineStartTest {
         }
         waitSaved(container)
         openAttendance()
-        api.stop()
+        api.online = false
 
         tester.emulateSavedInstanceStateRestore()
 
@@ -165,7 +200,7 @@ class OfflineStartTest {
         compose.setContent { TeachHubTheme { key(container) { AppRoot(container) } } }
         waitSaved(container)
 
-        api.stop()
+        api.online = false
         container.localStore.unbindOwner()
         container.localStore.rememberUser("u2")
         container = newProcess()
@@ -179,33 +214,38 @@ class OfflineStartTest {
 /** Trả lời theo đường dẫn; đường khác 404 (các phần không bắt buộc tự ẩn). */
 private class FakeServer {
     val syncKeys = CopyOnWriteArrayList<String?>()
-    private var server: MockWebServer? = null
-    private var port = 0
-    val url get() = "http://localhost:$port/v1"
 
-    fun start() {
-        server = MockWebServer().also {
-            it.dispatcher = dispatcher
-            it.start(port)
-            port = it.port
-        }
+    /** `false`: nhận kết nối rồi đóng luôn, app thấy lỗi mạng. Server chạy suốt nên không phải mở lại cổng. */
+    @Volatile
+    var online = true
+    val refused = AtomicInteger()
+    private val server = MockWebServer()
+    val url get() = "http://localhost:${server.port}/v1"
+
+    init {
+        server.dispatcher = Answers()
+        server.start()
     }
 
-    fun stop() {
-        server?.close()
-        server = null
-    }
+    fun close() = server.close()
 
     private val now = ZonedDateTime.now(ZONE).withNano(0)
 
     /** Bắt đầu 30 phút trước nhưng luôn trong hôm nay, kết thúc sau hiện tại: đang dạy. */
     private val start = maxOf(now.minusMinutes(30), now.toLocalDate().atStartOfDay(ZONE))
 
-    private fun session(id: String, name: String, at: ZonedDateTime) =
-        """{"id":"$id","classId":"c1","className":"$name","startsAt":"${ISO.format(at)}","endsAt":"${ISO.format(at.plusMinutes(90))}","status":"planned"}"""
+    /** s1 đã điểm danh khi server nhận đồng bộ. */
+    private fun status(id: String) = if (id == "s1" && syncKeys.isNotEmpty()) "taught" else "planned"
 
-    private val dispatcher = object : Dispatcher() {
+    private fun session(id: String, name: String, at: ZonedDateTime) =
+        """{"id":"$id","classId":"c1","className":"$name","startsAt":"${ISO.format(at)}","endsAt":"${ISO.format(at.plusMinutes(90))}","status":"${status(id)}"}"""
+
+    private inner class Answers : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
+            if (!online) {
+                refused.incrementAndGet()
+                return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+            }
             val body = when (request.url.encodedPath.removePrefix("/v1/")) {
                 "me/memberships" -> """{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"$ZONE"}],"lastMembershipId":"m1"}"""
                 "sessions" -> {
@@ -217,8 +257,13 @@ private class FakeServer {
                 "receivables" -> """{"summary":{"totalAmount":500000,"overdue":{"studentCount":1,"totalAmount":500000}},"items":[],"total":0}"""
                 "sessions/s1/attendance", "sessions/s2/attendance" -> {
                     val id = request.url.pathSegments[2]
-                    """{"sessionId":"$id","classId":"c1","className":"Toán 9A","sessionDate":"${start.toLocalDate()}","startsAt":"${ISO.format(start)}",""" +
-                        """"sessionStatus":"planned","canEdit":true,"items":[{"studentId":"st1","fullName":"Nguyễn Văn An"}]}"""
+                    val at = if (id == "s1") start else start.plusDays(1)
+                    val until = at.toLocalDate().plusDays(8).atStartOfDay(ZONE).minusSeconds(1)
+                    val mark = if (status(id) == "taught") ""","status":"present"""" else "\""
+                    // Như server: buổi tương lai chưa điểm danh được.
+                    """{"sessionId":"$id","classId":"c1","className":"Toán 9A","sessionDate":"${at.toLocalDate()}","startsAt":"${ISO.format(at)}",""" +
+                        """"sessionStatus":"${status(id)}","canEdit":${id == "s1"},"editableUntil":"${ISO.format(until)}","serverTime":"${ISO.format(now)}",""" +
+                        """"summary":{"present":${if (status(id) == "taught") 1 else 0}},"items":[{"studentId":"st1","fullName":"Nguyễn Văn An$mark}]}"""
                 }
                 "attendance/sync" -> {
                     syncKeys += request.headers["Idempotency-Key"]

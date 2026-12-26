@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -170,6 +172,9 @@ class AppContainer(
     val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
 
     val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
+
+    /** Hôm nay và Lịch phải tải lại: vừa đồng bộ xong điểm danh, hoặc vai trò mới vừa thay bản lưu. */
+    val lessonsChanged: Flow<Unit> = merge(syncEngine.events.filterIsInstance<SyncEvent.Synced>().map { }, membershipStore.refreshed)
 
     /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô; T03 lấy rồi đặt lại `null`. */
     val attendanceNotice = MutableStateFlow<AttendanceNotice?>(null)

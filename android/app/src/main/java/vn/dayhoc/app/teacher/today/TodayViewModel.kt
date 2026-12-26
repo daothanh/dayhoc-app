@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,23 +105,26 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     outboxSessions: Flow<OutboxSessions> = flowOf(OutboxSessions()),
     private val offline: OfflineSchedule? = null,
+    /** Mỗi lần phát: dữ liệu trên server vừa đổi (đồng bộ xong điểm danh, vai trò vừa làm mới), tải lại và bỏ lượt đang bay. */
+    reloadOn: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
 
-    init {
-        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed, awaitingUpgrade = o.awaitingUpgrade) } } }
-    }
-
     private var job: Job? = null
     private var saveJob: Job? = null
+
+    init {
+        viewModelScope.launch { outboxSessions.collect { o -> _state.update { it.copy(pending = o.pending, syncFailed = o.failed, awaitingUpgrade = o.awaitingUpgrade) } } }
+        viewModelScope.launch { reloadOn.collect { reload() } }
+    }
 
     /** Lần đầu và mọi lần quay lại màn: tải mới; đang tải thì bỏ qua. */
     fun refresh() {
         if (job?.isActive != true) reload()
     }
 
-    /** Mạng vừa đổi: bỏ lượt đang bay. */
+    /** Mạng hoặc dữ liệu trên server vừa đổi: bỏ lượt đang bay. */
     fun reload() {
         job?.cancel()
         val first = _state.value.data == null

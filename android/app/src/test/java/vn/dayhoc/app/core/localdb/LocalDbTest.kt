@@ -313,6 +313,7 @@ private class MemoryDao : LocalDao {
     override suspend fun putCache(entry: JsonCacheEntity) { cache += entry }
     override suspend fun deleteCacheOf(userId: String) { cache.removeAll { it.ownerUserId == userId } }
     override suspend fun cached(kind: String, userId: String, tenantId: String) = error("không dùng")
+    override suspend fun deleteCacheOutside(userId: String, tenantIds: Set<String>) = error("không dùng")
     override suspend fun deleteForeignCache(userId: String) = error("không dùng")
     override suspend fun paymentAttempts(userId: String, tenantId: String, studentId: String) = error("không dùng")
     override suspend fun insertPaymentAttempt(attempt: PaymentAttemptEntity) = error("không dùng")

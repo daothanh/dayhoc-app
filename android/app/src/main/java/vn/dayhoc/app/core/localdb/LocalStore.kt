@@ -152,6 +152,10 @@ class LocalStore(
         }
     }
 
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) {
+        orNull { db.use { dao -> if (userId() == userId) dao.deleteCacheOutside(userId, tenantIds) } }
+    }
+
     private inline fun <T> orNull(block: () -> T): T? = try {
         block()
     } catch (e: CancellationException) {

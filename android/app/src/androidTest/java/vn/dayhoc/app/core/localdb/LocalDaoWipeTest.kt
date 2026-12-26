@@ -47,6 +47,16 @@ class LocalDaoWipeTest {
         assertNull(dao.cached("schedule", "A", "t2"))
         assertNull(dao.cached("memberships", "A", "t1"))
 
+        dao.putCache(entry("B", "", "vai trò"))
+        dao.deleteCacheOutside("B", setOf("t2"))
+        assertNull(dao.cached("schedule", "B", "t1"))
+        assertEquals("b2", dao.cached("schedule", "B", "t2")?.json)
+        assertEquals("a1", dao.cached("schedule", "A", "t1")?.json)
+        dao.deleteCacheOutside("B", emptySet())
+        assertNull(dao.cached("schedule", "B", "t2"))
+        assertEquals("vai trò", dao.cached("schedule", "B", "")?.json)
+        dao.putCache(entry("B", "t2", "b2"))
+
         dao.deleteCacheOf("B")
         assertNull(dao.cached("schedule", "B", "t2"))
         assertEquals("a1", dao.cached("schedule", "A", "t1")?.json)

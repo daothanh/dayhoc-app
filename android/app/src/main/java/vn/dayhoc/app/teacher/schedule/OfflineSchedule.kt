@@ -3,7 +3,6 @@ package vn.dayhoc.app.teacher.schedule
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -41,8 +40,6 @@ class OfflineSchedule(
     /** Vừa vào app bằng vai trò đã lưu: mạng đã được chờ rồi, không chờ đủ lần nữa. */
     private val alreadyWaited: () -> Boolean,
 ) {
-    private val rosterAt = ConcurrentHashMap<String, Instant>()
-
     /** Chờ mạng chừng này rồi hiện bản lưu. */
     val waitMs: Long get() = if (alreadyWaited()) 500 else ApiError.CACHE_WAIT_MS
 
@@ -61,9 +58,6 @@ class OfflineSchedule(
                 s.status != "cancelled" && (day == today || day == today.plusDays(1))
             }
             for (s in soon) {
-                val recent = rosterAt[s.id]?.plusSeconds(ROSTER_FRESH_SEC)?.isAfter(clock.instant()) == true
-                // Khác trạng thái: danh sách tải trước lúc điểm danh được đồng bộ.
-                if (recent && savedRoster(s.id, me)?.sessionStatus == s.status) continue
                 val dto = try {
                     apiCall { attendance.get(s.id) }
                 } catch (e: ApiError) {
@@ -72,7 +66,6 @@ class OfflineSchedule(
                 }
                 if (owner() != me) return
                 roster.put(s.id, me, JSON.encodeToString(SessionAttendanceDto.serializer(), dto))
-                rosterAt[s.id] = clock.instant()
             }
         }
     }
@@ -120,9 +113,6 @@ class OfflineSchedule(
     private companion object {
         const val CACHE_KIND = "schedule"
         const val DAYS = 7L
-
-        /** Danh sách vừa tải thì không tải lại mỗi lần Hôm nay làm mới. */
-        const val ROSTER_FRESH_SEC = 600L
         val JSON = Json { ignoreUnknownKeys = true }
     }
 }

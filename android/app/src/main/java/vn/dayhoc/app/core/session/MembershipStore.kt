@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -63,6 +65,9 @@ class MembershipStore(
     /** Vai trò đang mở vừa bị gỡ trên server: gốc điều hướng rời không gian đó, báo một lần rồi đặt lại `null`. */
     val removed = MutableStateFlow<MembershipDto?>(null)
 
+    /** Phát khi bản mới từ server vừa thay bản lưu: dữ liệu đang hiện nên tải lại. */
+    val refreshed: Flow<Unit> = state.filter { it.loaded }.map { it.stale }.distinctUntilChanged().drop(1).filter { !it }.map { }
+
     /** Thứ tự các lần tải: kết quả về muộn không ghi đè lần tải sau hay phiên mới. */
     private val turns = AtomicInteger(0)
     private var publishedTurn = 0
@@ -91,7 +96,10 @@ class MembershipStore(
         // Đang đổi màn vì bản mới thì vẫn ghi xong bản lưu.
         withContext(NonCancellable) {
             if (!publish(turn, res, saved)) return@withContext
-            if (user != null) cache?.cache(CACHE_KIND, user, "", Json.encodeToString(MembershipsResponse.serializer(), res))
+            if (user != null) {
+                cache?.cache(CACHE_KIND, user, "", Json.encodeToString(MembershipsResponse.serializer(), res))
+                cache?.keepTenants(user, res.items.mapNotNull { it.tenantId }.toSet())
+            }
         }
         return next
     }

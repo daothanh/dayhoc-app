@@ -188,7 +188,7 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
             add(formatTimeRange(s.start, s.end, zone))
             if (cancelled) {
                 add(stringResource(R.string.schedule_not_charged))
-            } else if (s.needsNetwork) {
+            } else if (s.showsNeedsNetwork) {
                 add(stringResource(R.string.session_no_roster))
             } else {
                 s.enrolled?.let { add(stringResource(R.string.today_students, it)) }
@@ -214,7 +214,7 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                 if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
                 when {
                     cancelled -> DhChip(stringResource(R.string.today_chip_cancelled), style = DhChipStyle.DangerFilled)
-                    s.needsNetwork -> DhChip(stringResource(R.string.session_chip_needs_network))
+                    s.showsNeedsNetwork -> DhChip(stringResource(R.string.session_chip_needs_network))
                     clashWith != null -> DhChip(stringResource(R.string.schedule_conflict, clashWith), style = DhChipStyle.Warning)
                     s.kind == SessionKind.Taught -> if (!s.pending) DhChip(stringResource(R.string.today_chip_taught), style = DhChipStyle.Success)
                     s.kind == SessionKind.Teaching -> DhChip(stringResource(R.string.today_chip_teaching), style = DhChipStyle.Filled)
