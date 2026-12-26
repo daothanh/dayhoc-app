@@ -551,7 +551,7 @@ fun AppRoot(container: AppContainer) {
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
-                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() })
+                InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() }, loadBanks = container.bankCatalog::get)
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()
