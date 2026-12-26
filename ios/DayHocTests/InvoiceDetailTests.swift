@@ -352,6 +352,26 @@ struct TeacherInvoiceModelTests {
         #expect(m.invoice?.totalAmount == 1_100_000)
     }
 
+    @Test(.timeLimit(.minutes(1))) func reappearDoesNotReloadWhileVoiding() async {
+        let source = FakeFeesSource()
+        source.detail = detailInvoice(status: "issued")
+        let m = await loaded(source)
+        m.askVoid()
+        m.chooseVoid(.voidOnly)
+        m.setVoidReason("Sai số buổi")
+        let gate = FeesGate()
+        source.writeGate = gate
+        let void = Task { await m.confirmVoid() }
+        await gate.reached()
+        #expect(m.voiding)
+        let calls = source.invoiceCalls
+        await m.reload()
+        #expect(source.invoiceCalls == calls)
+        gate.release()
+        await void.value
+        #expect(m.notice == .voided)
+    }
+
     /// Quay lại chi tiết hóa đơn mà tải lại lỗi: giữ hóa đơn cũ và báo.
     @Test func reappearReloadFailureKeepsInvoiceAndNotifies() async {
         let source = FakeFeesSource()

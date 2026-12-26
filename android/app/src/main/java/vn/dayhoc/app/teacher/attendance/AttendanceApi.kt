@@ -34,6 +34,8 @@ data class SessionAttendanceDto(
     val canEdit: Boolean,
     val editableUntil: String? = null,
     val items: List<AttendanceItemDto>,
+    /** Giờ server lúc trả lời, theo múi giờ tenant. */
+    val serverTime: String? = null,
 )
 
 /** `status == null`: chưa điểm danh, app hiểu là "Có mặt". */

@@ -46,7 +46,7 @@ sealed interface SplashDest {
     data class Space(val role: String) : SplashDest
 }
 
-/** Kiểm phiên rồi tải vai trò: có vai trò đang mở → không gian của nó, chưa có → "Bạn là…?". */
+/** Nạp token rồi vai trò (mất mạng thì từ bản lưu): có vai trò đang mở → không gian của nó, chưa có → "Bạn là…?". */
 class SplashViewModel(private val tokens: TokenStore, private val memberships: MembershipStore) : ViewModel() {
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
@@ -66,11 +66,12 @@ class SplashViewModel(private val tokens: TokenStore, private val memberships: M
                 return@launch
             }
             try {
-                val active = memberships.load().active
+                val active = memberships.open().active
                 _dest.value = active?.let { SplashDest.Space(it.role) } ?: SplashDest.RolePicker
             } catch (e: ApiError) {
-                // shortcut: chưa cache vai trò nên mất mạng lúc mở app thì kẹt ở đây; làm cache ở NA-07 (ngoại tuyến).
-                _failed.value = true
+                // Hết phiên thì về Đăng nhập; còn lại là chưa có bản lưu nào để vào.
+                val rejected = tokens.tokens == null || e is ApiError.Http && e.httpStatus == 401 && e.code != ApiError.TOKEN_EXPIRED
+                if (rejected) _dest.value = SplashDest.Login else _failed.value = true
             }
         }
     }

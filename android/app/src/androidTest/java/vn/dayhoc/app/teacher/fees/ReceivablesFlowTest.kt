@@ -42,7 +42,6 @@ import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -230,8 +229,8 @@ class ReceivablesFlowTest {
                     invoiceChanged = remember { MutableStateFlow(emptyList()) },
                     onOpenInvoice = {},
                     onOpenStudentDebt = { _, _ -> },
+                    online = MutableStateFlow(true),
                     attendanceNotice = remember { MutableStateFlow(null) },
-                    syncEvents = emptyFlow(),
                     loadRepeat = { null },
                     onOpenAttendance = { _, _, _ -> },
                     onOpenNotifications = {},

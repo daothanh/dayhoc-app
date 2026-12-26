@@ -54,7 +54,7 @@ enum UITestLaunch {
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
-    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03).
+    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03), `children-<n>` (n con).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -143,10 +143,16 @@ extension AppEnvironment {
 final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private var stub = UITestStub.noContent
+
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
 
     override func startLoading() {
-        let stub = UITestBackend.shared.respond(to: request, mode: UITestLaunch.mode ?? .login)
+        stub = UITestBackend.shared.respond(to: request, mode: UITestLaunch.mode ?? .login)
+        if stub.delay > 0 { perform(#selector(deliver), with: nil, afterDelay: stub.delay) } else { deliver() }
+    }
+
+    @objc private func deliver() {
         if stub.status == UITestStub.offline.status {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
@@ -163,6 +169,8 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
 struct UITestStub: Sendable {
     var status: Int
     var json = ""
+    /// Giây chờ trước khi trả lời, không chặn request khác.
+    var delay: TimeInterval = 0
 
     static let noContent = UITestStub(status: 204)
     /// Mất mạng: request lỗi `URLError.notConnectedToInternet`, không có phản hồi.
@@ -217,6 +225,9 @@ final class UITestBackend: @unchecked Sendable {
     private var feesAdjustFailed = false
     /// Số lần tải Công nợ theo đường dẫn, để dựng lỗi ở một lần nhất định (`scenario`).
     private var debtCalls: [String: Int] = [:]
+    /// Lý do đã hủy khoản thu p1 (`nil` = chưa hủy), và đã nhắc tay hóa đơn i1 chưa.
+    private var debtVoidReason: String?
+    private var debtReminded = false
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -239,6 +250,8 @@ final class UITestBackend: @unchecked Sendable {
             }
             feesAdjustFailed = false
             debtCalls = [:]
+            debtVoidReason = nil
+            debtReminded = false
             switch mode {
             case .roleStudent:
                 onboardingCurrent = nil
@@ -344,8 +357,13 @@ final class UITestBackend: @unchecked Sendable {
 
     /// Gọi trong `lock`.
     private func debtsRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
-        guard method == "GET" else { return nil }
         let scenario = UITestLaunch.scenario
+        if method == "POST" { return debtWrite(path, request) }
+        guard method == "GET" else { return nil }
+        // `overpaid`: hóa đơn 1.000.000 đ, khoản thu 1.300.000 đ, nhắc tự động tắt; `overpaid-old`: thêm hóa đơn ngoài danh sách và không tải được.
+        let overpaid = scenario?.hasPrefix("overpaid") == true
+        let paidAmount = debtVoidReason == nil ? 200_000 : 0
+        let owed = 1_000_000 - paidAmount
         let day = { (offset: Int) in dayString(Date().addingTimeInterval(Double(offset) * 86_400), TimeZone(identifier: "Asia/Ho_Chi_Minh")!) }
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func param(_ name: String) -> String? { query.first { $0.name == name }?.value }
@@ -356,7 +374,7 @@ final class UITestBackend: @unchecked Sendable {
                                              "draftCount": 0, "issuedCount": 1, "voidCount": 0, "draftTotalAmount": 0, "issuedTotalAmount": 1_000_000]],
                                   "total": 1, "page": 1, "pageSize": 1]))
         case "/v1/billing-periods/p1" where UITestLaunch.mode == .feesDebts:
-            return .ok(Self.json(["invoices": ["items": [["id": "i1", "code": "TH-i1", "status": "partially_paid", "studentId": "s1",
+            return .ok(Self.json(["invoices": ["items": [["id": "i1", "code": "TH-i1", "status": paidAmount == 0 ? "issued" : "partially_paid", "studentId": "s1",
                                                           "studentName": "Học viên Một", "totalAmount": 1_000_000, "hasOverride": false]],
                                                "total": 1, "page": 1, "pageSize": 20]]))
         case "/v1/receivables":
@@ -365,7 +383,7 @@ final class UITestBackend: @unchecked Sendable {
                 debtCalls[path, default: 0] += 1
                 if fails(["flaky": 1, "refresh-failed": 2]) { return .offline }
             }
-            let one: [String: Any] = ["studentId": "s1", "studentName": "Học viên Một", "classNames": ["Toán 9A"], "outstandingAmount": 800_000,
+            let one: [String: Any] = ["studentId": "s1", "studentName": "Học viên Một", "classNames": ["Toán 9A"], "outstandingAmount": owed,
                                       "oldestDueDate": day(-2), "overdueDays": 2, "agingBucket": "0-30"]
             let two: [String: Any] = ["studentId": "s2", "studentName": "Học viên Hai", "classNames": [String](), "outstandingAmount": 500_000,
                                       "oldestDueDate": day(5), "overdueDays": 0, "agingBucket": "0-30"]
@@ -373,14 +391,14 @@ final class UITestBackend: @unchecked Sendable {
             var items = param("overdue") == "true" ? all.filter { $0["overdueDays"] as? Int != 0 } : all
             if let bucket = param("agingBucket") { items = items.filter { $0["agingBucket"] as? String == bucket } }
             if param("sortField") == "studentName" { items.reverse() }
-            let total = all.isEmpty ? 0 : 1_300_000
+            let total = all.isEmpty ? 0 : owed + 500_000
             return .ok(Self.json([
                 "items": items, "total": items.count, "page": 1, "pageSize": 100,
                 "summary": [
                     "totalAmount": total,
                     "buckets": [["agingBucket": "0-30", "studentCount": all.count, "totalAmount": total],
                                 ["agingBucket": "31-60", "studentCount": 0, "totalAmount": 0], ["agingBucket": "over-60", "studentCount": 0, "totalAmount": 0]],
-                    "overdue": ["studentCount": all.isEmpty ? 0 : 1, "totalAmount": all.isEmpty ? 0 : 800_000],
+                    "overdue": ["studentCount": all.isEmpty ? 0 : 1, "totalAmount": all.isEmpty ? 0 : owed],
                 ],
             ]))
         case "/v1/receivables/s2":
@@ -396,19 +414,30 @@ final class UITestBackend: @unchecked Sendable {
         case let p where p.hasPrefix("/v1/receivables/"):
             debtCalls[path, default: 0] += 1
             if fails(["flaky": 1]) { return .offline }
-            let paid: [String: Any] = ["id": "p1", "invoiceId": "i1", "amount": 200_000, "method": "cash", "paidOn": "2026-12-01", "note": NSNull(),
-                                       "recordedAt": "2026-12-01T09:00:00+07:00", "voidedAt": NSNull(), "voidReason": NSNull(), "invoiceCode": "TH-i1"]
+            let paid: [String: Any] = ["id": "p1", "invoiceId": "i1", "amount": overpaid ? 1_300_000 : 200_000, "method": "cash", "paidOn": "2026-12-01", "note": NSNull(),
+                                       "recordedAt": "2026-12-01T09:00:00+07:00", 
+                                       "voidedAt": debtVoidReason == nil ? NSNull() : "2026-12-03T09:00:00+07:00" as Any,
+                                       "voidReason": debtVoidReason as Any? ?? NSNull(), "invoiceCode": "TH-i1"]
             let voided = paid.merging(["id": "p2", "amount": 50_000, "method": "bank_transfer", "voidedAt": "2026-12-02T09:00:00+07:00", "voidReason": "Ghi nhầm"]) { $1 }
+            let auto: [String: Any] = ["invoiceId": "i1", "invoiceCode": "TH-i1", "offsetDays": 1, "scheduledFor": "2026-12-02T09:00:00+07:00", "status": "sent",
+                                       "sentAt": NSNull(), "kind": "auto"]
+            let manual = auto.merging(["offsetDays": 2, "scheduledFor": "2026-12-03T09:00:00+07:00", "kind": "manual"]) { $1 }
+            let invoice: [String: Any] = [
+                "id": "i1", "code": "TH-i1", "periodMonth": "2026-11-01", "totalAmount": 1_000_000, "dueDate": day(-2),
+                "status": overpaid ? "paid" : paidAmount == 0 ? "issued" : "partially_paid",
+                "paidAmount": overpaid ? 1_300_000 : paidAmount, "remainingAmount": overpaid ? 0 : owed,
+            ]
             return .ok(Self.json([
-                "studentId": "s1", "studentName": "Học viên Một", "outstandingAmount": 800_000, "invoiceOutstandingAmount": 800_000,
-                "ledgerBalanceAmount": 0, "oldestDueDate": day(-2), "overdueDays": 2, "tenantDunningEnabled": true, "dunningEnabled": true,
+                "studentId": "s1", "studentName": "Học viên Một", "outstandingAmount": overpaid ? 0 : owed, "invoiceOutstandingAmount": overpaid ? 0 : owed,
+                "ledgerBalanceAmount": overpaid ? -300_000 : 0, "oldestDueDate": day(-2), "overdueDays": overpaid ? 0 : 2,
+                "tenantDunningEnabled": !overpaid, "dunningEnabled": true,
                 "enrollments": [["enrollmentId": "e1", "classId": "c1", "className": "Toán 9A", "dunningEnabled": true]],
-                "invoices": [["id": "i1", "code": "TH-i1", "periodMonth": "2026-11-01", "status": "partially_paid", "totalAmount": 1_000_000,
-                              "paidAmount": 200_000, "remainingAmount": 800_000, "dueDate": day(-2)]],
+                "invoices": scenario == "overpaid-old" ? [] : [invoice],
                 "payments": [paid, voided],
-                "reminders": [["invoiceId": "i1", "invoiceCode": "TH-i1", "offsetDays": 1, "scheduledFor": "2026-12-02T09:00:00+07:00", "status": "sent",
-                               "sentAt": NSNull(), "kind": "auto"]],
+                "reminders": debtReminded ? [manual, auto] : [auto],
             ]))
+        case "/v1/invoices/i1" where scenario == "overpaid-old":
+            return .offline
         case "/v1/invoices/i1":
             return Self.seedInvoices()["i1"].map {
                 .ok(Self.json($0.merging(["code": "TH-i1", "status": "partially_paid", "studentId": "s1", "studentName": "Học viên Một", "totalAmount": 1_000_000,
@@ -565,10 +594,26 @@ final class UITestBackend: @unchecked Sendable {
         }
     }
 
+    /// Hủy khoản thu p1, nhắc hóa đơn i1 (lần nhắc thứ hai bị giới hạn 24 giờ). `write-flaky`: lệnh ghi đầu tiên mất mạng. Gọi trong `lock`.
+    private func debtWrite(_ path: String, _ request: URLRequest) -> UITestStub? {
+        guard ["/v1/payments/p1/void", "/v1/invoices/i1/reminders"].contains(path) else { return nil }
+        debtCalls["write", default: 0] += 1
+        if UITestLaunch.scenario == "write-flaky", debtCalls["write"] == 1 { return .offline }
+        if path == "/v1/payments/p1/void" {
+            debtVoidReason = debtVoidReason ?? Self.body(of: request)["reason"] as? String
+            return .ok("{}")
+        }
+        if debtReminded {
+            return UITestStub(status: 409, json: #"{"code":"REMINDER_TOO_SOON","message":"","requestId":"ui-test","details":{"retryAfter":"2026-12-08T15:30:00+07:00"}}"#)
+        }
+        debtReminded = true
+        return .created("{}")
+    }
+
     // MARK: - Hóa đơn thay thế trên T10 (mode `fees-replacement-list`)
 
     private static func seedReplacementList() -> [String: [String: Any]] {
-        let newest = !["", "failed"].contains(UITestLaunch.scenario ?? "")
+        let newest = !["", "failed", "slow-open"].contains(UITestLaunch.scenario ?? "")
         let chi: [String: Any] = ["studentId": "s2", "studentName": "Học viên Chi", "periodId": newest ? "p1" : "p0", "periodMonth": newest ? "2026-12-01" : "2026-11-01"]
         return [
             "i1": replacementInvoice("i1", UITestLaunch.scenario == "closed" ? "issued" : "draft", [("session", "Buổi 1", 1_000_000)]),
@@ -597,7 +642,11 @@ final class UITestBackend: @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/v1/billing-periods"):
             let items = ["p1", "p0"].map { period($0).merging(["draftTotalAmount": 9_000_000]) { $1 } }
-            return .ok(Self.json(["items": items, "total": 2, "page": 1, "pageSize": 12]))
+            var stub = UITestStub.ok(Self.json(["items": items, "total": 2, "page": 1, "pageSize": 12]))
+            debtCalls[path, default: 0] += 1
+            // `slow-open`: lượt tải sau lượt mở tab (tìm hóa đơn của nút "Mở") về rất muộn.
+            if UITestLaunch.scenario == "slow-open", debtCalls[path] ?? 0 > 1 { stub.delay = 12 }
+            return stub
         case ("GET", "/v1/billing-periods/p1"), ("GET", "/v1/billing-periods/p0"):
             if id == "p0", UITestLaunch.scenario == "failed" { return .error(503, "UNAVAILABLE") }
             let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
@@ -635,7 +684,11 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/family/students") where !parentLinked:
             return .ok(#"{"items":[]}"#)
         case ("GET", "/v1/family/students"):
-            return .ok(#"{"items":[{"id":"st1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}"#)
+            let count = UITestLaunch.scenario.flatMap { $0.hasPrefix("children-") ? Int($0.dropFirst("children-".count)) : nil } ?? 1
+            return .ok(Self.json(["items": (1...count).map { i -> [String: Any] in
+                ["id": "st\(i)", "fullName": i == 1 ? "Nguyễn Nam" : "Con \(i)",
+                 "classes": [["id": "c1", "name": "Toán 9A", "teacherName": "Cô Minh Hạnh"]]]
+            }]))
         case ("GET", "/v1/family/absence-requests"):
             return .ok(Self.json(["items": parentAbsences]))
         case ("POST", "/v1/family/absence-requests"):
@@ -930,6 +983,9 @@ final class UITestBackend: @unchecked Sendable {
             return #"{"items":[],"lastMembershipId":null}"#
         case .roleStudent:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
+        case .feesDebts:
+            // Cùng múi giờ với ngày hạn trong `debtsRoute`, như máy chủ thật.
+            return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#
         default:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"#
         }

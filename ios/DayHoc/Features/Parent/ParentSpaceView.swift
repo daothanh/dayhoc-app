@@ -357,7 +357,8 @@ private struct ChildTab: View {
                 inviteAfterPicker = true
                 picker = false
             } onClose: { picker = false }
-            .presentationDetents([.medium])
+            // Từ bốn con, sheet nửa màn che mất nút cuối: mở hết chiều cao như Android.
+            .presentationDetents(model.children.count > 3 ? [.large] : [.medium, .large])
         }
         .sheet(isPresented: $invite) { InviteSheetView(model: model) { invite = false } }
         .onChange(of: model.added) { _, name in if name != nil { invite = false } }
@@ -544,6 +545,15 @@ private struct ChildPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             DhSheetHeader(title: "parent.pickChild", onClose: onClose)
+            // Nhiều con, chữ lớn: cuộn được tới nút cuối; sheet kéo lên được hết chiều cao.
+            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(TeachHubTokens.Dimens.spacingPage)
+        .presentationBackground(colors.surface)
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             ForEach(model.children) { c in
                 let current = c.id == model.selectedId
                 let line = classLine(c)
@@ -559,9 +569,6 @@ private struct ChildPicker: View {
                 )
             }
             DhSecondaryButton(title: "parent.addChild", icon: "plus", identifier: "parent.addChild", action: onAddChild)
-            Spacer(minLength: 0)
         }
-        .padding(TeachHubTokens.Dimens.spacingPage)
-        .presentationBackground(colors.surface)
     }
 }
