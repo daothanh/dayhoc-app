@@ -17,10 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.ZoneId
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
@@ -41,7 +43,6 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceNoticeEffect
 import vn.dayhoc.app.teacher.attendance.SessionSheet
-import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
@@ -55,6 +56,9 @@ import vn.dayhoc.app.teacher.fees.DebtChip
 import vn.dayhoc.app.teacher.fees.FeesContent
 import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
+import vn.dayhoc.app.teacher.fees.ClaimDone
+import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
+import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
 import vn.dayhoc.app.teacher.fees.ReceivablesContent
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
@@ -77,15 +81,19 @@ fun TeacherSpace(
     schedule: ScheduleViewModel,
     fees: FeesViewModel,
     debts: ReceivablesViewModel,
+    claims: PendingClaimsViewModel,
     more: MoreViewModel,
     /** `true` = mở tab Lớp (xóa tài khoản bị chặn vì còn lớp); mở rồi đặt lại `false`. */
     openClassesTab: MutableStateFlow<Boolean>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
+    onOpenClaim: (invoiceId: String, claimId: String) -> Unit,
+    /** T11c mở từ mục báo chuyển khoản vừa xử lý xong: báo một lần. */
+    claimDone: MutableStateFlow<ClaimDone?>,
     onOpenStudentDebt: (studentId: String, name: String) -> Unit,
+    online: StateFlow<Boolean>,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
-    syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
     /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
     onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
@@ -98,6 +106,9 @@ fun TeacherSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onOpenPayout: () -> Unit,
+    /** Mở thẳng màn thêm tài khoản nhận tiền (M18); thêm xong thì [payoutAdded] là `true`. */
+    onAddPayout: () -> Unit,
+    payoutAdded: MutableStateFlow<Boolean>,
     onLogout: suspend () -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
@@ -141,6 +152,19 @@ fun TeacherSpace(
         if (tab == 3) fees.refresh()
         if (tab == 4) more.refresh()
     }
+    // Mạng vừa đổi: có lại thì số mới thay bản lưu, vừa mất thì bỏ số nợ và khóa đổi lịch.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        var last = online.value
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            online.collect {
+                if (it == last) return@collect
+                last = it
+                today.reload()
+                if (tab == 1) schedule.reload()
+            }
+        }
+    }
     val openClasses by openClassesTab.collectAsStateWithLifecycle()
     LaunchedEffect(openClasses) { if (openClassesTab.compareAndSet(expect = true, update = false)) tab = 2 }
     val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
@@ -150,11 +174,20 @@ fun TeacherSpace(
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    ClaimDoneEffect(claimDone, snackbar)
     val comingSoon = stringResource(R.string.coming_soon)
     val showComingSoon: () -> Unit = {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(comingSoon)
+        }
+    }
+
+    val needsNetwork = stringResource(R.string.session_needs_network)
+    val showNeedsNetwork: () -> Unit = {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(needsNetwork)
         }
     }
 
@@ -183,17 +216,8 @@ fun TeacherSpace(
     }
 
     AttendanceNoticeEffect(attendanceNotice, snackbar, onOpenAttendance)
-    // Đồng bộ nền xong một lô: tải lại Hôm nay để thẻ buổi đúng trạng thái server.
     // Có push khi app đang mở: tải lại để chấm đỏ của chuông đúng.
     LaunchedEffect(Unit) { push.bellRefresh.collect { today.refresh() } }
-    LaunchedEffect(Unit) {
-        syncEvents.collect {
-            if (it is SyncEvent.Synced) {
-                today.refresh()
-                schedule.refresh()
-            }
-        }
-    }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)
     val classDone by classNotice.collectAsStateWithLifecycle()
@@ -248,8 +272,8 @@ fun TeacherSpace(
                     feesSection.intValue = DEBTS_SECTION
                     tab = 3
                 },
-                onSession = { sheet = it },
-                onAttendance = { onOpenAttendance(it.id, it.end.toString(), null) },
+                onSession = { if (it.needsNetwork) showNeedsNetwork() else sheet = it },
+                onAttendance = { if (it.needsNetwork) showNeedsNetwork() else onOpenAttendance(it.id, it.end.toString(), null) },
                 onOpenSchedule = { tab = 1 },
                 onContinueSetup = onOpenOnboarding,
             )
@@ -271,7 +295,7 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, zone, snackbar, onOpenStudentDebt) }, onOpenInvoice)
+            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, onOpenInvoice)
         } else {
             MoreContent(more, onOpenPayout, onLogout, onDeleteAccount)
         }
@@ -285,6 +309,7 @@ fun TeacherSpace(
                     onOpenAttendance(session.id, session.end.toString(), null)
                 },
                 onDismiss = { sheet = null },
+                usingSaved = if (tab == 1) scheduleState.usingSaved else todayState.usingSaved,
                 onReschedule = {
                     sheet = null
                     changing = session to false

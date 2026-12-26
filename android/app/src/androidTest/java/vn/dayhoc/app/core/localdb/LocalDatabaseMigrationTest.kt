@@ -73,6 +73,38 @@ class LocalDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate3To4KeepsUnsentAttendanceAndPaymentAttempts() {
+        helper.createDatabase(NAME, 3).apply {
+            execSQL(
+                "INSERT INTO outbox_batches (idempotencyKey, sessionId, ownerUserId, tenantId, deviceId, deviceTime, mutationsJson, markSessionTaught, createdAt, attempts, state, errorCode) " +
+                    "VALUES ('k1', 's1', 'A', 't1', 'd', '2026-12-07T09:00:00+07:00', '[{\"a\":1}]', 1, 10, 2, 'pending', NULL)",
+            )
+            execSQL("INSERT INTO roster_cache (sessionId, ownerUserId, tenantId, json, cachedAt) VALUES ('s1', 'A', 't1', '{}', 5)")
+            execSQL(
+                "INSERT INTO payment_attempts (ownerUserId, tenantId, invoiceId, studentId, invoiceCode, idempotencyKey, bodyJson, createdAt) " +
+                    "VALUES ('A', 't1', 'i1', 'st1', 'TH-1', 'p1', '{\"amount\":500000}', 7)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(NAME, 4, true, MIGRATION_3_4)
+
+        db.query("SELECT idempotencyKey, ownerUserId, tenantId, deviceTime, mutationsJson, attempts, state FROM outbox_batches").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals(listOf("k1", "A", "t1", "2026-12-07T09:00:00+07:00", "[{\"a\":1}]", "2", "pending"), List(7, it::getString))
+            assertEquals(1, it.count)
+        }
+        db.query("SELECT ownerUserId, tenantId, invoiceId, studentId, invoiceCode, idempotencyKey, bodyJson, createdAt FROM payment_attempts").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals(listOf("A", "t1", "i1", "st1", "TH-1", "p1", "{\"amount\":500000}", "7"), List(8, it::getString))
+        }
+        db.query("SELECT (SELECT COUNT(*) FROM roster_cache), (SELECT COUNT(*) FROM json_cache)").use {
+            it.moveToFirst()
+            assertEquals(1 to 0, it.getInt(0) to it.getInt(1))
+        }
+    }
+
     private companion object {
         const val NAME = "migration-test"
     }

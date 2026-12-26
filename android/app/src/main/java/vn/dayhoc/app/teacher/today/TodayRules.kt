@@ -45,7 +45,32 @@ data class TodaySession(
     val awaitingUpgrade: Boolean = false,
     /** Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05. */
     val isMakeup: Boolean = false,
-)
+    /** Đang dùng dữ liệu lưu mà máy chưa có danh sách học sinh của buổi: chưa điểm danh được. */
+    val needsNetwork: Boolean = false,
+) {
+    /** Thẻ báo "Cần mạng". Buổi đã điểm danh vẫn hiện "Đã điểm danh", chỉ báo cần mạng khi chạm. */
+    val showsNeedsNetwork get() = needsNetwork && kind != SessionKind.Taught
+}
+
+/** `null` khi giờ sai định dạng: bỏ buổi đó. */
+fun SessionDto.toSession(cls: ClassInfoDto?, now: Instant, attendance: AttendanceInfo? = null): TodaySession? {
+    val start = toInstantOrNull(startsAt) ?: return null
+    val end = toInstantOrNull(endsAt) ?: return null
+    return TodaySession(
+        id = id,
+        classId = classId,
+        className = className,
+        start = start,
+        end = end,
+        kind = classify(status, start, end, now),
+        enrolled = cls?.enrolledCount,
+        location = cls?.location?.takeIf { it.isNotBlank() },
+        attended = attendance?.let { it.summary.present + it.summary.late },
+        total = attendance?.items?.size,
+        status = status,
+        isMakeup = isMakeup,
+    )
+}
 
 /** Tính lại [TodaySession.kind] theo `now` rồi xếp lại: thẻ tự chuyển Sắp tới → Đang dạy → Chưa điểm danh theo giờ. */
 fun arrange(
@@ -97,6 +122,13 @@ private fun weekdayLong(d: DayOfWeek) = when (d) {
 
 /** "Thứ Hai, 09/11/2026". */
 fun formatDateLine(date: LocalDate) = "${weekdayLong(date.dayOfWeek)}, ${DMY.format(date)}"
+
+/** Giờ của dữ liệu lưu: "07:45", khác ngày hôm nay thì "07:45, 08/11". */
+fun formatUpdatedAt(at: Instant, now: Instant, zone: ZoneId): String {
+    val local = at.atZone(zone)
+    val today = now.atZone(zone).toLocalDate()
+    return HHMM.format(local) + if (local.toLocalDate() == today) "" else ", ${DM.format(local)}"
+}
 
 /** "Thứ Hai 09/11" cho dòng ngày của sheet Chi tiết buổi. */
 fun formatSheetDay(date: LocalDate) = "${weekdayLong(date.dayOfWeek)} ${DM.format(date)}"

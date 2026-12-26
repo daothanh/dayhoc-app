@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
@@ -443,6 +444,29 @@ class ParentSpaceFlowTest {
         compose.waitForText("Nếu đã chuyển khoản theo hóa đơn này, hãy báo giáo viên trước khi chuyển tiếp.", substring = true)
     }
 
+    /** backend#249: giáo viên ghi thu một phần, tải lại hóa đơn thì mã VietQR và số tiền theo số còn nợ. */
+    @Test
+    fun tra_mot_phan_van_thay_ma_va_so_con_no() {
+        val api = FlowParentApi(consented = true).apply { override = { it.copy(qrAmount = 2_500_000) } }
+        compose.setContent {
+            TeachHubTheme {
+                val claim = viewModel { PaymentClaimViewModel(api, FileUploader(FlowFilesApi(), { _, _, _ -> }), "i1", AlwaysOnline) }
+                val vm = viewModel { InvoiceDetailViewModel(api, "i1") }
+                InvoiceDetailScreen(vm, claim, ZoneId.of("Asia/Ho_Chi_Minh"), onBack = {})
+                reload = vm::load
+            }
+        }
+        compose.waitForText("Hóa đơn T11/2026")
+        compose.onNodeWithContentDescription("Mã VietQR chuyển khoản 2.500.000 đ, nội dung TH 25K7Q9").assertExists()
+
+        api.override = { it.copy(status = "partially_paid", paidAmount = 500_000, remainingAmount = 2_000_000, qrAmount = 2_000_000) }
+        compose.runOnIdle { reload() }
+        compose.waitForText("Đã trả một phần")
+        compose.onNodeWithTag("invoice.qr").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Mã VietQR chuyển khoản 2.000.000 đ, nội dung TH 25K7Q9").assertExists()
+        compose.onNode(hasText("2.000.000 đ") and hasAnySibling(hasText("Số tiền"))).assertExists()
+    }
+
     private var reload: () -> Unit = {}
 }
 
@@ -465,6 +489,8 @@ private class FlowFilesApi : FilesApi {
         calls += "complete:$id"
         return FileRecordDto(id, "ready")
     }
+
+    override suspend fun downloadUrl(id: String) = error("không dùng")
 }
 
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =

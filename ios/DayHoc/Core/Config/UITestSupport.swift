@@ -59,7 +59,7 @@ enum UITestLaunch {
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
-    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void` (hóa đơn P03), `children-<n>` (n con).
+    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -243,6 +243,7 @@ final class UITestBackend: @unchecked Sendable {
     private var parentLinked = true
     /// Mode `parent*`: đã báo chuyển khoản hóa đơn inv1 chưa (#46b; rồi thì hóa đơn chờ xác nhận).
     private var parentClaimed = false
+    private var parentInvoiceLoads = 0
     /// Mode `fees`: đã "Chốt & gửi" chưa (rồi thì kỳ `closed`, hóa đơn `issued`).
     private var feesIssued = false
     /// Mode `feesInvoice`: hóa đơn theo id (JSON object), điều chỉnh / hủy đổi luôn danh sách.
@@ -274,6 +275,7 @@ final class UITestBackend: @unchecked Sendable {
             parentLinked = mode != .parentInvite
             parentAbsences = []
             parentClaimed = false
+            parentInvoiceLoads = 0
             feesIssued = false
             feesInvoices = switch mode {
             case .feesReplacement: Self.seedReplacement()
@@ -379,7 +381,7 @@ final class UITestBackend: @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/v1/me/memberships"):
             roleLoads += 1
-            let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}"#
+            let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"#
             let parent = #"{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}"#
             let (items, last) = switch scenario {
             case "new": ("", "null")
@@ -839,7 +841,11 @@ final class UITestBackend: @unchecked Sendable {
             let void = UITestLaunch.scenario == "void"
             return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(void ? "void" : "paid")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":\#(void ? 2_500_000 : 0),"paidAmount":0,"carriedAmount":0,"remainingAmount":0,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":null,"payout":null,"voidedAt":\#(void ? "\"2026-12-02T03:00:00Z\"" : "null")}"#)
         case ("GET", "/v1/family/invoices/inv1"):
-            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(parentClaimed ? "pending_confirmation" : "issued")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":0,"carriedAmount":0,"remainingAmount":2500000,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407250000054025802VN62130809TH 25K7Q963047A1B","payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#)
+            parentInvoiceLoads += 1
+            let partial = UITestLaunch.scenario == "partial"
+            let paid = partial && parentInvoiceLoads > 1 ? 500_000 : 0
+            let owed = 2_500_000 - paid
+            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(parentClaimed ? "pending_confirmation" : paid > 0 ? "partially_paid" : "issued")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":\#(paid),"carriedAmount":0,"remainingAmount":\#(owed),"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407\#(owed)54025802VN62130809TH 25K7Q963047A1B",\#(partial ? "\"qrAmount\":\(owed)," : "")"payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#)
         default:
             return nil
         }

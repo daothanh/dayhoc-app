@@ -40,7 +40,11 @@ data class NotificationItem(
     val unread: Boolean,
     /** Hóa đơn liên quan (invoice_issued, payment_recorded, payment_reminder, payment_claim_rejected): chạm dòng mở P03. */
     val invoiceId: String? = null,
+    /** Chỉ [NotificationKind.PaymentClaim]: giáo viên chạm dòng thì mở T11c. */
+    val claim: ClaimTarget? = null,
 )
+
+data class ClaimTarget(val claimId: String, val invoiceId: String)
 
 data class NotificationGroup(val day: LocalDate, val items: List<NotificationItem>)
 
@@ -65,8 +69,8 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
     val at = toInstantOrNull(dto.createdAt)?.atZone(zone) ?: return null
     val time = formatTime(at.toInstant(), zone)
     val p = dto.payload
-    fun item(kind: NotificationKind, title: List<String> = emptyList(), sub: List<String> = emptyList(), reason: String? = null, name: String? = null) =
-        NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null, p.str("invoiceId").takeIf { kind in INVOICE_KINDS })
+    fun item(kind: NotificationKind, title: List<String> = emptyList(), sub: List<String> = emptyList(), reason: String? = null, name: String? = null, claim: ClaimTarget? = null) =
+        NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null, p.str("invoiceId").takeIf { kind in INVOICE_KINDS }, claim)
 
     fun sessionDay() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()?.let(::formatShortDay)
 
@@ -78,9 +82,8 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
             item(NotificationKind.AbsenceReported, listOf(name, day), reason = p.str("reason"), name = name)
         }
         "payment_claim_created" -> {
-            p.str("claimId") ?: return null
-            p.str("invoiceId") ?: return null
-            item(NotificationKind.PaymentClaim)
+            val claimId = p.str("claimId") ?: return null
+            item(NotificationKind.PaymentClaim, claim = ClaimTarget(claimId, p.str("invoiceId") ?: return null))
         }
         "billing_ready" -> {
             val month = monthOf(p.str("periodMonth")) ?: return null
@@ -156,7 +159,7 @@ fun toNotificationItem(dto: NotificationDto, zone: ZoneId): NotificationItem? {
     }
 }
 
-/** Loại của phụ huynh trỏ tới một hóa đơn; `payment_claim_created` (giáo viên) cũng có `invoiceId` nhưng chưa có màn đích. */
+/** Loại của phụ huynh trỏ tới một hóa đơn; `payment_claim_created` (giáo viên) mở lần báo qua [NotificationItem.claim]. */
 private val INVOICE_KINDS = setOf(NotificationKind.InvoiceIssued, NotificationKind.PaymentRecorded, NotificationKind.PaymentReminder, NotificationKind.PaymentClaimRejected)
 
 private val SCHEDULE_CHANGES = setOf("rescheduled", "cancelled", "makeup")

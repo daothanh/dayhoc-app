@@ -75,7 +75,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
-    timeout-minutes: 40
+    # shortcut: 82 ca UI chạy tuần tự khoảng 40 phút; gần 60 phút thì chia UI test thành hai job.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ios

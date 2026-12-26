@@ -168,11 +168,19 @@ class ParentViewModelTest {
         assertEquals(ParentPhase.Failed, vm.state.value.phase)
         assertTrue(vm.state.value.offline)
 
+        // "Thử lại" giữ màn, nút quay (Figma M23).
+        vm.load()
+        assertEquals(ParentPhase.Failed, vm.state.value.phase)
+        assertTrue(vm.state.value.retrying)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.retrying)
+
         fail = false
         vm.load()
         advanceUntilIdle()
         assertEquals(ParentPhase.Ready, vm.state.value.phase)
         assertFalse(vm.state.value.offline)
+        assertFalse(vm.state.value.retrying)
     }
 
     @Test

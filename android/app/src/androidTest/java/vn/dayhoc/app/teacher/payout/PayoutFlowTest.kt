@@ -186,7 +186,7 @@ class PayoutFlowTest {
 }
 
 /** Trả lời lần lượt theo [replies]; hết kịch bản thì thành công và đổi danh sách như server. */
-private class ScriptedPayoutApi : PayoutApi, PayoutWriteApi {
+internal class ScriptedPayoutApi : PayoutApi, PayoutWriteApi {
     @Volatile
     var items = emptyList<PayoutAccountDto>()
 
@@ -218,7 +218,7 @@ private class ScriptedPayoutApi : PayoutApi, PayoutWriteApi {
     }
 }
 
-private object OneToken : TokenStore {
+internal object OneToken : TokenStore {
     override val tokens = Tokens("a", "r")
     override suspend fun load() = tokens
     override suspend fun save(tokens: Tokens) = Unit

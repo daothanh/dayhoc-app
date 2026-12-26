@@ -130,6 +130,8 @@ data class InvoiceDto(
     val replacementInvoiceId: String? = null,
     /** `null` = server cũ: ẩn dòng mở Công nợ của học sinh. */
     val studentId: String? = null,
+    /** Lúc phát hành (ISO); `null` = bản nháp hoặc server cũ. */
+    val issuedAt: String? = null,
 )
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */
