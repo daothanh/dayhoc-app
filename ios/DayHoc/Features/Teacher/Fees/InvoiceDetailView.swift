@@ -452,7 +452,7 @@ private struct SessionRow: View {
 
     var body: some View {
         let title = [line.sessionDate.map(invoiceDayMonth), line.className].compactMap { $0 }.joined(separator: " · ")
-        DhListRow(title: "\(title.isEmpty ? line.description : title)", subtitle: notCharged(line).map(reasonText)) {
+        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText)) {
             LineAmount(amount: line.amount)
         }
     }

@@ -3307,7 +3307,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã điểm danh %1$lld/%2$lld"
+            "value": "Có mặt %1$lld/%2$lld"
           }
         }
       }
