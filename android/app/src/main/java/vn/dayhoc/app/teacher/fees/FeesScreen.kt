@@ -309,13 +309,16 @@ private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
 private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?> = when (n) {
     is FeesNotice.Sent -> R.string.fees_issue_sent to n.count
     FeesNotice.NothingToIssue -> R.string.fees_nothing_to_issue to null
-    is FeesNotice.Failed -> when (n.error) {
-        IssueError.Network -> R.string.fees_error_network
-        IssueError.PayoutMissing -> R.string.fees_error_payout
-        IssueError.Stale -> R.string.fees_error_stale
-        IssueError.InProgress -> R.string.fees_error_in_progress
-        IssueError.RateLimited -> R.string.fees_error_rate
-        IssueError.NotFound -> R.string.fees_error_not_found
-        IssueError.Generic -> R.string.fees_error_generic
-    } to null
+    is FeesNotice.Failed -> issueErrorRes(n.error) to null
+}
+
+/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a). */
+internal fun issueErrorRes(e: IssueError): Int = when (e) {
+    IssueError.Network -> R.string.fees_error_network
+    IssueError.PayoutMissing -> R.string.fees_error_payout
+    IssueError.Stale -> R.string.fees_error_stale
+    IssueError.InProgress -> R.string.fees_error_in_progress
+    IssueError.RateLimited -> R.string.fees_error_rate
+    IssueError.NotFound -> R.string.fees_error_not_found
+    IssueError.Generic -> R.string.fees_error_generic
 }

@@ -352,8 +352,11 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
         when (status) {
             InvoiceStatus.PendingConfirmation ->
                 DhInfoBanner(stringResource(R.string.invoice_pending_title), stringResource(R.string.invoice_pending_body))
-            InvoiceStatus.Paid ->
+            InvoiceStatus.Paid -> if (settledWithoutPayment(inv)) {
+                DhInfoBanner(stringResource(R.string.invoice_paid_zero_title), stringResource(R.string.invoice_paid_zero_body))
+            } else {
                 DhInfoBanner(stringResource(R.string.invoice_paid_title, inv.teacherName, formatVnd(inv.paidAmount)), stringResource(R.string.invoice_paid_body))
+            }
             InvoiceStatus.Void -> {
                 val at = inv.voidedAt?.let { zoned(it, zone) }?.let(::formatTimeDay)
                 DhInfoBanner(

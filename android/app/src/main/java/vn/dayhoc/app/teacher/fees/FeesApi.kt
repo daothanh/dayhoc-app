@@ -111,6 +111,11 @@ data class InvoiceDto(
     val installmentNo: Int? = null,
     val installmentCount: Int? = null,
     val lines: List<InvoiceLineDto> = emptyList(),
+    val periodId: String? = null,
+    /** Hóa đơn đã hủy mà hóa đơn này thay thế. */
+    val replacesInvoiceId: String? = null,
+    /** Hóa đơn thay thế, khi hóa đơn này đã hủy kèm tạo lại. */
+    val replacementInvoiceId: String? = null,
 )
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */
@@ -131,9 +136,9 @@ data class InvoiceLineDto(
 @Serializable
 data class AdjustmentRequest(val amount: Long, val description: String, val adjustmentReason: String, val kind: String)
 
-/** Không gửi `createReplacementDraft` (mặc định `false`; `true` chưa hỗ trợ ở MVP). */
+/** [createReplacementDraft] `false` thì không có trong body (Json bỏ giá trị mặc định). Server cũ trả 422 khi nhận `true`, hóa đơn chưa bị hủy. */
 @Serializable
-data class VoidRequest(val reason: String)
+data class VoidRequest(val reason: String, val createReplacementDraft: Boolean = false)
 
 @Serializable
-data class VoidResultDto(val invoice: InvoiceDto)
+data class VoidResultDto(val invoice: InvoiceDto, val replacementInvoiceId: String? = null)
