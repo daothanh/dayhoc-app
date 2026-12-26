@@ -52,6 +52,7 @@ class LocalDbTest {
             dao.batches.clear()
             dao.rosters.clear()
             dao.attempts.clear()
+            dao.cache.clear()
             dao.readError = null
         }
     }
@@ -99,6 +100,50 @@ class LocalDbTest {
         files.openError = null
         db().dao()
         assertEquals(listOf("A"), dao.attempts.map { it.ownerUserId })
+    }
+
+    private fun cacheOf(user: String, tenant: String = "t1") = JsonCacheEntity("schedule", user, tenant, "{}", 1)
+
+    @Test
+    fun `dang xuat don ban luu cua nguoi do o moi tenant, don loi thi don bu`() = runTest {
+        seed("A", "B")
+        dao.cache += listOf(cacheOf("A"), cacheOf("B"), cacheOf("B", "t2"))
+        files.openError = KeyStoreException("bận")
+        db().wipe("B")
+        assertEquals(3, dao.cache.size)
+        files.openError = null
+        db().dao()
+        assertEquals(listOf("A"), dao.cache.map { it.ownerUserId })
+        assertEquals(listOf("A"), dao.batches.map { it.ownerUserId })
+    }
+
+    @Test
+    fun `chi con ban luu thi khong giu tep, dang xuat xoa ca tep va khoa`() = runTest {
+        dao.cache += cacheOf("A")
+        db().wipe("A")
+        assertEquals(1, files.destroyed)
+    }
+
+    @Test
+    fun `don khong chen vao giua mot lan ghi`() = runTest {
+        seed("B")
+        val db = db()
+        val order = mutableListOf<String>()
+        val write = async {
+            db.use {
+                order += "ghi"
+                delay(100)
+                it.putCache(cacheOf("A"))
+                order += "ghi xong"
+            }
+        }
+        testScheduler.runCurrent()
+        while (order.isEmpty()) Thread.sleep(1)
+        db.wipe("A")
+        order += "dọn xong"
+        write.await()
+        assertEquals(listOf("ghi", "ghi xong", "dọn xong"), order)
+        assertTrue(dao.cache.isEmpty())
     }
 
     @Test
@@ -264,6 +309,11 @@ private class MemoryDao : LocalDao {
     val attempts = mutableListOf<PaymentAttemptEntity>()
     override suspend fun deletePaymentAttemptsOf(userId: String) { attempts.removeAll { it.ownerUserId == userId } }
     override suspend fun paymentAttemptCount() = attempts.size
+    val cache = mutableListOf<JsonCacheEntity>()
+    override suspend fun putCache(entry: JsonCacheEntity) { cache += entry }
+    override suspend fun deleteCacheOf(userId: String) { cache.removeAll { it.ownerUserId == userId } }
+    override suspend fun cached(kind: String, userId: String, tenantId: String) = error("không dùng")
+    override suspend fun deleteForeignCache(userId: String) = error("không dùng")
     override suspend fun paymentAttempts(userId: String, tenantId: String, studentId: String) = error("không dùng")
     override suspend fun insertPaymentAttempt(attempt: PaymentAttemptEntity) = error("không dùng")
     override suspend fun deletePaymentAttempt(key: String) = error("không dùng")

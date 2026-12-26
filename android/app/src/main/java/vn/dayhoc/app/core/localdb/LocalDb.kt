@@ -36,7 +36,10 @@ class LocalDb(private val files: LocalDbFiles) {
 
     fun exists() = db != null || files.exists()
 
-    suspend fun dao(): LocalDao = lock.withLock { withContext(Dispatchers.IO) { ready() } }
+    suspend fun dao(): LocalDao = use { it }
+
+    /** Như [dao], nhưng [wipe] không chen được vào giữa [block]: ghi muộn không để lại dữ liệu của người vừa đăng xuất. */
+    suspend fun <T> use(block: suspend (LocalDao) -> T): T = lock.withLock { withContext(Dispatchers.IO) { block(ready()) } }
 
     /** Lỗi mở tạm thời (Keystore bận, hết chỗ) thì thử lại, không ném ra màn đang theo dõi. */
     fun <T> observe(query: (LocalDao) -> Flow<T>): Flow<T> = flow { emitAll(query(dao())) }.retryWhen { e, _ ->
@@ -65,6 +68,7 @@ class LocalDb(private val files: LocalDbFiles) {
                 dao.deleteBatchesOf(it)
                 dao.deleteRostersOf(it)
                 dao.deletePaymentAttemptsOf(it)
+                dao.deleteCacheOf(it)
             }
             files.pendingWipes = emptySet()
         }

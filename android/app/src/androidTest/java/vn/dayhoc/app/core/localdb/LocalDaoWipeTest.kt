@@ -37,4 +37,22 @@ class LocalDaoWipeTest {
         assertNotNull(dao.roster("s1", "A", "t1"))
         assertNull(dao.roster("s1", "B", "t1"))
     }
+
+    @Test
+    fun ban_luu_khoa_theo_nguoi_va_tenant() = runBlocking {
+        fun entry(user: String, tenant: String, json: String) = JsonCacheEntity("schedule", user, tenant, json, 1)
+        listOf(entry("A", "t1", "a1"), entry("B", "t1", "b1"), entry("B", "t2", "b2"), entry("B", "t1", "b1 mới")).forEach { dao.putCache(it) }
+        assertEquals("a1", dao.cached("schedule", "A", "t1")?.json)
+        assertEquals("b1 mới", dao.cached("schedule", "B", "t1")?.json)
+        assertNull(dao.cached("schedule", "A", "t2"))
+        assertNull(dao.cached("memberships", "A", "t1"))
+
+        dao.deleteCacheOf("B")
+        assertNull(dao.cached("schedule", "B", "t2"))
+        assertEquals("a1", dao.cached("schedule", "A", "t1")?.json)
+        dao.putCache(entry("B", "t1", "b1"))
+        dao.deleteForeignCache("B")
+        assertNull(dao.cached("schedule", "A", "t1"))
+        assertEquals("b1", dao.cached("schedule", "B", "t1")?.json)
+    }
 }
