@@ -66,7 +66,8 @@ class FakeReceivablesApi : ReceivablesApi {
     override suspend fun remind(invoiceId: String, key: String) {
         remindCalls += invoiceId to key
         write(key) {
-            debt = debt.copy(reminders = listOf(ReceivableReminderDto(invoiceId, "TH-$invoiceId", 2, "2026-12-07T09:00:00+07:00", "sent", "2026-12-07T09:00:00+07:00", "manual")) + debt.reminders)
+            val at = "2026-12-07T09:00:0${doneKeys.size}+07:00"
+            debt = debt.copy(reminders = listOf(ReceivableReminderDto(invoiceId, "TH-$invoiceId", 2, at, "sent", at, "manual")) + debt.reminders)
         }
     }
 

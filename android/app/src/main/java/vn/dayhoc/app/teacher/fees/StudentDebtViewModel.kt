@@ -58,6 +58,9 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
     /** Thử lại cùng nội dung sau khi mất phản hồi thì dùng lại khóa: không hủy, không nhắc hai lần. */
     private val keys = IdempotencyKeys()
 
+    /** Lần nhắc chưa rõ kết quả: id hóa đơn → lời nhắc tay đã có trước khi gửi. */
+    private val unsureReminds = mutableMapOf<String, Set<String>>()
+
     /** Màn gọi mỗi lần hiện ra (mở, quay về từ T10a) và khi Thử lại. Bỏ lượt đang bay: số trong đó có thể đã cũ. */
     fun refresh() {
         job?.cancel()
@@ -80,16 +83,33 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
         }
     }
 
-    /** Khoản đang hỏi đã bị hủy (lần gửi mất phản hồi, hoặc máy khác): đóng hộp và báo, không để gửi lại. */
-    private fun accept(debt: StudentReceivableHistoryDto) = _state.update {
+    /** Lệnh mất phản hồi mà tải lại thấy đã vào (hoặc máy khác đã làm): đóng hộp và báo, không để gửi lại. */
+    private fun accept(debt: StudentReceivableHistoryDto) {
+        // Đang gửi lại thì khóa còn dùng, kết quả của lần gửi đó quyết định.
+        val reminded = if (_state.value.sending) emptySet() else unsureReminds.filter { (id, before) -> (manualReminderTimes(debt, id) - before).isNotEmpty() }.keys.toSet()
+        reminded.forEach(::settleRemind)
+        _state.update { it.accepted(debt, reminded) }
+    }
+
+    private fun settleRemind(invoiceId: String) {
+        unsureReminds.remove(invoiceId)
+        keys.forget("remind:$invoiceId")
+    }
+
+    private fun StudentDebtUiState.accepted(debt: StudentReceivableHistoryDto, reminded: Set<String>): StudentDebtUiState = let {
+        val remindDone = it.reminding != null && it.reminding.id in reminded
         val done = !it.sending && it.voiding != null && debt.payments.any { p -> p.id == it.voiding.id && p.voidedAt != null }
         it.copy(
             debt = debt,
             voiding = if (done) null else it.voiding,
-            writeError = if (done) null else it.writeError,
+            writeError = if (done || remindDone) null else it.writeError,
             voidInvoice = it.voiding?.let { p -> debt.invoices.firstOrNull { inv -> inv.id == p.invoiceId } } ?: it.voidInvoice,
-            reminding = it.reminding?.let { r -> debt.invoices.firstOrNull { inv -> inv.id == r.id } ?: r },
-            notice = if (done) DebtNotice.PaymentVoided(it.voiding.amount) else it.notice,
+            reminding = if (remindDone) null else it.reminding?.let { r -> debt.invoices.firstOrNull { inv -> inv.id == r.id } ?: r },
+            notice = when {
+                done -> DebtNotice.PaymentVoided(it.voiding.amount)
+                remindDone -> DebtNotice.ReminderSent
+                else -> it.notice
+            },
         )
     }
 
@@ -115,7 +135,14 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
     fun dismissVoid() {
         if (_state.value.sending) return
         invoiceJob?.cancel()
-        _state.update { it.copy(voiding = null) }
+        close { it.copy(voiding = null) }
+    }
+
+    /** Đóng hộp khi lệnh vừa lỗi: có thể đã vào server, tải lại để danh sách nói đúng. */
+    private fun close(change: (StudentDebtUiState) -> StudentDebtUiState) {
+        val failed = _state.value.writeError != null
+        _state.update { change(it).copy(writeError = null) }
+        if (failed) refresh()
     }
 
     fun setVoidReason(v: String) = _state.update { it.copy(voidReason = v, voidProblem = null) }
@@ -157,20 +184,23 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
 
     fun dismissRemind() {
         if (_state.value.sending) return
-        _state.update { it.copy(reminding = null) }
+        close { it.copy(reminding = null) }
     }
 
     fun confirmRemind() {
         val s = _state.value
         val invoice = s.reminding ?: return
         if (s.sending) return
+        unsureReminds.getOrPut(invoice.id) { s.debt?.let { manualReminderTimes(it, invoice.id) }.orEmpty() }
         _state.update { it.copy(sending = true, writeError = null) }
         viewModelScope.launch {
             try {
                 keys.run("remind:${invoice.id}", Unit) { key -> apiCall { api.remind(invoice.id, key) } }
+                settleRemind(invoice.id)
                 _state.update { it.copy(sending = false, reminding = null, notice = DebtNotice.ReminderSent) }
                 refresh()
             } catch (e: ApiError) {
+                if (!e.retryable) settleRemind(invoice.id)
                 val rejection = remindRejection(e)
                 val error = invoiceWriteError(e)
                 _state.update {

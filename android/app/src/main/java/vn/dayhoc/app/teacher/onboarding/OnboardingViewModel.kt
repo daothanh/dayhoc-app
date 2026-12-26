@@ -384,4 +384,9 @@ internal class IdempotencyKeys {
             throw e
         }
     }
+
+    /** Đã biết lệnh trước vào rồi (tải lại thấy): lần sau là lệnh mới, không nhận lại kết quả cũ. */
+    fun forget(op: String) {
+        pending.remove(op)
+    }
 }

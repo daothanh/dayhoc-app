@@ -1153,7 +1153,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="debt_remind_no_parent">Chưa phụ huynh nào của em %1$s có tài khoản DayHoc để nhận lời nhắc.</string>
     <string name="debt_remind_left">Em %1$s đã nghỉ học nên không gửi lời nhắc được.</string>
     <string name="debt_remind_class_off">Các lớp của hóa đơn này đã tắt thông báo nhắc nợ.</string>
-    <string name="debt_remind_settled">Hóa đơn này không còn nợ. Đã tải lại số mới.</string>
+    <string name="debt_remind_settled">Hóa đơn này không còn nợ.</string>
     <string name="debt_remind_changed_paid">Hóa đơn đã thay đổi: đã thu đủ.</string>
     <string name="debt_remind_changed_void">Hóa đơn đã thay đổi: đã hủy.</string>
     <string name="debt_remind_changed_pending">Hóa đơn đã thay đổi: đang chờ xác nhận chuyển khoản.</string>

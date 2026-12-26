@@ -81,6 +81,10 @@ fun autoDunning(d: StudentReceivableHistoryDto): Boolean? = d.tenantDunningEnabl
 
 fun sentReminders(d: StudentReceivableHistoryDto): List<ReceivableReminderDto> = d.reminders.filter { it.status == "sent" }
 
+/** Giờ gửi các lời nhắc tay của một hóa đơn; so hai lần tải để biết có lời nhắc mới. */
+fun manualReminderTimes(d: StudentReceivableHistoryDto, invoiceId: String): Set<String> =
+    sentReminders(d).filter { it.invoiceId == invoiceId && it.kind == "manual" }.map { it.sentAt ?: it.scheduledFor }.toSet()
+
 // Hủy khoản thu (T11e) và gửi lời nhắc (T11f).
 
 /** Phần trả thừa bị rút khỏi số dư khi hủy khoản [amount] của [inv]: phần giảm đi, không phải toàn bộ phần thừa. */

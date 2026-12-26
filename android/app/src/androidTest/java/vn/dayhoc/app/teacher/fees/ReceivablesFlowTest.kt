@@ -321,6 +321,43 @@ class ReceivablesFlowTest {
     }
 
     @Test
+    fun hop_huy_khoan_co_phan_thua_khi_nhac_tu_dong_tat() {
+        openVoidDialog(DebtFlowApi().apply { change = { it.overpaid() } })
+        waitFor(hasText("Hóa đơn TH-i1 (T11/2026) sẽ được tính lại số còn nợ."))
+        compose.onNode(hasText("Phần trả thừa 300.000 đ bị rút khỏi số dư của học sinh. Nếu đã trừ vào hóa đơn sau thì thành nợ chưa vào hóa đơn.")).assertExists()
+        compose.onNode(hasText("Phụ huynh không nhận báo riêng về việc hủy.")).assertExists()
+    }
+
+    @Test
+    fun hop_huy_khi_chua_tai_duoc_hoa_don_thi_noi_hau_qua_chung_va_van_huy_duoc() {
+        val api = DebtFlowApi().apply {
+            change = { it.overpaid().copy(invoices = emptyList()) }
+            failInvoice = true
+        }
+        openVoidDialog(api)
+        waitFor(hasText("Hóa đơn TH-i1 sẽ được tính lại số còn nợ. Nếu khoản này có phần trả thừa", substring = true))
+        compose.onNode(hasSetTextAction()).performTextInput("Nhầm học sinh")
+        compose.onNode(hasText("Hủy khoản thu") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText("Đã hủy khoản thu 1.300.000 đ"))
+        compose.runOnIdle { assertEquals(1, api.voids.size) }
+    }
+
+    private fun openVoidDialog(api: DebtFlowApi) {
+        showFrom(StudentDebtRoute("s1", "Học viên Một"), api)
+        waitFor(hasContentDescription("Thao tác khác"))
+        compose.onNode(hasContentDescription("Thao tác khác") and hasClickAction()).scrollAndClick()
+        click("Hủy khoản thu")
+        waitFor(hasText("Hủy khoản thu 1.300.000 đ?"))
+    }
+
+    /** Hóa đơn 1.000.000 đ, khoản thu 1.300.000 đ; nhắc tự động tắt. */
+    private fun StudentReceivableHistoryDto.overpaid() = copy(
+        outstandingAmount = 0, invoiceOutstandingAmount = 0, ledgerBalanceAmount = -300_000, tenantDunningEnabled = false,
+        invoices = invoices.map { it.copy(status = "paid", paidAmount = 1_300_000, remainingAmount = 0) },
+        payments = payments.map { if (it.id == "p1") it.copy(amount = 1_300_000) else it },
+    )
+
+    @Test
     fun gui_loi_nhac_thanh_cong_roi_bi_gioi_han_24_gio() {
         val api = DebtFlowApi()
         showFrom(StudentDebtRoute("s1", "Học viên Một"), api)
@@ -393,6 +430,9 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     val debtCalls = mutableListOf<String>()
 
     var status = "partially_paid"
+    /** Sửa dữ liệu trả về của `studentDebt`. */
+    var change: (StudentReceivableHistoryDto) -> StudentReceivableHistoryDto = { it }
+    var failInvoice = false
     /** Ném một lần rồi thôi. */
     var failWrite: ApiError? = null
     /** (khóa, lý do). */
@@ -438,7 +478,7 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     override suspend fun studentDebt(studentId: String): StudentReceivableHistoryDto {
         if (fail) throw ApiError.Network
         debtCalls += studentId
-        return history(studentId)
+        return change(history(studentId))
     }
 
     fun history(studentId: String): StudentReceivableHistoryDto {
@@ -453,7 +493,7 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
         )
     }
 
-    override suspend fun invoice(id: String) = InvoiceDto(
+    override suspend fun invoice(id: String) = if (failInvoice) throw ApiError.Network else InvoiceDto(
         id, "2026-11-01", "TH-i1", "partially_paid", "Học viên Một", 1_000_000, dueDate = due, periodId = "p1",
         lines = listOf(InvoiceLineDto("s", "session", "Buổi 1", 1_000_000)), paidAmount = 200_000, remainingAmount = 800_000, studentId = "s1",
     )

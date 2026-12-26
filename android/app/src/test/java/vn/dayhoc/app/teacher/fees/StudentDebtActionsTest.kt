@@ -21,6 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
 
 private fun rejected(code: String, vararg details: Pair<String, String>) =
     ApiError.Http(code, 409, JsonObject(details.associate { (k, v) -> k to JsonPrimitive(v) }))
@@ -256,19 +257,89 @@ class StudentDebtActionsViewModelTest {
     }
 
     @Test
-    fun `nhac mat phan hoi thi giu hop va khoa, thu lai khong gui hai lan`() = runTest {
+    fun `nhac mat phan hoi, tai lai cung loi thi giu hop va khoa, thu lai khong gui hai lan`() = runTest {
         val vm = loaded()
         api.loseReply = true
+        api.fail = ApiError.Network
         vm.askRemind()
         vm.confirmRemind()
         advanceUntilIdle()
         assertEquals(InvoiceWriteError.Network, vm.state.value.writeError)
         assertNotNull(vm.state.value.reminding)
+        api.fail = null
         vm.confirmRemind()
         advanceUntilIdle()
         assertEquals(1, api.remindCalls.toSet().size)
         assertEquals(1, vm.state.value.debt!!.reminders.size)
         assertEquals(DebtNotice.ReminderSent, vm.state.value.notice)
+    }
+
+    @Test
+    fun `nhac mat phan hoi ma tai lai thay loi nhac moi thi dong hop, lan nhac sau la khoa moi`() = runTest {
+        // Lời nhắc tay từ hôm trước không được nhầm là lần vừa gửi.
+        api.debt = api.debt.copy(reminders = listOf(ReceivableReminderDto("i1", "TH-i1", 0, "2026-12-05T09:00:00+07:00", "sent", "2026-12-05T09:00:00+07:00", "manual")))
+        val vm = loaded()
+        api.writeErrors += ApiError.Network
+        vm.askRemind()
+        vm.confirmRemind()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.reminding)
+        api.loseReply = true
+        vm.confirmRemind()
+        advanceUntilIdle()
+        assertNull(vm.state.value.reminding)
+        assertNull(vm.state.value.writeError)
+        assertEquals(DebtNotice.ReminderSent, vm.state.value.notice)
+        // Hôm sau nhắc tiếp mà màn vẫn mở.
+        vm.askRemind()
+        vm.confirmRemind()
+        advanceUntilIdle()
+        assertEquals(api.remindCalls[0], api.remindCalls[1])
+        assertEquals(3, api.remindCalls.size)
+        assertEquals(2, api.remindCalls.toSet().size)
+    }
+
+    @Test
+    fun `da huy ma mat phan hoi va GET cung loi, dong hop thi tai lai va thay da huy`() = runTest {
+        val vm = loaded()
+        api.loseReply = true
+        api.fail = ApiError.Network
+        vm.askVoid("Ghi nhầm")
+        vm.confirmVoid()
+        advanceUntilIdle()
+        assertEquals(InvoiceWriteError.Network, vm.state.value.writeError)
+        assertNull(vm.payment().voidedAt)
+        api.fail = null
+        vm.dismissVoid()
+        assertNull(vm.state.value.voiding)
+        assertNull(vm.state.value.writeError)
+        advanceUntilIdle()
+        assertEquals("Ghi nhầm", vm.payment().voidReason)
+    }
+
+    @Test
+    fun `server dang xu ly thi dong hop cung tai lai, chua gui thi khong`() = runTest {
+        val vm = loaded()
+        api.writeErrors += listOf(ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409), ApiError.Http("IDEMPOTENCY_IN_PROGRESS", 409))
+        vm.askVoid("Ghi nhầm")
+        vm.confirmVoid()
+        advanceUntilIdle()
+        assertEquals(1, api.debtCalls.size)
+        vm.dismissVoid()
+        advanceUntilIdle()
+        assertEquals(2, api.debtCalls.size)
+        vm.askRemind()
+        vm.confirmRemind()
+        advanceUntilIdle()
+        vm.dismissRemind()
+        advanceUntilIdle()
+        assertEquals(3, api.debtCalls.size)
+        vm.askVoid("Ghi nhầm")
+        vm.dismissVoid()
+        vm.askRemind()
+        vm.dismissRemind()
+        advanceUntilIdle()
+        assertEquals(3, api.debtCalls.size)
     }
 
     @Test
