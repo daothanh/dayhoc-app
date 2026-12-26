@@ -258,6 +258,51 @@ struct MembershipStoreTests {
         #expect(keys[0] != keys[1])
     }
 
+    /// Lần tải nền của link mời 1 về muộn sau khi link 2 nhận xong: không ghi đè vai trò mới.
+    @Test func lateLoadDoesNotOverwriteANewerOne() async throws {
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let release = DispatchSemaphore(value: 0)
+        let server = MockServer { request in
+            guard request.url?.path == "/v1/me/memberships" else { return .noContent }
+            let n = loads.withLock { n -> Int in
+                n += 1
+                return n
+            }
+            guard n == 1 else { return Stub(json: #"{"items":[\#(teacherJSON),\#(parentJSON)],"lastMembershipId":"m2"}"#) }
+            release.wait()
+            return Stub(json: #"{"items":[\#(teacherJSON)],"lastMembershipId":"m1"}"#)
+        }
+        let store = makeStore(server)
+        let late = Task { try await store.load() }
+        while loads.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await store.load()
+        store.select(store.items[1])
+
+        release.signal()
+        try await late.value
+
+        #expect(store.items.map(\.id) == ["m1", "m2"])
+        #expect(store.active?.id == "m2")
+    }
+
+    /// Đăng xuất trong lúc đang tải: kết quả của phiên cũ bị bỏ dù tác vụ không bị hủy.
+    @Test func loadFinishingAfterClearIsDropped() async throws {
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let release = DispatchSemaphore(value: 0)
+        let server = MockServer { _ in
+            loads.withLock { $0 += 1 }
+            release.wait()
+            return Stub(json: #"{"items":[\#(teacherJSON)]}"#)
+        }
+        let store = makeStore(server)
+        let late = Task { try await store.load() }
+        while loads.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        store.clear()
+        release.signal()
+        try await late.value
+        #expect(store.items.isEmpty && store.active == nil)
+    }
+
     @Test func clearForgetsSessionRole() async throws {
         let server = MockServer { request in
             request.url?.path == "/v1/me/memberships"

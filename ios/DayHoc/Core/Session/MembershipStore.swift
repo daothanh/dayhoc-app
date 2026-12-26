@@ -81,6 +81,10 @@ final class MembershipStore {
     /// Lần báo vai trò gần nhất; lần sau chờ nó xong rồi mới gửi.
     @ObservationIgnored private var reporting: Task<Void, any Error>?
 
+    /// Thứ tự các lần tải: kết quả về muộn không ghi đè lần tải sau hay phiên mới.
+    @ObservationIgnored private var turns = 0
+    @ObservationIgnored private var publishedTurn = 0
+
     private static let activeKey = "active_membership_id"
 
     init(api: APIClient, defaults: UserDefaults = .standard) {
@@ -90,9 +94,13 @@ final class MembershipStore {
 
     /// Vai trò mở lại: vai trò đang mở, rồi lần chọn trên máy này, rồi lần dùng gần nhất trên server, rồi vai trò duy nhất.
     func load() async throws {
+        turns += 1
+        let turn = turns
         let res: MembershipsDTO = try await api.request("GET", "me/memberships")
         // Hết phiên giữa chừng: không ghi vai trò của người cũ.
         try Task.checkCancellation()
+        guard turn > publishedTurn else { return }
+        publishedTurn = turn
         func byId(_ id: String?) -> MembershipDTO? { res.items.first { $0.id == id } }
         items = res.items
         serverId = res.lastMembershipId
@@ -181,6 +189,7 @@ final class MembershipStore {
     func clear() {
         workspaceKey = nil
         roleKeys = [:]
+        publishedTurn = turns
         items = []
         active = nil
         serverId = nil

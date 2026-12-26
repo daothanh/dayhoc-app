@@ -55,9 +55,18 @@ private struct WindowCover<Cover: View>: UIViewRepresentable {
             let done = { [previous] in
                 if window.isKeyWindow { previous?.makeKey() }
                 window.isHidden = true
+                // Gỡ hẳn, kể cả sheet đang mở trên đó: UIKit còn giữ cửa sổ một lúc, dữ liệu và dấu chưa lưu của phiên cũ thì không được ở lại.
+                window.rootViewController?.dismiss(animated: false)
+                host.rootView = AnyView(EmptyView())
+                window.rootViewController = nil
                 cover.onDismiss()
             }
-            if animated, !host.isBeingPresented { host.dismiss(animated: true, completion: done) } else { done() }
+            // Gọi ở gốc để đóng cả sheet đang mở trong cửa sổ; gọi ở `host` thì chỉ đóng sheet.
+            if animated, !host.isBeingPresented, let root = window.rootViewController {
+                root.dismiss(animated: true, completion: done)
+            } else {
+                done()
+            }
         }
     }
 

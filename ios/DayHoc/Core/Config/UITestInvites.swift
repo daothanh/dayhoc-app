@@ -4,7 +4,7 @@ import Foundation
 /// Máy chủ giả của mode `invite`: link mời của "Cô Minh Hạnh" cho "Nam". Cùng dữ liệu với `InviteServer` bên Android.
 /// Biến thể theo `scenario`: `login` (chưa đăng nhập), `parent` (đang ở vai trò Phụ huynh, chưa có con), `consent` (chưa đồng ý điều khoản),
 /// `expired` (410), `offline` (xem trước lỗi mạng lần đầu), `lost` (lần nhận đầu mất phản hồi), `account` (tài khoản chưa tải được tới 3 giây sau khi mở thẻ),
-/// `account-start` (tài khoản chỉ lỗi lúc mở app), `saving` (chưa có vai trò, gửi danh sách chờ trung tâm mất 15 giây).
+/// `account-start` (tài khoản chỉ lỗi lúc mở app), `saving` (chưa có vai trò, gửi danh sách chờ trung tâm chờ tín hiệu `release`).
 /// Gọi trong `lock` của `UITestBackend`.
 struct UITestInviteServer {
     private static let teacher = #"{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}"#
@@ -41,7 +41,7 @@ struct UITestInviteServer {
             return .ok(#"{"items":[],"total":0}"#)
         case ("POST", "/v1/center-waitlist"):
             var sent = UITestStub.created("{}")
-            sent.delay = 15
+            sent.held = true
             return sent
         case ("POST", "/v1/invites/preview"):
             previews += 1
