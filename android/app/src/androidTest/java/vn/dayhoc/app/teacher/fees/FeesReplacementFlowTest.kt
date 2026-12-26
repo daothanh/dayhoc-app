@@ -1,17 +1,24 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.session.LocalTenantZone
@@ -51,7 +59,13 @@ class FeesReplacementFlowTest {
                             LaunchedEffect(Unit) { fees.refresh() }
                             val changed by changes.collectAsStateWithLifecycle()
                             LaunchedEffect(changed) { changes.getAndUpdate { emptyList() }.takeIf { it.isNotEmpty() }?.let(fees::markChanged) }
-                            FeesContent(fees, ZONE, remember { SnackbarHostState() }) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
+                            val snackbar = remember { SnackbarHostState() }
+                            // Scaffold như RoleSpaceScaffold của app: nền theo theme, snackbar nằm trên Bottom Nav.
+                            Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = DhBottomNavHeight)) }) { padding ->
+                                Box(Modifier.padding(padding)) {
+                                    FeesContent(fees, ZONE, snackbar) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
+                                }
+                            }
                         }
                         teacherInvoice(nav, api) { inv -> changes.update { it + inv } }
                     }
@@ -75,8 +89,8 @@ class FeesReplacementFlowTest {
         val api = ListFlowApi(newestStatus = "closed", replacementPeriod = "p1")
         show(api)
         waitFor(hasText("Kỳ 12/2026 · Học viên Chi. Mở để xem lại và chốt."))
-        compose.onNode(hasText("Thay thế · Bản nháp")).assertExists()
-        compose.onNode(hasText("Đã chốt")).assertExists()
+        scrollTo(hasText("Đã chốt"))
+        scrollTo(hasText("Thay thế · Bản nháp"))
         compose.onNode(hasText("Chốt & gửi hóa đơn") and hasClickAction()).assertIsNotEnabled()
         openFromBannerAndIssue("Mở hóa đơn thay thế của Học viên Chi, kỳ 12/2026")
     }
@@ -86,8 +100,10 @@ class FeesReplacementFlowTest {
         val api = ListFlowApi(newestStatus = "drafting", replacementPeriod = "p0", failDrafts = true)
         show(api)
         waitFor(hasText("Kỳ 11/2026. Mở để xem lại và chốt."))
-        compose.onNode(hasText("Học viên Một")).assertExists()
-        compose.onNode(hasContentDescription("Mở hóa đơn thay thế, kỳ 11/2026") and hasClickAction()).performClick()
+        scrollTo(hasText("Học viên Một"))
+        val open = hasContentDescription("Mở hóa đơn thay thế, kỳ 11/2026") and hasClickAction()
+        scrollTo(open)
+        compose.onNode(open).performClick()
         waitFor(hasText("Chưa mở được hóa đơn thay thế. Thử lại sau."))
     }
 
@@ -100,8 +116,9 @@ class FeesReplacementFlowTest {
     private fun checkIssueAll(dueInDays: Long, warned: Boolean) {
         val api = ListFlowApi(newestStatus = "drafting", replacementPeriod = "p1", dueInDays = dueInDays)
         show(api)
-        waitFor(hasText("Thay thế · Bản nháp"))
+        waitFor(hasText("Kỳ tháng 12/2026"))
         compose.onNode(hasText("Còn 1 hóa đơn thay thế chưa chốt")).assertDoesNotExist()
+        scrollTo(hasText("Thay thế · Bản nháp"))
         compose.onNode(hasText("Chốt & gửi 2 hóa đơn") and hasClickAction()).performClick()
         waitFor(hasText("Chốt & gửi 2 hóa đơn?"))
         compose.onNode(hasText("Gồm 1 hóa đơn thay thế.")).assertExists()
@@ -114,6 +131,7 @@ class FeesReplacementFlowTest {
     }
 
     private fun openFromBannerAndIssue(action: String) {
+        scrollTo(hasContentDescription(action) and hasClickAction())
         compose.onNode(hasContentDescription(action) and hasClickAction()).performClick()
         waitFor(hasText("Hóa đơn · Học viên Chi"))
         waitFor(hasText("SO VỚI HÓA ĐƠN ĐÃ HỦY"))
@@ -124,6 +142,11 @@ class FeesReplacementFlowTest {
         compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
         waitFor(hasText("Kỳ tháng 12/2026"))
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Còn 1 hóa đơn thay thế chưa chốt")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Danh sách T10 là LazyColumn: màn nhỏ chưa dựng dòng ở dưới. Không thấy thì test đỏ. */
+    private fun scrollTo(matcher: SemanticsMatcher) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(matcher)
     }
 
     private fun waitFor(matcher: SemanticsMatcher) =
