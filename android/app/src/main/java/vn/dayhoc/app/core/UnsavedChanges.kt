@@ -20,6 +20,9 @@ enum class DiscardPrompt(@StringRes val title: Int, @StringRes val body: Int, @S
     Absence(R.string.absence_discard_title, R.string.absence_discard_body, R.string.absence_discard_stay, R.string.absence_discard_confirm),
     Payout(R.string.payout_discard_title, R.string.discard_changes_body, R.string.attendance_discard_stay, R.string.payout_discard_confirm),
 
+    /** Link mời chưa chia sẻ: chỉ có trong màn, rời là mất. */
+    Links(R.string.invite_all_prompt_title, R.string.invite_all_prompt_body, R.string.student_edit_leave_stay, R.string.student_edit_leave_confirm),
+
     /** Lệnh đã gửi mà chưa biết kết quả: không nói là sẽ không được lưu. */
     Sent(R.string.discard_changes_title, R.string.discard_sent_body, R.string.discard_changes_keep, R.string.discard_changes_confirm),
 }

@@ -46,6 +46,17 @@ interface ClassesApi {
     @GET("students/{id}")
     suspend fun studentProfile(@Path("id") studentId: String): StudentProfileDto
 
+    /**
+     * [T07f] Sửa hồ sơ. Có `guardians` thì server thay CẢ danh sách: người có `id` được sửa, không có `id` là thêm mới, thiếu trong
+     * danh sách là bị gỡ; thiếu `phone`, `email` là xóa. Đổi SĐT, email thì lời mời đang chờ bị thu hồi.
+     */
+    @PATCH("students/{id}")
+    suspend fun updateStudent(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: JsonObject)
+
+    /** Bật/tắt nhắc nợ của một ghi danh đang mở; theo học sinh thì gọi cho từng ghi danh. Gọi lặp cùng giá trị vô hại, không có khóa. */
+    @PUT("enrollments/{id}/dunning")
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
+
     /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
@@ -183,7 +194,14 @@ data class NotificationSettingsDto(
 data class LatestInviteDto(val id: String, val expiresAt: String)
 
 @Serializable
-data class RosterGuardianDto(val id: String, val fullName: String, val inviteStatus: String, val latestInvite: LatestInviteDto? = null)
+data class RosterGuardianDto(
+    val id: String,
+    val fullName: String,
+    val inviteStatus: String,
+    val latestInvite: LatestInviteDto? = null,
+    /** `father` | `mother` | `guardian`. */
+    val relation: String = "guardian",
+)
 
 @Serializable
 data class RosterItemDto(
@@ -200,6 +218,9 @@ data class RosterItemDto(
 
 @Serializable
 data class RosterDto(val items: List<RosterItemDto>)
+
+@Serializable
+data class DunningRequest(val enabled: Boolean)
 
 @Serializable
 data class CreateInviteRequest(val guardianId: String)

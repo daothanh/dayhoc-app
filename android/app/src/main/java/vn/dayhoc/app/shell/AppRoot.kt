@@ -96,6 +96,11 @@ import vn.dayhoc.app.teacher.classes.StudentImportScreen
 import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.ClassDetailViewModel
 import vn.dayhoc.app.teacher.classes.ParentNoticesScreen
+import vn.dayhoc.app.teacher.classes.EditResult
+import vn.dayhoc.app.teacher.classes.InviteAllScreen
+import vn.dayhoc.app.teacher.classes.InviteAllViewModel
+import vn.dayhoc.app.teacher.classes.StudentEditScreen
+import vn.dayhoc.app.teacher.classes.StudentEditViewModel
 import vn.dayhoc.app.teacher.classes.StudentProfileScreen
 import vn.dayhoc.app.teacher.classes.StudentProfileViewModel
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -173,6 +178,14 @@ data class StudentImportRoute(val classId: String)
 /** [T07] Hồ sơ học sinh. */
 @Serializable
 data class StudentProfileRoute(val studentId: String)
+
+/** Mời phụ huynh cả lớp. Link mời không được nằm trong route. */
+@Serializable
+data class InviteAllRoute(val classId: String, val className: String)
+
+/** [T07f] Sửa hồ sơ, con của [StudentProfileRoute]: sửa đúng bản T07 vừa tải. */
+@Serializable
+data object StudentEditRoute
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa một khối [section] của lớp (J02, J03, J05). */
 @Serializable
@@ -579,6 +592,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     },
                     onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
+                    onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
                 )
             }
             composable<ParentNoticesRoute> { entry ->
@@ -588,7 +602,8 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
                 ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
             }
-            studentProfile(nav, container.classesApi)
+            studentProfile(nav, container.classesApi, container.connectivity.online)
+            inviteAll(nav, container.classesApi, container.connectivity.online)
             composable<StudentImportRoute> { entry ->
                 val id = entry.toRoute<StudentImportRoute>().classId
                 val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
@@ -862,16 +877,54 @@ internal fun NavGraphBuilder.teacherNotifications(
     }
 }
 
-/** [T07]. */
-internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: ClassesApi) {
+internal fun NavGraphBuilder.inviteAll(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>) {
+    composable<InviteAllRoute> { entry ->
+        val route = entry.toRoute<InviteAllRoute>()
+        val vm = viewModel { InviteAllViewModel(api, route.classId, online = { online.value }) }
+        InviteAllScreen(
+            vm,
+            route.className,
+            online,
+            onBack = rememberWhenTop(nav, entry) { nav.popBackStack() },
+            onOpenStudent = { id -> nav.navigate(StudentProfileRoute(id)) { launchSingleTop = true } },
+        )
+    }
+}
+
+/** [T07] và form sửa [T07f]. */
+internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>) {
     composable<StudentProfileRoute> { entry ->
         val sid = entry.toRoute<StudentProfileRoute>().studentId
         val vm = viewModel { StudentProfileViewModel(api, sid) }
         StudentProfileScreen(
             vm,
+            online,
             onBack = { nav.popBackStack() },
             onOpenDebt = { name -> nav.navigate(StudentDebtRoute(sid, name)) { launchSingleTop = true } },
+            // Tải xong mới mở: lúc đó có thể đã sang màn khác.
+            onEdit = { if (nav.currentBackStackEntry?.id == entry.id) nav.navigate(StudentEditRoute) },
         )
+    }
+    composable<StudentEditRoute> { entry ->
+        val parent = remember(entry) { nav.getBackStackEntry<StudentProfileRoute>() }
+        val sid = parent.toRoute<StudentProfileRoute>().studentId
+        val profileVm = viewModel(parent) { StudentProfileViewModel(api, sid) }
+        val profile = remember(entry) { profileVm.state.value.profile }
+        var result by remember { mutableStateOf<EditResult?>(null) }
+        val close = rememberWhenTop(nav, entry) {
+            result?.let(profileVm::edited)
+            nav.popBackStack()
+        }
+        if (profile == null) {
+            // Hệ thống dựng lại app ngay ở form: nội dung đang nhập đã mất, về T07 tải lại.
+            LaunchedEffect(Unit) { close() }
+            return@composable
+        }
+        val vm = viewModel { StudentEditViewModel(api, profile) }
+        StudentEditScreen(vm, online, onClose = close, onDone = {
+            result = it
+            close()
+        })
     }
 }
 

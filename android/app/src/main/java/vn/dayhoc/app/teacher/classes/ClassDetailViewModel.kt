@@ -44,6 +44,9 @@ data class ClassDetailUiState(
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
+
+    /** Lối vào "Mời phụ huynh cả lớp": 0 = ẩn. Lớp chỉ đọc không mời được. */
+    val inviteAllCount get() = if (detail?.readOnly != false || query.isNotBlank()) 0 else rows.sumOf { it.pendingGuardians }
 }
 
 /**
@@ -59,6 +62,7 @@ class ClassDetailViewModel(
     val state: StateFlow<ClassDetailUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var inviteKeys = IdempotencyKeys()
 
     /** PATCH lần lượt (thứ tự trên server = thứ tự bấm). Chỉ đọc/ghi trên luồng chính. */
     private val patchLock = Mutex()
@@ -85,6 +89,8 @@ class ClassDetailViewModel(
                     val r = async { apiCall { api.roster(classId) } }
                     d.await() to r.await()
                 }
+                // Đã thấy trạng thái mời mới nhất: khóa cũ có thể trả lại link đã bị thu hồi vì vừa sửa SĐT ở T07.
+                inviteKeys = IdempotencyKeys()
                 val t = now()
                 // Cài đặt vừa đổi trong lúc tải (PATCH đang chạy hoặc mới xong): bản tải về có thể cũ, giữ cài đặt trên màn.
                 val stale = patching > 0 || gen != settingsGen
@@ -150,7 +156,7 @@ class ClassDetailViewModel(
         viewModelScope.launch {
             try {
                 // Thử lại sau lỗi mạng dùng lại khóa: server trả link đã tạo, không tạo link thứ hai.
-                val created = keys.run("invite-${row.id}", action) { key ->
+                val created = inviteKeys.run("invite-${row.id}", action) { key ->
                     apiCall {
                         when (action) {
                             is InviteAction.Create -> api.createInvite(row.id, key, CreateInviteRequest(action.guardianId))
