@@ -74,7 +74,8 @@ class NotificationsViewModel(
                 _state.update {
                     NotificationsUiState(
                         items = items,
-                        open = open,
+                        // Tin trước chưa kịp mở thì giữ.
+                        open = open ?: it.open,
                         hiddenUnreadIds = hiddenUnread(page),
                         nextCursor = page.nextCursor,
                         unreadCount = page.unreadCount,

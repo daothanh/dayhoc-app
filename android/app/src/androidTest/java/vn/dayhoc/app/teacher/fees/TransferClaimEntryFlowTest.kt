@@ -135,7 +135,7 @@ class TransferClaimEntryFlowTest {
         debtFail = true
         show()
         waitFor(hasText("Chưa tải được báo chuyển khoản"))
-        waitFor(hasText("Chưa tải được công nợ"))
+        waitFor(hasText("Không tải được công nợ"))
         compose.onNode(hasText("Công nợ bên dưới vẫn dùng được.")).assertDoesNotExist()
         debtFail = false
         // Nút thứ hai là của công nợ.

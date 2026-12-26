@@ -153,6 +153,9 @@ class NotificationsViewModelTest {
         advanceUntilIdle()
         assertEquals("c", vm.state.value.open?.claim?.claimId)
         assertEquals(listOf(listOf("2")), api.read)
+        // Lượt tải khác xong trước khi màn kịp mở: không được làm mất.
+        vm.refresh(); advanceUntilIdle()
+        assertEquals("c", vm.state.value.open?.claim?.claimId)
         vm.opened()
         vm.refresh(); advanceUntilIdle()
         assertNull(vm.state.value.open)
