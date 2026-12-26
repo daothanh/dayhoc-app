@@ -88,6 +88,7 @@ import vn.dayhoc.app.core.billing.InvoiceBadgeChip
 import vn.dayhoc.app.core.billing.InvoiceStatus
 import vn.dayhoc.app.core.billing.bankLabel
 import vn.dayhoc.app.core.billing.invoiceBadge
+import vn.dayhoc.app.core.billing.lineDescription
 import vn.dayhoc.app.core.billing.parseDay
 import vn.dayhoc.app.core.billing.periodLabel
 import vn.dayhoc.app.core.billing.signedVnd
@@ -376,7 +377,7 @@ private fun InvoiceBody(inv: FamilyInvoiceDto, zone: ZoneId, onRetryQr: () -> Un
         Section(stringResource(R.string.invoice_section_details))
         DhListGroup {
             inv.lines.forEach { line ->
-                DhListRow(title = line.description, subtitle = line.className, trailing = { Amount(signedVnd(line.amount)) })
+                DhListRow(title = lineDescription(line.kind, line.description), subtitle = line.className, trailing = { Amount(signedVnd(line.amount)) })
             }
             DhListRow(title = stringResource(R.string.invoice_total), trailing = { Amount(formatVnd(inv.totalAmount), bold = true) })
             if (inv.paidAmount > 0) DhListRow(title = stringResource(R.string.invoice_paid), trailing = { Amount(formatVnd(inv.paidAmount)) })
