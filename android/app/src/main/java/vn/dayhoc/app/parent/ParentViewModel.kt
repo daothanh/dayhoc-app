@@ -33,6 +33,8 @@ data class ParentUiState(
     val weekFailed: Boolean = false,
     /** Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng). */
     val offline: Boolean = false,
+    /** "Thử lại" ở màn mất mạng đang chạy: giữ màn, nút quay. */
+    val retrying: Boolean = false,
     /** Báo vắng đang hiệu lực của con đang xem (C15), buổi gần nhất trước. */
     val absences: List<AbsenceDto> = emptyList(),
     /** Báo vắng đang hủy (nút "Hủy" quay). */
@@ -83,7 +85,7 @@ class ParentViewModel(
     /** Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản. */
     fun load() {
         if (job?.isActive == true) return
-        _state.update { it.copy(phase = ParentPhase.Loading) }
+        _state.update { if (it.phase == ParentPhase.Failed && it.offline) it.copy(retrying = true) else it.copy(phase = ParentPhase.Loading) }
         job = viewModelScope.launch {
             try {
                 val children = apiCall { api.students() }.items
@@ -93,12 +95,13 @@ class ParentViewModel(
                 ensureActive()
                 selectedChild.value = selected
                 _state.update {
-                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, week = null)
+                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null)
                 }
                 selected?.let(::loadWeek)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
+                _state.update { it.copy(retrying = false) }
                 if (!toConsent(e)) _state.update { it.copy(phase = ParentPhase.Failed, offline = e.isOffline()) }
             }
         }

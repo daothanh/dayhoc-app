@@ -57,6 +57,16 @@ data class PaymentAttemptEntity(
     val createdAt: Long,
 )
 
+/** Bản lưu để mở app khi mất mạng ([JsonCache]). */
+@Entity(tableName = "json_cache", primaryKeys = ["kind", "ownerUserId", "tenantId"])
+data class JsonCacheEntity(
+    val kind: String,
+    val ownerUserId: String,
+    val tenantId: String,
+    val json: String,
+    val cachedAt: Long,
+)
+
 @Dao
 interface LocalDao {
     @Query("SELECT * FROM outbox_batches ORDER BY createdAt, idempotencyKey")
@@ -124,9 +134,25 @@ interface LocalDao {
     /** Dấu của [userId] ở mọi tenant. */
     @Query("DELETE FROM payment_attempts WHERE ownerUserId = :userId")
     suspend fun deletePaymentAttemptsOf(userId: String)
+
+    @Query("SELECT * FROM json_cache WHERE kind = :kind AND ownerUserId = :userId AND tenantId = :tenantId")
+    suspend fun cached(kind: String, userId: String, tenantId: String): JsonCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putCache(entry: JsonCacheEntity)
+
+    /** Bản lưu của [userId] ở mọi tenant. */
+    @Query("DELETE FROM json_cache WHERE ownerUserId = :userId")
+    suspend fun deleteCacheOf(userId: String)
+
+    @Query("DELETE FROM json_cache WHERE ownerUserId != :userId")
+    suspend fun deleteForeignCache(userId: String)
+
+    @Query("DELETE FROM json_cache WHERE ownerUserId = :userId AND tenantId != '' AND tenantId NOT IN (:tenantIds)")
+    suspend fun deleteCacheOutside(userId: String, tenantIds: Set<String>)
 }
 
-@Database(entities = [OutboxBatchEntity::class, RosterEntity::class, PaymentAttemptEntity::class], version = 3, exportSchema = true)
+@Database(entities = [OutboxBatchEntity::class, RosterEntity::class, PaymentAttemptEntity::class, JsonCacheEntity::class], version = 4, exportSchema = true)
 abstract class LocalDatabase : RoomDatabase() {
     abstract fun dao(): LocalDao
 }
@@ -161,6 +187,16 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             "CREATE TABLE IF NOT EXISTS `payment_attempts` (`ownerUserId` TEXT NOT NULL, `tenantId` TEXT NOT NULL, " +
                 "`invoiceId` TEXT NOT NULL, `studentId` TEXT NOT NULL, `invoiceCode` TEXT, `idempotencyKey` TEXT NOT NULL, " +
                 "`bodyJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`ownerUserId`, `tenantId`, `invoiceId`))",
+        )
+    }
+}
+
+/** 3 → 4: thêm bảng bản lưu để mở khi mất mạng; không đụng điểm danh chưa gửi và lần ghi thu chưa rõ. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `json_cache` (`kind` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `tenantId` TEXT NOT NULL, " +
+                "`json` TEXT NOT NULL, `cachedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `ownerUserId`, `tenantId`))",
         )
     }
 }

@@ -12,14 +12,14 @@ fun isPayable(status: InvoiceStatus?) =
 fun showPaySection(invoice: FamilyInvoiceDto): Boolean = isPayable(InvoiceStatus.fromWire(invoice.status)) && invoice.remainingAmount > 0
 
 /**
- * Chuỗi VietQR để vẽ. Chỉ khi chưa trả đồng nào (còn nợ = tổng) và chưa báo chuyển khoản: mã ghi tổng tiền lúc phát hành.
- * `null` khi đã trả một phần, chờ xác nhận, đã thu đủ (contract: client ẩn), đã hủy (server không gửi) hoặc rỗng.
- * shortcut: QR theo tổng tiền nên ẩn khi trả một phần; hiện lại khi backend dựng VietQR theo số còn nợ (daothanh/teachhub-backend#236).
+ * Chuỗi VietQR để vẽ. Chỉ khi còn nợ và số tiền trong mã đúng bằng số còn nợ, kể cả đã trả một phần.
+ * Server cũ không trả `qrAmount`: mã ghi tổng tiền nên chỉ hiện khi chưa trả đồng nào.
+ * `null` khi lệch số, chờ xác nhận (tránh chuyển hai lần), hết nợ, đã hủy hoặc server không dựng được mã.
  */
 fun qrToShow(invoice: FamilyInvoiceDto): String? {
     val status = InvoiceStatus.fromWire(invoice.status)
-    val unpaid = invoice.remainingAmount > 0 && invoice.remainingAmount == invoice.totalAmount
-    return invoice.qrPayload?.takeIf { it.isNotBlank() && unpaid && (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) }
+    val amountMatches = invoice.remainingAmount > 0 && invoice.remainingAmount == (invoice.qrAmount ?: invoice.totalAmount)
+    return invoice.qrPayload?.takeIf { it.isNotBlank() && amountMatches && (status == InvoiceStatus.Issued || status == InvoiceStatus.PartiallyPaid) }
 }
 
 /** Đã thanh toán đủ mà không thu đồng nào (số dư trả hết): không có "đã xác nhận 0 đ". */

@@ -17,10 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.ZoneId
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
@@ -41,7 +43,6 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceNoticeEffect
 import vn.dayhoc.app.teacher.attendance.SessionSheet
-import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
@@ -84,8 +85,8 @@ fun TeacherSpace(
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
     onOpenStudentDebt: (studentId: String, name: String) -> Unit,
+    online: StateFlow<Boolean>,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
-    syncEvents: Flow<SyncEvent>,
     loadRepeat: suspend (classId: String) -> String?,
     /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
     onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
@@ -144,6 +145,19 @@ fun TeacherSpace(
         if (tab == 3) fees.refresh()
         if (tab == 4) more.refresh()
     }
+    // Mạng vừa đổi: có lại thì số mới thay bản lưu, vừa mất thì bỏ số nợ và khóa đổi lịch.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        var last = online.value
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            online.collect {
+                if (it == last) return@collect
+                last = it
+                today.reload()
+                if (tab == 1) schedule.reload()
+            }
+        }
+    }
     val openClasses by openClassesTab.collectAsStateWithLifecycle()
     LaunchedEffect(openClasses) { if (openClassesTab.compareAndSet(expect = true, update = false)) tab = 2 }
     val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
@@ -158,6 +172,14 @@ fun TeacherSpace(
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(comingSoon)
+        }
+    }
+
+    val needsNetwork = stringResource(R.string.session_needs_network)
+    val showNeedsNetwork: () -> Unit = {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(needsNetwork)
         }
     }
 
@@ -186,17 +208,8 @@ fun TeacherSpace(
     }
 
     AttendanceNoticeEffect(attendanceNotice, snackbar, onOpenAttendance)
-    // Đồng bộ nền xong một lô: tải lại Hôm nay để thẻ buổi đúng trạng thái server.
     // Có push khi app đang mở: tải lại để chấm đỏ của chuông đúng.
     LaunchedEffect(Unit) { push.bellRefresh.collect { today.refresh() } }
-    LaunchedEffect(Unit) {
-        syncEvents.collect {
-            if (it is SyncEvent.Synced) {
-                today.refresh()
-                schedule.refresh()
-            }
-        }
-    }
 
     val refreshFailed = stringResource(R.string.today_refresh_failed)
     val classDone by classNotice.collectAsStateWithLifecycle()
@@ -251,8 +264,8 @@ fun TeacherSpace(
                     feesSection.intValue = DEBTS_SECTION
                     tab = 3
                 },
-                onSession = { sheet = it },
-                onAttendance = { onOpenAttendance(it.id, it.end.toString(), null) },
+                onSession = { if (it.needsNetwork) showNeedsNetwork() else sheet = it },
+                onAttendance = { if (it.needsNetwork) showNeedsNetwork() else onOpenAttendance(it.id, it.end.toString(), null) },
                 onOpenSchedule = { tab = 1 },
                 onContinueSetup = onOpenOnboarding,
             )
@@ -288,6 +301,7 @@ fun TeacherSpace(
                     onOpenAttendance(session.id, session.end.toString(), null)
                 },
                 onDismiss = { sheet = null },
+                usingSaved = if (tab == 1) scheduleState.usingSaved else todayState.usingSaved,
                 onReschedule = {
                     sheet = null
                     changing = session to false
