@@ -197,7 +197,7 @@ private struct CreateClassStep: View {
     private var amountBinding: Binding<String> {
         Binding(
             get: { model.classForm.amount },
-            set: { model.classForm.amount = String($0.filter { $0.isASCII && $0.isNumber }.prefix(10)) }
+            set: { model.setAmount($0) }
         )
     }
 

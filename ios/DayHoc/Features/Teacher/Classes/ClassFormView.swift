@@ -324,6 +324,7 @@ struct DateSelect: View {
     let date: Date?
     var invalid = false
     var minDate: Date?
+    var maxDate: Date?
     /// Ngày mở sẵn khi chưa chọn.
     let fallback: Date
     var onClear: (() -> Void)?
@@ -362,7 +363,7 @@ struct DateSelect: View {
                 .frame(minHeight: 44)
                 .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
                 .padding(.top, TeachHubTokens.Dimens.spacingControl)
-                DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)..., displayedComponents: .date)
+                DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)...(maxDate ?? .distantFuture), displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
@@ -554,7 +555,7 @@ private struct FeeBlock: View {
     private var amountBinding: Binding<String> {
         Binding(
             get: { thousands(model.fields.amount) },
-            set: { model.fields.amount = String($0.filter { $0.isASCII && $0.isNumber }.prefix(10)) }
+            set: { model.setAmount(typedAmount($0, shown: thousands(model.fields.amount))) }
         )
     }
 

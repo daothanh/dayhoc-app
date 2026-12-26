@@ -11,7 +11,7 @@ struct ClassForm: Equatable {
 
     var valid: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty && !subject.isEmpty && grade != nil
-            && (1...1_000_000_000).contains(parseVnd(amount) ?? 0)
+            && (1...classFeeMax).contains(parseVnd(amount) ?? 0)
             && (feeType != FeeTypes.course || endDate != nil)
     }
 }
@@ -49,6 +49,8 @@ final class OnboardingModel {
     private(set) var noClass = false
 
     var classForm = ClassForm()
+
+    func setAmount(_ v: String) { classForm.amount = amountInput(v, old: classForm.amount, max: classFeeMax) }
 
     /// Bước 2: thêm từng học viên vào lớp đang làm.
     let adder: StudentAdder

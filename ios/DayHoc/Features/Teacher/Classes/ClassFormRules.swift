@@ -55,7 +55,7 @@ func formErrors(_ f: ClassFields) -> [FormError] {
     if let s = f.startDate, let end = f.endDate, end < s { e.append(.endDate) }
     if !f.rows.isEmpty, !rowsValid(f.rows) { e.append(.rows) }
     let hasAmount = !f.amount.trimmingCharacters(in: .whitespaces).isEmpty
-    if hasAmount, !(1...1_000_000_000).contains(parseVnd(f.amount) ?? 0) { e.append(.amount) }
+    if hasAmount, !(1...classFeeMax).contains(parseVnd(f.amount) ?? 0) { e.append(.amount) }
     // Server tính tổng buổi của khóa từ ngày kết thúc và lịch (US-1.2).
     if f.feeType == FeeTypes.course, hasAmount, f.endDate == nil || f.rows.isEmpty { e.append(.courseNeedsSchedule) }
     return e

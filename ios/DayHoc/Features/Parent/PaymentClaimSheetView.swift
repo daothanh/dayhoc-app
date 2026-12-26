@@ -19,7 +19,7 @@ struct PaymentClaimSheetView: View {
                 Text("claim.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
                 DhTextField(
                     label: "claim.amount",
-                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount($0) }),
+                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount(typedAmount($0, shown: thousands(model.amount))) }),
                     prompt: "claim.amount.placeholder",
                     identifier: "claim.amount",
                     suffix: "đ"

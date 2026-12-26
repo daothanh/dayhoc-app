@@ -67,6 +67,8 @@ final class ClassFormModel {
         loading = classId != nil
     }
 
+    func setAmount(_ v: String) { fields.amount = amountInput(v, old: fields.amount, max: classFeeMax) }
+
     /// Lần đầu hiện màn: điền sẵn form tạo hoặc tải lớp cần sửa, và tải lớp đang mở khác.
     func start() async {
         guard !started else { return }
