@@ -186,6 +186,21 @@ class StudentDebtViewModelTest {
     }
 
     @Test
+    fun `tai lai thi xoa loi cu chua kip bao`() = runTest {
+        val vm = loaded()
+        api.fail = ApiError.Network
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.refreshError)
+        // Rời màn khi snackbar còn hiện nên refreshErrorShown() chưa được gọi.
+        api.fail = null
+        vm.refresh()
+        assertFalse(vm.state.value.refreshError)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.refreshError)
+    }
+
+    @Test
     fun `phan hoi cu ve muon khong de so moi, bam Thu lai hai lan khong hong`() = runTest {
         val vm = StudentDebtViewModel(api, "s1")
         val slow = CompletableDeferred<Unit>()

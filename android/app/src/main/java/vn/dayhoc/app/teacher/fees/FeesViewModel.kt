@@ -96,7 +96,7 @@ class FeesViewModel(private val api: FeesApi) : ViewModel() {
         nameJob?.cancel()
         val chip = _state.value.chip
         _state.update {
-            it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
+            it.copy(loading = !it.loaded, refreshing = pull && it.loaded, failed = false, refreshError = false, listFailed = false, loadingMore = false, loadMoreFailed = false)
         }
         job = viewModelScope.launch {
             try {

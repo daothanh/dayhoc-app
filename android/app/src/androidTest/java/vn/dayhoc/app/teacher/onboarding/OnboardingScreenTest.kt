@@ -320,7 +320,7 @@ private fun onboardingDto(current: String?) = OnboardingDto(
 )
 
 /** DataStore trong bộ nhớ: đủ cho [PendingFeeStore], không chạm đĩa. */
-private class MemoryDataStore : DataStore<Preferences> {
+internal class MemoryDataStore : DataStore<Preferences> {
     override val data = MutableStateFlow(emptyPreferences())
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
@@ -328,7 +328,7 @@ private class MemoryDataStore : DataStore<Preferences> {
 }
 
 /** Fake [OnboardingApi]: trả dữ liệu cố định và cho phép điều khiển lỗi để kiểm nhánh thử lại. */
-private class FakeOnboardingApi : OnboardingApi {
+internal class FakeOnboardingApi : OnboardingApi {
     var onboarding: OnboardingDto = onboardingDto("create_class")
     var getError: ApiError? = null
     var classesError: ApiError? = null

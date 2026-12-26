@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,24 +25,52 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.test.platform.app.InstrumentationRegistry
+import java.lang.reflect.Proxy
+import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
+import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.LocalTenantZone
+import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.shell.StudentDebtRoute
+import vn.dayhoc.app.shell.StudentProfileRoute
 import vn.dayhoc.app.shell.TeacherInvoiceRoute
 import vn.dayhoc.app.shell.studentDebt
+import vn.dayhoc.app.shell.studentProfile
 import vn.dayhoc.app.shell.teacherInvoice
+import vn.dayhoc.app.teacher.TeacherSpace
+import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.classes.ClassesViewModel
+import vn.dayhoc.app.teacher.classes.FakeClassesApi
 import vn.dayhoc.app.teacher.classes.ReceivableEnrollmentDto
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.ReceivableReminderDto
+import vn.dayhoc.app.teacher.classes.StudentProfileDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
+import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
+import vn.dayhoc.app.teacher.onboarding.MemoryDataStore
+import vn.dayhoc.app.teacher.onboarding.OnboardingDto
+import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
+import vn.dayhoc.app.teacher.today.AttendanceInfo
+import vn.dayhoc.app.teacher.today.ClassInfoPage
+import vn.dayhoc.app.teacher.today.NotificationInfo
+import vn.dayhoc.app.teacher.today.SessionList
+import vn.dayhoc.app.teacher.today.TodayApi
+import vn.dayhoc.app.teacher.today.TodayViewModel
 
 private const val TIMEOUT_MS = 10_000L
 private val ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -148,6 +177,109 @@ class ReceivablesFlowTest {
         waitFor(hasText("HÓA ĐƠN CÒN NỢ (1)"))
     }
 
+    @Test
+    fun hom_nay_cham_hoc_sinh_qua_han_thi_mo_cong_no_voi_chip_qua_han() {
+        val api = DebtFlowApi()
+        val scope = CoroutineScope(Dispatchers.IO)
+        val prefs = MemoryDataStore()
+        val push = PushManager(InstrumentationRegistry.getInstrumentation().targetContext, unused(), { null }, prefs, scope)
+        // Hộp xin quyền của hệ thống che màn.
+        runBlocking { push.markPermissionAsked() }
+        compose.setContent {
+            TeachHubTheme {
+                TeacherSpace(
+                    zone = ZONE,
+                    push = push,
+                    store = remember { MembershipStore(unused(), prefs, scope) },
+                    onboardingApi = remember { FakeOnboardingApi().apply { getError = ApiError.Network } },
+                    today = viewModel { TodayViewModel(DebtTodayApi(api), Clock.system(ZONE)) },
+                    classes = viewModel { ClassesViewModel(FakeClassesApi()) },
+                    schedule = viewModel { ScheduleViewModel(unused(), Clock.system(ZONE)) },
+                    fees = viewModel { FeesViewModel(api) },
+                    debts = viewModel { ReceivablesViewModel(api) },
+                    invoiceChanged = remember { MutableStateFlow(emptyList()) },
+                    onOpenInvoice = {},
+                    onOpenStudentDebt = { _, _ -> },
+                    attendanceNotice = remember { MutableStateFlow(null) },
+                    syncEvents = emptyFlow(),
+                    loadRepeat = { null },
+                    onOpenAttendance = { _, _, _ -> },
+                    onOpenNotifications = {},
+                    classNotice = remember { MutableStateFlow(null) },
+                    onOpenClassForm = {},
+                    onOpenClass = {},
+                    onOpenOnboarding = {},
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                )
+            }
+        }
+        val row = hasContentDescription("Học sinh quá hạn, 1 học sinh, tổng 800.000 đồng") and hasClickAction()
+        waitFor(verticalList)
+        scrollTo(row)
+        api.listCalls.clear()
+        compose.onNode(row).performClick()
+        waitFor(hasText("QUÁ HẠN (1)"))
+        waitFor(hasText("Học viên Một"))
+        compose.onNode(hasText("Học viên Hai")).assertDoesNotExist()
+        compose.onNode(hasText("Quá hạn") and isSelected()).assertExists()
+        compose.runOnIdle { assertEquals(listOf(listOf("amount", "desc", null, "true")), api.listCalls) }
+    }
+
+    @Test
+    fun ho_so_mo_cong_no_roi_quay_ve_tai_lai_ho_so() {
+        val api = DebtFlowApi()
+        val classes = FakeClassesApi().apply {
+            profile = StudentProfileDto(id = "s1", fullName = "Học viên Một", status = "active", receivables = api.history("s1"))
+        }
+        showFrom(StudentProfileRoute("s1"), api, classes)
+        val row = hasContentDescription("Công nợ hiện tại, 800.000 đồng, xem hóa đơn, khoản thu, lời nhắc") and hasClickAction()
+        waitFor(verticalList)
+        scrollTo(row)
+        compose.onNode(row).performClick()
+        waitFor(hasText("HÓA ĐƠN CÒN NỢ (1)"))
+        val loads = compose.runOnIdle { classes.profileIds.size }
+        back()
+        waitFor(row)
+        compose.runOnIdle {
+            assertEquals(listOf("s1"), api.debtCalls)
+            assertEquals(loads + 1, classes.profileIds.size)
+        }
+    }
+
+    @Test
+    fun hoa_don_mo_cong_no_roi_cham_dung_hoa_don_do_thi_quay_ve_khong_chong_man() {
+        showFrom(TeacherInvoiceRoute("i1"), DebtFlowApi())
+        waitFor(hasText("Hóa đơn · Học viên Một"))
+        click("Khoản thu và công nợ của học sinh")
+        waitFor(hasText("HÓA ĐƠN CÒN NỢ (1)"))
+        click("Học phí T11/2026")
+        waitFor(hasText("Hóa đơn · Học viên Một"))
+        back()
+        waitFor(hasText("Mở màn"))
+    }
+
+    /** Mở [route] từ một màn gốc, để nút quay lại cho biết có màn nào bị chồng không. */
+    private fun showFrom(route: Any, api: DebtFlowApi, classes: ClassesApi = FakeClassesApi()) {
+        compose.setContent {
+            TeachHubTheme {
+                CompositionLocalProvider(LocalTenantZone provides ZONE) {
+                    val nav = rememberNavController()
+                    NavHost(nav, startDestination = "home") {
+                        composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
+                        teacherInvoice(nav, api) {}
+                        studentDebt(nav, api)
+                        studentProfile(nav, classes)
+                    }
+                }
+            }
+        }
+        click("Mở màn")
+    }
+
+    private val verticalList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+
     private fun click(text: String) {
         val node = hasText(text) and hasClickAction()
         waitFor(node)
@@ -160,11 +292,25 @@ class ReceivablesFlowTest {
     private fun back() = compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
 
     private fun scrollTo(matcher: SemanticsMatcher) {
-        compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(matcher)
+        compose.onNode(verticalList).performScrollToNode(matcher)
     }
 
     private fun waitFor(matcher: SemanticsMatcher) =
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+}
+
+/** Phụ thuộc bắt buộc có nhưng test không gọi tới. */
+private inline fun <reified T> unused(): T =
+    Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, m, _ -> error("không dùng: ${m.name}") } as T
+
+/** Hôm nay không có buổi; số quá hạn lấy từ cùng server với Công nợ. */
+private class DebtTodayApi(private val debts: DebtFlowApi) : TodayApi {
+    override suspend fun onboarding(): OnboardingDto = throw ApiError.Network
+    override suspend fun sessions(from: String, to: String) = SessionList(emptyList())
+    override suspend fun classes(status: String, pageSize: Int) = ClassInfoPage(emptyList())
+    override suspend fun receivables(pageSize: Int) = debts.receivables(1, "amount", "desc", null, null, pageSize)
+    override suspend fun notifications(limit: Int) = NotificationInfo()
+    override suspend fun attendance(sessionId: String): AttendanceInfo = error("không dùng")
 }
 
 /** Học viên Một quá hạn 2 ngày với hóa đơn `i1` đã trả một phần; học viên Hai chưa tới hạn. */
@@ -197,6 +343,10 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     override suspend fun studentDebt(studentId: String): StudentReceivableHistoryDto {
         if (fail) throw ApiError.Network
         debtCalls += studentId
+        return history(studentId)
+    }
+
+    fun history(studentId: String): StudentReceivableHistoryDto {
         val payment = ReceivablePaymentDto("p1", "i1", 200_000, "cash", paidOn = "2026-12-01", recordedAt = "2026-12-01T09:00:00+07:00", invoiceCode = "TH-i1")
         return StudentReceivableHistoryDto(
             studentId, "Học viên Một", 800_000, 800_000, 0, due, 2, tenantDunningEnabled = true, dunningEnabled = true,

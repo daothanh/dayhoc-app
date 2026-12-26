@@ -32,7 +32,7 @@ class StudentDebtViewModel(private val api: ReceivablesApi, private val studentI
     /** Màn gọi mỗi lần hiện ra (mở, quay về từ T10a) và khi Thử lại. Bỏ lượt đang bay: số trong đó có thể đã cũ. */
     fun refresh() {
         job?.cancel()
-        _state.update { it.copy(failed = false, notFound = false) }
+        _state.update { it.copy(failed = false, notFound = false, refreshError = false) }
         job = viewModelScope.launch {
             try {
                 val debt = apiCall { api.studentDebt(studentId) }

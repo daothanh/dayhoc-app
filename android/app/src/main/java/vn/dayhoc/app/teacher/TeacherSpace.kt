@@ -216,15 +216,17 @@ fun TeacherSpace(
     LaunchedEffect(classesState.refreshError) {
         if (classesState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
-            classes.refreshErrorShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(refreshFailed)
+            classes.refreshErrorShown()
         }
     }
     LaunchedEffect(todayState.refreshError) {
         if (todayState.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
-            today.refreshErrorShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(refreshFailed)
+            today.refreshErrorShown()
         }
     }
 

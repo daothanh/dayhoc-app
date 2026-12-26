@@ -166,7 +166,7 @@ fun adjustmentRequest(type: AdjustType, amount: Long, description: String, reaso
 )
 
 /**
- * Lỗi ghi (điều chỉnh, hủy) → thông báo. [Network]: mất mạng, hết giờ, 5xx — chưa rõ server đã nhận chưa.
+ * Lỗi ghi (điều chỉnh, hủy) → thông báo. [Network]: mất mạng, hết giờ, 5xx, 2xx không đọc được — chưa rõ server đã nhận chưa.
  * Từ [NewerPeriod] tới [AlreadyVoid]: `details.reason` khi server từ chối hủy ([voidError]), hóa đơn giữ nguyên.
  */
 enum class InvoiceWriteError {
@@ -175,8 +175,7 @@ enum class InvoiceWriteError {
 }
 
 fun invoiceWriteError(e: ApiError): InvoiceWriteError = when {
-    e == ApiError.Network || e == ApiError.Timeout -> InvoiceWriteError.Network
-    e !is ApiError.Http -> InvoiceWriteError.Generic
+    e !is ApiError.Http -> InvoiceWriteError.Network
     e.code == "INVOICE_IMMUTABLE" -> InvoiceWriteError.Immutable
     e.code == ApiError.CONFLICT_STALE -> InvoiceWriteError.Stale
     e.code == ApiError.IDEMPOTENCY_IN_PROGRESS -> InvoiceWriteError.InProgress
@@ -207,9 +206,8 @@ enum class VoidChoice { Replace, VoidOnly }
 
 fun voidRequest(choice: VoidChoice, reason: String) = VoidRequest(reason.trim(), createReplacementDraft = choice == VoidChoice.Replace)
 
-/** Lỗi của lệnh hủy. 2xx không đọc được cũng là chưa rõ kết quả. `reason` thiếu hoặc lạ → [InvoiceWriteError.Stale] (câu chung). */
+/** Lỗi của lệnh hủy. `reason` thiếu hoặc lạ → [InvoiceWriteError.Stale] (câu chung). */
 fun voidError(e: ApiError): InvoiceWriteError = when {
-    e == ApiError.InvalidResponse -> InvoiceWriteError.Network
     e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> when (e.detailString("reason")) {
         "newer_period" -> InvoiceWriteError.NewerPeriod
         "nothing_to_bill" -> InvoiceWriteError.NothingToBill

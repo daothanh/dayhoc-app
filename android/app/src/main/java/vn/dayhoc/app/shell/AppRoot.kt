@@ -76,6 +76,7 @@ import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.ClassSection
+import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
 import vn.dayhoc.app.core.notifications.NotificationsScreen
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
@@ -366,15 +367,7 @@ fun AppRoot(container: AppContainer) {
                 val vm = viewModel(parent) { ClassDetailViewModel(container.classesApi, id) }
                 ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
             }
-            composable<StudentProfileRoute> { entry ->
-                val sid = entry.toRoute<StudentProfileRoute>().studentId
-                val vm = viewModel { StudentProfileViewModel(container.classesApi, sid) }
-                StudentProfileScreen(
-                    vm,
-                    onBack = { nav.popBackStack() },
-                    onOpenDebt = { name -> nav.navigate(StudentDebtRoute(sid, name)) { launchSingleTop = true } },
-                )
-            }
+            studentProfile(nav, container.classesApi)
             composable<StudentImportRoute> { entry ->
                 val id = entry.toRoute<StudentImportRoute>().classId
                 val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
@@ -512,6 +505,19 @@ internal fun NavGraphBuilder.teacherInvoice(nav: NavHostController, api: FeesApi
                     else -> nav.navigate(StudentDebtRoute(studentId, name))
                 }
             },
+        )
+    }
+}
+
+/** [T07]. */
+internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: ClassesApi) {
+    composable<StudentProfileRoute> { entry ->
+        val sid = entry.toRoute<StudentProfileRoute>().studentId
+        val vm = viewModel { StudentProfileViewModel(api, sid) }
+        StudentProfileScreen(
+            vm,
+            onBack = { nav.popBackStack() },
+            onOpenDebt = { name -> nav.navigate(StudentDebtRoute(sid, name)) { launchSingleTop = true } },
         )
     }
 }

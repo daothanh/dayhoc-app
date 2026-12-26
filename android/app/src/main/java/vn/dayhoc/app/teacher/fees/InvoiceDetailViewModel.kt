@@ -105,7 +105,9 @@ class InvoiceDetailViewModel(
     }
 
     /** Lần đầu, Thử lại, tải lại sau khi ghi lỗi. */
-    fun load() {
+    fun load() = load(reportFailure = false)
+
+    private fun load(reportFailure: Boolean) {
         if (job?.isActive == true) return
         _state.update { it.copy(loading = it.invoice == null, failed = false, notFound = false) }
         job = viewModelScope.launch {
@@ -117,7 +119,7 @@ class InvoiceDetailViewModel(
                 _state.update {
                     when {
                         (e as? ApiError.Http)?.httpStatus == 404 -> it.copy(loading = false, notFound = true, invoice = null)
-                        it.invoice != null -> it.copy(loading = false)
+                        it.invoice != null -> it.copy(loading = false, notice = if (reportFailure) InvoiceNotice.RefreshFailed else it.notice)
                         else -> it.copy(loading = false, failed = true)
                     }
                 }
@@ -128,7 +130,7 @@ class InvoiceDetailViewModel(
     /** Màn hiện lại (quay về từ T11d). Đang ghi hoặc sắp chốt thì thôi: bản đọc trước lúc ghi về sau sẽ đè kết quả. */
     fun reload() {
         val s = _state.value
-        if (!s.saving && !s.voiding && !s.issuing && !s.confirmingIssue) load()
+        if (!s.saving && !s.voiding && !s.issuing && !s.confirmingIssue) load(reportFailure = true)
     }
 
     /** Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái hoặc các dòng đã đổi (vd. lệnh trước mất phản hồi). */

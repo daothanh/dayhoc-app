@@ -42,7 +42,7 @@ class ClassesViewModel(private val api: ClassesApi, private val onAllWritable: (
     fun refresh() {
         if (job?.isActive == true) return
         val first = !_state.value.loaded
-        _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
+        _state.update { it.copy(loading = first, refreshing = !first, failed = false, refreshError = false) }
         job = viewModelScope.launch {
             try {
                 // coroutineScope: một lời gọi lỗi thì hủy lời gọi kia và ném ra catch bên dưới, không làm sập launch.

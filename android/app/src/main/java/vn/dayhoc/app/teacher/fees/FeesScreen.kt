@@ -102,8 +102,9 @@ fun FeesContent(
     LaunchedEffect(s.refreshError) {
         if (s.refreshError) {
             snackbar.currentSnackbarData?.dismiss()
-            vm.refreshErrorShown()
+            // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
             snackbar.showSnackbar(refreshFailed)
+            vm.refreshErrorShown()
         }
     }
     var sub by section

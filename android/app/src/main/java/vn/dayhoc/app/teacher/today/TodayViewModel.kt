@@ -101,7 +101,7 @@ class TodayViewModel(
     fun refresh() {
         if (job?.isActive == true) return
         val first = _state.value.data == null
-        _state.update { it.copy(loading = first, refreshing = !first, failed = false) }
+        _state.update { it.copy(loading = first, refreshing = !first, failed = false, refreshError = false) }
         job = viewModelScope.launch {
             try {
                 val data = fetch()
