@@ -10,10 +10,13 @@ enum FeesSection: Int { case period, debts, overview }
 struct FeesView: View {
     let model: FeesModel
     let debts: ReceivablesModel
+    let claims: PendingClaimsModel
     let timeZone: TimeZone
     @Binding var section: FeesSection
     @Binding var toast: String?
     let onOpenStudent: (ReceivableRowDTO) -> Void
+    /// Lần báo chuyển khoản ở mục Công nợ (T11c).
+    let onOpenClaim: (PendingClaimDTO) -> Void
     var onOpenInvoice: ((String) -> Void)?
 
     var body: some View {
@@ -23,7 +26,8 @@ struct FeesView: View {
             }
             switch section {
             case .period: FeesPeriodTab(model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
-            case .debts: ReceivablesView(model: debts, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent)
+            case .debts:
+                ReceivablesView(model: debts, claims: claims, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent, onOpenClaim: onOpenClaim)
             case .overview:
                 ScrollView {
                     DhEmptyState(title: "coming.soon", illustration: .wallet)

@@ -69,7 +69,7 @@ struct RecordPaymentSheet: View {
             layout {
                 fields.disabled(form.busy)
             } banner: {
-                if let banner = recordBanner(form, debt) { bannerView(banner).id(Anchor.banner) }
+                if let banner = recordBanner(form, debt) { RecordBannerView(banner: banner, hasClass: hasClass).id(Anchor.banner) }
             } footer: {
                 if let error = form.error { ErrorText(text: errorText(error), identifier: "record.error").id(error) }
                 DhPrimaryButton(
@@ -179,41 +179,11 @@ struct RecordPaymentSheet: View {
         .id(Anchor.date)
     }
 
-    private func amountText(_ note: AmountNote) -> LocalizedStringResource? {
-        switch note {
-        case .over: nil
-        case .full: "record.amount.full"
-        case .short(let missing): "record.amount.short \(formatVnd(missing))"
-        case .exact: "record.amount.exact"
-        case .required: "fees.field.amountRequired"
-        case .tooLarge: "record.amount.max"
-        case .otherOpen: "record.amount.other.open"
-        case .carriedMax(let max): "record.amount.carried \(formatVnd(max))"
-        case .invalid: "fees.field.invalid"
-        }
-    }
-
     private func errorText(_ e: RecordError) -> String {
         switch e {
         case .notSaved: String(localized: "record.error.not.saved")
         case .rateLimited: String(localized: "fees.error.rate")
         case .generic: String(localized: "record.error.generic")
-        }
-    }
-
-    private func bannerView(_ b: RecordBanner) -> some View {
-        switch b {
-        case .over(let excess):
-            let excess = formatVnd(excess)
-            return LiveBanner(title: "record.over.title", text: hasClass ? String(localized: "record.over.next \(excess)") : String(localized: "record.over.keep \(excess)"))
-        case .changed(let from, let to, let excess):
-            let changed = from.map { String(localized: "record.stale.changed \(formatVnd($0)) \(formatVnd(to))") }
-            let next = excess.map(formatVnd).map {
-                hasClass ? String(localized: "record.stale.over.next \($0)") : String(localized: "record.stale.over.keep \($0)")
-            } ?? String(localized: "record.stale.check")
-            return LiveBanner(title: "record.stale.title", text: [changed, next].compactMap { $0 }.joined(separator: " "))
-        case .reloadFailed:
-            return LiveBanner(title: "record.stale.title", text: String(localized: "record.stale.failed"))
         }
     }
 
@@ -246,14 +216,52 @@ struct RecordPaymentSheet: View {
     }
 }
 
-/// Banner cảnh báo; VoiceOver đọc khi hiện và mỗi khi nội dung đổi.
+/// Câu dưới ô số tiền; thu thừa thì báo ở banner.
+func amountText(_ note: AmountNote) -> LocalizedStringResource? {
+    switch note {
+    case .over: nil
+    case .full: "record.amount.full"
+    case .short(let missing): "record.amount.short \(formatVnd(missing))"
+    case .exact: "record.amount.exact"
+    case .required: "fees.field.amountRequired"
+    case .tooLarge: "record.amount.max"
+    case .otherOpen: "record.amount.other.open"
+    case .carriedMax(let max): "record.amount.carried \(formatVnd(max))"
+    case .invalid: "fees.field.invalid"
+    }
+}
+
+/// Banner của luật tiền, dùng chung với màn xử lý báo chuyển khoản (T11c).
+struct RecordBannerView: View {
+    let banner: RecordBanner
+    let hasClass: Bool
+
+    var body: some View {
+        switch banner {
+        case .over(let excess):
+            let excess = formatVnd(excess)
+            return LiveBanner(title: "record.over.title", text: hasClass ? String(localized: "record.over.next \(excess)") : String(localized: "record.over.keep \(excess)"))
+        case .changed(let from, let to, let excess):
+            let changed = from.map { String(localized: "record.stale.changed \(formatVnd($0)) \(formatVnd(to))") }
+            let next = excess.map(formatVnd).map {
+                hasClass ? String(localized: "record.stale.over.next \($0)") : String(localized: "record.stale.over.keep \($0)")
+            } ?? String(localized: "record.stale.check")
+            return LiveBanner(title: "record.stale.title", text: [changed, next].compactMap { $0 }.joined(separator: " "))
+        case .reloadFailed:
+            return LiveBanner(title: "record.stale.title", text: String(localized: "record.stale.failed"))
+        }
+    }
+}
+
+/// Banner cảnh báo (`warning` `false`: thông tin); VoiceOver đọc khi hiện và mỗi khi nội dung đổi.
 struct LiveBanner: View {
     let title: LocalizedStringResource
     let text: String
+    var warning = true
 
     var body: some View {
         let heading = String(localized: title)
-        DhInfoBanner(title: "\(heading)", description: text, warning: true)
+        DhInfoBanner(title: "\(heading)", description: text, warning: warning)
             .accessibilityElement(children: .combine)
             .announced("\(heading). \(text)")
             .id(text)

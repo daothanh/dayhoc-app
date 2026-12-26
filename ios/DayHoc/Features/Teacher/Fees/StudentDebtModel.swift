@@ -400,8 +400,7 @@ final class StudentDebtModel {
     /// `day` dạng `yyyy-MM-dd`; ngoài khoảng ngày phát hành … hôm nay thì không nhận.
     func setPaidOn(_ day: String) {
         edit(.paidOn) {
-            guard day <= today, firstPayDay($0.invoice, timeZone).map({ day >= $0 }) ?? true else { return }
-            $0.paidOn = day
+            if canPayOn($0.invoice, day, today: today, timeZone) { $0.paidOn = day }
         }
     }
 

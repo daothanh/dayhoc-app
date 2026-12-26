@@ -50,6 +50,8 @@ enum UITestLaunch {
         case feesReplacementList = "fees-replacement-list"
         /// Công nợ (T11, T11d): "Học viên Một" quá hạn 2 ngày với hóa đơn `i1` trả một phần, "Học viên Hai" chưa tới hạn. Biến thể theo `scenario`.
         case feesDebts = "fees-debts"
+        /// Báo chuyển khoản (T11c, T11b): xem `UITestClaims.swift`.
+        case feesClaims = "fees-claims"
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
         case account
@@ -129,7 +131,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .account:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesClaims, .account:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -179,7 +181,7 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
         let url = request.url ?? URL(string: "https://uitest.dayhoc.local")!
         let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(stub.json.utf8))
+        client?.urlProtocol(self, didLoad: stub.data ?? Data(stub.json.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -188,6 +190,8 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
 struct UITestStub: Sendable {
     var status: Int
     var json = ""
+    /// Thay `json` khi phản hồi là tệp.
+    var data: Data?
     /// Giây chờ trước khi trả lời, không chặn request khác.
     var delay: TimeInterval = 0
 
@@ -250,6 +254,8 @@ final class UITestBackend: @unchecked Sendable {
     /// Lý do đã hủy khoản thu p1 (`nil` = chưa hủy), và đã nhắc tay hóa đơn i1 chưa.
     private var debtVoidReason: String?
     private var debtReminded = false
+    /// Mode `feesClaims`.
+    private var claims = UITestClaimServer()
     /// Mode `account`: số lần tải vai trò (lần hai trở đi = màn xóa tài khoản đã mở), khóa của các lần `DELETE /me`, số lần gửi điểm danh từ lúc đó.
     private var roleLoads = 0
     private var deleteKeys: [String] = []
@@ -278,6 +284,7 @@ final class UITestBackend: @unchecked Sendable {
             debtCalls = [:]
             debtVoidReason = nil
             debtReminded = false
+            claims = UITestClaimServer()
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             switch mode {
             case .roleStudent:
@@ -289,7 +296,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts:
+            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesClaims:
                 onboardingCurrent = nil
                 classes = []
             case .account:
@@ -310,6 +317,7 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
+        if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
         if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
@@ -356,6 +364,8 @@ final class UITestBackend: @unchecked Sendable {
             return .created(#"{"id":"s1","fullName":"Nguyễn Văn Nam","guardians":[]}"#)
         case ("GET", "/v1/sessions"), ("GET", "/v1/receivables"), ("GET", "/v1/notifications"):
             return .ok(#"{"items":[]}"#)
+        case ("GET", "/v1/payment-claims"):
+            return .ok(#"{"items":[],"total":0}"#)
         default:
             return .ok("{}")
         }
@@ -987,7 +997,7 @@ final class UITestBackend: @unchecked Sendable {
         return response
     }
 
-    private static func body(of request: URLRequest) -> [String: Any] {
+    static func body(of request: URLRequest) -> [String: Any] {
         var data = request.httpBody
         if data == nil, let stream = request.httpBodyStream {
             stream.open()
@@ -1063,7 +1073,7 @@ final class UITestBackend: @unchecked Sendable {
             return #"{"items":[],"lastMembershipId":null}"#
         case .roleStudent:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
-        case .feesDebts:
+        case .feesDebts, .feesClaims:
             // Cùng múi giờ với ngày hạn trong `debtsRoute`, như máy chủ thật.
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#
         default:

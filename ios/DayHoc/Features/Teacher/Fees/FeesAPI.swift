@@ -138,6 +138,8 @@ struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
     var replacementInvoiceId: String?
     /// `nil` = server cũ: ẩn dòng mở Công nợ của học sinh.
     var studentId: String?
+    /// Giờ phát hành ISO; `nil` = server cũ không trả.
+    var issuedAt: String?
 }
 
 /// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).

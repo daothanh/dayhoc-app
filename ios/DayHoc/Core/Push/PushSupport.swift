@@ -5,7 +5,11 @@ import Observation
 enum PushPayload {
     /// Backend luôn gửi `data.notificationId`: có thì chạm vào thông báo sẽ mở màn Thông báo.
     static func opensNotifications(_ userInfo: [AnyHashable: Any]) -> Bool {
-        (userInfo["notificationId"] as? String).map { !$0.isEmpty } ?? false
+        notificationId(userInfo) != nil
+    }
+
+    static func notificationId(_ userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo["notificationId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -35,6 +39,8 @@ final class PushController {
     private(set) var openNotificationsRequested = false
     /// `type` của push vừa chạm; `nil` = không rõ.
     private(set) var openNotificationsType: String?
+    /// `notificationId` của push vừa chạm; màn Thông báo tìm tin rồi lấy đi.
+    private(set) var openNotificationId: String?
 
     @ObservationIgnored var onToken: (() -> Void)?
     @ObservationIgnored var onForegroundPush: (() -> Void)?
@@ -48,9 +54,10 @@ final class PushController {
 
     func foregroundPushArrived() { onForegroundPush?() }
 
-    func tapped(opensNotifications: Bool, type: String? = nil) {
+    func tapped(opensNotifications: Bool, type: String? = nil, notificationId: String? = nil) {
         guard opensNotifications, isLoggedIn?() ?? true else { return }
         openNotificationsType = type
+        openNotificationId = notificationId
         openNotificationsRequested = true
     }
 
@@ -59,7 +66,16 @@ final class PushController {
         return openNotificationsRequested
     }
 
-    func clearOpenRequest() { openNotificationsRequested = false }
+    func takeNotificationId() -> String? {
+        defer { openNotificationId = nil }
+        return openNotificationId
+    }
+
+    /// Hết phiên: tin của tài khoản cũ không được mở ở tài khoản sau.
+    func clearOpenRequest() {
+        openNotificationsRequested = false
+        openNotificationId = nil
+    }
 }
 
 struct PushRegisterBody: Encodable, Sendable {

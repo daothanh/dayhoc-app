@@ -8,11 +8,7 @@ struct RootView: View {
     var body: some View {
         content
             .overlay(alignment: .bottom) {
-                DhToast(
-                    text: Binding(get: { model.toast }, set: { model.toast = $0 }),
-                    id: model.toastId,
-                    action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
-                )
+                AppToast(model: model)
             }
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
@@ -64,6 +60,19 @@ struct RootView: View {
                 PlaceholderSpaceView(app: model)
             }
         }
+    }
+}
+
+/// Toast của app; màn phủ toàn màn hình tự gắn thêm một cái vì che mất cái ở gốc.
+struct AppToast: View {
+    let model: AppModel
+
+    var body: some View {
+        DhToast(
+            text: Binding(get: { model.toast }, set: { model.toast = $0 }),
+            id: model.toastId,
+            action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
+        )
     }
 }
 

@@ -17,6 +17,8 @@ final class NotificationsModel {
     private(set) var errorCount = 0
     /// Lần làm mới gần nhất lỗi vì mất mạng: màn có thể hiện banner ngoại tuyến.
     private(set) var offline = false
+    /// Tin của push vừa chạm, có màn đích: màn mở rồi gọi `opened`.
+    private(set) var open: NotificationItem?
 
     /// Báo số chưa đọc mới cho Hôm nay (chấm trên chuông).
     @ObservationIgnored var onUnreadChange: (Int) -> Void = { _ in }
@@ -30,6 +32,10 @@ final class NotificationsModel {
     private var loaded = false
     /// Đang tải trang đầu: lần gọi `refresh()` chồng lên bị bỏ qua.
     private var refreshing = false
+    /// Tin của push vừa chạm, chờ trang đầu tải xong.
+    private var pushed: String?
+    /// Lượt tải cũ hơn số này thì bỏ kết quả.
+    private var generation = 0
 
     init(source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent) {
         self.source = source
@@ -50,32 +56,46 @@ final class NotificationsModel {
         return (items, hidden)
     }
 
+    /// Chạm push: tải lại trang đầu rồi mở tin `id`. Không thấy tin (của không gian khác, đã cũ) thì ở lại danh sách.
+    func openPushed(_ id: String) async {
+        pushed = id
+        generation += 1
+        refreshing = false
+        await refresh()
+    }
+
+    func opened() { open = nil }
+
     /// Tải lại từ trang đầu (lần đầu, kéo xuống, thử lại).
     func refresh() async {
         guard !refreshing else { return }
         refreshing = true
-        defer { refreshing = false }
+        let mine = generation
+        defer { if mine == generation { refreshing = false } }
         let first = !loaded
         if first { loading = true }
         failed = false
         do {
             let page = try await source.page(cursor: nil, limit: pageSize)
-            if Task.isCancelled { return }
+            if Task.isCancelled || mine != generation { return }
             let built = build(page.items)
             items = built.items
+            if let hit = items.first(where: { $0.id == pushed && $0.claim != nil }) { open = hit }
+            pushed = nil
             hiddenUnreadIds = built.hidden
             nextCursor = page.nextCursor
             unreadCount = page.unreadCount
             loaded = true
             offline = false
         } catch {
-            if Task.isCancelled || error is CancellationError { return }
+            if Task.isCancelled || error is CancellationError || mine != generation { return }
             let api = error as? APIError
             offline = api?.kind == .offline || api?.kind == .timeout
             if first { failed = true } else { errorCount += 1 }
             if let api { await onError(api) }
         }
         loading = false
+        if let open { await markRead(open.id) }
     }
 
     /// Dòng cuối hiện ra thì tải trang kế.

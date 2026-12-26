@@ -28,6 +28,11 @@ func canRecord(_ inv: DebtInvoiceDTO) -> Bool { canRemind(inv) }
 /// Ngày thu sớm nhất (`yyyy-MM-dd`) = ngày phát hành theo múi giờ tenant; `nil` = server cũ không trả, để server kiểm.
 func firstPayDay(_ inv: DebtInvoiceDTO, _ zone: TimeZone) -> String? { inv.issuedAt.flatMap(parseInstant).map { dayString($0, zone) } }
 
+/// Ngày thu trong khoảng cho phép: từ ngày phát hành tới hôm nay.
+func canPayOn(_ inv: DebtInvoiceDTO, _ day: String, today: String, _ zone: TimeZone) -> Bool {
+    day <= today && firstPayDay(inv, zone).map { day >= $0 } ?? true
+}
+
 enum RecordField { case amount, paidOn, note }
 
 /// Lần gửi bị từ chối vì hóa đơn vừa đổi: đang tải số mới, hoặc tải chưa được.
@@ -96,6 +101,8 @@ func amountNote(_ f: RecordForm, _ debt: StudentDebtDTO) -> AmountNote? {
     if debt.invoiceOutstandingAmount > remaining { return .otherOpen }
     return .over(excess: f.amount - remaining)
 }
+
+func recordHasProblem(_ f: RecordForm, _ debt: StudentDebtDTO) -> Bool { amountNote(f, debt)?.blocks == true || !f.rejected.isEmpty }
 
 /// Tối đa một banner ở chân sheet; phản hồi của server thay banner nhập thừa.
 enum RecordBanner: Equatable {
@@ -166,6 +173,9 @@ private struct RecordErrorBody: Decodable {
 private func details(_ e: APIError) -> RecordErrorBody.Details? {
     e.body.flatMap { try? JSONDecoder().decode(RecordErrorBody.self, from: $0) }?.details
 }
+
+/// Trạng thái hóa đơn server gửi kèm lời từ chối.
+func refusedStatus(_ e: APIError) -> String? { details(e)?.status }
 
 /// Lần gửi đầu bị từ chối hẳn: không ghi gì, xóa dấu.
 enum RecordRejection: Equatable {

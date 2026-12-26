@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Những thứ T10a và T11d cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
+/// Những thứ T10a, T11d và T11c cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
 struct FeesContext {
     let fees: any FeesDataSource
     let receivables: any ReceivablesDataSource
+    let claims: any TransferClaimDataSource
+    let images: any ImageLoading
     let timeZone: TimeZone
     /// Dấu của lần ghi thu chưa rõ kết quả, và chủ của chúng.
     let attempts: any PaymentAttemptStore
@@ -17,6 +19,8 @@ struct FeesContext {
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
+        claims = TransferClaimAPI(api: app.api)
+        images = SignedImages(api: app.api)
         timeZone = app.today.timeZone
         attempts = app.attendance.store
         owner = { await app.currentOwner() }
@@ -48,6 +52,7 @@ struct StudentDebtHost: View {
 
     @State private var model: StudentDebtModel
     @State private var invoice: TeacherInvoiceRoute?
+    @State private var claim: TransferClaimRoute?
 
     init(context: FeesContext, route: StudentDebtRoute, invoiceBelow: String? = nil, onClose: @escaping () -> Void) {
         self.context = context
@@ -65,7 +70,8 @@ struct StudentDebtHost: View {
             name: route.studentName,
             timeZone: context.timeZone,
             onBack: onClose,
-            onOpenInvoice: { if $0 == invoiceBelow { onClose() } else if invoice == nil { invoice = TeacherInvoiceRoute(invoiceId: $0) } }
+            onOpenInvoice: { if $0 == invoiceBelow { onClose() } else if invoice == nil { invoice = TeacherInvoiceRoute(invoiceId: $0) } },
+            onOpenClaim: { if claim == nil { claim = TransferClaimRoute(invoiceId: $0) } }
         )
         .onChange(of: model.notice) { _, notice in
             guard let notice else { return }
@@ -76,6 +82,9 @@ struct StudentDebtHost: View {
         .navigationDestination(item: $invoice) { next in
             TeacherInvoiceHost(context: context, invoiceId: next.invoiceId,
                                debtBelow: OpenStudentDebt(studentId: route.studentId) { invoice = nil }, onClose: { invoice = nil })
+        }
+        .navigationDestination(item: $claim) { next in
+            TransferClaimHost(context: context, route: next, debtBelow: OpenStudentDebt(studentId: route.studentId) { claim = nil }, onClose: { claim = nil })
         }
     }
 
@@ -109,6 +118,8 @@ struct StudentDebtView: View {
     let timeZone: TimeZone
     let onBack: () -> Void
     let onOpenInvoice: (String) -> Void
+    /// Lần báo đang chờ của hóa đơn (T11c).
+    let onOpenClaim: (String) -> Void
 
     /// Tăng một = cuộn tới mục Khoản thu.
     @State private var toPayments = 0
@@ -175,7 +186,8 @@ struct StudentDebtView: View {
     @ViewBuilder private var content: some View {
         if let debt = model.debt {
             StudentDebtBody(
-                debt: debt, model: model, today: dayString(Date(), timeZone), timeZone: timeZone, toPayments: $toPayments, onOpenInvoice: onOpenInvoice
+                debt: debt, model: model, today: dayString(Date(), timeZone), timeZone: timeZone, toPayments: $toPayments, onOpenInvoice: onOpenInvoice,
+                onOpenClaim: onOpenClaim
             )
         } else if model.notFound {
             ScrollView { DhEmptyState(title: "debt.notFound", actionTitle: "back", illustration: .wallet, action: onBack) }
@@ -202,6 +214,7 @@ private struct StudentDebtBody: View {
     let timeZone: TimeZone
     @Binding var toPayments: Int
     let onOpenInvoice: (String) -> Void
+    let onOpenClaim: (String) -> Void
 
     @AccessibilityFocusState private var paymentsFocused: Bool
 
@@ -221,7 +234,7 @@ private struct StudentDebtBody: View {
     private static let payments = "payments"
 
     private func card(_ inv: DebtInvoiceDTO) -> some View {
-        InvoiceCard(invoice: inv, model: model, today: today, onViewPayments: { toPayments += 1 }) { onOpenInvoice(inv.id) }
+        InvoiceCard(invoice: inv, model: model, today: today, onViewPayments: { toPayments += 1 }, onOpenClaim: { onOpenClaim(inv.id) }) { onOpenInvoice(inv.id) }
     }
 
     @ViewBuilder private func sections(_ open: [DebtInvoiceDTO], _ other: [DebtInvoiceDTO], _ reminders: [DebtReminderDTO]) -> some View {
@@ -342,6 +355,7 @@ private struct InvoiceCard: View {
     let model: StudentDebtModel
     let today: String
     let onViewPayments: () -> Void
+    let onOpenClaim: () -> Void
     let onOpen: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -363,7 +377,7 @@ private struct InvoiceCard: View {
                 DhPrimaryButton(title: "record.action", identifier: "debt.record.\(invoice.id)") { model.askRecord(invoice) }
                 DhSecondaryButton(title: "debt.remind", identifier: "debt.remind.\(invoice.id)") { model.askRemind(invoice) }
             } else if status == .pendingConfirmation {
-                DhInfoBanner(title: "debt.pending.title", description: String(localized: "debt.pending.body"))
+                PendingClaimEntry(onOpen: onOpenClaim)
             }
         }
     }
@@ -549,7 +563,7 @@ private struct ReminderRow: View {
 }
 
 /// "HH:mm dd/MM/yyyy"; không đọc được thì giữ nguyên.
-private func timeDay(_ iso: String, _ tz: TimeZone) -> String {
+func timeDay(_ iso: String, _ tz: TimeZone) -> String {
     parseInstant(iso).map { "\(formatTime($0, tz)) \(invoiceDayMonthYear(dayString($0, tz)))" } ?? iso
 }
 
@@ -689,7 +703,7 @@ private struct RejectionDialog: View {
     }
 }
 
-private struct DialogTitle: View {
+struct DialogTitle: View {
     let text: LocalizedStringKey
 
     @Environment(\.dhColors) private var colors
@@ -699,7 +713,7 @@ private struct DialogTitle: View {
     }
 }
 
-private struct DialogText: View {
+struct DialogText: View {
     let text: String
 
     @Environment(\.dhColors) private var colors
