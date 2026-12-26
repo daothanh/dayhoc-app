@@ -58,9 +58,14 @@ enum UITestLaunch {
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
+    /// `feesDebts`, ghi thu: `record-lost` (lần ghi đầu vào sổ rồi mất phản hồi), `record-hang` (vào sổ rồi không bao giờ trả lời),
+    /// `record-unsaved` (lần ghi đầu mất mà chưa vào sổ), `record-stale` (máy khác vừa thu 300.000 đ trước lần ghi đầu).
     /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
     /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử).
     static let scenario = argument("-uiTestScenario")
+
+    /// `-uiTestKeepData 1`: giữ CSDL và sổ của máy chủ giả từ lần chạy trước, để thử app bị tắt rồi mở lại.
+    static let keepData = argument("-uiTestKeepData") != nil
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
     #if DEBUG
@@ -93,7 +98,7 @@ enum UITestLaunch {
     /// Xóa trạng thái đã lưu trên máy (vai trò đang mở, học phí Trọn khóa đang chờ) để mỗi bài UI test
     /// khởi động sạch, không phụ thuộc bài chạy trước.
     static func resetPersistedState() {
-        guard let domain = Bundle.main.bundleIdentifier else { return }
+        guard !keepData, let domain = Bundle.main.bundleIdentifier else { return }
         UserDefaults.standard.removePersistentDomain(forName: domain)
     }
 }
@@ -117,7 +122,7 @@ extension AppEnvironment {
     static func uiTest(mode: UITestLaunch.Mode) -> AppEnvironment {
         UITestBackend.shared.configure(for: mode)
         // Outbox điểm danh (CSDL của `LocalStore`) sạch mỗi lần chạy, như UserDefaults.
-        for suffix in ["", "-wal", "-shm", "-journal"] {
+        for suffix in UITestLaunch.keepData ? [] : ["", "-wal", "-shm", "-journal"] {
             try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "dayhoc_local.db" + suffix))
         }
         let configuration = URLSessionConfiguration.ephemeral
@@ -247,6 +252,11 @@ final class UITestBackend: @unchecked Sendable {
     /// Lý do đã hủy khoản thu p1 (`nil` = chưa hủy), và đã nhắc tay hóa đơn i1 chưa.
     private var debtVoidReason: String?
     private var debtReminded = false
+    /// Khoản thu app vừa ghi (khóa, số tiền, hình thức, ngày), mới nhất trước; sống qua lần mở lại khi có `-uiTestKeepData`.
+    private var debtRecorded: [[String: String]] {
+        get { UserDefaults.standard.array(forKey: "uitest.recorded") as? [[String: String]] ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "uitest.recorded") }
+    }
     /// Mode `account`: số lần tải vai trò (lần hai trở đi = màn xóa tài khoản đã mở), khóa của các lần `DELETE /me`, số lần gửi điểm danh từ lúc đó.
     private var roleLoads = 0
     private var deleteKeys: [String] = []
@@ -436,7 +446,8 @@ final class UITestBackend: @unchecked Sendable {
         guard method == "GET" else { return nil }
         // `overpaid`: hóa đơn 1.000.000 đ, khoản thu 1.300.000 đ, nhắc tự động tắt; `overpaid-old`: thêm hóa đơn ngoài danh sách và không tải được.
         let overpaid = scenario?.hasPrefix("overpaid") == true
-        let paidAmount = debtVoidReason == nil ? 200_000 : 0
+        let recorded = debtRecorded
+        let paidAmount = (debtVoidReason == nil ? 200_000 : 0) + recorded.compactMap { Int($0["amount"] ?? "") }.reduce(0, +)
         let owed = 1_000_000 - paidAmount
         let day = { (offset: Int) in dayString(Date().addingTimeInterval(Double(offset) * 86_400), TimeZone(identifier: "Asia/Ho_Chi_Minh")!) }
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -498,7 +509,7 @@ final class UITestBackend: @unchecked Sendable {
             let manual = auto.merging(["offsetDays": 2, "scheduledFor": "2026-12-03T09:00:00+07:00", "kind": "manual"]) { $1 }
             let invoice: [String: Any] = [
                 "id": "i1", "code": "TH-i1", "periodMonth": "2026-11-01", "totalAmount": 1_000_000, "dueDate": day(-2),
-                "status": overpaid ? "paid" : paidAmount == 0 ? "issued" : "partially_paid",
+                "status": overpaid || owed == 0 ? "paid" : paidAmount == 0 ? "issued" : "partially_paid",
                 "paidAmount": overpaid ? 1_300_000 : paidAmount, "remainingAmount": overpaid ? 0 : owed,
             ]
             return .ok(Self.json([
@@ -507,7 +518,10 @@ final class UITestBackend: @unchecked Sendable {
                 "tenantDunningEnabled": !overpaid, "dunningEnabled": true,
                 "enrollments": [["enrollmentId": "e1", "classId": "c1", "className": "Toán 9A", "dunningEnabled": true]],
                 "invoices": scenario == "overpaid-old" ? [] : [invoice],
-                "payments": [paid, voided],
+                "payments": recorded.map { r in
+                    paid.merging(["id": r["key"] ?? "", "amount": Int(r["amount"] ?? "") ?? 0, "method": r["method"] ?? "", "paidOn": r["paidOn"] ?? "",
+                                  "voidedAt": NSNull(), "voidReason": NSNull()]) { $1 }
+                } + [paid, voided],
                 "reminders": debtReminded ? [manual, auto] : [auto],
             ]))
         case "/v1/invoices/i1" where scenario == "overpaid-old":
@@ -670,6 +684,7 @@ final class UITestBackend: @unchecked Sendable {
 
     /// Hủy khoản thu p1, nhắc hóa đơn i1 (lần nhắc thứ hai bị giới hạn 24 giờ). `write-flaky`: lệnh ghi đầu tiên mất mạng. Gọi trong `lock`.
     private func debtWrite(_ path: String, _ request: URLRequest) -> UITestStub? {
+        if path == "/v1/invoices/i1/payments" { return recordWrite(request) }
         guard ["/v1/payments/p1/void", "/v1/invoices/i1/reminders"].contains(path) else { return nil }
         debtCalls["write", default: 0] += 1
         if UITestLaunch.scenario == "write-flaky", debtCalls["write"] == 1 { return .offline }
@@ -682,6 +697,31 @@ final class UITestBackend: @unchecked Sendable {
         }
         debtReminded = true
         return .created("{}")
+    }
+
+    /// Như server: khóa đã ghi thì trả lại kết quả cũ. Gọi trong `lock`.
+    private func recordWrite(_ request: URLRequest) -> UITestStub {
+        let scenario = UITestLaunch.scenario
+        let key = request.value(forHTTPHeaderField: "Idempotency-Key") ?? ""
+        let created = UITestStub.created(#"{"payment":{"id":"\#(key)"}}"#)
+        if debtRecorded.contains(where: { $0["key"] == key }) { return created }
+        debtCalls["record", default: 0] += 1
+        let first = debtCalls["record"] == 1
+        func add(_ key: String, _ amount: Int, _ method: String, _ paidOn: String) {
+            debtRecorded.insert(["key": key, "amount": String(amount), "method": method, "paidOn": paidOn], at: 0)
+        }
+        if first, scenario == "record-unsaved" { return .lost }
+        if first, scenario == "record-stale" {
+            add("may-khac", 300_000, "bank_transfer", "2026-12-03")
+            return UITestStub(status: 409, json: #"{"code":"CONFLICT_STALE","message":"","requestId":"ui-test","details":{"reason":"remaining_changed","remainingAmount":500000}}"#)
+        }
+        let body = Self.body(of: request)
+        guard let amount = body["amount"] as? Int, let method = body["method"] as? String, let paidOn = body["paidOn"] as? String,
+              body["expectedRemainingAmount"] is Int else { return .error(422, "VALIDATION_FAILED") }
+        add(key, amount, method, paidOn)
+        if first, scenario == "record-lost" { return .lost }
+        if first, scenario == "record-hang" { return UITestStub(status: 201, json: created.json, delay: 600) }
+        return created
     }
 
     // MARK: - Hóa đơn thay thế trên T10 (mode `fees-replacement-list`)
