@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,14 +52,14 @@ fun roleDescRes(role: String): Int = when (role) {
 }
 
 /**
- * C20 Chip vai trò ở App Bar `Root` của mọi không gian. Một vai trò thì chỉ hiện tên;
- * nhiều vai trò thì có ▾ và chạm mở [RoleSwitcherSheet] (T00).
+ * C20 Chip vai trò ở App Bar `Root` của mọi không gian, chạm mở [RoleSwitcherSheet] (T00).
+ * Một vai trò cũng mở được, để tới "Thêm vai trò".
  */
 @Composable
 fun RoleChip(state: MembershipStore.State, onClick: () -> Unit) {
     val active = state.active ?: return
-    val multi = state.items.size > 1
     val name = stringResource(roleNameRes(active.role))
+    val description = stringResource(R.string.role_chip_description, name)
     Surface(
         shape = CircleShape,
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -65,7 +67,8 @@ fun RoleChip(state: MembershipStore.State, onClick: () -> Unit) {
         modifier = Modifier
             .height(32.dp)
             .clip(CircleShape)
-            .then(if (multi) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            .clickable(onClickLabel = stringResource(R.string.role_chip_action), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
     ) {
         Row(
             Modifier.padding(start = 4.dp, end = 10.dp),
@@ -74,7 +77,7 @@ fun RoleChip(state: MembershipStore.State, onClick: () -> Unit) {
         ) {
             RoleAvatar(name, 24.dp)
             Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            if (multi) Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.size(16.dp))
+            Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.size(16.dp))
         }
     }
 }

@@ -26,7 +26,8 @@ class MembershipStore(
     /** Chạy lời báo vai trò lên server, không chặn người dùng. */
     private val appScope: CoroutineScope,
 ) {
-    data class State(val items: List<MembershipDto> = emptyList(), val active: MembershipDto? = null)
+    /** [loaded] = đã tải trong tiến trình này; phân biệt với người chưa có vai trò nào. */
+    data class State(val items: List<MembershipDto> = emptyList(), val active: MembershipDto? = null, val loaded: Boolean = false)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -46,7 +47,7 @@ class MembershipStore(
         val saved = orNull { prefs.data.first()[ACTIVE_ID] }
         fun byId(id: String?) = res.items.firstOrNull { it.id == id }
         val active = byId(saved) ?: byId(res.lastMembershipId) ?: res.items.singleOrNull()
-        return State(res.items, active).also { _state.value = it }
+        return State(res.items, active, loaded = true).also { _state.value = it }
     }
 
     suspend fun select(membership: MembershipDto) {

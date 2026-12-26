@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -160,6 +161,7 @@ class MembershipStoreTest {
 
         assertNull(store.state.value.active)
         assertTrue(store.state.value.items.isEmpty())
+        assertFalse(store.state.value.loaded)
         assertNull(savedId)
     }
 

@@ -1,17 +1,26 @@
 package vn.dayhoc.app.teacher.onboarding
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
@@ -20,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -80,6 +90,35 @@ class OnboardingScreenTest {
         compose.onNodeWithText("Thiết lập lớp học").assertIsDisplayed()
         compose.onNodeWithText("Bước 1/3").assertIsDisplayed()
         compose.onNodeWithText("Tiếp tục").assertIsNotEnabled()
+    }
+
+    /** Khoảng từ đáy nút "Tiếp tục" tới đáy màn. Inset giả, đều tính từ đáy màn, nên không phụ thuộc bàn phím của máy. */
+    private fun gapBelowButton(view: View, nav: Dp, ime: Dp): Float {
+        val insets = with(compose.density) {
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, nav.roundToPx()))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, ime.roundToPx()))
+                .build()
+        }
+        compose.runOnIdle { ViewCompat.dispatchApplyWindowInsets(view, insets) }
+        val bottom = compose.onRoot().getUnclippedBoundsInRoot().bottom
+        return (bottom - compose.onNodeWithText("Tiếp tục").getUnclippedBoundsInRoot().bottom).value
+    }
+
+    @Test
+    fun thanh_tiep_tuc_nam_sat_ban_phim_va_thanh_dieu_huong() {
+        api.onboarding = onboardingDto("create_class")
+        val vm = OnboardingViewModel(api, fees) { today }
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            TeachHubTheme { OnboardingScreen(vm) {} }
+        }
+        waitForText("Tạo lớp đầu tiên")
+
+        val base = gapBelowButton(view, nav = 0.dp, ime = 0.dp)
+        assertEquals(base + 300f, gapBelowButton(view, nav = 48.dp, ime = 300.dp), 1f)
+        assertEquals(base + 48f, gapBelowButton(view, nav = 48.dp, ime = 0.dp), 1f)
     }
 
     @Test
