@@ -810,12 +810,12 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invoice_badge_void">Đã hủy</string>
     <string name="invoice_badge_carried">Đã chuyển sang kỳ sau</string>
     <string name="invoice_partial_title">Đã trả một phần</string>
-    <string name="invoice_partial_body">Mã QR ghi tổng tiền hóa đơn nên không hiển thị khi đã trả một phần. Hãy chuyển khoản số còn lại với nội dung bên dưới.</string>
+    <string name="invoice_partial_body">Hãy chuyển khoản số còn lại với nội dung bên dưới.</string>
     <string name="invoice_carried_title">Đã chuyển sang kỳ sau</string>
     <string name="invoice_carried_body">Số còn nợ %1$s đã chuyển sang hóa đơn kỳ sau.</string>
     <string name="invoice_section_pay">Quét để chuyển khoản</string>
     <string name="invoice_qr_hint">Mở app ngân hàng, chọn Quét QR rồi quét mã này. Hoặc chuyển khoản theo thông tin bên dưới.</string>
-    <string name="invoice_qr_desc">Mã VietQR chuyển khoản %1$s</string>
+    <string name="invoice_qr_desc">Mã VietQR chuyển khoản %1$s, nội dung %2$s</string>
     <string name="invoice_qr_failed_title">Chưa tạo được mã VietQR</string>
     <string name="invoice_qr_failed_body">Bạn vẫn chuyển khoản được bằng thông tin bên dưới.</string>
     <string name="invoice_account">Số tài khoản</string>

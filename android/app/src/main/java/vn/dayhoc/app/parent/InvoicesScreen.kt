@@ -428,10 +428,10 @@ private fun PaySection(inv: FamilyInvoiceDto, banks: List<BankDto>?, onRetryQr: 
     val matrix = remember(qr) { qr?.let(::vietQrMatrix) }
     Section(stringResource(R.string.invoice_section_pay))
     if (qr == null) {
-        // Đã trả một phần, chờ xác nhận: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
+        // Chờ xác nhận, số trong mã lệch hoặc server không dựng được: không có QR, chỉ chép thông tin chuyển khoản bên dưới.
     } else if (matrix != null) {
         DhCard {
-            val desc = stringResource(R.string.invoice_qr_desc, inv.transferNote)
+            val desc = stringResource(R.string.invoice_qr_desc, formatVnd(inv.remainingAmount), inv.transferNote)
             // Màu cố định, không lấy token: nền trắng, mô-đun đen ở cả theme tối vì app ngân hàng cần tương phản tối đa để quét.
             // Rộng ≤ 280 dp (≥ 5 dp/mô-đun với VietQR thường gặp).
             Canvas(
