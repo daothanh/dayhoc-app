@@ -33,10 +33,15 @@ fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.form
 fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"
 
 private val DECIMALS = Regex("[.,][0-9]{1,2}[^0-9]*$")
+private val LEADING_ZEROS = Regex("^0+(?=[0-9])")
 
 /** Chữ số của ô tiền, kể cả khi dán "500.000,00 đ". Giữ dư một chữ số so với [max] để số quá dài vẫn vượt trần, không bị cắt thành số hợp lệ. */
 fun amountDigits(text: String, max: Long): String =
-    text.replace(DECIMALS, "").filter { it in '0'..'9' }.trimStart('0').take(max.toString().length + 1)
+    text.replace(DECIMALS, "").filter { it in '0'..'9' }.replace(LEADING_ZEROS, "").take(max.toString().length + 1)
+
+/** Như [amountDigits], cho ô không có câu lỗi quá trần: số vượt [max] thì không nhận, giữ [old]. */
+fun amountInput(text: String, old: String, max: Long): String =
+    amountDigits(text, max).let { if ((it.toLongOrNull() ?: 0) > max) old else it }
 
 /** Đếm ngược "4:59". */
 fun mmss(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

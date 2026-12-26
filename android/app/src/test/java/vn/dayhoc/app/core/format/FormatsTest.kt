@@ -20,6 +20,7 @@ class FormatsTest {
         listOf("500.000,00", "500,000.00", "500000.0", "500.000,00 đ", "500.000đ", "500,000", " 0500 000 ").forEach { assertEquals(it, "500000", amountDigits(it, max)) }
         assertEquals("1000000000", amountDigits("1.000.000.000", max))
         assertEquals("10000000000", amountDigits("100000000000000000000", max))
-        listOf("", "0", "đ", "٣").forEach { assertEquals(it, "", amountDigits(it, max)) }
+        listOf("0", "000").forEach { assertEquals("0", amountDigits(it, max)) }
+        listOf("", "đ", "٣").forEach { assertEquals(it, "", amountDigits(it, max)) }
     }
 }

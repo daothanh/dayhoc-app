@@ -267,7 +267,7 @@ private fun ColumnScope.CreateClassStep(state: OnboardingUiState, vm: Onboarding
         }
         DhTextField(
             value = f.amount,
-            onValueChange = { v -> vm.updateClassForm { it.copy(amount = v.filter(Char::isDigit).take(10)) } },
+            onValueChange = vm::setAmount,
             label = stringResource(
                 when (f.feeType) {
                     FeeTypes.MONTHLY -> R.string.onboarding_fee_amount_monthly
