@@ -369,6 +369,19 @@ final class LocalStoreWipeTests: Sendable {
         #expect(try await keysOnDevice(store()) == ["new"])
     }
 
+    /// Trang đầu còn tốt, các trang sau hỏng: mở được nhưng không đọc được lô nào.
+    @Test func partlyCorruptFileIsRecreated() async throws {
+        try await seed("A")
+        let file = try FileHandle(forUpdating: URL(fileURLWithPath: dbPath))
+        let size = try file.seekToEnd()
+        try file.seek(toOffset: 4096)
+        try file.write(contentsOf: Data(repeating: 0x5A, count: Int(size) - 4096))
+        try file.close()
+        let s = store()
+        try await s.enqueue(makeBatch("new", owner: owner("A")))
+        #expect(try await keysOnDevice(s) == ["new"])
+    }
+
     /// SQLITE_FULL, SQLITE_IOERR, SQLITE_ERROR.
     @Test(arguments: [13, 10, 1] as [Int32])
     func otherSQLiteErrorsKeepTheFile(code: Int32) async throws {
@@ -448,6 +461,24 @@ final class AttendanceServicesTests: Sendable {
         await s.adopt(testOwner)
         for _ in 0..<200 where server.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(server.requests.first?.value(forHTTPHeaderField: "Idempotency-Key") == "k1")
+    }
+
+    /// App bị tắt khi còn đợi lần gửi đang chạy thì lần mở sau vẫn dọn.
+    @Test func wipeIsRecordedBeforeWaitingForTheRunningSync() async throws {
+        let s = services(MockServer { _ in .error(500, "INTERNAL") })
+        try await s.store.enqueue(makeBatch("mine"))
+        let gate = AsyncGate()
+        let running = Task { await s.engine.exclusive { await gate.wait() } }
+        try await Task.sleep(for: .milliseconds(50))
+        let wipe = Task { await s.wipe(userId: "u1") }
+        try await Task.sleep(for: .milliseconds(100))
+        let recorded = UserDefaults(suiteName: suite)!.stringArray(forKey: "localdb.pendingWipes")
+        await gate.open()
+        await running.value
+        await wipe.value
+        #expect(recorded == ["u1"])
+        #expect(try await s.store.all().isEmpty)
+        #expect(UserDefaults(suiteName: suite)!.stringArray(forKey: "localdb.pendingWipes") == nil)
     }
 
     /// Đăng xuất chỉ xóa của người đó; đếm mọi tenant của người đang đăng nhập.

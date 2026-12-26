@@ -37,7 +37,7 @@ extension RoleSpace where Trailing == EmptyView {
     }
 }
 
-/// C20 Chip vai trò: một vai trò thì chỉ hiện tên; nhiều vai trò thì có ▾ và chạm mở T00.
+/// C20 Chip vai trò, chạm mở T00. Một vai trò cũng mở được, để tới "Thêm vai trò".
 private struct RoleChip: View {
     let store: MembershipStore
     let onTap: () -> Void
@@ -46,25 +46,24 @@ private struct RoleChip: View {
 
     var body: some View {
         if let active = store.active {
-            let multi = store.items.count > 1
-            let chip = HStack(spacing: 6) {
-                RoleAvatar(role: active.role, size: 24)
-                Text(Roles.name(active.role)).font(.footnote.bold())
-                if multi { Image(systemName: "chevron.down").font(.caption2.bold()) }
+            Button(action: onTap) {
+                HStack(spacing: 6) {
+                    RoleAvatar(role: active.role, size: 24)
+                    Text(Roles.name(active.role)).font(.footnote.bold())
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }
+                .padding(.leading, 4)
+                .padding(.trailing, 10)
+                .frame(height: 32)
+                .fixedSize()
+                .overlay(Capsule().stroke(colors.outlineVariant, lineWidth: 1.5))
+                .foregroundStyle(colors.onSurface)
+                // Chip cao 32: nới vùng chạm lên 44, kể cả khoảng trống giữa các chữ.
+                .contentShape(Rectangle().inset(by: -6))
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 10)
-            .frame(height: 32)
-            .fixedSize()
-            .overlay(Capsule().stroke(colors.outlineVariant, lineWidth: 1.5))
-            .foregroundStyle(colors.onSurface)
-            if multi {
-                Button(action: onTap) { chip }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("role.switchTitle"))
-            } else {
-                chip
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("role.chipLabel \(String(localized: Roles.name(active.role)))"))
+            .accessibilityHint(Text("role.chipHint"))
         }
     }
 }
@@ -259,6 +258,8 @@ struct TeacherSpaceView: View {
                     if tab == 2 { await classes.refresh() }
                     if tab == 3 { await fees.refresh() }
                     if tab == 4 { await more.refresh() }
+                    // Vào thẳng tab khác (mở từ màn Xóa tài khoản): chuông và nhãn đồng bộ ở mọi tab đọc từ Hôm nay.
+                    if tab != 0, today.data == nil, !Task.isCancelled { await today.refresh() }
                 }
                 .task { app.attendance.requestSync() }
                 // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.

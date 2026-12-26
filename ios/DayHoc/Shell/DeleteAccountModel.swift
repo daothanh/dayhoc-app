@@ -5,8 +5,8 @@ import Observation
 struct DeleteAccountSource {
     /// Mọi vai trò đang có, tải mới từ server.
     var roles: () async throws -> [String]
-    var email: () async throws -> String
-    var sendOtp: (String) async throws -> Void
+    var email: @MainActor () async throws -> String
+    var sendOtp: @MainActor (String) async throws -> Void
     var countActiveClasses: () async throws -> Int
     /// Điểm danh chưa đồng bộ của người này ở mọi tenant.
     var unsynced: () async throws -> OutboxSessions
@@ -168,16 +168,21 @@ final class DeleteAccountModel {
         case .warning, .unconfirmed: return false
         default: break
         }
-        checkTask?.cancel()
-        otp.close()
+        close()
         step = .warning
         failure = nil
-        checking = false
         syncFailed = false
         drop = nil
         unsendable = 0
         rejected = false
         return true
+    }
+
+    /// Màn đóng: dừng kiểm tra để không gửi mã cho người đã chọn giữ tài khoản. Lệnh xóa đã gửi vẫn chạy tiếp.
+    func close() {
+        checkTask?.cancel()
+        otp.close()
+        checking = false
     }
 
     private func check(flush: Bool) async {

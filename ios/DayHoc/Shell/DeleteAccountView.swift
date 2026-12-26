@@ -14,11 +14,16 @@ struct DeleteAccountHost: View {
         DeleteAccountView(
             model: model,
             inTeacherSpace: app.memberships.active?.role == Roles.teacher,
-            onClose: { app.deletingAccount = false },
+            onClose: {
+                // Không đợi `onDisappear`: hiệu ứng đóng còn chạy thì mã vẫn có thể gửi đi.
+                model.close()
+                app.deletingAccount = false
+            },
             onOpenClasses: app.openClasses,
             onSignInAgain: app.dropSession
         )
         .task { await model.load() }
+        .onDisappear { model.close() }
         .onChange(of: app.deletion.sessionLost) { _, lost in if lost { model.sessionExpired() } }
     }
 }

@@ -3,6 +3,11 @@ import Testing
 @testable import DayHoc
 
 struct APIClientTests {
+    /// Phản hồi API có tên học sinh, số tiền: không ghi ra Cache.db không mã hóa.
+    @Test func liveSessionKeepsNoResponseCache() {
+        #expect(AppEnvironment.sessionConfiguration().urlCache == nil)
+    }
+
     @Test func concurrent401sRefreshOnceAndAllSucceed() async throws {
         let server = MockServer { request in
             if request.url?.path == "/v1/auth/refresh" {

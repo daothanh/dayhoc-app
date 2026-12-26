@@ -13,8 +13,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.onboarding.CLASS_FEE_MAX
 import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.onboarding.RulesRequest
@@ -125,6 +127,8 @@ class ClassFormViewModel(
     fun hasUnsavedChanges(): Boolean = _state.value.fields != (saved ?: initial)
 
     fun update(change: (ClassFields) -> ClassFields) = _state.update { it.copy(fields = change(it.fields)) }
+
+    fun setAmount(v: String) = update { it.copy(amount = amountInput(v, it.amount, CLASS_FEE_MAX)) }
 
     fun updateRow(index: Int, change: (ScheduleRow) -> ScheduleRow) = update { f ->
         f.copy(rows = f.rows.mapIndexed { i, r -> if (i == index) change(r) else r })

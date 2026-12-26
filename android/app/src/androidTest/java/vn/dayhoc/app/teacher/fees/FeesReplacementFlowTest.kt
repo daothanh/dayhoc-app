@@ -68,7 +68,7 @@ class FeesReplacementFlowTest {
                                 }
                             }
                         }
-                        teacherInvoice(nav, api) { inv -> changes.update { it + inv } }
+                        teacherInvoice(nav, api, MutableStateFlow(null)) { inv -> changes.update { it + inv } }
                     }
                 }
             }

@@ -13,6 +13,7 @@ final class DeleteAccountModelTests {
     private var unsendable: Set<String> = []
     private var emailError: APIError?
     private var unsyncedError: (any Error)?
+    private var unsyncedGate: AsyncGate?
     private var syncs = 0
     private var classChecks = 0
     private var sent: [String] = []
@@ -36,6 +37,7 @@ final class DeleteAccountModelTests {
                 return try classes()
             },
             unsynced: { [unowned self] in
+                await unsyncedGate?.wait()
                 if let unsyncedError { throw unsyncedError }
                 return left
             },
@@ -101,6 +103,37 @@ final class DeleteAccountModelTests {
         await gate.open()
         await first.value
         #expect(api.calls.count == 1)
+    }
+
+    /// Đóng màn khi đang kiểm tra (chọn giữ tài khoản) thì không gửi mã.
+    @Test func closingWhileCheckingSendsNoCode() async {
+        let gate = AsyncGate()
+        unsyncedGate = gate
+        let m = await loaded()
+        let check = Task { await m.proceed() }
+        while !m.checking { await Task.yield() }
+        await runPending()
+        m.close()
+        await gate.open()
+        await check.value
+        await runPending()
+        #expect(sent.isEmpty)
+        #expect(m.step == .warning)
+    }
+
+    /// Đóng màn không hủy lệnh xóa đã gửi.
+    @Test func closingWhileDeletingLetsTheCommandFinish() async {
+        api.replies = [nil]
+        let gate = AsyncGate()
+        api.gate = gate
+        let m = await atCode()
+        m.enterCode("123456")
+        let delete = Task { await m.delete() }
+        while api.calls.isEmpty { await Task.yield() }
+        m.close()
+        await gate.open()
+        await delete.value
+        #expect(cleaned.count == 1)
     }
 
     @Test func rolesFailToLoadBlocksContinueAndCanRetry() async {

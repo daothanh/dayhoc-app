@@ -5,16 +5,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import java.time.ZoneId
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhChevron
@@ -40,6 +46,8 @@ fun SessionSheet(
     loadRepeat: suspend (classId: String) -> String?,
     onAttend: () -> Unit,
     onDismiss: () -> Unit,
+    /** Đang hiện dữ liệu cũ: khóa dời, hủy, tạo buổi bù. */
+    usingSaved: Boolean,
     onReschedule: () -> Unit,
     onMakeup: () -> Unit,
     onCancel: () -> Unit,
@@ -51,9 +59,9 @@ fun SessionSheet(
         formatSheetDay(session.start.atZone(zone).toLocalDate()),
         formatTimeRange(session.start, session.end, zone),
     )
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.navigationBarsPadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
+            Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -65,21 +73,24 @@ fun SessionSheet(
                 style = TeachHubText.body,
                 color = colors.onSurfaceVariant,
             )
-            when (sheetAction(session.status, session.pending)) {
+            if (session.needsNetwork) Text(stringResource(R.string.session_needs_network), style = TeachHubText.body, color = colors.onSurface)
+            else when (sheetAction(session.status, session.pending)) {
                 SheetAction.Attend -> DhPrimaryButton(stringResource(R.string.today_attendance), onAttend)
                 SheetAction.Edit -> DhPrimaryButton(stringResource(R.string.session_sheet_edit_attendance), onAttend)
                 SheetAction.None -> Unit
             }
             val can = changeActions(session)
-            if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule)
-            if (can.makeup) Chevron(stringResource(R.string.session_sheet_makeup), null, onMakeup)
-            if (can.cancel) Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onCancel)
-            Text(stringResource(R.string.session_sheet_note), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule.takeUnless { usingSaved })
+            if (can.makeup) Chevron(stringResource(R.string.session_sheet_makeup), null, onMakeup.takeUnless { usingSaved })
+            if (can.cancel) Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onCancel.takeUnless { usingSaved })
+            val locked = usingSaved && (can.reschedule || can.makeup || can.cancel)
+            Text(stringResource(if (locked) R.string.session_sheet_locked else R.string.session_sheet_note), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun Chevron(title: String, subtitle: String?, onClick: () -> Unit) {
-    DhListRow(title, subtitle = subtitle, onClick = onClick, trailing = { DhChevron() })
+private fun Chevron(title: String, subtitle: String?, onClick: (() -> Unit)?) {
+    val locked = if (onClick == null) Modifier.alpha(0.38f).semantics(mergeDescendants = true) { disabled() } else Modifier
+    DhListRow(title, locked, subtitle = subtitle, onClick = onClick, trailing = { DhChevron() })
 }

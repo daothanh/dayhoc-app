@@ -45,12 +45,13 @@ final class OtpEntry {
     var inputEnabled: Bool { codeSent && !sending && lockedFor == 0 && failure != .tooMany }
     var canSubmit: Bool { inputEnabled && code.count == Self.codeLength && !codeRejected }
 
+    // `@MainActor`: không nhảy sang luồng khác rồi về, nên thứ tự chạy không đổi khi máy tải cao.
     /// Email của tài khoản.
-    private let loadEmail: () async throws -> String
-    private let send: (String) async throws -> Void
+    private let loadEmail: @MainActor () async throws -> String
+    private let send: @MainActor (String) async throws -> Void
     /// Mốc thời gian đơn điệu, tính cả lúc máy ngủ.
     private let now: () -> Duration
-    private let sleep: (Duration) async throws -> Void
+    private let sleep: @MainActor (Duration) async throws -> Void
 
     @ObservationIgnored private var sendTask: Task<Void, Never>?
     @ObservationIgnored private var resendTask: Task<Void, Never>?
@@ -62,10 +63,10 @@ final class OtpEntry {
     @ObservationIgnored private var expiredCodeSentAt: Duration?
 
     init(
-        loadEmail: @escaping () async throws -> String,
-        send: @escaping (String) async throws -> Void,
+        loadEmail: @escaping @MainActor () async throws -> String,
+        send: @escaping @MainActor (String) async throws -> Void,
         now: @escaping () -> Duration = { [start = ContinuousClock.now] in start.duration(to: .now) },
-        sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.loadEmail = loadEmail
         self.send = send

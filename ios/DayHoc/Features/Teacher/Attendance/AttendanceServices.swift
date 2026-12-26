@@ -96,6 +96,8 @@ final class AttendanceServices: Sendable {
     func wipe(userId: String?) async {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskId)
         let store = store
+        // Đợi khóa có thể lâu (đang gửi): app bị tắt lúc đó thì lần mở sau vẫn dọn.
+        store.recordWipe(userId: userId)
         await engine.exclusive { [self] in
             unbindOwner()
             await store.wipe(userId: userId)

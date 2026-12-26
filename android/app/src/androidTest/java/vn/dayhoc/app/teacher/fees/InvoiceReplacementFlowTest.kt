@@ -25,6 +25,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +54,7 @@ class InvoiceReplacementFlowTest {
                             LaunchedEffect(Unit) { fees.refresh() }
                             FeesContent(fees, ZONE, remember { SnackbarHostState() }, remember { mutableIntStateOf(0) }, {}) { nav.navigate(TeacherInvoiceRoute(it)) { launchSingleTop = true } }
                         }
-                        teacherInvoice(nav, api) {}
+                        teacherInvoice(nav, api, MutableStateFlow(null)) {}
                     }
                 }
             }

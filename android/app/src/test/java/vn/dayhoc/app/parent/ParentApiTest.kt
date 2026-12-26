@@ -12,10 +12,11 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.auth.InMemoryTokenStore
 import vn.dayhoc.app.core.auth.Tokens
+import vn.dayhoc.app.core.billing.BankDto
+import vn.dayhoc.app.core.billing.payoutBankName
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.Network
 import vn.dayhoc.app.core.network.apiCall
-import vn.dayhoc.app.core.billing.bankLabel
 
 /** Giải mã đúng ví dụ của contract (dayhoc-backend/contracts/openapi.json) và lỗi 403 CONSENT_REQUIRED. */
 class ParentApiTest {
@@ -182,13 +183,19 @@ class ParentApiTest {
               "dueDate":"2027-01-10","issuedAt":"2027-01-02T09:00:00+07:00",
               "lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi","amount":1300000},{"kind":"future_kind","className":null,"description":"Giảm","amount":-100000}],
               "payments":[{"id":"p1","amount":500000,"method":"bank_transfer","paidOn":"2027-01-05","recordedAt":"2027-01-05T09:12:00+07:00","voidedAt":null}],
-              "transferNote":"TH 25K7Q9","qrPayload":"000201","payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}""",
+              "transferNote":"TH 25K7Q9","qrPayload":"000201","qrAmount":700000,"payout":{"bankBin":"970436","bankName":null,"accountNo":"0001","accountName":"NGUYEN VAN A"},"voidedAt":null}""",
         )
         val inv = api.invoice("i1")
         assertEquals(100_000_000_000L, inv.totalAmount)
+        assertEquals(700_000L, inv.qrAmount)
         assertEquals(-100_000L, inv.lines[1].amount)
         assertNull(inv.lines[1].className)
-        assertEquals("970436", bankLabel(inv.payout!!))
+        val payout = inv.payout!!
+        val banks = listOf(BankDto("970436", "Vietcombank"))
+        assertEquals("Vietcombank", payoutBankName(payout, banks))
+        assertNull(payoutBankName(payout, null))
+        assertNull(payoutBankName(payout.copy(bankBin = "111111"), banks))
+        assertEquals("VCB", payoutBankName(payout.copy(bankName = "VCB"), banks))
         assertEquals("/v1/family/invoices/i1", server.takeRequest().url.encodedPath)
 
         enqueue(
@@ -199,6 +206,7 @@ class ParentApiTest {
         )
         val void = api.invoice("i2")
         assertNull(void.qrPayload)
+        assertNull(void.qrAmount) // server cũ không trả trường này
         assertNull(void.payout)
         assertNull(qrToShow(void))
     }

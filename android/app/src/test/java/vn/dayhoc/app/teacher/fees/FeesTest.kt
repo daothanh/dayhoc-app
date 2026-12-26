@@ -199,6 +199,130 @@ class FeesViewModelTest {
     }
 
     @Test
+    fun `thieu tai khoan, di them roi quay lai thi tai lai du so trang da mo, chot lai dung khoa moi`() = runTest {
+        api.invoiceTotal = 25
+        api.issueQueue += ApiError.Network
+        api.issueQueue += ApiError.Http("PAYOUT_ACCOUNT_MISSING", 422)
+        val vm = loaded()
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        val periodsCalls = api.periodsCalls
+        vm.noticeShown()
+        // Màn Học phí hiện lại: số mới, đủ các trang đã mở (giữ vị trí cuộn), không tự chốt.
+        api.periods = listOf(period(draftCount = 4))
+        vm.refresh()
+        assertEquals(25, vm.state.value.invoices.size)
+        advanceUntilIdle()
+        assertEquals(4, vm.state.value.period?.draftCount)
+        assertEquals(25, vm.state.value.invoices.size)
+        assertFalse(vm.state.value.hasMore)
+        assertEquals(periodsCalls + 1, api.periodsCalls)
+        assertEquals(2, api.issueKeys.size)
+        // Số liệu đổi nên lần chốt sau là lệnh khác: trả lại số cũ để kiểm khóa theo lời từ chối.
+        api.periods = listOf(period())
+        vm.refresh()
+        advanceUntilIdle()
+        confirmIssue(vm)
+        advanceUntilIdle()
+        assertEquals(FeesNotice.Sent(3), vm.state.value.notice)
+        // Mất mạng giữ khóa; bị từ chối hẳn thì khóa mới.
+        assertEquals(api.issueKeys[0], api.issueKeys[1])
+        assertNotEquals(api.issueKeys[1], api.issueKeys[2])
+    }
+
+    @Test
+    fun `tai lai khi da mo nhieu trang, danh sach ngan di hoac sang ky moi thi tai tu trang dau`() = runTest {
+        api.invoiceTotal = 45
+        val vm = loaded()
+        advanceUntilIdle()
+        repeat(2) {
+            vm.loadMore()
+            advanceUntilIdle()
+        }
+        assertEquals(45, vm.state.value.invoices.size)
+        api.invoiceTotal = 15
+        api.detailCalls.clear()
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(15, vm.state.value.invoices.size)
+        assertEquals(listOf(1 to null), api.detailCalls)
+
+        api.invoiceTotal = 45
+        vm.refresh()
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        api.periods = listOf(period().copy(id = "p2"), period())
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("p2", vm.state.value.period?.id)
+        assertEquals(20, vm.state.value.invoices.size)
+        assertTrue(vm.state.value.hasMore)
+    }
+
+    @Test
+    fun `trang ke tai loi hoac dang tai do, roi man roi quay lai thi tai ca trang do`() = runTest {
+        api.invoiceTotal = 45
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.loadMore()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.loadMoreFailed)
+        // Quay lại khi vẫn mất mạng: còn nút Thử lại ở cuối danh sách.
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(20, vm.state.value.invoices.size)
+        assertTrue(vm.state.value.loadMoreFailed)
+        api.failDetail = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(40, vm.state.value.invoices.size)
+        assertEquals(2, vm.state.value.page)
+        assertFalse(vm.state.value.loadMoreFailed)
+
+        api.detailGate = CompletableDeferred()
+        vm.loadMore()
+        testScheduler.runCurrent()
+        assertTrue(vm.state.value.loadingMore)
+        vm.refresh()
+        api.detailGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(45, vm.state.value.invoices.size)
+        assertFalse(vm.state.value.loadingMore)
+    }
+
+    @Test
+    fun `quay lai sau khi duyet chuyen khoan thi luot tai bi thay van gom trang dang loi`() = runTest {
+        api.invoiceTotal = 45
+        val vm = loaded()
+        advanceUntilIdle()
+        api.failDetail = ApiError.Network
+        vm.loadMore()
+        advanceUntilIdle()
+        api.failDetail = null
+        // Tab hiện lại tự tải, rồi hóa đơn vừa đổi buộc tải lại ngay khi lượt đầu còn bay.
+        api.detailGate = CompletableDeferred()
+        vm.refresh()
+        testScheduler.runCurrent()
+        api.detailGate!!.complete(Unit)
+        vm.markChanged(listOf(detailInvoice(status = "issued")))
+        advanceUntilIdle()
+        assertEquals(40, vm.state.value.invoices.size)
+        assertEquals("i0", vm.state.value.highlightId)
+        assertFalse(vm.state.value.loadingMore)
+        // Đổi chip thì về trang đầu.
+        vm.select(FeeChip.Draft)
+        advanceUntilIdle()
+        assertEquals(20, vm.state.value.invoices.size)
+    }
+
+    @Test
     fun `mat mang thi thu lai giu nguyen khoa`() = runTest {
         api.issueQueue += ApiError.Network
         val vm = loaded()

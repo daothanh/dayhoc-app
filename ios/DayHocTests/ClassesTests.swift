@@ -79,6 +79,7 @@ struct ClassesModelTests {
         await blocked.open()
         await t.value
         #expect(!fresh.loading)
+        #expect(!fresh.active.isEmpty) // màn dựng lại hủy `.task`: lần tải vẫn ra dữ liệu
     }
 
     @Test func firstFailureFailsLaterFailureKeepsDataAndCounts() async {

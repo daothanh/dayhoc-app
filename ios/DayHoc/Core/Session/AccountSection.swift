@@ -38,7 +38,7 @@ struct AccountTextButtons: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: TeachHubTokens.Dimens.spacingPageLarge) { buttons }
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) { buttons }
             VStack(spacing: 0) { buttons }
         }
         .frame(maxWidth: .infinity)

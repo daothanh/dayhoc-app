@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import vn.dayhoc.app.teacher.onboarding.CLASS_FEE_MAX
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
 import vn.dayhoc.app.teacher.onboarding.RuleDto
 import vn.dayhoc.app.teacher.onboarding.ScheduleRow
@@ -61,7 +62,7 @@ fun formErrors(f: ClassFields): List<FormError> = buildList {
     if (f.startDate == null) add(FormError.StartDate)
     if (f.startDate != null && f.endDate != null && f.endDate < f.startDate) add(FormError.EndDate)
     if (f.rows.isNotEmpty() && !rowsValid(f.rows)) add(FormError.Rows)
-    if (f.amount.isNotBlank() && parseVnd(f.amount) !in 1L..1_000_000_000L) add(FormError.Amount)
+    if (f.amount.isNotBlank() && parseVnd(f.amount) !in 1L..CLASS_FEE_MAX) add(FormError.Amount)
     // Server tính tổng buổi của khóa từ ngày kết thúc và lịch (US-1.2).
     if (f.feeType == FeeTypes.COURSE && f.amount.isNotBlank() && (f.endDate == null || f.rows.isEmpty())) {
         add(FormError.CourseNeedsSchedule)

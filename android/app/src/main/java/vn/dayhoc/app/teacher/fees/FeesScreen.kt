@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -48,6 +49,7 @@ import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhCard
 import vn.dayhoc.app.core.designsystem.DhChip
 import vn.dayhoc.app.core.designsystem.DhChipStyle
+import vn.dayhoc.app.core.designsystem.DhConfirmDialog
 import vn.dayhoc.app.core.designsystem.DhDialog
 import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.DhEmptyState
@@ -74,6 +76,7 @@ private fun dayMonth(date: String): String = parseDay(date)?.let(DM::format) ?: 
  * [T10] Thân tab Học phí: tab con Kỳ này · Công nợ ([debts], T11) · Tổng quan (làm ở PR kế, tạm hiện "đang hoàn thiện").
  * [section] do nơi gọi giữ để đổi tab rồi quay lại vẫn đúng mục, và để Hôm nay mở thẳng [DEBTS_SECTION].
  * Nơi gọi tự gọi `refresh()` khi mở tab; kết quả "Chốt & gửi" và lỗi làm mới báo qua [snackbar] của không gian giáo viên.
+ * [onAddPayout] mở thẳng màn thêm tài khoản nhận tiền (M18), [payoutAdded] báo khi quay về mà đã thêm xong.
  * [onOpenInvoice] mở T10a; `null` = dòng không chạm được.
  */
 @Composable
@@ -83,11 +86,13 @@ fun FeesContent(
     snackbar: SnackbarHostState,
     section: MutableIntState,
     debts: @Composable () -> Unit,
+    onAddPayout: () -> Unit = {},
+    payoutAdded: MutableStateFlow<Boolean> = remember { MutableStateFlow(false) },
     onOpenInvoice: ((String) -> Unit)? = null,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val notice = s.notice
-    val noticeText = notice?.let { n -> feesNoticeText(n).let { (res, count) -> if (count != null) stringResource(res, count) else stringResource(res) } }
+    val noticeText = notice?.let(::feesNoticeText)?.let { (res, count) -> if (count != null) stringResource(res, count) else stringResource(res) }
     LaunchedEffect(notice) {
         if (noticeText == null) return@LaunchedEffect
         snackbar.currentSnackbarData?.dismiss()
@@ -104,6 +109,8 @@ fun FeesContent(
             vm.refreshErrorShown()
         }
     }
+    val issueLabel = stringResource(R.string.fees_issue_confirm)
+    PayoutAddedEffect(payoutAdded, snackbar, issueLabel)
     var sub by section
     Column(Modifier.fillMaxSize()) {
         DhTabs(
@@ -124,6 +131,40 @@ fun FeesContent(
         }
     }
     s.confirmPeriod?.let { IssueAllDialog(it, zone, vm) }
+    if (notice == FeesNotice.Failed(IssueError.PayoutMissing)) {
+        PayoutMissingDialog(issueLabel, vm::noticeShown) {
+            vm.noticeShown()
+            onAddPayout()
+        }
+    }
+}
+
+/** M18: chốt bị chặn vì chưa có tài khoản nhận tiền. Dùng chung cho T10 và T10a; [action] là nhãn nút chốt của màn đang mở. */
+@Composable
+internal fun PayoutMissingDialog(action: String, onDismiss: () -> Unit, onAdd: () -> Unit) = DhConfirmDialog(
+    title = stringResource(R.string.payout_empty_title),
+    body = stringResource(R.string.fees_payout_body, action),
+    dismissText = stringResource(R.string.class_archive_later),
+    onDismiss = onDismiss,
+    confirmText = stringResource(R.string.payout_add),
+    onConfirm = onAdd,
+)
+
+/** Về từ màn thêm tài khoản: nhắc bấm chốt lại, không tự chốt. */
+@Composable
+internal fun PayoutAddedEffect(added: MutableStateFlow<Boolean>, snackbar: SnackbarHostState, action: String) {
+    val show by added.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val text = stringResource(R.string.fees_payout_added, action)
+    LaunchedEffect(show) {
+        // Xóa cờ trước để màn khác không báo lại; snackbar chạy ở scope của màn nên không bị hủy theo effect.
+        if (added.compareAndSet(expect = true, update = false)) {
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(text)
+            }
+        }
+    }
 }
 
 /** [T10b] Xác nhận chốt mọi bản nháp của kỳ (Figma IR15): số hóa đơn thay thế, tổng tiền, cảnh báo hạn đã qua. */
@@ -364,19 +405,19 @@ private fun IssueBar(s: FeesUiState, onIssue: () -> Unit) {
     }
 }
 
-/** Chuỗi báo kết quả "Chốt & gửi" cho snackbar: (chuỗi, số hóa đơn nếu có). */
-private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?> = when (n) {
+/** Chuỗi báo kết quả "Chốt & gửi" cho snackbar: (chuỗi, số hóa đơn nếu có); `null` = báo bằng hộp thoại. */
+private fun feesNoticeText(n: FeesNotice): Pair<Int, Int?>? = when (n) {
     is FeesNotice.Sent -> R.string.fees_issue_sent to n.count
     FeesNotice.NothingToIssue -> R.string.fees_nothing_to_issue to null
     FeesNotice.ReplacementOpenFailed -> R.string.fees_pending_replacement_failed to null
     FeesNotice.ReplacementGone -> R.string.fees_replacement_not_draft to null
-    is FeesNotice.Failed -> issueErrorRes(n.error) to null
+    is FeesNotice.Failed -> issueErrorRes(n.error)?.let { it to null }
 }
 
-/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a). */
-internal fun issueErrorRes(e: IssueError): Int = when (e) {
+/** Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a). `null` = [PayoutMissingDialog]. */
+internal fun issueErrorRes(e: IssueError): Int? = when (e) {
     IssueError.Network -> R.string.fees_error_network
-    IssueError.PayoutMissing -> R.string.fees_error_payout
+    IssueError.PayoutMissing -> null
     IssueError.Stale -> R.string.fees_error_stale
     IssueError.InProgress -> R.string.fees_error_in_progress
     IssueError.RateLimited -> R.string.fees_error_rate

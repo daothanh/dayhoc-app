@@ -486,7 +486,7 @@ private fun FeeBlock(s: ClassFormUiState, vm: ClassFormViewModel, anchor: Modifi
     ) {
         DhTextField(
             value = f.amount,
-            onValueChange = { v -> vm.update { it.copy(amount = v.filter(Char::isDigit).take(10)) } },
+            onValueChange = vm::setAmount,
             label = null,
             placeholder = "0",
             suffix = "đ",

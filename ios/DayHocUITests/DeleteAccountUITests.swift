@@ -92,6 +92,7 @@ final class DeleteAccountUITests: XCTestCase {
         tap("delete.continue")
         tap("Mở không gian Giáo viên")
         see("Toán 9A", "Phải mở tab Lớp của giáo viên")
+        see("Đã đồng bộ", "Vào thẳng tab Lớp thì nhãn đồng bộ không được kẹt")
     }
 
     /// M06 → M07: server từ chối điểm danh thì mới hỏi bỏ.
