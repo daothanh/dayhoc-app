@@ -4,7 +4,7 @@ import Testing
 
 private let today = "2026-12-07"
 
-private func debtInvoice(_ id: String, _ status: String = "issued", remaining: Int = 1_000_000, due: String = "2026-12-05") -> DebtInvoiceDTO {
+func debtInvoice(_ id: String, _ status: String = "issued", remaining: Int = 1_000_000, due: String = "2026-12-05") -> DebtInvoiceDTO {
     DebtInvoiceDTO(id: id, code: "TH-\(id)", periodMonth: "2026-11-01", status: status, totalAmount: 1_000_000, paidAmount: 1_000_000 - remaining,
                    remainingAmount: remaining, dueDate: due)
 }
@@ -94,7 +94,7 @@ struct StudentDebtRulesTests {
 
     @Test func onlySentReminders() {
         let all = ["sent", "pending", "cancelled", "la"].map {
-            DebtReminderDTO(invoiceCode: "TH-i1", offsetDays: 3, scheduledFor: "2026-12-08T09:00:00+07:00", status: $0)
+            DebtReminderDTO(invoiceId: "i1", invoiceCode: "TH-i1", offsetDays: 3, scheduledFor: "2026-12-08T09:00:00+07:00", status: $0)
         }
         #expect(sentReminders(with(makeDebt()) { $0.reminders = all }) == [all[0]])
     }

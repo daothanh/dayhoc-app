@@ -41,6 +41,14 @@ func dueState(oldestDueDate: String?, overdueDays: Int, today: String) -> DueSta
     return due == today ? .today : .due(due)
 }
 
+/// Hạn của một hóa đơn còn nợ.
+func invoiceDue(_ dueDate: String, today: String) -> DueState? {
+    let days = parseDay(dueDate)?.date.flatMap { due in
+        parseDay(today)?.date.flatMap { Calendar(identifier: .gregorian).dateComponents([.day], from: due, to: $0).day }
+    }
+    return dueState(oldestDueDate: dueDate, overdueDays: days ?? 0, today: today)
+}
+
 func bucketAmount(_ s: ReceivablesSummaryDTO, _ chip: DebtChip) -> Int {
     s.buckets.first { $0.agingBucket == chip.bucket }?.totalAmount ?? 0
 }

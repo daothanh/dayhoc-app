@@ -11,15 +11,10 @@ struct ReceivablesView: View {
     private let top = "top"
 
     var body: some View {
-        let failure = String(localized: "today.refreshFailed")
         // `VStack` giữ `.task` chạy đúng một lần khi nội dung đổi nhánh.
         VStack(spacing: 0) { content }
             .task { await model.refresh() }
-            .onChange(of: model.refreshError && (toast == nil || toast == failure)) { _, due in
-                guard due else { return }
-                toast = failure
-                model.refreshErrorShown()
-            }
+            .refreshFailureToast(model.refreshError, $toast, onShown: model.refreshErrorShown)
     }
 
     @ViewBuilder private var content: some View {
@@ -76,7 +71,7 @@ struct ReceivablesView: View {
                 DhSpinner().frame(maxWidth: .infinity)
             } else if model.listFailed {
                 HStack {
-                    DebtCaption(text: String(localized: "fees.list.failed"))
+                    DebtCaption(text: String(localized: "debts.list.failed"))
                     Spacer()
                     DhTextButton(title: "retry") { Task { await model.refresh() } }
                 }
@@ -114,6 +109,18 @@ struct ReceivablesView: View {
         case .upTo30: String(localized: "debts.empty.30")
         case .upTo60: String(localized: "debts.empty.60")
         case .over60: String(localized: "debts.empty.over60")
+        }
+    }
+}
+
+extension View {
+    /// Báo làm mới lỗi, chờ toast khác đang hiện (vd. "Đã hủy khoản thu") tắt đã.
+    func refreshFailureToast(_ failed: Bool, _ toast: Binding<String?>, onShown: @escaping () -> Void) -> some View {
+        let text = String(localized: "today.refreshFailed")
+        return onChange(of: failed && (toast.wrappedValue == nil || toast.wrappedValue == text)) { _, due in
+            guard due else { return }
+            toast.wrappedValue = text
+            onShown()
         }
     }
 }

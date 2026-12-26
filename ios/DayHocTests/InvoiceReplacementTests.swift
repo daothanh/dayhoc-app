@@ -180,6 +180,8 @@ struct InvoiceReplacementModelTests {
         await m.confirmVoid()
         #expect(m.voidChoiceMissing)
         #expect(m.voidProblem == .required)
+        m.setVoidReason(" ")
+        #expect(m.voidProblem == .required)
         m.chooseVoid(.voidOnly)
         #expect(!m.voidChoiceMissing)
         await m.confirmVoid()
@@ -397,6 +399,31 @@ struct InvoiceReplacementModelTests {
         #expect(m.notice == .replacementSent)
         #expect(m.invoice?.code == "TH-25K7Q9")
         #expect(changed.ids == ["i0"])
+    }
+
+    /// Màn hiện lại (`reload`) lúc đang hỏi chốt hoặc đang chốt: không tải, bản cũ về muộn sẽ đè kết quả.
+    @Test(.timeLimit(.minutes(1))) func reappearDoesNotReloadWhileConfirmingOrIssuing() async {
+        let m = await replacement()
+        await openIssue(m)
+        var calls = source.invoiceCalls
+        await m.reload()
+        #expect(source.invoiceCalls == calls)
+        #expect(m.confirmingIssue)
+
+        source.issueQueue = [.success(IssueResultDTO(issuedCount: 1, totalAmount: 700_000))]
+        let gate = FeesGate()
+        source.writeGate = gate
+        let send = Task { await m.issue() }
+        await gate.reached()
+        #expect(m.issuing)
+        calls = source.invoiceCalls
+        await m.reload()
+        #expect(source.invoiceCalls == calls)
+        gate.release()
+        await send.value
+        #expect(m.notice == .replacementSent)
+        await m.reload()
+        #expect(source.invoiceCalls > calls)
     }
 
     @Test func issuedButReloadFailsNoLongerDraft() async {
