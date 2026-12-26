@@ -136,6 +136,8 @@ struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
     var replacesInvoiceId: String?
     /// Hóa đơn thay thế, khi hóa đơn này đã hủy kèm tạo lại.
     var replacementInvoiceId: String?
+    /// `nil` = server cũ: ẩn dòng mở Công nợ của học sinh.
+    var studentId: String?
 }
 
 /// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).

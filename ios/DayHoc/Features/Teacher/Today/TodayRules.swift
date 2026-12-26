@@ -98,17 +98,6 @@ func skippedSetupSteps(_ onboarding: OnboardingDTO) -> [OnboardingStep] {
     }
 }
 
-struct Overdue: Equatable, Sendable {
-    let count: Int
-    let total: Int
-}
-
-/// Học viên có hóa đơn quá hạn: số dòng và tổng nợ của các dòng đó.
-func overdueSummary(_ rows: [ReceivableRowDTO]) -> Overdue {
-    let late = rows.filter { $0.overdueDays > 0 }
-    return Overdue(count: late.count, total: late.reduce(0) { $0 + $1.outstandingAmount })
-}
-
 /// Buổi `planned` sớm nhất (cho dòng "Buổi tiếp theo" của Empty).
 func earliestPlanned(_ sessions: [SessionDTO]) -> SessionDTO? {
     sessions.filter { $0.status == "planned" }

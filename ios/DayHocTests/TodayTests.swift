@@ -60,14 +60,6 @@ struct TodayRulesTests {
         #expect(skippedSetupSteps(onboarding([("add_students", "pending"), ("payout_account", "skipped")])).isEmpty)
     }
 
-    @Test func sumsOverdueReceivables() {
-        let rows = [ReceivableRowDTO(outstandingAmount: 3_000_000, overdueDays: 5),
-                    ReceivableRowDTO(outstandingAmount: 1_000_000, overdueDays: 0),
-                    ReceivableRowDTO(outstandingAmount: 3_800_000, overdueDays: 40)]
-        #expect(overdueSummary(rows) == Overdue(count: 2, total: 6_800_000))
-        #expect(overdueSummary([ReceivableRowDTO(outstandingAmount: 500_000, overdueDays: 0)]) == Overdue(count: 0, total: 0))
-    }
-
     @Test func formatsDatesTimesAndMoney() {
         func day(_ s: String) -> Date { ISO8601DateFormatter().date(from: s + "T05:00:00Z")! }
         #expect(formatDateLine(day("2026-11-09"), vn) == "Thứ Hai, 09/11/2026")
@@ -97,6 +89,8 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     var delay: Duration = .zero
     var attendanceFails = false
     var receivablesFails = false
+    /// Hơn 100 học viên quá hạn: số của cả danh sách, không cộng từ một trang. `nil` = server cũ.
+    var overdue: OverdueDebtDTO? = OverdueDebtDTO(studentCount: 120, totalAmount: 64_000_000)
     var notificationsFails = false
     var onboardingFails = false
     var today: [SessionDTO] = [
@@ -128,9 +122,9 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
          ClassInfoDTO(id: "c3", name: "Toán 7", enrolledCount: 16)]
     }
 
-    func receivables() async throws -> [ReceivableRowDTO] {
+    func receivables() async throws -> ReceivablesDTO {
         if receivablesFails { throw APIError(kind: .http, status: 500) }
-        return [ReceivableRowDTO(outstandingAmount: 500_000, overdueDays: 3), ReceivableRowDTO(outstandingAmount: 900_000, overdueDays: 0)]
+        return ReceivablesDTO(items: [], total: 0, summary: ReceivablesSummaryDTO(totalAmount: 64_000_000, buckets: [], overdue: overdue))
     }
 
     func unreadCount() async throws -> Int {
@@ -176,11 +170,20 @@ struct TodayModelTests {
         #expect(d.sessions[2].attended == 15 && d.sessions[2].total == 16)
         #expect(d.sessions[3].kind == .cancelled)
         #expect(d.sessions.map(\.isMakeup) == [false, true, false, false])
-        #expect(d.overdue == Overdue(count: 1, total: 500_000))
+        #expect(d.overdue == OverdueDebtDTO(studentCount: 120, totalAmount: 64_000_000))
         #expect(d.unread == 3)
         #expect(d.setupSteps == [.setSchedule])
         #expect(d.next == nil)
         #expect(source.sessionCalls.first?.0 == "2026-11-09" && source.sessionCalls.first?.1 == "2026-11-09")
+    }
+
+    /// Server cũ không trả số quá hạn: ẩn dòng, không báo lỗi.
+    @Test func oldServerWithoutOverdueHidesRow() async {
+        source.overdue = nil
+        let m = model()
+        await m.refresh()
+        #expect(m.data != nil && m.data?.overdue == nil)
+        #expect(!m.failed)
     }
 
     @Test func softFailuresDoNotBreakTheScreen() async {

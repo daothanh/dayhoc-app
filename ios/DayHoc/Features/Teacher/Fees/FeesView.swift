@@ -1,21 +1,30 @@
 import SwiftUI
 
-/// [T10] Thân tab Học phí: tab con Kỳ này · Công nợ · Tổng quan (hai tab sau làm ở PR kế, tạm hiện "đang hoàn thiện").
-/// Nơi gọi tự gọi `refresh()` khi mở tab và báo toast theo `notice`, `refreshFailures`.
+/// Mục của tab Học phí, theo thứ tự tab con.
+enum FeesSection: Int { case period, debts, overview }
+
+/// [T10] Thân tab Học phí: tab con Kỳ này · Công nợ (T11) · Tổng quan (làm ở PR kế, tạm hiện "đang hoàn thiện").
+/// `section` do nơi gọi giữ để đổi tab rồi quay lại vẫn đúng mục, và để Hôm nay mở thẳng Công nợ.
+/// Nơi gọi tự gọi `refresh()` của `model` khi mở tab và báo toast theo `notice`, `refreshFailures`.
 /// `onOpenInvoice` mở T10a; `nil` = dòng không chạm được.
 struct FeesView: View {
     let model: FeesModel
+    let debts: ReceivablesModel
     let timeZone: TimeZone
+    @Binding var section: FeesSection
+    @Binding var toast: String?
+    let onOpenStudent: (ReceivableRowDTO) -> Void
     var onOpenInvoice: ((String) -> Void)?
-
-    @State private var sub = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            DhTabs(labels: ["fees.tab.period", "fees.tab.debts", "fees.tab.overview"], selected: sub) { sub = $0 }
-            if sub == 0 {
-                FeesPeriodTab(model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
-            } else {
+            DhTabs(labels: ["fees.tab.period", "fees.tab.debts", "fees.tab.overview"], selected: section.rawValue) {
+                section = FeesSection(rawValue: $0) ?? .period
+            }
+            switch section {
+            case .period: FeesPeriodTab(model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
+            case .debts: ReceivablesView(model: debts, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent)
+            case .overview:
                 ScrollView {
                     DhEmptyState(title: "coming.soon", illustration: .wallet)
                 }
@@ -23,10 +32,11 @@ struct FeesView: View {
             }
         }
         .overlay {
-            if let period = model.confirmPeriod { IssueAllDialog(period: period, model: model, today: dayString(Date(), timeZone)) }
+            if section == .period, let period = model.confirmPeriod { IssueAllDialog(period: period, model: model, today: dayString(Date(), timeZone)) }
         }
-        // Rời tab lúc hộp thoại đang mở rồi quay lại: số trong hộp có thể đã cũ.
+        // Rời tab hoặc đổi mục lúc hộp thoại đang mở (hay đang kiểm số liệu) rồi quay lại: số trong hộp có thể đã cũ.
         .onAppear { model.dismissIssue() }
+        .onChange(of: section) { model.dismissIssue() }
     }
 }
 
@@ -107,7 +117,7 @@ private struct FeesPeriodTab: View {
                                     .padding(.vertical, TeachHubTokens.Dimens.spacingContent)
                             }
                             ForEach(model.invoices) { inv in
-                                InvoiceRow(invoice: inv, highlighted: inv.id == model.highlightId, onOpen: onOpenInvoice)
+                                InvoiceRow(invoice: inv, highlighted: inv.id == model.highlightId, onOpen: openRow)
                                     .task { await model.loadMoreIfLast(inv.id) }
                             }
                             if model.loadingMore { DhSpinner() }
@@ -127,6 +137,16 @@ private struct FeesPeriodTab: View {
             }
             // Rời tab hoặc mở màn khác trong lúc tìm hóa đơn thay thế thì thôi, không tự mở sau đó.
             .onDisappear { opening?.cancel() }
+        }
+    }
+
+    /// Chạm một dòng thì bỏ lượt tìm của nút "Mở" ở banner, nếu không nó mở chồng hóa đơn khác.
+    private var openRow: ((String) -> Void)? {
+        onOpenInvoice.map { open in
+            { id in
+                opening?.cancel()
+                open(id)
+            }
         }
     }
 
