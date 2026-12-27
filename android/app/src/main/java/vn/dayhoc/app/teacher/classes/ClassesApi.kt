@@ -346,10 +346,14 @@ data class StudentChangeRequest(
     val kind: String,
     val effectiveOn: String? = null,
     val reason: String? = null,
-    /** Lớp muốn rời. */
+    /** Lớp muốn rời, khi rời lớp hoặc chuyển lớp. */
     val enrollmentId: String? = null,
     /** Lớp học lại, khi đã nghỉ hẳn. */
     val classId: String? = null,
+    /** Lớp chuyển tới. */
+    val toClassId: String? = null,
+    /** Chỉ khi chuyển lớp; `null` = không có gì để hỏi. */
+    val keepDiscounts: Boolean? = null,
     val dryRun: Boolean = false,
 )
 
