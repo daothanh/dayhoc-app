@@ -235,6 +235,7 @@ private struct AddStudentsStep: View {
             VStack(alignment: .leading, spacing: 16) {
                 Heading(title: "onboarding.studentsTitle", caption: "onboarding.studentsCaption")
                 StudentEntryFields(adder: model.adder, note: model.gate.note)
+                AddedStudents(added: model.adder.added)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
@@ -257,7 +258,7 @@ private struct AddStudentsStep: View {
     }
 }
 
-/// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a].
+/// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh". Dùng ở B08 và [T06a].
 struct StudentEntryFields: View {
     @Bindable var adder: StudentAdder
     var note: SaveNote?
@@ -316,12 +317,21 @@ struct StudentEntryFields: View {
         .disabled(adder.busy || adder.enrollFailed)
         .scaleEffect(ready ? 1 : 0.97)
         .animation(.spring(response: 0.35, dampingFraction: 0.55), value: ready)
-        if !adder.added.isEmpty {
-            Text("onboarding.addedCount \(adder.added.count)")
+    }
+}
+
+/// "ĐÃ THÊM (n)": các em đã vào lớp ở màn này.
+struct AddedStudents: View {
+    let added: [AddedStudent]
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if !added.isEmpty {
+            Text("onboarding.addedCount \(added.count)")
                 .dhText(TeachHubTokens.Typo.section)
                 .foregroundStyle(colors.onSurfaceVariant)
                 .padding(.top, 8)
-            ForEach(Array(adder.added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
+            ForEach(Array(added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
         }
     }
 }
@@ -800,9 +810,9 @@ final class ContactPhonePicker: NSObject, CNContactPickerDelegate {
 @MainActor
 final class ContactsMultiPicker: NSObject, CNContactPickerDelegate {
     static let shared = ContactsMultiPicker()
-    private var completion: (([(name: String, phone: String?)]) -> Void)?
+    private var completion: (([PickedContact]) -> Void)?
 
-    func present(_ completion: @escaping ([(name: String, phone: String?)]) -> Void) {
+    func present(_ completion: @escaping ([PickedContact]) -> Void) {
         self.completion = completion
         let picker = CNContactPickerViewController()
         picker.delegate = self
@@ -813,7 +823,7 @@ final class ContactsMultiPicker: NSObject, CNContactPickerDelegate {
     nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
         let picked = contacts.map { c in
             let name = CNContactFormatter.string(from: c, style: .fullName) ?? "\(c.familyName) \(c.givenName)"
-            return (name: name, phone: c.phoneNumbers.first?.value.stringValue)
+            return PickedContact(name: name, phones: c.phoneNumbers.map(\.value.stringValue))
         }
         MainActor.assumeIsolated {
             completion?(picked)

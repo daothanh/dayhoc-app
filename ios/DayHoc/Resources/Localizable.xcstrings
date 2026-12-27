@@ -1695,6 +1695,61 @@
         }
       }
     },
+    "contacts.alreadyMany %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld em đã có trong danh sách."
+          }
+        }
+      }
+    },
+    "contacts.alreadyOne %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ đã có trong danh sách."
+          }
+        }
+      }
+    },
+    "contacts.manyPhones %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liên hệ có %lld số, đang dùng %@"
+          }
+        }
+      }
+    },
+    "contacts.pendingLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu bớt học sinh trước khi chọn thêm."
+          }
+        }
+      }
+    },
+    "contacts.readFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lấy được liên hệ. Chọn lại hoặc gõ tay."
+          }
+        }
+      }
+    },
     "contacts.noPhone": {
       "extractionState": "manual",
       "localizations": {
@@ -5809,6 +5864,17 @@
         }
       }
     },
+    "addStudent.contactsMore": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn thêm từ danh bạ"
+          }
+        }
+      }
+    },
     "addStudent.excel": {
       "extractionState": "manual",
       "localizations": {
@@ -5871,6 +5937,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "TỪ DANH BẠ (%lld)"
+          }
+        }
+      }
+    },
+    "addStudent.draftsHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên lấy từ danh bạ. Sửa lại thành tên học sinh nếu cần."
           }
         }
       }

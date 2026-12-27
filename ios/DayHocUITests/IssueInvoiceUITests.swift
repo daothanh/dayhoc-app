@@ -19,6 +19,8 @@ final class IssueInvoiceUITests: XCTestCase {
         app.launchArguments = ["-uiTestMode", "fees-issue", "-uiTestScenario", scenario] + extra
         app.launch()
         tap("nav.3")
+        // Chữ lớn: app bar và phần đầu danh sách chiếm hết màn, dòng đầu chưa được dựng.
+        for _ in 0..<5 where !app.staticTexts["Học viên 00"].firstMatch.waitForExistence(timeout: 3) { app.swipeUp() }
         see("Học viên 00")
     }
 
@@ -47,7 +49,7 @@ final class IssueInvoiceUITests: XCTestCase {
     }
 
     private func openInvoice(_ name: String = "Học viên 00") {
-        app.staticTexts[name].firstMatch.tap()
+        app.press(app.staticTexts[name].firstMatch)
         see("Hóa đơn · \(name)")
     }
 

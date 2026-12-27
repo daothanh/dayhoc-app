@@ -3,6 +3,9 @@ import os
 import Testing
 @testable import DayHoc
 
+/// Một liên hệ giả cho `addDrafts`.
+func contact(_ name: String, _ phones: String...) -> PickedContact { PickedContact(name: name, phones: phones) }
+
 private let classLimit = PlanLimit(kind: .class, limit: 3, current: 3, over: 1)
 
 /// Cùng ca kiểm thử với `PlanGateTest` bên Android.
@@ -312,7 +315,8 @@ private final class StudentServer: @unchecked Sendable {
                 let body = request.jsonObject
                 state.withLockUnchecked { $0.enrolls.append((body["studentId"] as? String ?? "", body["joinedOn"] as? String)) }
                 if let e = state.withLock({ $0.enrollError }) { return e }
-                return Stub(status: 201, json: #"{"joinedOn":null}"#)
+                let joined = (body["joinedOn"] as? String).map { "\"\($0)\"" } ?? "null"
+                return Stub(status: 201, json: #"{"joinedOn":\#(joined)}"#)
             }
             return Stub(status: 200, json: "{}")
         }
@@ -384,7 +388,7 @@ struct StudentPlanTests {
         let model = AddStudentModel(adder: a, gate: gate)
         var messages: [String] = []
         a.onMessage = { messages.append($0) }
-        model.addDrafts([("An", nil), ("Bình", nil), ("Chi", nil)])
+        model.addDrafts([contact("An"), contact("Bình"), contact("Chi")])
         await model.saveAll { _ in "" }
         #expect(gate.dialog?.limit == PlanLimit(kind: .student, limit: 20, current: 20, over: 3, count: 3))
         await gate.primary()
@@ -402,7 +406,7 @@ struct StudentPlanTests {
         let gate = plan(planApi)
         let a = adder(server, gate)
         let model = AddStudentModel(adder: a, gate: gate)
-        model.addDrafts([("An", nil), ("Bình", nil), ("Chi", nil)])
+        model.addDrafts([contact("An"), contact("Bình"), contact("Chi")])
         await model.saveAll { _ in "" }
         #expect(gate.dialog?.limit.over == 2)
         gate.dismiss()
@@ -424,7 +428,7 @@ struct StudentPlanTests {
         let gate = plan(planApi)
         let a = adder(server, gate)
         let model = AddStudentModel(adder: a, gate: gate)
-        model.addDrafts([("An", nil), ("Bình", nil), ("Chi", nil)])
+        model.addDrafts([contact("An"), contact("Bình"), contact("Chi")])
         await model.saveAll { _ in "" }
         await gate.primary()
         #expect(a.duplicates != nil)
@@ -501,6 +505,83 @@ struct StudentPlanTests {
         #expect(server.createdIds.count == 1)
         #expect(server.enrolls.last?.joinedOn == "2027-01-01")
         #expect(a.added.map(\.name) == ["Lê Chi"])
+    }
+
+    @Test func joinLaterWithNewProSaysBoth() async {
+        let server = StudentServer()
+        server.enrollError = Stub(status: 422, json: #"{"code":"VALIDATION_FAILED","message":"","requestId":"t","errors":{"joinedOn":["Tháng 12 đã gửi hóa đơn. Chọn từ 01/01."]}}"#)
+        let planApi = FakePlanAPI()
+        planApi.beforeTrial = { server.enrollError = nil }
+        let gate = plan(planApi)
+        let a = await one(server, gate)
+        var message: String?
+        a.onMessage = { message = $0 }
+        server.enrollError = limit402Stub(20, 20)
+        await a.joinLater(a.blocked)
+        await gate.primary()
+        #expect(message == String(localized: "plan.savedStudentFrom \("Lê Chi") \("01/01")"))
+    }
+
+    // MARK: Lô từ danh bạ và hộp thoại giới hạn gói
+
+    private func batch(_ server: StudentServer) -> (StudentAdder, PlanGate, AddStudentModel) {
+        let gate = plan(FakePlanAPI())
+        let a = adder(server, gate)
+        return (a, gate, AddStudentModel(adder: a, gate: gate))
+    }
+
+    @Test func lastContactOverLimitLaterKeepsSaveButton() async {
+        let server = StudentServer()
+        server.createError = { ($0["fullName"] as? String) == "Chi" ? limit402Stub(20, 20) : nil }
+        let (_, gate, model) = batch(server)
+        model.addDrafts([contact("An"), contact("Bình"), contact("Chi")])
+        await model.saveAll { _ in "" }
+        gate.dismiss()
+        #expect(model.drafts.isEmpty)
+        #expect(model.fromContacts)
+        #expect(model.pendingCount == 1)
+        server.createError = { _ in nil }
+        await model.saveAll { _ in "" }
+        #expect(model.savedCount == 3)
+        #expect(!model.fromContacts)
+    }
+
+    @Test func typedStudentOverLimitIsNotAContact() async {
+        let server = StudentServer()
+        server.createError = { _ in limit402Stub(20, 20) }
+        let (a, _, model) = batch(server)
+        a.name = "Lê Chi"
+        await a.add(guardian: "")
+        #expect(!model.fromContacts)
+    }
+
+    @Test func clearedContactAfterLaterCanBePickedAgain() async {
+        let server = StudentServer()
+        server.createError = { _ in limit402Stub(20, 20) }
+        let (a, gate, model) = batch(server)
+        model.addDrafts([contact("Chi")])
+        await model.saveAll { _ in "" }
+        gate.dismiss()
+        a.name = ""
+        #expect(!model.fromContacts)
+        a.name = "Lê Chi"
+        #expect(!model.fromContacts)
+        a.name = ""
+        model.addDrafts([contact("Chi")])
+        #expect(model.fromContacts)
+        #expect(model.pendingCount == 1)
+    }
+
+    @Test func savingContactsWithoutTypedNameKeepsTypedPhone() async {
+        let server = StudentServer()
+        let (a, _, model) = batch(server)
+        a.phone = "1"
+        model.addDrafts([contact("Chi")])
+        await model.saveAll { _ in "" }
+        #expect(a.phone == "1")
+        #expect(a.nameError)
+        #expect(model.drafts.map(\.name) == ["Chi"])
+        #expect(server.createdIds.isEmpty)
     }
 
     // MARK: Nhập danh sách

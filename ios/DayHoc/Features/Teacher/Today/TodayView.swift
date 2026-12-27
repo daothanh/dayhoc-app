@@ -124,21 +124,16 @@ struct TodayView: View {
         let parts = [formatTimeRange(s.start, s.end, model.timeZone)]
             + (s.enrolled.map { [String(localized: "today.students \($0)")] } ?? [])
             + (s.location.map { [$0] } ?? [])
-        // Chip không co: cỡ chữ trợ năng thì chip xuống dòng dưới tên lớp.
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline))
-            : AnyLayout(HStackLayout(spacing: TeachHubTokens.Dimens.spacingControl))
-        return layout {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(1)
-                Text(parts.joined(separator: " · "))
-                    .dhText(TeachHubTokens.Typo.caption)
-                    .foregroundStyle(colors.onSurfaceVariant)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let lines = typeSize >= .xxxLarge ? nil : 1
+        return DhTextWithChips {
             if s.isMakeup { DhChip(text: String(localized: "today.chip.makeup")) }
             if let chip = chip(s) { chip }
+        } text: {
+            Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(lines)
+            Text(parts.joined(separator: " · "))
+                .dhText(TeachHubTokens.Typo.caption)
+                .foregroundStyle(colors.onSurfaceVariant)
+                .lineLimit(lines)
         }
         .contentShape(Rectangle())
     }

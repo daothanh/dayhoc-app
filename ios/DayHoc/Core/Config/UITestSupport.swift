@@ -134,6 +134,20 @@ enum UITestLaunch {
         #endif
     }
 
+    /// Danh sách liên hệ giả thay bộ chọn danh bạ (mode `classes`, scenario `contacts`); `nil` ở app thật.
+    static var contacts: [PickedContact]? {
+        #if DEBUG
+        guard mode == .classes, scenario == "contacts" else { return nil }
+        return [
+            PickedContact(name: "Lê Chi", phones: ["0912345678", "0987654321"]),
+            PickedContact(name: "Trần Bình", phones: ["123"]),
+            PickedContact(name: "Phạm Dũng", phones: []),
+        ]
+        #else
+        nil
+        #endif
+    }
+
     /// Xóa trạng thái đã lưu trên máy (vai trò đang mở, học phí Trọn khóa đang chờ) để mỗi bài UI test
     /// khởi động sạch, không phụ thuộc bài chạy trước.
     static func resetPersistedState() {

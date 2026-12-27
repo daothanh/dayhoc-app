@@ -33,6 +33,11 @@ final class StudentAdder {
     @ObservationIgnored var waitingCount: () -> Int = { 0 }
     /// Vừa có Pro: chạy lại lệnh của em đang dở, rồi lưu nốt các em còn chờ.
     @ObservationIgnored var resume: ((@escaping @Sendable () async -> Void) async -> Void)?
+    /// Màn chứa cần biết form vừa đổi (em từ danh bạ đang ở form có thể bị xóa sạch).
+    @ObservationIgnored var onFormEdited: () -> Void = {}
+
+    /// Em đang chờ vừa vào lớp.
+    @ObservationIgnored var onAdded: () -> Void = {}
 
     private let api: OnboardingAPI
     @ObservationIgnored private let keys = IdempotencyKeys()
@@ -78,6 +83,7 @@ final class StudentAdder {
             creation = nil
         }
         gate?.edited()
+        onFormEdited()
     }
 
     /// Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được.
@@ -253,6 +259,7 @@ final class StudentAdder {
         let added = pendingStudent
         forgetPending()
         if let added { self.added.append(added) }
+        onAdded()
         // Thêm xong: form trống cho học viên tiếp theo.
         name = ""
         phone = ""

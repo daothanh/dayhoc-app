@@ -281,7 +281,7 @@ struct OnboardingModelTests {
         let gate = PlanGate(client: testPlanClient())
         adder.gate = gate
         let model = AddStudentModel(adder: adder, gate: gate)
-        model.addDrafts([("Lê Chi", "+84 912 345 678"), ("Lê Chi", "0912345678"), ("  ", nil), ("Trần Bình", nil)])
+        model.addDrafts([contact("Lê Chi", "+84 912 345 678"), contact("Lê Chi", "0912345678"), contact("  "), contact("Trần Bình")])
         #expect(model.drafts.map(\.name) == ["Lê Chi", "Trần Bình"])
         #expect(model.drafts.first?.phone == "0912345678")
 
@@ -296,6 +296,287 @@ struct OnboardingModelTests {
         #expect(adder.added.count == 2)
         #expect(server.requests(to: "classes/c7/enrollments").count == 2)
         #expect(model.drafts.isEmpty)
+    }
+
+    // MARK: [T06a] Từ danh bạ — lọc trùng, thứ tự và nguồn
+
+    private func addStudentModel(_ server: MockServer) -> (StudentAdder, AddStudentModel) {
+        let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
+        adder.classId = { "c7" }
+        let gate = PlanGate(client: testPlanClient())
+        adder.gate = gate
+        return (adder, AddStudentModel(adder: adder, gate: gate))
+    }
+
+    /// Android: `lien he thanh nhap, so duoc chuan hoa, so nuoc ngoai giu nguyen`.
+    @Test func contactDraftsNormalizePhonesAndKeepForeign() {
+        let (_, model) = addStudentModel(FakeBackend(current: nil).server())
+        model.addDrafts([contact("Lê Chi", "+84 912 345 678"), contact("Trần Bình"), contact("Phạm Dũng", "gọi sau"), contact("Vũ An", "+65 9123 4567")])
+        #expect(model.drafts.map(\.name) == ["Lê Chi", "Trần Bình", "Phạm Dũng", "Vũ An"])
+        #expect(model.drafts.map(\.phone) == ["0912345678", nil, nil, "+6591234567"])
+    }
+
+    /// Android: `lan chon sau nam tren cung, nhap cu con nguyen`.
+    @Test func laterBatchGoesOnTopAndKeepsEdits() {
+        let (_, model) = addStudentModel(FakeBackend(current: nil).server())
+        model.addDrafts([contact("Lê Chi", "0912345678")])
+        model.drafts[0].name = "Chi (em)"
+        model.addDrafts([contact("Trần Bình", "0987654321"), contact("Phạm Dũng", "0900000001")])
+        #expect(model.drafts.map(\.name) == ["Trần Bình", "Phạm Dũng", "Chi (em)"])
+    }
+
+    /// Android: `chon lai lien he cu thi bao, so theo ten va so goc du da sua ten` và `trung so khac ten thi giu ca hai`.
+    @Test func rePickingKnownContactReportsButSamePhoneDifferentNameKeepsBoth() {
+        let (_, model) = addStudentModel(FakeBackend(current: nil).server())
+        var messages: [String] = []
+        model.onMessage = { messages.append($0) }
+        model.addDrafts([contact("Mẹ Chi", "0912345678"), contact("Trần Bình")])
+        model.drafts[0].name = "Lê Chi"
+
+        model.addDrafts([contact("Mẹ Chi", "+84912345678")])
+        #expect(messages == [String(localized: "contacts.alreadyOne \("Mẹ Chi")")])
+
+        model.addDrafts([contact("Mẹ Chi", "0912345678"), contact("Trần Bình"), contact("Vũ An")])
+        #expect(messages.last == String(localized: "contacts.alreadyMany \(2)"))
+        #expect(model.drafts.map(\.name) == ["Vũ An", "Lê Chi", "Trần Bình"])
+
+        model.addDrafts([contact("Lê An", "0912345678")])
+        #expect(model.drafts.map(\.name) == ["Lê An", "Vũ An", "Lê Chi", "Trần Bình"])
+    }
+
+    /// Android: `em tu danh ba dung o form thi van la luu, sua xong luu tiep`.
+    @Test func contactStudentWithBadNumberStopsInFormThenSaves() async {
+        let (adder, model) = addStudentModel(FakeBackend(current: nil).server())
+        model.addDrafts([contact("Lê Chi", "123")])
+        await model.saveAll { "Phụ huynh của \($0)" }
+        #expect(model.drafts.isEmpty)
+        #expect(model.fromContacts)
+        #expect(model.pendingCount == 1)
+        #expect(adder.phoneError)
+        #expect(!model.savingAll)
+
+        // Xóa tên để gõ lại: chưa có tên thì báo lỗi, không mất số.
+        adder.name = ""
+        await model.saveAll { "Phụ huynh của \($0)" }
+        #expect(adder.nameError)
+        #expect(adder.phone == "123")
+
+        adder.name = "Lê Chi"
+        adder.phone = "0912345678"
+        await model.saveAll { "Phụ huynh của \($0)" }
+        // Máy chủ giả luôn trả tên mẫu: đếm số em đã thêm.
+        #expect(adder.added.count == 1)
+        #expect(!model.fromContacts)
+    }
+
+    /// Android: `nhan ra em da them va em dang o form, bo nhap roi thi chon lai duoc`.
+    @Test func knowsAddedAndFormContactsAndRemovedDraftCanBePickedAgain() async {
+        let (adder, model) = addStudentModel(FakeBackend(current: nil).server())
+        var messages: [String] = []
+        model.onMessage = { messages.append($0) }
+        model.addDrafts([contact("Lê Chi", "0912345678"), contact("Trần Bình", "123")])
+        await model.saveAll { $0 }
+        #expect(adder.name == "Trần Bình")
+
+        model.addDrafts([contact("Lê Chi", "0912345678"), contact("Trần Bình", "123")])
+        #expect(messages.last == String(localized: "contacts.alreadyMany \(2)"))
+        #expect(model.drafts.isEmpty)
+
+        // Xóa hết ô trong form = bỏ em đó.
+        adder.name = ""
+        adder.phone = ""
+        model.addDrafts([contact("Trần Bình", "123")])
+        #expect(model.drafts.map(\.name) == ["Trần Bình"])
+        model.removeDraft(model.drafts[0].id)
+        model.addDrafts([contact("Trần Bình", "123")])
+        #expect(model.drafts.map(\.name) == ["Trần Bình"])
+    }
+
+    /// Android: `xoa ten em khong co so thi bo nguon, luu tay xong van chon lai duoc`.
+    @Test func clearingContactWithoutPhoneDropsItsSource() async {
+        let offline = OSAllocatedUnfairLock(initialState: true)
+        let server = FakeBackend(current: nil).server { request in
+            guard request.url?.path == "/v1/students", offline.withLock({ $0 }) else { return nil }
+            return Stub(failure: URLError(.notConnectedToInternet))
+        }
+        let (adder, model) = addStudentModel(server)
+        model.addDrafts([contact("Tên từ danh bạ")])
+        await model.saveAll { $0 }
+        #expect(model.fromContacts)
+
+        adder.name = "  "
+        #expect(model.formSource == nil)
+        #expect(!model.fromContacts)
+        offline.withLock { $0 = false }
+        adder.name = "Học sinh nhập tay"
+        await adder.add(guardian: "Phụ huynh")
+        #expect(model.addedSources.isEmpty)
+
+        model.addDrafts([contact("Tên từ danh bạ")])
+        #expect(model.drafts.map(\.name) == ["Tên từ danh bạ"])
+    }
+
+    /// Em từ danh bạ đang ở form, thêm bằng nút "Thêm học sinh" (không qua "Lưu") thì cũng tính là đã thêm.
+    @Test func contactStudentAddedByFormButtonLeavesTheForm() async {
+        let (adder, model) = addStudentModel(FakeBackend(current: nil).server())
+        model.addDrafts([contact("Lê Chi", "123")])
+        await model.saveAll { $0 }
+        adder.phone = "0912345678"
+        await adder.add(guardian: "Phụ huynh")
+
+        #expect(model.addedSources == [ContactSource(name: "Lê Chi", phone: "123")])
+        #expect(!model.fromContacts)
+        #expect(model.pendingCount == 0)
+    }
+
+    /// Android: `nhap khong co so bi xoa ten truoc khi luu van dung o form`.
+    @Test func draftRenamedToBlankStaysInFormOnEverySave() async {
+        let server = FakeBackend(current: nil).server()
+        let (adder, model) = addStudentModel(server)
+        model.addDrafts([contact("Tên từ danh bạ"), contact("Học sinh tiếp theo")])
+        model.renameDraft(model.drafts[0].id, "")
+
+        await model.saveAll { $0 }
+        await model.saveAll { $0 }
+
+        #expect(adder.nameError)
+        #expect(model.formSource == ContactSource(name: "Tên từ danh bạ", phone: nil))
+        #expect(model.pendingCount == 2)
+        #expect(model.drafts.map(\.name) == ["Học sinh tiếp theo"])
+        #expect(model.saveStops == 2)
+        #expect(server.requests(to: "students").isEmpty)
+    }
+
+    /// Android: `chi go so ma chua go ten thi luu nhap khong de len so do`.
+    @Test func typedPhoneWithoutNameIsNotOverwrittenByDrafts() async {
+        let (adder, model) = addStudentModel(FakeBackend(current: nil).server())
+        adder.phone = "0987654321"
+        model.addDrafts([contact("Lê Chi")])
+        await model.saveAll { $0 }
+        #expect(adder.phone == "0987654321")
+        #expect(adder.nameError)
+        #expect(model.drafts.map(\.name) == ["Lê Chi"])
+    }
+
+    /// Android: `mot nguoi nhieu so thi mot nhap, lay so dau va dem so khac nhau`.
+    @Test func onePersonWithManyPhonesIsOneDraft() {
+        let (_, model) = addStudentModel(FakeBackend(current: nil).server())
+        model.addDrafts([contact("Lê Chi", "0912345678", "+84 912 345 678", "0987654321")])
+        #expect(model.drafts.map(\.phone) == ["0912345678"])
+        #expect(model.drafts.map(\.phoneCount) == [2])
+    }
+
+    /// Android: `doc loi hoac rong thi bao, nhap cu con nguyen`.
+    @Test func emptySelectionReportsAndKeepsDrafts() {
+        let (_, model) = addStudentModel(FakeBackend(current: nil).server())
+        var messages: [String] = []
+        model.onMessage = { messages.append($0) }
+        model.addDrafts([contact("Lê Chi")])
+        model.addDrafts([])
+        model.addDrafts([contact("  ", "0912345678")])
+        #expect(messages == Array(repeating: String(localized: "contacts.readFailed"), count: 2))
+        #expect(model.drafts.map(\.name) == ["Lê Chi"])
+    }
+
+    /// Android: `vuot 200 em chi nhan toi tran ke ca em o form, bo mot em thi chon tiep`.
+    @Test func pendingStudentsAreCappedAt200() {
+        let (adder, model) = addStudentModel(FakeBackend(current: nil).server())
+        var messages: [String] = []
+        model.onMessage = { messages.append($0) }
+        let limit = String(localized: "contacts.pendingLimit")
+        adder.name = "Học sinh nhập tay"
+        let batch = (0..<198).map { contact("Học sinh \($0)") }
+        model.addDrafts(batch)
+        #expect(model.canPickMore())
+        model.addDrafts([batch[0], contact("Vừa đủ"), contact("Vượt trần")])
+        #expect(model.pendingCount == 200)
+        #expect(model.drafts.map(\.name) == ["Vừa đủ"] + batch.map(\.name))
+        #expect(messages == [limit])
+
+        #expect(!model.canPickMore())
+        model.addDrafts([contact("Vượt trần")])
+        #expect(model.pendingCount == 200)
+        #expect(messages == [limit, limit, limit])
+
+        model.removeDraft(model.drafts[0].id)
+        #expect(model.canPickMore())
+        model.addDrafts([contact("Vừa đủ lần nữa")])
+        #expect(model.drafts.first?.name == "Vừa đủ lần nữa")
+        #expect(messages.count == 3)
+    }
+
+    // MARK: Id hồ sơ khi chưa rõ kết quả
+
+    /// Máy chủ giả trả `stub` cho `POST /students`; `nil` thì tạo được.
+    private func studentServer(_ stub: OSAllocatedUnfairLock<Stub?>) -> MockServer {
+        FakeBackend(current: nil).server { request in
+            request.url?.path == "/v1/students" ? stub.withLock { $0 } : nil
+        }
+    }
+
+    private func createBodies(_ server: MockServer) -> [[String: Any]] { server.requests(to: "students").map(\.jsonObject) }
+
+    private static let timeout = Stub(failure: URLError(.timedOut))
+
+    /// Android: `timeout roi sua cach viet va xac nhan them moi van dung cung id`.
+    @Test func respellingAfterTimeoutKeepsTheSameStudentId() async {
+        let stub = OSAllocatedUnfairLock<Stub?>(initialState: Self.timeout)
+        let server = studentServer(stub)
+        let (adder, _) = addStudentModel(server)
+        adder.name = "Học sinh mẫu"
+        adder.phone = "+12025550100"
+        await adder.add(guardian: "Phụ huynh")
+
+        adder.name = "  Học sinh mẫu "
+        adder.phone = "001 (202) 555-0100"
+        stub.withLock { $0 = Stub(status: 409, json: #"{"code":"STUDENT_POSSIBLE_DUPLICATE","message":"","requestId":"t","details":{"candidates":[{"id":"ho-so-khac","fullName":"Học sinh mẫu"}]}}"#) }
+        await adder.add(guardian: "Phụ huynh")
+        #expect(adder.duplicates?.map(\.id) == ["ho-so-khac"])
+
+        stub.withLock { $0 = .error(409, "CONFLICT_STALE") }
+        await adder.confirmNew()
+        let ids = createBodies(server).compactMap { $0["id"] as? String }
+        #expect(ids.count >= 3 && Set(ids).count == 1)
+        #expect(server.requests(to: "classes/c7/enrollments").map { $0.jsonObject["studentId"] as? String } == [ids.first])
+    }
+
+    /// Android: `mat phan hoi tao ho so thi dung lai dung id trong danh sach trung`.
+    @Test func duplicateListContainingOwnIdMeansAlreadyCreated() async throws {
+        let stub = OSAllocatedUnfairLock<Stub?>(initialState: Self.timeout)
+        let server = studentServer(stub)
+        let (adder, _) = addStudentModel(server)
+        adder.name = "Học sinh mẫu"
+        await adder.add(guardian: "Phụ huynh")
+        let sent = try #require(createBodies(server).first?["id"] as? String)
+
+        stub.withLock { $0 = Stub(status: 409, json: #"{"code":"STUDENT_POSSIBLE_DUPLICATE","message":"","requestId":"t","details":{"candidates":[{"id":"\#(sent)","fullName":"Học sinh mẫu"}]}}"#) }
+        await adder.add(guardian: "Phụ huynh")
+
+        #expect(adder.duplicates == nil)
+        #expect(server.requests(to: "classes/c7/enrollments").map { $0.jsonObject["studentId"] as? String } == [sent])
+    }
+
+    /// Android: `sua ten hoac so xoa id da luu ke ca khi go lai nhu cu` và `tao em A het gio … doi sang em B thi tao id moi`.
+    @Test func editingNameOrPhoneDropsTheStudentIdEvenWhenTypedBack() async {
+        let edits: [(StudentAdder) -> Void] = [
+            { $0.name = "Học sinh khác"; $0.name = "Học sinh mẫu" },
+            { $0.phone = "+12025550101"; $0.phone = "+12025550100" },
+            { $0.name = "Học sinh B"; $0.phone = "+12025550101" },
+        ]
+        for edit in edits {
+            let stub = OSAllocatedUnfairLock<Stub?>(initialState: Self.timeout)
+            let server = studentServer(stub)
+            let (adder, _) = addStudentModel(server)
+            adder.name = "Học sinh mẫu"
+            adder.phone = "+12025550100"
+            await adder.add(guardian: "Phụ huynh")
+            let before = createBodies(server).compactMap { $0["id"] as? String }
+            edit(adder)
+            stub.withLock { $0 = nil }
+            await adder.add(guardian: "Phụ huynh")
+            let after = createBodies(server).compactMap { $0["id"] as? String }
+            #expect(!before.isEmpty && !after.isEmpty && !before.contains(after.last ?? ""))
+        }
     }
 
     @Test func addedStudentIsEnrolledWithNormalizedPhone() async throws {

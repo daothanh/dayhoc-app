@@ -10,6 +10,7 @@ struct ScheduleView: View {
     let onSession: (TodaySession) -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var tz: TimeZone { model.timeZone }
 
@@ -88,6 +89,8 @@ struct ScheduleView: View {
             }
         }
         .padding(.horizontal, 8)
+        // 7 cột chung một hàng: chữ to hơn nữa thì số ngày thành "…".
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func row(_ s: TodaySession, clashWith: String?) -> some View {
@@ -99,23 +102,25 @@ struct ScheduleView: View {
             if let n = s.enrolled { parts.append(String(localized: "today.students \(n)")) }
             if let l = s.location { parts.append(l) }
         }
+        let stacked = typeSize >= .xxxLarge
         return HStack(alignment: .top, spacing: 8) {
-            Text(formatTime(s.start, tz))
-                .dhText(TeachHubTokens.Typo.caption)
-                .foregroundStyle(colors.onSurfaceVariant)
-                .frame(width: 48, alignment: .leading)
-                .padding(.top, 14)
+            // Chữ lớn: cột giờ hẹp làm "18:00" gãy đôi, mà giờ đã có trong thẻ.
+            if !stacked {
+                Text(formatTime(s.start, tz))
+                    .dhText(TeachHubTokens.Typo.caption)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .frame(width: 48, alignment: .leading)
+                    .padding(.top, 14)
+            }
             DhCard(style: cancelled || s.kind == .taught ? .muted : .default, onTap: { onSession(s) }) {
-                HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
-                            .strikethrough(cancelled).lineLimit(1)
-                        Text(parts.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption)
-                            .foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                DhTextWithChips {
                     if s.isMakeup { DhChip(text: String(localized: "today.chip.makeup")) }
                     chip(s, clashWith: clashWith)
+                } text: {
+                    Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                        .strikethrough(cancelled).lineLimit(stacked ? nil : 1)
+                    Text(parts.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption)
+                        .foregroundStyle(colors.onSurfaceVariant).lineLimit(stacked ? nil : 1)
                 }
                 if s.syncFailed {
                     DhChip(text: String(localized: "today.chip.syncFailed"), style: .danger)
