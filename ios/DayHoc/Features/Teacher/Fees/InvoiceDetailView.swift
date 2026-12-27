@@ -418,7 +418,6 @@ private struct IssueBar: View {
             if model.totalChanged, model.newTotalFailed || mode != .blocked { changedBanner }
             ForEach([explain, offline].compactMap { $0 }, id: \.self) {
                 Text(verbatim: $0).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
             }
@@ -431,6 +430,8 @@ private struct IssueBar: View {
             .disabled(!model.canIssue)
             .accessibilityValue(Text(verbatim: locked ?? ""))
         }
+        // Cỡ chữ lớn: phần cuộn nhường chỗ, không cắt câu nêu số tiền hay nhãn nút.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var changedBanner: some View {
@@ -441,7 +442,6 @@ private struct IssueBar: View {
             title: "fees.one.changedTitle", description: text, actionTitle: failed ? "retry" : nil,
             onAction: { Task { await model.loadNewTotal() } }, warning: true, actionEnabled: !model.checkingIssue
         )
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.bottom, TeachHubTokens.Dimens.spacingContent)
         .announced("\(String(localized: "fees.one.changedTitle")). \(text)")
         // Chữ đổi thì đọc lại.
