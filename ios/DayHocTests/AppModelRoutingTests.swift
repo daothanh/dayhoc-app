@@ -27,11 +27,11 @@ struct AppModelRoutingTests {
 
     private let device = Device()
 
-    private func makeModel(_ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
+    private func makeModel(push: PushController = PushController(), _ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
         // `AppModel` dùng `UserDefaults.standard`: bỏ vai trò mà lần chạy trước đã chọn.
         UserDefaults.standard.removeObject(forKey: "active_membership_id")
         let server = MockServer(handler: handler)
-        return AppModel(env: environment(server.makeClient(tokenStore: store), store, device))
+        return AppModel(env: environment(server.makeClient(tokenStore: store), store, device), push: push)
     }
 
     /// CSDL và cờ riêng của mỗi test: bản lưu vai trò của test khác không lẫn vào.
@@ -92,6 +92,44 @@ struct AppModelRoutingTests {
             return
         }
         #expect(picker.roles.contains(Roles.student))
+    }
+
+    // MARK: Chạm push của vai trò không đang mở (`PushTapFlowTest` bên Android)
+
+    private func signedIn(_ items: String) async -> AppModel {
+        let model = makeModel { request in
+            Stub(json: request.url?.path == "/v1/me/memberships" ? #"{"items":[\#(items)],"lastMembershipId":"m1"}"# : "{}")
+        }
+        await model.start()
+        return model
+    }
+
+    private static let teacherRole = #"{"id":"m1","role":"tenant_owner","label":"A","tenantId":"t1"}"#
+    private static let parentRole = #"{"id":"m2","role":"parent","label":"B"}"#
+
+    @Test func pushCuaVaiTroKiaThiDoiVaiTroVaGiuLanCham() async {
+        let model = await signedIn(Self.teacherRole + "," + Self.parentRole)
+        model.push.tapped(opensNotifications: true, type: "billing_ready", notificationId: "n0")
+        #expect(model.pushTurn == nil, "Không gian giáo viên tự nhận")
+        model.push.tapped(opensNotifications: true, type: "student_absent", notificationId: "n1")
+        #expect(model.pushTurn == .open(membershipId: "m2"))
+        model.deletingAccount = true
+        #expect(model.pushTurn == nil, "Màn Xóa tài khoản đang mở thì chờ")
+        model.deletingAccount = false
+        await model.openPushRole("m2")
+        #expect(name(model.route) == "parent")
+        #expect(model.pushTurn == nil)
+        #expect(model.push.openRequested(for: Roles.parent))
+        #expect(model.push.takeNotificationId() == "n1")
+    }
+
+    @Test func pushCuaVaiTroKhongCoThiBo() async {
+        let model = await signedIn(Self.teacherRole)
+        model.push.tapped(opensNotifications: true, type: "student_absent", notificationId: "n1")
+        #expect(model.pushTurn == .drop)
+        // Loại lạ: không đoán vai trò.
+        model.push.tapped(opensNotifications: true, type: "homework_v9", notificationId: "n2")
+        #expect(model.pushTurn == nil)
     }
 
     // MARK: Mở app khi mất mạng (`SplashViewModelTest` bên Android)

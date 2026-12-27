@@ -37,6 +37,22 @@ struct RootView: View {
                     .id(invite.id)
                 }
             }
+            // Chạm push của vai trò kia: đổi vai trò, còn nội dung chưa lưu thì hỏi trước.
+            .onChange(of: model.pushTurn, initial: true) { _, turn in
+                switch turn {
+                case .drop: model.push.clearOpenRequest()
+                case .open(let id): Task { await model.openPushRole(id) }
+                case .ask, nil: break
+                }
+            }
+            .windowCover(isPresented: pushAsk != nil, level: 2, clear: true) {
+                if let ask = pushAsk {
+                    PushSwitchDialog(
+                        role: ask.role, sent: ask.sent, onStay: model.push.clearOpenRequest,
+                        onSwitch: { Task { await model.openPushRole(ask.id) } }
+                    )
+                }
+            }
             .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
@@ -46,6 +62,10 @@ struct RootView: View {
                 guard model.memberships.stale, scenePhase == .active else { return }
                 await model.memberships.keepFresh(online: model.connectivity.updates())
             }
+    }
+
+    private var pushAsk: (id: String, role: String, sent: Bool)? {
+        if case .ask(let id, let role, let sent) = model.pushTurn { (id, role, sent) } else { nil }
     }
 
     @ViewBuilder
@@ -74,6 +94,28 @@ struct RootView: View {
             case .student:
                 PlaceholderSpaceView(app: model)
             }
+        }
+    }
+}
+
+/// Hỏi trước khi đổi sang vai trò của push vừa chạm. Ở lại thì bỏ lần chạm, tin vẫn chưa đọc.
+private struct PushSwitchDialog: View {
+    let role: String
+    let sent: Bool
+    let onStay: () -> Void
+    let onSwitch: () -> Void
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let name = String(localized: Roles.name(role))
+        DhDialog(onDismiss: onStay, buttons: {
+            DhDialogButtons(
+                dismissTitle: "discardChanges.keep", onDismiss: onStay, confirmTitle: "push.switch.confirm", onConfirm: onSwitch,
+                dismissIdentifier: "push.switch.stay", confirmIdentifier: "push.switch.confirm"
+            )
+        }) {
+            Text("push.switch.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            Text(sent ? DiscardPrompt.sent.body : "push.switch.body \(name)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
         }
     }
 }

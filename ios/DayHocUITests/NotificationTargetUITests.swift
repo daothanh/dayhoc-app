@@ -52,14 +52,44 @@ final class NotificationTargetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Kỳ tháng 11/2026"].waitForExistence(timeout: 10), "Đồng ý bỏ thì mở kỳ")
     }
 
+    /// Push của vai trò kia: đổi vai trò ngay khi không có gì để mất, đang nhập dở thì hỏi trước.
+    func testPushOfTheOtherRoleSwitchesAndAsksWhenDirty() {
+        let app = launch("two-roles")
+        app.press(app.buttons["nav.3"])
+        app.press(app.staticTexts["Học viên Một"].firstMatch)
+        app.press(app.buttons["transfer.open"])
+        app.replaceText(app.textFields["transfer.amount"], "1000000")
+        let typed = app.buttons["Xác nhận đã nhận 1.000.000 đồng"]
+        XCTAssertTrue(typed.waitForExistence(timeout: 10))
+
+        postSignal("push-parent")
+        XCTAssertTrue(app.staticTexts["Chuyển sang vai trò Phụ huynh?"].waitForExistence(timeout: 10))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "push-switch"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.press(app.buttons["push.switch.stay"])
+        XCTAssertTrue(app.staticTexts["Chuyển sang vai trò Phụ huynh?"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(typed.exists, "Ở lại thì số đang nhập phải còn")
+
+        postSignal("push-parent")
+        app.press(app.buttons["push.switch.confirm"])
+        XCTAssertTrue(app.buttons["Vai trò Phụ huynh"].waitForExistence(timeout: 10), "Phải sang không gian phụ huynh")
+        XCTAssertTrue(app.buttons["nav.3"].isSelected, "Mở tab Thông báo của phụ huynh")
+
+        // Không có gì để mất: sang lại vai trò giáo viên và mở đúng lần báo, không hỏi.
+        postSignal("push-claim")
+        XCTAssertTrue(app.staticTexts["Bằng số còn nợ"].waitForExistence(timeout: 20))
+    }
+
     private func openNotifications(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["nav.0"].waitForExistence(timeout: 20))
         app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Thông báo")).firstMatch)
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(_ scenario: String = "notif-targets") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiTestMode", "fees-claims", "-uiTestScenario", "notif-targets"]
+        app.launchArguments += ["-uiTestMode", "fees-claims", "-uiTestScenario", scenario]
         app.launchEnvironment["TZ"] = "UTC"
         app.launch()
         return app

@@ -105,7 +105,7 @@ struct StudentImportView: View {
                         .padding(TeachHubTokens.Dimens.spacingPage)
                     }
                     section("import.sectionReview \(model.invalid.count)", model.invalid) { r in
-                        DhListRow(title: title(r), subtitle: r.errors.map(\.message).joined(separator: " · "), onTap: { editing = EditTarget(id: r.row) }) {
+                        DhListRow(title: title(r), subtitle: r.errors.map(\.message).joined(separator: " · "), onTap: model.saving ? nil : { editing = EditTarget(id: r.row) }) {
                             DhChip(text: String(localized: "import.tagFix"), style: .danger)
                         }
                     }

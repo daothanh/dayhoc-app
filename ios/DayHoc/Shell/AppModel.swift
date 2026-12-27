@@ -44,11 +44,41 @@ final class AppModel {
 
     /// Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
     var inviteShown: Bool {
-        guard invites.state != nil, !deletingAccount, !updateRequired else { return false }
+        invites.state != nil && inside
+    }
+
+    /// Đã vào app và không có màn nào phải ở trên cùng để báo kết quả.
+    private var inside: Bool {
+        guard !deletingAccount, !updateRequired else { return false }
         return switch route {
         case .launching, .login, .failed: false
         case .rolePicker, .teacher, .onboarding, .parent, .student: true
         }
+    }
+
+    /// Việc cần làm với push vừa chạm khi nó thuộc vai trò không đang mở (`PushTapEffect` bên Android).
+    enum PushTurn: Equatable {
+        /// Tin của vai trò tài khoản này không có: không mở gì.
+        case drop
+        case open(membershipId: String)
+        /// Rời màn sẽ mất nội dung: hỏi trước.
+        case ask(membershipId: String, role: String, sent: Bool)
+    }
+
+    /// `nil`: không có push nào, hoặc không gian đang mở tự nhận, hoặc phải chờ (lời mời đang mở, form đang gửi, vai trò còn từ bản lưu).
+    var pushTurn: PushTurn? {
+        guard push.openNotificationsRequested, inside, invites.state == nil, !UnsavedChanges.shared.saving,
+              let role = notificationRole(push.openNotificationsType), role != memberships.active?.role else { return nil }
+        guard let target = memberships.items.first(where: { $0.role == role }) else { return memberships.stale ? nil : .drop }
+        guard let prompt = UnsavedChanges.shared.prompt else { return .open(membershipId: target.id) }
+        return .ask(membershipId: target.id, role: role, sent: prompt == .sent)
+    }
+
+    /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra.
+    func openPushRole(_ membershipId: String) async {
+        guard let target = memberships.items.first(where: { $0.id == membershipId }) else { return }
+        addingRole = nil
+        await switchTo(target)
     }
 
     /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
@@ -407,6 +437,8 @@ final class AppModel {
         if memberships.stale { return }
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         guard (try? await api.get())?.current != nil, case .teacher = route else { return }
+        // Trả lời chậm: trong lúc chờ, giáo viên đã kịp nhập hoặc đang gửi thì không thay màn.
+        guard UnsavedChanges.shared.prompt == nil, !UnsavedChanges.shared.saving else { return }
         route = .onboarding(OnboardingModel(
             api: api,
             plan: PlanClient(api: PlanAPI(api: env.api), onPro: env.attendance.resumeReadOnly)

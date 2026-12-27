@@ -6953,6 +6953,39 @@
         }
       }
     },
+    "push.switch.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển sang vai trò %@?"
+          }
+        }
+      }
+    },
+    "push.switch.body %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo vừa chạm dành cho vai trò %@. Nếu chuyển, những gì bạn vừa nhập sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "push.switch.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ và chuyển"
+          }
+        }
+      }
+    },
     "discardChanges.title": {
       "extractionState": "manual",
       "localizations": {

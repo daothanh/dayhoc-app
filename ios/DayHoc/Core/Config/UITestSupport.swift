@@ -260,6 +260,9 @@ enum UITestSignals {
             Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "n1") }
         }, "vn.dayhoc.uitest.push-claim" as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "student_absent", notificationId: "khac") }
+        }, "vn.dayhoc.uitest.push-parent" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in UITestSignals.openLink("https://dayhoc.app/i/#t=UITEST-ma-gia-khong-dung-duoc") }
         }, "vn.dayhoc.uitest.link" as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
@@ -454,7 +457,7 @@ final class UITestBackend: @unchecked Sendable {
             classLocked = false
             recorded = [:]
             attendanceSent = false
-            parentConsented = mode == .parentConsented || mode == .parentInvite
+            parentConsented = mode == .parentConsented || mode == .parentInvite || UITestLaunch.scenario == "two-roles"
             parentLinked = mode != .parentInvite
             parentAbsences = []
             parentClaimed = false
@@ -532,7 +535,7 @@ final class UITestBackend: @unchecked Sendable {
         if mode == .students, let stub = lock.withLock({ students.respond(method, path, request) }) { return stub }
         if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
-        if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
+        if [.parent, .parentConsented, .parentInvite].contains(mode) || UITestLaunch.scenario == "two-roles", let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if mode == .feesReplacement, let stub = lock.withLock({ replacementRoute(method, path, request) }) { return stub }
         if mode == .feesReplacementList, let stub = lock.withLock({ replacementListRoute(method, path, request) }) { return stub }
         if mode == .feesIssue, let stub = lock.withLock({ issueRoute(method, path, request) }) { return stub }
@@ -1649,6 +1652,8 @@ final class UITestBackend: @unchecked Sendable {
             return #"{"items":[],"lastMembershipId":null}"#
         case .roleStudent:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
+        case .feesClaims where UITestLaunch.scenario == "two-roles":
+            return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"},{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m1"}"#
         case .feesDebts, .feesIssue, .feesClaims:
             // Cùng múi giờ với ngày hạn trong `debtsRoute`, như máy chủ thật.
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#

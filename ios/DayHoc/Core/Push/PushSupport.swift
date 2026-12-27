@@ -62,8 +62,7 @@ final class PushController {
     }
 
     /// Có lần chạm push dành cho `role`; loại không rõ vai trò thì không gian nào đang mở cũng nhận.
-    /// Push của vai trò khác để nguyên cho không gian đó mở khi người dùng chuyển sang.
-    /// shortcut: chưa tự đổi vai trò như Android (PushTapEffect), port khi có người hai vai trò gặp.
+    /// Push của vai trò khác để nguyên: `AppModel.pushTurn` đổi vai trò rồi không gian đó mở.
     func openRequested(for role: String) -> Bool {
         openNotificationsRequested && [nil, role].contains(notificationRole(openNotificationsType))
     }
