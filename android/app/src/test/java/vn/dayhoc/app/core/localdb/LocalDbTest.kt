@@ -352,4 +352,6 @@ private class MemoryDao : LocalDao {
     override suspend fun deleteRoster(sessionId: String) = error("không dùng")
     override suspend fun deleteRosterBefore(before: Long) = error("không dùng")
     override suspend fun deleteForeignRosters(userId: String, tenantId: String) = error("không dùng")
+    override suspend fun deleteRostersOfOthers(userId: String) = error("không dùng")
+    override suspend fun deleteRostersOutside(userId: String, tenantIds: Set<String>) = error("không dùng")
 }

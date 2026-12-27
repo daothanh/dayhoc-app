@@ -39,6 +39,24 @@ class LocalDaoWipeTest {
     }
 
     @Test
+    fun danh_sach_hoc_sinh_khong_nam_lai_cho_nguoi_sau_hoac_vai_tro_bi_thu_hoi() = runBlocking {
+        listOf("A" to "t1", "B" to "t1", "B" to "t2").forEach { (user, tenant) -> dao.putRoster(RosterEntity("s1", user, tenant, "{}", 1)) }
+        dao.insertBatch(batch("a1", "A", "t1"))
+
+        dao.deleteRostersOutside("B", setOf("t2"))
+        assertNull(dao.roster("s1", "B", "t1"))
+        assertNotNull(dao.roster("s1", "B", "t2"))
+        assertNotNull(dao.roster("s1", "A", "t1"))
+
+        dao.deleteRostersOfOthers("B")
+        assertNull(dao.roster("s1", "A", "t1"))
+        assertNotNull(dao.roster("s1", "B", "t2"))
+        assertEquals("điểm danh chưa gửi của người trước còn nguyên", listOf("a1"), dao.batches().map { it.idempotencyKey })
+        dao.deleteRostersOutside("B", emptySet())
+        assertNull(dao.roster("s1", "B", "t2"))
+    }
+
+    @Test
     fun ban_luu_khoa_theo_nguoi_va_tenant() = runBlocking {
         fun entry(user: String, tenant: String, json: String) = JsonCacheEntity("schedule", user, tenant, json, 1)
         listOf(entry("A", "t1", "a1"), entry("B", "t1", "b1"), entry("B", "t2", "b2"), entry("B", "t1", "b1 mới")).forEach { dao.putCache(it) }

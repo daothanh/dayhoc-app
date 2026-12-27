@@ -115,6 +115,12 @@ interface LocalDao {
     @Query("DELETE FROM roster_cache WHERE ownerUserId != :userId OR tenantId != :tenantId")
     suspend fun deleteForeignRosters(userId: String, tenantId: String)
 
+    @Query("DELETE FROM roster_cache WHERE ownerUserId != :userId")
+    suspend fun deleteRostersOfOthers(userId: String)
+
+    @Query("DELETE FROM roster_cache WHERE ownerUserId = :userId AND tenantId NOT IN (:tenantIds)")
+    suspend fun deleteRostersOutside(userId: String, tenantIds: Set<String>)
+
     @Query("SELECT * FROM payment_attempts WHERE ownerUserId = :userId AND tenantId = :tenantId AND studentId = :studentId ORDER BY createdAt")
     suspend fun paymentAttempts(userId: String, tenantId: String, studentId: String): List<PaymentAttemptEntity>
 
