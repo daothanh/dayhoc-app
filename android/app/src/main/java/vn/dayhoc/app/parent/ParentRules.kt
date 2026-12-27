@@ -46,9 +46,12 @@ private fun markOf(s: FamilySessionDto, end: Instant, now: Instant): DayMark = w
     else -> DayMark.NotRecorded
 }
 
-/** "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ". */
+/** "Toán 9A · Cô Lan", nhiều lớp nối bằng ", "; em đã nghỉ thì chỉ còn tên giáo viên. */
 fun classLine(student: FamilyStudentDto): String =
-    student.classes.joinToString(", ") { "${it.name} · ${it.teacherName}" }
+    if (student.status == "left") student.teacherName.orEmpty() else student.classes.joinToString(", ") { "${it.name} · ${it.teacherName}" }
+
+/** Đang nghỉ thì không có buổi học để xem. Trạng thái lạ coi như đang học. */
+val FamilyStudentDto.away get() = status == "paused" || status == "left"
 
 /** Em phải mở theo thông báo có [ids]: em đang chọn nếu có trong đó (hoặc server không nói em nào), không thì em đầu tiên; `null` = không còn xem được em nào. */
 fun childToOpen(ids: List<String>, children: List<FamilyStudentDto>, selected: String?): String? {

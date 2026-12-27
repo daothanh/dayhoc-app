@@ -54,6 +54,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
+import vn.dayhoc.app.teacher.attendance.OutboxPendingAttendance
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -218,11 +220,17 @@ class AppContainer(
 
     val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
 
+    /** Điểm danh của một em còn trên máy, phải gửi trước khi đổi trạng thái học. */
+    val pendingAttendance = OutboxPendingAttendance(localStore, localStore, syncEngine) { localStore.owner.value }
+
     /** Hôm nay và Lịch phải tải lại: vừa đồng bộ xong điểm danh, hoặc vai trò mới vừa thay bản lưu. */
     val lessonsChanged: Flow<Unit> = merge(syncEngine.events.filterIsInstance<SyncEvent.Synced>().map { }, membershipStore.refreshed)
 
     /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô; T03 lấy rồi đặt lại `null`. */
     val attendanceNotice = MutableStateFlow<AttendanceNotice?>(null)
+
+    /** Em không ghi được hoặc lệch học phí ở các buổi gửi nền, hiện ở Hôm nay tới khi "Đã hiểu". */
+    val followUps = FollowUpStore(localStore, localStore.owner)
 
     /** Buổi có lô trong outbox của chủ hiện tại (chờ hoặc lỗi), đọc từ outbox nên không cần mạng. */
     val outboxSessions: Flow<OutboxSessions> = combine(localStore.batches, localStore.owner, ::outboxSessionsOf).distinctUntilChanged()
@@ -231,6 +239,7 @@ class AppContainer(
         appScope.launch {
             syncEngine.events.collect { e ->
                 when {
+                    e is SyncEvent.FollowUp -> followUps.add(e.owner, e.item)
                     e is SyncEvent.Dropped -> attendanceNotice.value = AttendanceNotice.Dropped(e.code)
                     e is SyncEvent.Synced && e.rejected > 0 -> attendanceNotice.value = AttendanceNotice.PartlyRejected(e.rejected)
                 }

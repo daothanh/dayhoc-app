@@ -97,7 +97,7 @@ fun StudentReceivableHistoryDto.withDunning(ids: Set<String>, on: Boolean): Stud
     return copy(enrollments = list, dunningEnabled = list.any { it.dunningEnabled })
 }
 
-/** Cả hàng là một nút, đổi xong mới kết luận theo server. [locked]: màn đang bận việc khác. */
+/** Cả hàng là một nút, đổi xong mới kết luận theo server. [locked]: màn đang bận việc khác; [lockedUntil] `yyyy-MM-dd`: đang chờ chuyển lớp (C10). */
 @Composable
 fun StudentDunningRow(
     d: StudentReceivableHistoryDto,
@@ -107,6 +107,7 @@ fun StudentDunningRow(
     onReload: () -> Unit,
     locked: Boolean = false,
     reloading: Boolean = false,
+    lockedUntil: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val on = d.dunningEnabled
@@ -119,9 +120,10 @@ fun StudentDunningRow(
         Caption(stringResource(R.string.student_dunning_no_class))
         return
     }
-    val enabled = online && !locked && !dunning.busy && !dunning.unknown
+    val enabled = online && !locked && lockedUntil == null && !dunning.busy && !dunning.unknown
     val spoken = stringResource(R.string.student_dunning_a11y, d.studentName)
-    val spokenState = stringResource(if (on) R.string.student_dunning_state_on else R.string.student_dunning_state_off)
+    val lock = lockedUntil?.let { stringResource(R.string.class_locked_transfer, dayMonth(it)) }
+    val spokenState = listOfNotNull(stringResource(if (on) R.string.student_dunning_state_on else R.string.student_dunning_state_off), lock).joinToString(". ")
     Row(
         Modifier
             .fillMaxWidth()
@@ -136,7 +138,7 @@ fun StudentDunningRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, Modifier.clearAndSetSemantics {}, style = TeachHubText.body, color = colors.onSurface)
-            Text(stringResource(R.string.student_dunning_sub, d.studentName), Modifier.clearAndSetSemantics {}, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            Text(lock ?: stringResource(R.string.student_dunning_sub, d.studentName), Modifier.clearAndSetSemantics {}, style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
         if (dunning.busy) DhSpinner(small = true) else DhSwitch(on, null, enabled = enabled)
     }
@@ -153,7 +155,7 @@ fun StudentDunningRow(
             stringResource(if (dunning.on) R.string.student_dunning_partial_on_title else R.string.student_dunning_partial_off_title),
             if (dunning.on) stringResource(R.string.student_dunning_partial_on_body, classes) else stringResource(R.string.student_dunning_partial_off_body, classes, d.studentName),
             live,
-            actionText = stringResource(R.string.retry), onAction = { onChange(dunning.on) }, warning = true, actionEnabled = online && !locked,
+            actionText = stringResource(R.string.retry), onAction = { onChange(dunning.on) }, warning = true, actionEnabled = online && !locked && lockedUntil == null,
         )
     }
 }

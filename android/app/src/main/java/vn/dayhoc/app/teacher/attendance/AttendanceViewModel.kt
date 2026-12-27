@@ -22,8 +22,8 @@ import vn.dayhoc.app.core.format.toInstantOrNull
 
 /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô. */
 sealed interface AttendanceNotice {
-    /** [rejected]: tên học sinh server không ghi được (vd. không còn trong lớp); lô vẫn xong. */
-    data class Saved(val parentsToNotify: Int, val rejected: List<String> = emptyList()) : AttendanceNotice
+    /** [followUp]: học phí của một em đã nghỉ sẽ tự điều chỉnh ở kỳ sau. */
+    data class Saved(val parentsToNotify: Int, val followUp: AttendanceFollowUp? = null) : AttendanceNotice
 
     /** Đồng bộ nền xong nhưng [count] học sinh server không ghi được. */
     data class PartlyRejected(val count: Int) : AttendanceNotice
@@ -63,6 +63,8 @@ data class AttendanceUiState(
     /** Mã lỗi của lô đã bị server từ chối vĩnh viễn (đang nằm trong outbox với trạng thái `failed`). */
     val failedCode: String? = null,
     val staleNotice: Boolean = false,
+    /** Đã lưu, nhưng có em không ghi được hoặc lệch học phí: hộp phải đọc trước khi rời màn. */
+    val followUp: AttendanceFollowUp? = null,
     /** T04 xong việc: màn đóng lại về T03. */
     val done: Boolean = false,
 ) {
@@ -71,7 +73,7 @@ data class AttendanceUiState(
     val label get() = saveLabel(rows, editMode, offline)
 
     /** Lần đầu luôn lưu được (kể cả đủ mặt); chế độ sửa cần có thay đổi; lớp không có học sinh thì không lưu. */
-    val canSave get() = readOnly == null && !saving && rows.isNotEmpty() && (!editMode || dirty || failedCode != null)
+    val canSave get() = readOnly == null && !saving && followUp == null && rows.isNotEmpty() && (!editMode || dirty || failedCode != null)
 }
 
 /**
@@ -108,6 +110,10 @@ class AttendanceViewModel(
     /** Lô đã lập nhưng giáo viên đổi trạng thái sau đó: xóa khi lưu lại. */
     private val superseded = mutableListOf<String>()
     private var collapseJob: Job? = null
+    private var sessionDate = ""
+
+    /** Đóng màn sau khi đọc hộp [AttendanceUiState.followUp]; `null` = ở lại xem bản mới hơn của server. */
+    private var savedNotice: AttendanceNotice? = null
 
     init {
         viewModelScope.launch { connectivity.online.collect { on -> _state.update { it.copy(offline = !on) } } }
@@ -162,6 +168,7 @@ class AttendanceViewModel(
                 _state.update { it.copy(loading = false, loadFailed = true) }
                 return@launch
             }
+            sessionDate = dto.sessionDate
             val failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode
             _state.update {
                 it.copy(
@@ -294,17 +301,22 @@ class AttendanceViewModel(
         enqueued = batch
         when (val o = report.outcomes[key]) {
             is BatchOutcome.Synced -> {
-                val applied = applyResults(_state.value.rows, batch.mutations, o.result.results)
+                val rows = _state.value.rows
+                val applied = applyResults(rows, batch.mutations, o.result.results)
+                val followUp = followUpOf(sessionDate, o.result) { id -> rows.firstOrNull { it.studentId == id }?.name }
+                enqueued = null
                 if (applied.staleCount == 0) {
-                    enqueued = null
-                    val rejected = rejectedStudentIds(o.result.results).toSet()
-                    val names = _state.value.rows.filter { it.studentId in rejected }.map { it.name }
-                    notify(AttendanceNotice.Saved(o.result.parentsToNotify, names))
-                    _state.update { it.copy(saving = false, done = true) }
+                    val notice = AttendanceNotice.Saved(o.result.parentsToNotify, followUp?.takeIf { it.brief })
+                    if (followUp == null || followUp.brief) {
+                        notify(notice)
+                        _state.update { it.copy(saving = false, done = true) }
+                    } else {
+                        savedNotice = notice
+                        _state.update { it.copy(saving = false, followUp = followUp) }
+                    }
                 } else {
                     // Server có bản mới hơn cho một số học sinh: hiện bản của server, ở lại để giáo viên xem.
-                    enqueued = null
-                    _state.update { it.copy(saving = false, rows = applied.rows, editMode = true, staleNotice = true) }
+                    _state.update { it.copy(saving = false, rows = applied.rows, editMode = true, staleNotice = true, followUp = followUp) }
                 }
             }
             is BatchOutcome.Kept -> if (o.network) finishLocal(batch) else fail(SaveError(null, retry = true))
@@ -380,6 +392,14 @@ class AttendanceViewModel(
         val failed = outbox.all().filter { it.owner == owner && it.sessionId == sessionId && it.state == OutboxState.Failed }
         engine.exclusive { (superseded + failed.map { it.idempotencyKey }).forEach { outbox.remove(it) } }
         superseded.clear()
+    }
+
+    /** Đã đọc hộp: lưu xong hẳn thì đóng màn. */
+    fun followUpRead() {
+        val notice = savedNotice
+        savedNotice = null
+        if (notice != null) notify(notice)
+        _state.update { it.copy(followUp = null, done = it.done || notice != null) }
     }
 
     fun staleNoticeShown() = _state.update { it.copy(staleNotice = false) }

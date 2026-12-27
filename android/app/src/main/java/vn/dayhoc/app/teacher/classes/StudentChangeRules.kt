@@ -9,6 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.formatVnd
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.attendance.WaitingSession
 import vn.dayhoc.app.teacher.onboarding.DAY_MONTH
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
@@ -41,6 +42,9 @@ fun currentEnrollments(p: StudentProfileDto): List<StudentProfileEnrollmentDto> 
 
 /** Ngày của lịch chuyển lớp đang chờ: khóa học phí riêng và nhắc nợ tới ngày đó (C10). */
 fun transferDate(p: StudentProfileDto): String? = p.pendingChange?.takeIf { it.kind == ChangeKind.TRANSFER }?.effectiveOn
+
+/** [transferDate] của một em, cho màn không có hồ sơ (T11d). */
+suspend fun ClassesApi.transferOn(studentId: String): String? = transferDate(apiCall { studentProfile(studentId) })
 
 /** Đặt được lệnh mới: server có hỗ trợ và không có lịch chờ. */
 fun canChangeStatus(p: StudentProfileDto): Boolean = p.changes != null && p.pendingChange == null

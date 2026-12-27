@@ -78,7 +78,7 @@ class StudentEditFlowTest {
                         Text("Màn gốc")
                         DhTextButton("Mở hồ sơ", { nav.navigate(StudentProfileRoute("s1")) })
                     }
-                    studentProfile(nav, api, online)
+                    studentProfile(nav, api, online, NoPendingAttendance)
                 }
             }
         }

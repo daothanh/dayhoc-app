@@ -399,7 +399,6 @@
     <string name="logout_unsynced_confirm">Vẫn đăng xuất</string>
     <string name="attendance_error_owner">Chưa xác định được tài khoản đang dùng. Hãy thử lại.</string>
     <string name="attendance_error_discard">Không bỏ được điểm danh đã lưu trên máy. Hãy thử lại.</string>
-    <string name="attendance_saved_rejected">Đã lưu điểm danh, trừ %1$s (không ghi được)</string>
     <string name="attendance_partly_rejected">Đã đồng bộ điểm danh, nhưng %1$d học sinh không ghi được</string>
     <string name="push_channel_attendance">Điểm danh</string>
     <string name="push_channel_billing">Học phí</string>
@@ -918,6 +917,31 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="change_no_class_title">Chưa có lớp khác để chọn</string>
     <string name="change_no_class_body">Tạo lớp mới rồi quay lại.</string>
     <string name="change_return_locked">%1$s đang chỉ xem nên %2$s chưa học lại được. Nâng cấp Pro hoặc cho em rời %1$s trước.</string>
+    <!-- Sau khi lưu điểm danh: em đã nghỉ (W17, C9) -->
+    <string name="followup_applies_minus">Đã lưu. %1$s: sẽ trừ vào hóa đơn tháng %2$s.</string>
+    <string name="followup_applies_plus">Đã lưu. %1$s: sẽ cộng vào hóa đơn tháng %2$s.</string>
+    <string name="followup_one_title">Đã lưu. Học phí %1$s lệch %2$s</string>
+    <string name="followup_one_minus">Buổi %1$s đã nằm trong hóa đơn đã gửi, nay ít hơn %2$s. Em không còn kỳ sau để trừ. Hãy tự xử lý với phụ huynh.</string>
+    <string name="followup_one_plus">Buổi %1$s đã nằm trong hóa đơn đã gửi, nay nhiều hơn %2$s. Em không còn kỳ sau để cộng. Hãy tự xử lý với phụ huynh.</string>
+    <string name="followup_many_title">Đã lưu. Học phí %1$d em bị lệch</string>
+    <string name="followup_line_applies_minus">%1$s: sẽ trừ %2$s vào hóa đơn tháng %3$s.</string>
+    <string name="followup_line_applies_plus">%1$s: sẽ cộng %2$s vào hóa đơn tháng %3$s.</string>
+    <string name="followup_line_minus">%1$s: nay ít hơn %2$s, không còn kỳ sau để trừ.</string>
+    <string name="followup_line_plus">%1$s: nay nhiều hơn %2$s, không còn kỳ sau để cộng.</string>
+    <string name="followup_by_hand">Hãy tự xử lý với phụ huynh.</string>
+    <string name="followup_not_saved_title">Chưa lưu điểm danh của %1$s buổi %2$s</string>
+    <string name="followup_not_saved_body">%1$s đã nghỉ hoặc không còn trong lớp. Các em khác đã lưu. Muốn ghi buổi này thì cho em học lại.</string>
+    <string name="followup_close">Đóng</string>
+    <string name="followup_open_debts">Mở Công nợ</string>
+    <string name="followup_read">Đã hiểu</string>
+    <string name="import_returning_sub">Đã nghỉ từ %1$s. Dùng lại hồ sơ và học phí riêng cũ.</string>
+    <string name="import_returning_sub_no_date">Đã nghỉ. Dùng lại hồ sơ và học phí riêng cũ.</string>
+    <string name="import_returning_note">Nếu là em khác trùng tên, bỏ dòng này khỏi file rồi thêm em ở form thêm học sinh.</string>
+    <string name="parent_paused_body">Trong thời gian nghỉ, app không hiện buổi học và không gửi tin lịch học. Hóa đơn vẫn gửi như thường.</string>
+    <string name="parent_left_body">Vẫn xem và trả được hóa đơn. Trả xong hết thì biên nhận còn xem được thêm 30 ngày.</string>
+    <string name="parent_open_fees">Xem học phí</string>
+    <string name="fees_unresolved_title">Hệ thống chưa tự tính được chênh lệch tháng %1$s</string>
+    <string name="fees_unresolved_body">%1$s, buổi %2$s. Hãy tự thêm giảm trừ hoặc phụ thu.</string>
     <!-- [T07f] Sửa hồ sơ -->
     <string name="student_edit_open_failed">Chưa mở được để sửa. Kiểm tra mạng rồi thử lại.</string>
     <string name="student_edit_title">Sửa hồ sơ học sinh</string>

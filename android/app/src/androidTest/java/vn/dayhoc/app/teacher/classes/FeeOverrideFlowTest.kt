@@ -57,7 +57,7 @@ class FeeOverrideFlowTest {
                 val nav = rememberNavController()
                 NavHost(nav, startDestination = "home") {
                     composable("home") { DhTextButton("Mở hồ sơ", { nav.navigate(StudentProfileRoute("s1")) }) }
-                    studentProfile(nav, api, online)
+                    studentProfile(nav, api, online, NoPendingAttendance)
                 }
             }
         }

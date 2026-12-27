@@ -71,6 +71,8 @@ import vn.dayhoc.app.core.designsystem.DhSkeletonRow
 import vn.dayhoc.app.core.designsystem.DhSkeletonText
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.teacher.attendance.AttendanceFollowUp
+import vn.dayhoc.app.teacher.attendance.FollowUpCard
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 
 /**
@@ -88,6 +90,9 @@ fun TodayContent(
     onAttendance: (TodaySession) -> Unit,
     onOpenSchedule: () -> Unit,
     onContinueSetup: (OnboardingStep) -> Unit,
+    followUps: List<AttendanceFollowUp> = emptyList(),
+    onFollowUpRead: (AttendanceFollowUp) -> Unit = {},
+    onFollowUpDebts: (AttendanceFollowUp) -> Unit = {},
 ) {
     val data = state.data
     // Giờ trôi qua thì thẻ buổi tự chuyển trạng thái; sang ngày mới thì tải lại.
@@ -121,6 +126,7 @@ fun TodayContent(
                         val line = formatDateLine(data.date)
                         Caption(if (state.usingSaved) stringResource(R.string.saved_date_updated, line, formatUpdatedAt(data.updatedAt, now, zone)) else line)
                     }
+                    items(followUps) { f -> FollowUpCard(f, { onFollowUpRead(f) }) { onFollowUpDebts(f) } }
                     val sessions = arrange(data.sessions, now, state.pending, state.syncFailed, state.awaitingUpgrade)
                     if (sessions.isEmpty()) {
                         item { EmptyToday(data.next, canCreate = !state.usingSaved, onOpenSchedule) { onContinueSetup(OnboardingStep.SetSchedule) } }

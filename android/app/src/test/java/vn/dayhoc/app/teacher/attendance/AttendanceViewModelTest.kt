@@ -441,7 +441,13 @@ class AttendanceViewModelTest {
         }
         vm.save()
         advanceUntilIdle()
-        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.Saved(0, listOf("Phạm Dũng"))), notices)
+        // Phải đọc tên em không ghi được rồi mới rời màn.
+        assertEquals(AttendanceFollowUp("sess-1", "2026-11-09", notSaved = listOf("Phạm Dũng")), vm.state.value.followUp)
+        assertFalse(vm.state.value.done)
+        assertTrue(notices.isEmpty())
+        vm.followUpRead()
+        vm.followUpRead()
+        assertEquals(listOf<AttendanceNotice>(AttendanceNotice.Saved(0)), notices)
         assertTrue(vm.state.value.done)
         assertTrue(outbox.all().isEmpty())
     }
@@ -904,5 +910,32 @@ class AttendanceViewModelTest {
         assertEquals("s2" to "late", m.studentId to m.status)
         assertEquals("Kẹt xe", m.note)
         assertTrue(m.clientMutationId != "m1")
+    }
+
+    private fun shifted(month: String?) {
+        api.syncHandler = { _, req -> FakeAttendanceApi.okResult(req).copy(adjustments = listOf(AttendanceAdjustmentDto("s3", -200_000, month))) }
+    }
+
+    @Test
+    fun `em da nghi con ky sau thi chi bao thoang qua`() = runTest {
+        val vm = vm()
+        shifted("2026-12")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
+        assertEquals("2026-12", (notices.single() as AttendanceNotice.Saved).followUp!!.shifts.single().month)
+    }
+
+    @Test
+    fun `em da nghi khong con ky sau thi hien hop roi moi dong`() = runTest {
+        val vm = vm()
+        shifted(null)
+        vm.save()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.done)
+        assertFalse(vm.state.value.canSave)
+        assertEquals(FeeShift("s3", "Phạm Dũng", -200_000), vm.state.value.followUp!!.byHand.single())
+        vm.followUpRead()
+        assertTrue(vm.state.value.done)
     }
 }

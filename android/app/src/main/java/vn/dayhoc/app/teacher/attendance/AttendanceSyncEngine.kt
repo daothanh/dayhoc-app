@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.core.network.neverLeftDevice
@@ -16,6 +17,9 @@ import vn.dayhoc.app.core.network.neverLeftDevice
 sealed interface SyncEvent {
     /** Lô đã gửi xong (applied/duplicate/stale): T03 tải lại. [rejected] = số học sinh server không ghi được (từng phần tử). */
     data class Synced(val sessionId: String, val rejected: Int = 0) : SyncEvent
+
+    /** Sau [Synced]: buổi có em không ghi được hoặc lệch học phí mà T04 không báo (lô gửi nền). */
+    data class FollowUp(val owner: OutboxOwner, val item: AttendanceFollowUp) : SyncEvent
 
     /** Lô bị xóa vì lỗi không còn ý nghĩa (buổi đã hủy, quá hạn sửa, không thấy buổi); [code] theo `error_codes.json`. */
     data class Dropped(val sessionId: String, val code: String) : SyncEvent
@@ -76,6 +80,7 @@ class AttendanceSyncEngine(
     private val owner: () -> OutboxOwner?,
 ) {
     private val mutex = Mutex()
+    private val json = Json { ignoreUnknownKeys = true }
 
     /**
      * Khóa lô đã đưa cho `api.sync` mà có thể đã tới server (hết giờ, lỗi server, 200 rồi lỗi CSDL…): không cho
@@ -210,12 +215,17 @@ class AttendanceSyncEngine(
                     }
                     when (val v = verdictOf(result.results)) {
                         BatchVerdict.Done -> {
+                            val saved = if (b.idempotencyKey == own) null else savedRoster(b)
                             // Lỗi DB sau 200 không tính lần thử và giữ lô pending: gửi lại cùng khóa sẽ ra `duplicate`.
                             roster.removeRoster(b.sessionId)
                             outbox.remove(b.idempotencyKey)
                             outcomes[b.idempotencyKey] = BatchOutcome.Synced(result)
                             // Lô của chính T04: T04 tự báo tên học sinh bị từ chối, không báo thêm lần nữa ở T03.
-                            _events.emit(SyncEvent.Synced(b.sessionId, if (b.idempotencyKey == own) 0 else rejectedStudentIds(result.results).size))
+                            val followUp = saved?.let { r -> followUpOf(r.sessionDate, result) { id -> r.items.firstOrNull { it.studentId == id }?.fullName } }
+                            // Thẻ ở Hôm nay nêu tên thì không báo thêm "n học sinh không ghi được".
+                            val rejected = if (b.idempotencyKey == own || followUp?.notSaved?.isNotEmpty() == true) 0 else rejectedStudentIds(result.results).size
+                            _events.emit(SyncEvent.Synced(b.sessionId, rejected))
+                            if (followUp != null) _events.emit(SyncEvent.FollowUp(b.owner, followUp))
                         }
                         is BatchVerdict.Rejected -> terminal(b, v.code, result, own, outcomes, blocked)
                     }
@@ -244,6 +254,15 @@ class AttendanceSyncEngine(
             // Đọc/ghi outbox hay giải mã lỗi bất ngờ: không làm sập tiến trình, hẹn thử lại.
             return FlushReport(FlushResult.Retry, outcomes)
         }
+    }
+
+    /** Tên học sinh và ngày buổi; `null` = máy không còn bản chụp. */
+    private suspend fun savedRoster(b: OutboxBatch): SessionAttendanceDto? = try {
+        roster.get(b.sessionId, b.owner)?.let { json.decodeFromString(SessionAttendanceDto.serializer(), it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     private suspend fun terminal(

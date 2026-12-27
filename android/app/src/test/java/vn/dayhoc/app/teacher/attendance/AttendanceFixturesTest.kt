@@ -190,6 +190,7 @@ class AttendanceFixturesTest {
             assertEquals(name, expected, events.map { e ->
                 when (e) {
                     is SyncEvent.Synced -> "synced:${e.sessionId}:rejected=${e.rejected}"
+                    is SyncEvent.FollowUp -> "followUp:${e.item.sessionId}"
                     is SyncEvent.Dropped -> "dropped:${e.sessionId}:${e.code}"
                 }
             })

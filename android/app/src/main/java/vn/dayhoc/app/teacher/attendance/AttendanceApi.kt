@@ -101,7 +101,13 @@ data class SyncResultDto(
     val sessionStatus: String,
     val results: List<MutationResultDto>,
     val parentsToNotify: Int = 0,
+    /** Học phí lệch của em đã nghỉ khi buổi thuộc tháng đã gửi hóa đơn; trống ở server cũ. */
+    val adjustments: List<AttendanceAdjustmentDto> = emptyList(),
 )
+
+/** [amount] âm = trừ, dương = thu thêm; [appliesToMonth] `YYYY-MM`, `null` = em không còn kỳ sau. */
+@Serializable
+data class AttendanceAdjustmentDto(val studentId: String, val amount: Long, val appliesToMonth: String? = null)
 
 /** `result`: applied | duplicate | stale | rejected. */
 @Serializable

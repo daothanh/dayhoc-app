@@ -121,6 +121,9 @@ fun DhConfirmDialog(
 /** Từ cỡ chữ này hai nút hộp thoại, hai ô cạnh nhau của form xếp dọc, nút của [DhInfoBanner] xuống dưới chữ. */
 internal const val STACKED_BUTTONS_FONT_SCALE = 1.3f
 
+@Composable
+internal fun stackedText(): Boolean = LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE
+
 /**
  * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang.
  * Chữ lớn hoặc có nhãn không vừa một dòng trong nửa hàng thì xếp dọc, nút chính ở trên.
