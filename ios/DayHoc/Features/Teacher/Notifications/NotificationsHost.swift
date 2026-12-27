@@ -69,7 +69,7 @@ struct NotificationsHost: View {
             // Lệnh đang gửi xong giữa chừng thì hết chuyện để hỏi, vẫn giữ hộp cho người dùng chọn.
             if let target = askPeriod { discardDialog(discardPrompt ?? .sent, target) }
         }
-        .onChange(of: app.push.openNotificationsRequested, initial: true, takePush)
+        .onChange(of: app.push.openRequested(for: Roles.teacher), initial: true, takePush)
         .notificationsCover(app: app, context: context, isPresented: $over, onOpenPeriod: onOpenPeriod, onOpenDebts: onOpenDebts)
     }
 
@@ -109,7 +109,7 @@ struct NotificationsHost: View {
     }
 
     private func takePush() {
-        if over { return }
+        guard !over, app.push.openRequested(for: Roles.teacher) else { return }
         if claim != nil || plan || tax != nil || attendance != nil {
             over = app.push.consumeOpenRequest()
         } else {

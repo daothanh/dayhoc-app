@@ -202,6 +202,21 @@ struct ParentNotificationsModelTests {
         #expect(push.openNotificationsRequested)
     }
 
+    @Test func pushWaitsForItsOwnRole() {
+        let push = PushController()
+        push.isLoggedIn = { true }
+        push.tapped(opensNotifications: true, type: "student_absent")
+        #expect(!push.openRequested(for: Roles.teacher))
+        #expect(push.openRequested(for: Roles.parent))
+        // Push mới của giáo viên tới khi push cũ còn chờ thì vẫn mở.
+        push.tapped(opensNotifications: true, type: "billing_ready")
+        #expect(push.openRequested(for: Roles.teacher))
+        #expect(!push.openRequested(for: Roles.parent))
+        push.tapped(opensNotifications: true)
+        #expect(push.openRequested(for: Roles.teacher))
+        #expect(push.openRequested(for: Roles.parent))
+    }
+
     @Test func navBadgeDefaultsToNone() {
         let item = DhNavItem(id: 0, label: "nav.child", icon: "person")
         #expect(item.badge == nil)

@@ -125,14 +125,16 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/test.xcresult" -quiet
       # Máy CI chậm có lúc nuốt cú chạm: ca đỏ được chạy lại một lần, đỏ hai lần mới là hỏng. Ca nào phải chạy lại thì nêu tên.
       - name: Ca chập chờn
+        id: flaky
         if: always()
         run: |
           result="$RUNNER_TEMP/test.xcresult"
           [ -d "$result" ] || exit 0
-          xcrun xcresulttool get test-results tests --path "$result" --compact |
+          flaky=$(xcrun xcresulttool get test-results tests --path "$result" --compact |
             jq -r '.. | objects | select(.nodeType? == "Test Case" and .result == "Passed")
               | select([.children[]? | select(.nodeType == "Repetition" and .result == "Failed")] | length > 0)
-              | "::warning::Ca chập chờn, chạy lại mới xanh: \(.nodeIdentifier)"'
+              | "::warning::Ca chập chờn, chạy lại mới xanh: \(.nodeIdentifier)"')
+          [ -z "$flaky" ] || { echo "$flaky"; echo "found=true" >> "$GITHUB_OUTPUT"; }
       - name: Build Release
         if: matrix.shard == 1
         run: |
@@ -150,9 +152,9 @@ jobs:
             xcrun xcresulttool get test-results test-details --test-id "$id" --path "$result" --compact |
               jq -r '[.. | objects | .sourceLocation? // empty | "  \(.filePath | split("/") | last):\(.lineNumber)"] | unique[]'
           done
-      # Ảnh màn hình và cây giao diện lúc hỏng; UI test chỉ dùng dữ liệu giả.
+      # Ảnh màn hình và cây giao diện lúc hỏng hoặc chập chờn; UI test chỉ dùng dữ liệu giả.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || steps.flaky.outputs.found == 'true'
         with:
           name: ios-test-xcresult-${{ matrix.shard }}
           path: ${{ runner.temp }}/test.xcresult

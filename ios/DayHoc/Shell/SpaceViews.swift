@@ -254,7 +254,7 @@ struct TeacherSpaceView: View {
             }
             // Chạm vào push (kể cả lúc app khởi động nguội) → mở Thông báo, tiêu thụ một lần.
             // Màn Xóa tài khoản đang mở thì chờ nó đóng.
-            .onChange(of: app.push.openNotificationsRequested && !app.deletingAccount, initial: true) { _, due in if due { openPushed() } }
+            .onChange(of: app.push.openRequested(for: Roles.teacher) && !app.deletingAccount, initial: true) { _, due in if due { openPushed() } }
             .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
             .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
             .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }

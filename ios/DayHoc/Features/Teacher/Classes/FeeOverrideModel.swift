@@ -203,7 +203,7 @@ final class FeeOverrideModel {
         if base.feeType != fresh.feeType || base.classFeeAmount != fresh.classFeeAmount || base.classFeeRules != fresh.classFeeRules { return true }
         let freshOverride = overrideOf(fresh)
         if freshOverride == overrideOf(base) { return false }
-        return lost == nil || freshOverride != lost
+        return lost.map { sameOverride(freshOverride, $0) } != true
     }
 
     func dismissPreview() { if !saving { preview = nil } }

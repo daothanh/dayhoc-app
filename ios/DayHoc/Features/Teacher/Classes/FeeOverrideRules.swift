@@ -44,6 +44,14 @@ func overrideAfter(_ base: FeeOverrideDTO, _ e: FeeEdit) -> FeeOverrideDTO {
     )
 }
 
+/// Server trả `null` khi không còn mức riêng nào: không có giảm trừ và danh sách rỗng là một.
+func sameOverride(_ a: FeeOverrideDTO, _ b: FeeOverrideDTO) -> Bool {
+    var (a, b) = (a, b)
+    a.discounts = a.discounts ?? []
+    b.discounts = b.discounts ?? []
+    return a == b
+}
+
 /// Body `PUT`: thay cả bộ, trường `nil` thì bỏ (= như lớp).
 func feeOverrideBody(_ o: FeeOverrideDTO, dryRun: Bool = false) -> FeeOverrideBody {
     FeeOverrideBody(
