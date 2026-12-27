@@ -113,7 +113,7 @@ struct RolePickerView: View {
                 }
             }
             .navigationDestination(isPresented: $waitlist) {
-                CenterWaitlistView(model: CenterWaitlistModel(api: api)) { waitlist = false }
+                CenterWaitlistView(api: api) { waitlist = false }
             }
             .alert("role.addFailed", isPresented: Binding(get: { model.failed }, set: { model.failed = $0 })) {
                 Button("ok", role: .cancel) {}
@@ -232,10 +232,16 @@ final class CenterWaitlistModel {
 
 /// [T01d] Gửi xong quay về T01c để chọn Giáo viên.
 struct CenterWaitlistView: View {
-    @Bindable var model: CenterWaitlistModel
+    /// Màn giữ model: màn chọn vai trò bên dưới vẽ lại (email về muộn) không được xóa chữ đang gõ.
+    @State private var model: CenterWaitlistModel
     let onBack: () -> Void
 
     @Environment(\.dhColors) private var colors
+
+    init(api: APIClient, onBack: @escaping () -> Void) {
+        _model = State(initialValue: CenterWaitlistModel(api: api))
+        self.onBack = onBack
+    }
 
     var body: some View {
         form.reportUnsaved(!model.sent && !(model.centerName.isBlank && model.teacherCount.isBlank), saving: model.busy)
