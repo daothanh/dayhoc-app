@@ -41,7 +41,7 @@ data class TodaySession(
     val pending: Boolean = false,
     /** Lô của buổi bị server từ chối vĩnh viễn (nằm trong outbox, chờ giáo viên gửi lại): chip "Đồng bộ lỗi". */
     val syncFailed: Boolean = false,
-    /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ nâng cấp". */
+    /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ mở lớp". */
     val awaitingUpgrade: Boolean = false,
     /** Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05. */
     val isMakeup: Boolean = false,

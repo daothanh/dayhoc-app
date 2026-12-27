@@ -267,14 +267,21 @@ class AttendanceViewModelTest {
     }
 
     @Test
-    fun `mo lai buoi co lo chi doc khi lop van chi doc thi khong tu gui, nang cap bao dang hoan thien`() = runTest {
+    fun `mo lai buoi co lo chi doc khi lop van chi doc thi khong tu gui, man hien lai sau khi co Pro thi mo khoa va tu gui`() = runTest {
         outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT))
         val vm = vm(attendanceDto(students, canEdit = false, editableUntil = "2026-11-16T23:59:59+07:00"))
         assertTrue(api.syncCalls.isEmpty())
         assertEquals(ReadOnly.PlanLimit, vm.state.value.readOnly)
         assertEquals(ApiError.READONLY_PLAN_LIMIT, vm.state.value.failedCode)
-        vm.upgrade()
-        assertEquals(SaveError(AttendanceViewModel.COMING_SOON, retry = false), vm.state.value.error)
+        vm.shown()
+        advanceUntilIdle()
+        assertEquals(ReadOnly.PlanLimit, vm.state.value.readOnly)
+        api.attendance = { attendanceDto(students) }
+        vm.shown()
+        advanceUntilIdle()
+        assertNull(vm.state.value.readOnly)
+        assertEquals(1, api.syncCalls.size)
+        assertTrue(outbox.all().isEmpty())
     }
 
     @Test

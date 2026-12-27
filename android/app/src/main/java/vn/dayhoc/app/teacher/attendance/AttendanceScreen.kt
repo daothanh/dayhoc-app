@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.ZoneId
@@ -65,8 +67,9 @@ private val STAMP = DateTimeFormatter.ofPattern("HH:mm dd/MM")
 
 /** [T04] Điểm danh (Figma A03–A09, A26–A28). Màn đẩy, không có bottom nav. [endsAt] lấy từ thẻ buổi ở T03. */
 @Composable
-fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: ZoneId, onOpenDebts: (AttendanceFollowUp) -> Unit = {}, onClose: () -> Unit) {
+fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: ZoneId, onOpenDebts: (AttendanceFollowUp) -> Unit = {}, onOpenPlan: () -> Unit = {}, onClose: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     val snackbar = remember { SnackbarHostState() }
     val canLeaveFreely = !s.dirty || s.readOnly != null
     // Đang lưu/bỏ: không rời màn (lô đang gửi hoặc đang xóa phải xong trước).
@@ -112,7 +115,7 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: Zone
                 s.loadFailed -> DhEmptyState(
                     stringResource(R.string.attendance_load_failed), null, stringResource(R.string.today_retry), viewModel::load,
                 )
-                else -> Body(s, zone, viewModel)
+                else -> Body(s, zone, viewModel, onOpenPlan)
             }
         }
     }
@@ -136,7 +139,7 @@ private fun subtitle(start: Instant?, end: String?, zone: ZoneId): String? {
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
+private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel, onOpenPlan: () -> Unit) {
     if (s.offline && s.readOnly == null) {
         DhOfflineBanner(stringResource(R.string.attendance_offline_title), stringResource(R.string.attendance_offline_body))
     }
@@ -144,14 +147,15 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.spacingPage)) {
         val planLocked = s.readOnly == ReadOnly.PlanLimit || s.failedCode == ApiError.READONLY_PLAN_LIMIT
         if (planLocked) item {
-            // Lớp chỉ đọc vì vượt gói: lô (nếu có) vẫn nằm trong outbox, gửi khi nâng cấp hoặc khi bấm "Gửi lại".
+            // Lớp chỉ đọc vì vượt gói: lô (nếu có) vẫn nằm trong outbox, gửi khi lớp mở lại hoặc khi bấm "Gửi lại".
             val kept = s.failedCode == ApiError.READONLY_PLAN_LIMIT
             Column(Modifier.padding(bottom = Dimens.spacingControl), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
                 DhInfoBanner(
                     title = stringResource(R.string.attendance_readonly_plan_title),
                     description = stringResource(if (kept) R.string.attendance_readonly_plan_kept else R.string.attendance_readonly_plan_body),
-                    actionText = stringResource(R.string.class_read_only_upgrade),
-                    onAction = vm::upgrade,
+                    actionText = stringResource(R.string.plan_open),
+                    onAction = onOpenPlan,
+                    actionDescription = stringResource(R.string.plan_open_description),
                     warning = true,
                 )
                 if (kept) {
@@ -334,7 +338,6 @@ private fun errorRes(code: String?) = when (code) {
     "NOT_FOUND" -> R.string.attendance_error_not_found
     "CORRUPT" -> R.string.attendance_error_corrupt
     ApiError.READONLY_PLAN_LIMIT -> R.string.attendance_error_readonly
-    AttendanceViewModel.COMING_SOON -> R.string.coming_soon
     AttendanceViewModel.OWNER_MISSING -> R.string.attendance_error_owner
     AttendanceViewModel.DISCARD_FAILED -> R.string.attendance_error_discard
     AttendanceViewModel.UNDO_SENT -> R.string.attendance_undo_too_late

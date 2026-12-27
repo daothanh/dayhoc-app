@@ -34,7 +34,7 @@ sealed interface NotificationTarget {
     /** [periodId] `null` = kỳ mới nhất. */
     data class Period(val periodId: String?) : NotificationTarget
     data class Attendance(val sessionId: String) : NotificationTarget
-    data object More : NotificationTarget
+    data object Plan : NotificationTarget
 
     /** Màn Tuân thủ & thuế của [year]. */
     data class Tax(val year: Int) : NotificationTarget
@@ -141,8 +141,8 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
             }
             item(NotificationKind.TaxThreshold, listOf(year.toString(), milestone), target = NotificationTarget.Tax(year))
         }
-        "subscription_expiring" -> item(NotificationKind.SubscriptionExpiring, listOf((p.int("offsetDays") ?: return null).toString()), target = NotificationTarget.More)
-        "subscription_activated" -> item(NotificationKind.SubscriptionActivated, target = NotificationTarget.More)
+        "subscription_expiring" -> item(NotificationKind.SubscriptionExpiring, listOf((p.int("offsetDays") ?: return null).toString()), target = NotificationTarget.Plan)
+        "subscription_activated" -> item(NotificationKind.SubscriptionActivated, target = NotificationTarget.Plan)
         "session_reminder" ->
             item(NotificationKind.SessionReminder, listOf(p.str("className") ?: return null), listOfNotNull(dayTime("startsAt")), target = attendance())
         "student_absent" -> {

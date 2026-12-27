@@ -368,8 +368,11 @@ class AttendanceViewModel(
         )
     }
 
-    /** "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp. */
-    fun upgrade() = _state.update { it.copy(error = SaveError(COMING_SOON, retry = false)) }
+    /** Màn hiện lại (có thể vừa bật Pro ở màn Gói): lớp đang khóa vì gói thì tải lại; mở khóa rồi thì lô chờ tự gửi. */
+    fun shown() {
+        val s = _state.value
+        if (s.readOnly == ReadOnly.PlanLimit && !s.loading && !s.saving) load()
+    }
 
     private fun finishLocal(batch: OutboxBatch) {
         // Hỏi trước khi hẹn gửi: lần gửi vừa hẹn có thể đang chờ mạng khi toast hiện.
@@ -478,7 +481,6 @@ class AttendanceViewModel(
     companion object {
         const val OWNER_MISSING = "OWNER_MISSING"
         const val DISCARD_FAILED = "DISCARD_FAILED"
-        const val COMING_SOON = "COMING_SOON"
         const val UNDO_SENT = "UNDO_SENT"
     }
 }
