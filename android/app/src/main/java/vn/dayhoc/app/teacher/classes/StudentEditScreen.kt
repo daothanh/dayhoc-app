@@ -393,17 +393,19 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
                 )
             },
         )
-        // Trên ô Email, kẻo bàn phím che mất khi đang gõ SĐT.
+        // Ngay dưới SĐT và tự cuộn vào màn, kẻo bàn phím che mất khi đang gõ.
         if (losesInvite(g)) {
             val text = when {
                 phoneChanged(g) && emailChanged(g) -> R.string.student_edit_contact_both
                 phoneChanged(g) -> R.string.student_edit_contact_phone
                 else -> R.string.student_edit_contact_email
             }
+            val warning = remember { BringIntoViewRequester() }
+            LaunchedEffect(Unit) { warning.bringIntoView() }
             DhInfoBanner(
                 stringResource(R.string.student_edit_contact_title),
                 stringResource(text, g.fullName.ifBlank { g.original?.fullName.orEmpty() }),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.bringIntoViewRequester(warning).semantics { liveRegion = LiveRegionMode.Polite },
                 warning = true,
             )
         }

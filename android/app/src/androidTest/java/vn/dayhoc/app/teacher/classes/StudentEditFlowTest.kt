@@ -108,13 +108,16 @@ class StudentEditFlowTest {
         type("0900000004", "0900 000 014")
         compose.waitForText("Link đã gửi sẽ hết hiệu lực khi lưu")
         compose.onNode(hasText("Bạn đổi số điện thoại nên cần mời lại Trần Văn Mẫu.")).assertExists()
-        // Ngay dưới ô vừa gõ, trên ô Email: bàn phím không che, vẫn trong màn.
+        // Ngay dưới ô vừa gõ, trên ô Email.
         val top = { m: SemanticsMatcher -> compose.onAllNodes(m).fetchSemanticsNodes().last().positionInRoot.y }
         assertTrue(top(hasText("Link đã gửi sẽ hết hiệu lực khi lưu")) in top(hasSetTextAction() and hasText("0900 000 014"))..top(hasText("Email")))
-        compose.onNode(hasText("Link đã gửi sẽ hết hiệu lực khi lưu")).assertIsDisplayed()
         type("0900 000 014", "0900 000 004")
         compose.waitGone("Link đã gửi sẽ hết hiệu lực khi lưu")
+        // Bàn phím đang mở: cảnh báo hiện ra vẫn nằm trong phần nhìn thấy.
         type("0900 000 004", "0900 000 014")
+        val warning = hasText("Link đã gửi sẽ hết hiệu lực khi lưu")
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(warning).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+        compose.onNode(warning).assertIsDisplayed()
         press(save)
         compose.waitForText("Đã lưu hồ sơ. Hãy mời lại Trần Văn Mẫu.")
         compose.waitForText("Chưa mời")
