@@ -313,7 +313,8 @@ class ParentSpaceFlowTest {
         val next = compose.onNode(hasText("Tiếp tục") and hasClickAction())
         next.assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("7k3q-z9xm")
-        next.assertIsEnabled().performClick()
+        // Bấm qua semantics: bàn phím có thể đang đẩy sheet.
+        next.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
 
         compose.waitForText("Đã thêm Nguyễn Nam")
         compose.waitForText("Tuần này")
