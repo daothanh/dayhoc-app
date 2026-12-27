@@ -31,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.compliance.FakeComplianceApi
 import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
@@ -62,9 +63,9 @@ class SettingsFlowTest {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(Plan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, api) { emptyList() } }
+                    val more = viewModel { MoreViewModel(Plan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, api, FakeComplianceApi()) { emptyList() } }
                     LaunchedEffect(Unit) { more.refresh() }
-                    MoreContent(more, {}, { nav.navigate("dunning") }, { nav.navigate("quiet") }, {}, {})
+                    MoreContent(more, {}, { nav.navigate("dunning") }, { nav.navigate("quiet") }, {}, {}, {})
                 }
                 composable("dunning") { DunningScreen(viewModel { DunningViewModel(api) }, online) { nav.popBackStack() } }
                 composable("quiet") { QuietHoursScreen(viewModel { QuietHoursViewModel(api) }, online) { nav.popBackStack() } }

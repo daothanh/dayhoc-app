@@ -134,7 +134,7 @@ class NotificationKindsTest {
         assertEquals(NotificationTarget.Attendance("x"), target("student_absence_reported", """{$session,"studentName":"An"}"""))
         assertEquals(NotificationTarget.More, target("subscription_expiring", """{"offsetDays":1}"""))
         assertEquals(NotificationTarget.More, target("subscription_activated", "{}"))
-        assertEquals(NotificationTarget.More, target("tax_threshold_alert", """{"fiscalYear":2026,"milestone":"400m"}"""))
+        assertEquals(NotificationTarget.Tax(2026), target("tax_threshold_alert", """{"fiscalYear":2026,"milestone":"400m"}"""))
         assertEquals(NotificationTarget.Invoice("i", "s"), target("payment_reminder", """{"invoiceId":"i","studentId":"s","studentName":"An","remainingAmount":1,"dueDate":"2026-11-20"}"""))
         assertEquals(NotificationTarget.Invoice("i", null), target("payment_claim_rejected", """{"claimId":"c","invoiceId":"i"}"""))
         assertEquals(NotificationTarget.Child(listOf("s"), "An"), target("student_absent", """{$session,"studentId":"s","studentName":"An"}"""))

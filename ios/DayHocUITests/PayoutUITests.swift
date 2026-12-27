@@ -24,14 +24,18 @@ final class PayoutUITests: XCTestCase {
     private func tap(_ button: String, line: UInt = #line) {
         let b = app.buttons[button].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 15), "Phải có nút \"\(button)\"", line: line)
-        for _ in 0..<10 where !b.isHittable {
-            let window = app.windows.firstMatch
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-            )
-        }
+        for _ in 0..<10 where !b.isHittable { scrollDown() }
         XCTAssertTrue(b.isHittable, "Phải bấm được \"\(button)\"", line: line)
+        // Máy CI chậm: nút bật sau khi gõ xong một nhịp, chạm lúc chưa bật thì không có gì xảy ra.
+        XCTAssertTrue(b.waitUntilEnabled(), "Nút \"\(button)\" phải bật", line: line)
         b.tap()
+    }
+
+    private func scrollDown() {
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
+            forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        )
     }
 
     private func type(_ field: String, _ text: String, line: UInt = #line) {
@@ -178,7 +182,9 @@ final class PayoutUITests: XCTestCase {
         tap("Tài khoản nhận tiền, Vietcombank, số cuối 6 7 8 9")
         tap("Techcombank, LE LAN, số cuối 1 1 1 1")
         type("payout.name", String(repeating: "A", count: 60))
-        XCTAssertEqual((app.textFields["payout.name"].value as? String)?.count, 50)
+        let name = app.textFields["payout.name"]
+        let stopped = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in (name.value as? String)?.count == 50 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 5), .completed, "Ô tên phải dừng ở 50 ký tự")
     }
 
     func testLargestTextEmptyListFitsScreen() {
@@ -206,7 +212,13 @@ final class PayoutUITests: XCTestCase {
         tap("payout.confirm")
         XCTAssertTrue(app.buttons["Techcombank, LE LAN, số cuối 6 7 8 9"].waitForExistence(timeout: 10))
         tap("Techcombank, LE LAN, số cuối 6 7 8 9")
-        tap("Xóa tài khoản nhận tiền này")
+        // Nút nằm dưới thanh "Lưu" vẫn báo `isHittable`: phải cuộn được ra khỏi thanh.
+        let delete = app.buttons["Xóa tài khoản nhận tiền này"].firstMatch
+        let bar = app.staticTexts["Chỉ đổi tên thì không cần mã xác nhận."].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 15) && bar.exists)
+        for _ in 0..<6 where delete.frame.midY >= bar.frame.minY { scrollDown() }
+        XCTAssertLessThan(delete.frame.midY, bar.frame.minY, "Phải cuộn được nút Xóa ra khỏi thanh đáy")
+        delete.tap()
         tap("payout.deleteConfirm")
         XCTAssertTrue(app.buttons["Techcombank, LE LAN, số cuối 6 7 8 9"].waitForNonExistence(timeout: 10))
     }

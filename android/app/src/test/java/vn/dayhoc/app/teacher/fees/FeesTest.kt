@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -145,6 +146,41 @@ class FeesViewModelTest {
         vm.showPeriod("da-mat")
         advanceUntilIdle()
         assertEquals("p1", vm.state.value.period?.id)
+    }
+
+    @Test
+    fun `mo ky cu hon 12 ky gan nhat, co duong ve ky moi nhat`() = runTest {
+        api.olderPeriods = listOf(period().copy(id = "cu", periodMonth = "2025-03-01"))
+        val vm = loaded()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.older)
+        vm.showPeriod("cu")
+        advanceUntilIdle()
+        assertEquals("2025-03-01", vm.state.value.period?.periodMonth)
+        assertTrue(vm.state.value.older)
+        vm.showPeriod(null)
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+        assertFalse(vm.state.value.older)
+
+        // Lỗi mạng khi lấy kỳ cũ: báo lỗi, không lặng lẽ hiện kỳ khác để chốt nhầm.
+        api.failTotals = ApiError.Network
+        vm.showPeriod("cu")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.failed)
+        assertNull(vm.state.value.period)
+    }
+
+    @Test
+    fun `he thong tat app roi mo lai thi van dung ky dang xem`() = runTest {
+        api.olderPeriods = listOf(period().copy(id = "cu", periodMonth = "2025-03-01"))
+        val saved = SavedStateHandle()
+        FeesViewModel(api, saved).showPeriod("cu")
+        advanceUntilIdle()
+        val restored = FeesViewModel(api, saved).also { it.refresh() }
+        advanceUntilIdle()
+        assertEquals("cu", restored.state.value.period?.id)
+        assertTrue(restored.state.value.older)
     }
 
     @Test

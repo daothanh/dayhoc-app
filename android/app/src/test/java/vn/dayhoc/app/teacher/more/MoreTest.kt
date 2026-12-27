@@ -19,6 +19,9 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.compliance.FakeComplianceApi
+import vn.dayhoc.app.teacher.compliance.TaxThresholdDto
+import vn.dayhoc.app.teacher.compliance.book
 import vn.dayhoc.app.teacher.payout.PayoutAccountDto
 import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
 import vn.dayhoc.app.teacher.payout.PayoutApi
@@ -41,6 +44,7 @@ class MoreTest {
     }
 
     private val settings = FakeSettingsApi()
+    private val compliance = FakeComplianceApi()
 
     @Before
     fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -67,7 +71,7 @@ class MoreTest {
     @Test
     fun `tai loi thi bao loi, thu lai duoc`() = runTest {
         reply = { throw ApiError.Network }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings) { banks() }
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         assertEquals(MoreUiState(), vm.state.value)
         runCurrent()
@@ -84,7 +88,7 @@ class MoreTest {
     fun `dang tai thi khong tai them, da co goi thi giu khi tai lai loi`() = runTest {
         val gate = CompletableDeferred<PlanUsageDto>()
         reply = { gate.await() }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings) { banks() }
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         vm.refresh()
         runCurrent()
@@ -101,7 +105,7 @@ class MoreTest {
 
     @Test
     fun `dong tai khoan nhan tien, co, chua co, loi, chua tra duoc ten ngan hang`() = runTest {
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings) { banks() }
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
         assertEquals(PayoutRow.Loading, vm.state.value.payout)
         payouts = { listOf(PayoutAccountDto("a", "970436", "******6789", "LAN", true)) }
         vm.refresh()
@@ -125,7 +129,7 @@ class MoreTest {
     fun `vua doi tai khoan ve thi lan tai cu ve muon khong ghi de`() = runTest {
         val slow = CompletableDeferred<List<PayoutAccountDto>>()
         payouts = { slow.await() }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings) { banks() }
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         runCurrent()
         payouts = { emptyList() }
@@ -137,8 +141,27 @@ class MoreTest {
     }
 
     @Test
+    fun `AC-10 dong tuan thu theo nguong cao nhat, chua toi hoac loi thi khong co phu de`() = runTest {
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        fun tax(): TaxThresholdDto? {
+            vm.refresh()
+            runCurrent()
+            return vm.state.value.tax
+        }
+        compliance.books[2026] = book(2026, 399_999_999)
+        assertNull(tax())
+        compliance.books[2026] = book(2026, 850_000_000)
+        assertEquals(1_000_000_000L to "warning", tax()?.let { it.thresholdAmount to it.status })
+        compliance.books[2026] = book(2026, 512_350_000)
+        assertEquals(500_000_000L to "exceeded", tax()?.let { it.thresholdAmount to it.status })
+        assertEquals(setOf<Int?>(null), compliance.years.toSet())
+        compliance.bookError = ApiError.Network
+        assertNull(tax())
+    }
+
+    @Test
     fun `dong nhac no va gio yen lang, loi thi bo phu de`() = runTest {
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings) { banks() }
+        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         runCurrent()
         assertEquals(SettingRow.Loaded(settings.dunning), vm.state.value.dunning)

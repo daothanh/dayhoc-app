@@ -55,16 +55,18 @@ fun NotificationsScreen(
     viewModel: NotificationsViewModel,
     zone: ZoneId,
     onBack: () -> Unit,
-    /** Chạm dòng, hoặc push vừa chạm có màn đích. */
+    /** Chạm dòng. */
     onOpen: (NotificationItem) -> Unit,
     snackbar: SnackbarHostState,
+    /** Push vừa chạm có màn đích. */
+    onOpenPushed: (NotificationItem) -> Unit = onOpen,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(s.open) {
         val item = s.open ?: return@LaunchedEffect
         viewModel.opened()
-        onOpen(item)
+        onOpenPushed(item)
     }
 
     Scaffold(

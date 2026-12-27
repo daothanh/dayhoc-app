@@ -36,6 +36,9 @@ sealed interface NotificationTarget {
     data class Attendance(val sessionId: String) : NotificationTarget
     data object More : NotificationTarget
 
+    /** Màn Tuân thủ & thuế của [year]. */
+    data class Tax(val year: Int) : NotificationTarget
+
     // Phụ huynh.
     data class Invoice(val invoiceId: String, val studentId: String?) : NotificationTarget
 
@@ -136,7 +139,7 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
                 "800m" -> "800"
                 else -> return null
             }
-            item(NotificationKind.TaxThreshold, listOf(year.toString(), milestone), target = NotificationTarget.More)
+            item(NotificationKind.TaxThreshold, listOf(year.toString(), milestone), target = NotificationTarget.Tax(year))
         }
         "subscription_expiring" -> item(NotificationKind.SubscriptionExpiring, listOf((p.int("offsetDays") ?: return null).toString()), target = NotificationTarget.More)
         "subscription_activated" -> item(NotificationKind.SubscriptionActivated, target = NotificationTarget.More)
