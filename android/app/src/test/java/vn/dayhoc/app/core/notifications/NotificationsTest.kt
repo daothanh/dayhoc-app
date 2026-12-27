@@ -281,17 +281,15 @@ class NotificationsViewModelTest {
     }
 
     @Test
-    fun `danh dau da doc cung bao vai tro truoc, hong thi tra ve chua doc`() = runTest {
-        var refused: ApiError? = null
+    fun `may khac doi vai tro truoc khi danh dau thi khong lay so cua vai tro kia`() = runTest {
         api.pages["first"] = NotificationPageDto(listOf(dto("schedule_changed", id = "p1"), dto("schedule_changed", id = "p2")), null, 2)
-        val vm = NotificationsViewModel(api, zone, role = Roles.PARENT) { refused?.let { throw it } }
+        val vm = NotificationsViewModel(api, zone, role = Roles.PARENT)
         vm.refresh(); advanceUntilIdle()
-        refused = ApiError.Network
+        api.otherRole = MarkReadResult(0, 9)
         vm.markRead("p1"); advanceUntilIdle()
+        assertEquals(1, vm.state.value.unreadCount)
         vm.markAllRead(); advanceUntilIdle()
-        assertTrue(api.read.isEmpty())
-        assertEquals(2, vm.state.value.unreadCount)
-        assertTrue(vm.state.value.items.all { it.unread })
+        assertEquals(0, vm.state.value.unreadCount)
     }
 
     @Test
@@ -338,6 +336,9 @@ class NotificationsViewModelTest {
         var readError: ApiError? = null
         var unread = 0
 
+        /** Server đang giữ vai trò kia: không đánh dấu được tin nào. */
+        var otherRole: MarkReadResult? = null
+
         override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
             error?.let { throw it }
             cursors += cursor
@@ -346,6 +347,7 @@ class NotificationsViewModelTest {
 
         override suspend fun markRead(key: String, body: MarkReadRequest): MarkReadResult {
             readError?.let { throw it }
+            otherRole?.let { return it }
             read += body.ids
             unread = (unread - body.ids.size).coerceAtLeast(0)
             return MarkReadResult(body.ids.size, unread)
