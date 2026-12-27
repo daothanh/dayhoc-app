@@ -33,6 +33,10 @@ final class InviteAllUITests: XCTestCase {
         app.see("ĐÃ CHIA SẺ 1/5 LINK")
         app.see("Dán gửi trước khi sao chép link khác.")
 
+        // Vuốt từ mép không được bỏ qua câu hỏi: link chỉ lấy được một lần.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        app.see("ĐÃ CHIA SẺ 1/5 LINK")
+
         app.press(app.buttons["Xong"])
         app.see("Còn 4 link chưa chia sẻ")
         app.seePart("Nguyễn Nam, Vũ Giang và 2 em khác")
