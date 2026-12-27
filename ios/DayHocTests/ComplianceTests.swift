@@ -143,7 +143,9 @@ private final class Box: @unchecked Sendable {
     init(_ value: Bool) { self.value = value }
 }
 
-private final class FakeComplianceService: ComplianceService, @unchecked Sendable {
+/// Hai lượt tải chạy song song cùng ghi vào mảng: giữ trên luồng chính để không mất lần ghi.
+@MainActor
+private final class FakeComplianceService: ComplianceService {
     var now = 2026
     var books: [Int: RevenueBookDTO] = [:]
     var list = ChecklistDTO(items: [item(REGISTERED), item(REGISTRATION_NO), item("public_disclosure"), item("school_declaration", "not_applicable")])
