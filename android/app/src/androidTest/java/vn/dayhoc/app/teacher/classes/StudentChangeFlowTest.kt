@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
@@ -297,6 +298,7 @@ class StudentChangeFlowTest {
         api = transferApi()
         openTransfer(target = null)
         compose.waitForText("Chọn lớp để xem ngày và học phí.")
+        compose.waitForText("Trần Bình đang học Toán 9A")
         compose.onNode(hasText("Đang học lớp này", substring = true)).assertIsNotEnabled()
         compose.onNode(hasText("Chỉ xem vì vượt gói, chưa nhận thêm em", substring = true)).assertIsNotEnabled()
         // Đủ sĩ số vẫn chọn được (D6).
@@ -320,6 +322,9 @@ class StudentChangeFlowTest {
             assertEquals(1, api.changeKeys.count { it != null })
         }
         compose.waitForText("Chuyển sang Toán 9B từ 28/12", substring = true)
+        // Nút vẽ thấp nhưng vùng chạm đủ 48dp.
+        val touch = compose.onNode(hasText("Hủy lịch") and hasClickAction()).fetchSemanticsNode()
+        assertTrue(touch.touchBoundsInRoot.height >= with(compose.density) { 48.dp.toPx() } - 1)
         press(hasText("Hủy lịch"))
         compose.waitForText("Trần Bình vẫn học Toán 9A như cũ. Phụ huynh nhận tin báo hủy.")
         press(hasText("Hủy lịch") and hasAnyAncestor(isDialog()))
@@ -362,6 +367,24 @@ class StudentChangeFlowTest {
         openTransfer(target = null)
         compose.waitForText("Chưa có lớp khác để chọn")
         assertTrue(compose.onAllNodes(hasText("Chuyển lớp") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun con_lop_nhung_bi_khoa_thi_van_liet_ke_kem_ly_do() {
+        api = transferApi().apply { page = { ClassPageDto(listOf(ClassDto("c1", "Toán 9A", "Toán", 9, "offline"), ClassDto("c4", "Văn 9", "Văn", 9, "offline", readOnly = true)), 2) } }
+        openTransfer(target = null)
+        compose.waitForText("Chỉ xem vì vượt gói, chưa nhận thêm em", substring = true)
+        compose.onNode(hasText("Chuyển lớp") and hasClickAction()).assertIsNotEnabled()
+        assertTrue(compose.onAllNodes(hasText("Chưa có lớp khác để chọn")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun hoc_lai_ma_lop_nao_cung_khoa_thi_van_liet_ke_kem_ly_do() {
+        api.profile = changeStudentProfile().copy(status = "left", statusEffectiveOn = "2026-12-20", enrollments = emptyList(), changes = listOf(LEAVE_SOON.copy(effectiveOn = "2026-12-20")))
+        api.page = { ClassPageDto(listOf(ClassDto("c4", "Văn 9", "Văn", 9, "offline", readOnly = true)), 1) }
+        open()
+        press(hasText("Học lại"))
+        compose.waitForText("Chỉ xem vì vượt gói, chưa nhận thêm em", substring = true)
     }
 
     @Test

@@ -393,6 +393,7 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
                 )
             },
         )
+        val email = remember { BringIntoViewRequester() }
         // Ngay dưới SĐT và tự cuộn vào màn, kẻo bàn phím che mất khi đang gõ.
         if (losesInvite(g)) {
             val text = when {
@@ -401,7 +402,11 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
                 else -> R.string.student_edit_contact_email
             }
             val warning = remember { BringIntoViewRequester() }
-            LaunchedEffect(Unit) { warning.bringIntoView() }
+            LaunchedEffect(Unit) {
+                warning.bringIntoView()
+                // Đang gõ Email thì cảnh báo vừa chen vào đẩy ô đó xuống.
+                if (!phoneChanged(g)) email.bringIntoView()
+            }
             DhInfoBanner(
                 stringResource(R.string.student_edit_contact_title),
                 stringResource(text, g.fullName.ifBlank { g.original?.fullName.orEmpty() }),
@@ -411,7 +416,7 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
         }
         EditText(
             s, EditField("email", g.key), stringResource(R.string.student_edit_email), g.email,
-            { v -> vm.updateGuardian(g.key, "email") { it.copy(email = v) } }, EMAIL_MAX, focus,
+            { v -> vm.updateGuardian(g.key, "email") { it.copy(email = v) } }, EMAIL_MAX, focus, Modifier.bringIntoViewRequester(email),
             placeholder = stringResource(R.string.student_edit_optional), keyboard = KeyboardOptions(keyboardType = KeyboardType.Email),
         )
         if (g.original == null) {

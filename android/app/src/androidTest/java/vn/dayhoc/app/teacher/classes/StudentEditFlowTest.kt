@@ -201,6 +201,22 @@ class StudentEditFlowTest {
     }
 
     @Test
+    fun D2_44_go_email_thi_canh_bao_chen_vao_khong_day_o_dang_go_khoi_man() {
+        api.profile = editableStudent().let { p -> p.copy(guardians = p.guardians.map { if (it.phone == "0900000004") it.copy(email = "me@example.com") else it }) }
+        open()
+        openForm()
+        val email = hasSetTextAction() and hasText("me@example.com")
+        compose.onNode(email).performScrollTo().performTextReplacement("me@example.com")
+        // Bàn phím mở xong rồi mới đổi, như khi gõ thật.
+        compose.waitForIdle()
+        Thread.sleep(1_000)
+        compose.onNode(email).performTextReplacement("ba@example.com")
+        compose.waitForText("Link đã gửi sẽ hết hiệu lực khi lưu")
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText("ba@example.com")).assertIsDisplayed()
+    }
+
+    @Test
     fun dang_mo_form_sua_thi_khoa_dong_cong_no() {
         open()
         val debt = hasContentDescription("Công nợ hiện tại", substring = true)

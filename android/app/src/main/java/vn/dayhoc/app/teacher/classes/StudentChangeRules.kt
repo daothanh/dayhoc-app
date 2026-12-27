@@ -233,24 +233,32 @@ fun impactRows(kind: String, p: StudentProfileDto, enrollmentId: String?, classN
 /** `2026-12` → "12". */
 fun monthNo(month: String): String = runCatching { "%02d".format(YearMonth.parse(month.take(7)).monthValue) }.getOrDefault(month)
 
-/** Mức riêng ở lớp cũ không theo em sang lớp mới (D4): giá, cách tính buổi vắng, và giảm trừ khi [to] không giữ được. */
-private fun notCarried(from: StudentProfileEnrollmentDto, to: ReturnClass?, str: Str): List<String> {
+/** Mức riêng ở lớp cũ không theo em sang lớp mới (D4): giá, cách tính buổi vắng, và giảm trừ khi [to] không giữ được hoặc giáo viên tắt [keep]. */
+private fun notCarried(from: StudentProfileEnrollmentDto, to: ReturnClass?, keep: Boolean, str: Str): List<String> {
     val own = overrideOf(from)
     return listOfNotNull(
         own.feeAmount?.let { str(R.string.change_note_own_price, listOf(formatVnd(it) + "/" + str(feeUnitRes(from.feeType ?: FeeTypes.PER_SESSION), emptyList()), from.className)) },
         if (ruleParts(from, own, str).isEmpty()) null else str(R.string.change_note_own_rules, listOf(from.className)),
-        if (own.discounts.isEmpty() || to == null || to.keepsDiscounts) null else str(R.string.change_note_discounts, listOf(from.className)),
+        if (own.discounts.isEmpty() || to == null || (keep && to.keepsDiscounts)) null else str(R.string.change_note_discounts, listOf(from.className)),
     )
 }
 
 /** Luật thu của tháng chuyển (D3), chỉ nói khi biết kiểu học phí của cả hai lớp; số tiền là của server. */
-private fun transferMonthNotes(p: StudentProfileDto, from: String?, to: String?, effectiveOn: LocalDate, str: Str): List<String> {
-    if (from == null || to == null) return emptyList()
-    val types = setOf(from, to)
+private fun transferMonthNotes(p: StudentProfileDto, from: StudentProfileEnrollmentDto, target: ReturnClass?, effectiveOn: LocalDate, today: LocalDate?, str: Str): List<String> {
+    val to = target?.detail?.feeType
+    if (from.feeType == null || to == null) return emptyList()
+    val types = setOf(from.feeType, to)
     return listOfNotNull(
         when {
             FeeTypes.MONTHLY !in types -> null
-            types.size > 1 -> str(R.string.change_note_by_session, listOf(p.fullName))
+            types.size > 1 -> {
+                val monthly = if (to == FeeTypes.MONTHLY) target.name else from.className
+                if (today != null && YearMonth.from(today) == YearMonth.from(effectiveOn)) {
+                    str(R.string.change_note_by_session_now, listOf(monthly, p.fullName))
+                } else {
+                    str(R.string.change_note_by_session, listOf(monthly, "%02d/%d".format(effectiveOn.monthValue, effectiveOn.year), p.fullName))
+                }
+            }
             // Từ ngày 1 thì cả tháng chỉ có lớp mới.
             effectiveOn.dayOfMonth == 1 -> null
             else -> str(R.string.change_note_one_monthly, listOf("%02d".format(effectiveOn.monthValue)))
@@ -260,12 +268,12 @@ private fun transferMonthNotes(p: StudentProfileDto, from: String?, to: String?,
 }
 
 /** Các câu dưới khối "KHI…". [returning]: lớp học lại hoặc lớp chuyển tới; [missing]: ngày các buổi cũ chưa gửi được. */
-fun impactNotes(kind: String, p: StudentProfileDto, enrollmentId: String?, effectiveOn: LocalDate, returning: ReturnClass?, missing: List<LocalDate>, str: Str): List<String> {
+fun impactNotes(kind: String, p: StudentProfileDto, enrollmentId: String?, effectiveOn: LocalDate, returning: ReturnClass?, missing: List<LocalDate>, str: Str, today: LocalDate? = null): List<String> {
     val course = currentEnrollments(p).filter { it.feeType == FeeTypes.COURSE && (kind != ChangeKind.LEAVE_CLASS || it.enrollmentId == enrollmentId) }.map { it.className }
     val notSent = missing.takeIf { it.isNotEmpty() }?.let { str(R.string.change_note_missing, listOf(it.joinToString { d -> DAY_MONTH.format(d) })) }
     if (kind == ChangeKind.TRANSFER) {
         val from = p.enrollments.firstOrNull { it.enrollmentId == enrollmentId } ?: return listOfNotNull(notSent)
-        return listOfNotNull(notSent) + notCarried(from, returning, str) + transferMonthNotes(p, from.feeType, returning?.detail?.feeType, effectiveOn, str) +
+        return listOfNotNull(notSent) + notCarried(from, returning, keep = true, str) + transferMonthNotes(p, from, returning, effectiveOn, today, str) +
             str(R.string.change_note_parent_told, emptyList())
     }
     return listOfNotNull(
@@ -294,17 +302,22 @@ fun discountNames(discounts: List<FeeDiscountDto>, feeType: String?, str: Str): 
 
 /** Giảm số tiền cố định chỉ trừ một lần cho cả hai lớp trong tháng chuyển (D4); `null` = không có gì phải nói. */
 fun discountCap(discounts: List<FeeDiscountDto>, effectiveOn: LocalDate, str: Str): String? =
-    discounts.sumOf { it.amount ?: 0 }.takeIf { it > 0 && effectiveOn.dayOfMonth > 1 }?.let { str(R.string.change_keep_discounts_cap, listOf(formatVnd(it))) }
+    discounts.sumOf { it.amount ?: 0 }.takeIf { it > 0 && effectiveOn.dayOfMonth > 1 }?.let { total ->
+        listOfNotNull(
+            str(R.string.change_keep_discounts_cap, listOf(formatVnd(total))),
+            if (discounts.any { it.percent != null }) str(R.string.change_keep_discounts_percent, emptyList()) else null,
+        ).joinToString(" ")
+    }
 
 /** Thân hộp xác nhận nghỉ hẳn, rời lớp, chuyển lớp: chỉ nêu vế có tiền. [to]: lớp chuyển tới. */
-fun confirmBody(kind: String, p: StudentProfileDto, enrollmentId: String?, i: StudentChangeImpactDto, str: Str, to: ReturnClass? = null): String {
+fun confirmBody(kind: String, p: StudentProfileDto, enrollmentId: String?, i: StudentChangeImpactDto, str: Str, to: ReturnClass? = null, keepDiscounts: Boolean = true): String {
     val on = dayMonth(i.effectiveOn)
     if (kind == ChangeKind.TRANSFER) {
         val from = p.enrollments.firstOrNull { it.enrollmentId == enrollmentId }
         return (
             listOf(str(R.string.change_confirm_transfer, listOf(on, p.fullName, from?.className.orEmpty(), to?.name.orEmpty()))) +
                 i.months.filter { it.amount > 0 }.map { str(R.string.change_confirm_transfer_month, listOf(monthNo(it.month), formatVnd(it.amount))) } +
-                from?.let { notCarried(it, to, str) }.orEmpty() +
+                from?.let { notCarried(it, to, keepDiscounts, str) }.orEmpty() +
                 str(R.string.change_confirm_transfer_told, emptyList())
         ).joinToString(" ")
     }
@@ -372,6 +385,12 @@ fun returnClasses(classes: List<ClassDto>, past: List<PastEnrollmentDto>, leavin
             studying = c.id in studying, schedule = scheduleLine(c.scheduleRules), enrolled = c.enrolledCount, capacity = c.capacity,
         )
     }.sortedBy { it.past == null }
+
+/** Lớp em đã học thật, để chuyển tới: vào rồi rời ngay trong ngày thì server coi là lớp mới. Thiếu ghi danh cũ (server cũ) thì tin `pastEnrollments`. */
+fun studiedClasses(p: StudentProfileDto): List<PastEnrollmentDto> = p.pastEnrollments.filter { past ->
+    val last = p.enrollments.filter { it.classId == past.classId && it.leftOn != null }.maxWithOrNull(compareBy({ it.leftOn }, { it.joinedOn }))
+    last == null || last.leftOn!! > last.joinedOn
+}
 
 /** Phụ đề của một lớp chuyển tới (W18, D6). [discounted]: em đang có giảm trừ ở lớp cũ. */
 fun transferClassText(c: ReturnClass, discounted: Boolean, str: Str): String? = when {

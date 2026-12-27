@@ -111,7 +111,7 @@ fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boo
         }
     }
 
-    val noClass = s.classes?.none { it.open } == true
+    val noClass = s.classes?.all { it.studying } == true
     Scaffold(
         topBar = { DhAppBar(title = titleText(s), onBack = close, backDescription = stringResource(R.string.class_form_close), backIcon = R.drawable.ic_close) },
     ) { padding ->
@@ -202,7 +202,7 @@ private fun Form(s: StudentChangeUiState, p: StudentProfileDto, online: Boolean,
     val enabled = !s.locked
     if (s.waiting.isNotEmpty()) WaitingBanner(s, online, vm, str)
     val transfer = s.kind == ChangeKind.TRANSFER
-    if (transfer) Text(stringResource(R.string.change_transfer_now, s.leavingName.orEmpty()), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (transfer) Text(stringResource(R.string.change_transfer_now, s.name, s.leavingName.orEmpty()), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
     s.classes?.let { list ->
         ClassPicker(stringResource(if (transfer) R.string.change_pick_class_transfer else R.string.change_pick_class), list, s.classId, enabled, vm::pickClass) {
             if (transfer) transferClassText(it, s.discounts.isNotEmpty(), str) else returnClassText(it, str)
@@ -417,7 +417,7 @@ private fun ColumnScope.Impact(s: StudentChangeUiState, p: StudentProfileDto, vm
         i != null -> {
             val rows = impactRows(s.kind, p, s.enrollmentId, s.picked?.name, i, str)
             if (rows.isNotEmpty()) DhListGroup { rows.forEach { ImpactLine(it) } }
-            impactNotes(s.kind, p, s.enrollmentId, LocalDate.parse(i.effectiveOn), s.picked, s.missing, str).forEach {
+            impactNotes(s.kind, p, s.enrollmentId, LocalDate.parse(i.effectiveOn), s.picked, s.missing, str, today = LocalDate.parse(i.latestOn).minusDays(1)).forEach {
                 Text(it, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -452,6 +452,6 @@ private fun ConfirmDialog(s: StudentChangeUiState, vm: StudentChangeViewModel, s
         )
     }) {
         Text(title, style = TeachHubText.h3)
-        Text(confirmBody(s.kind, p, s.enrollmentId, i, str, s.picked), style = TeachHubText.body)
+        Text(confirmBody(s.kind, p, s.enrollmentId, i, str, s.picked, s.keepDiscounts), style = TeachHubText.body)
     }
 }

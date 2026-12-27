@@ -830,7 +830,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="change_title_leave_class">Cho %1$s rời %2$s</string>
     <string name="change_title_return">Cho %1$s học lại</string>
     <string name="change_title_transfer">Chuyển lớp cho %1$s</string>
-    <string name="change_transfer_now">Đang học %1$s</string>
+    <string name="change_transfer_now">%1$s đang học %2$s</string>
     <string name="change_date_leave">Nghỉ từ ngày</string>
     <string name="change_date_pause">Tạm nghỉ từ ngày</string>
     <string name="change_date_return">Học lại từ ngày</string>
@@ -885,7 +885,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="change_note_own_rules">Cách tính buổi vắng riêng ở %1$s không mang sang.</string>
     <string name="change_note_discounts">Giảm trừ ở %1$s không mang sang.</string>
     <string name="change_note_one_monthly">Tháng %1$s chỉ thu một lớp theo tháng, lớp kia thu từ tháng sau.</string>
-    <string name="change_note_by_session">Lớp theo tháng thu theo số buổi %1$s học.</string>
+    <string name="change_note_by_session_now">%1$s thu theo tháng, tháng này tính theo số buổi %2$s học.</string>
+    <string name="change_note_by_session">%1$s thu theo tháng, tháng %2$s tính theo số buổi %3$s học.</string>
     <string name="change_note_course_transfer">Tiền trọn khóa đã thu không tự hoàn.</string>
     <string name="change_note_parent_told">Phụ huynh nhận một thông báo đổi lớp.</string>
     <string name="change_note_missing">Số dự kiến chưa gồm buổi %1$s.</string>
@@ -946,7 +947,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="change_class_no_fee_discount">Chưa đặt học phí nên chưa giữ được giảm trừ</string>
     <string name="change_class_changed">%1$s vừa thay đổi. Chọn lại lớp.</string>
     <string name="change_keep_discounts">Giữ giảm trừ</string>
-    <string name="change_keep_discounts_cap">Tháng này chỉ trừ tổng %1$s cho cả hai lớp.</string>
+    <string name="change_keep_discounts_cap">Khoản giảm theo số tiền chỉ trừ tổng %1$s cho cả hai lớp trong tháng chuyển.</string>
+    <string name="change_keep_discounts_percent">Giảm theo % vẫn tính riêng.</string>
     <string name="change_no_class_title">Chưa có lớp khác để chọn</string>
     <string name="change_no_class_body">Tạo lớp mới rồi quay lại.</string>
     <string name="change_return_locked">%1$s đang chỉ xem nên %2$s chưa học lại được. Nâng cấp Pro hoặc cho em rời %1$s trước.</string>

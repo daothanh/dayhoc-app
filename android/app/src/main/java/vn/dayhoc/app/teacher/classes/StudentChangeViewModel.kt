@@ -124,7 +124,7 @@ class StudentChangeViewModel(
     /** Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi"). */
     private var lost: StudentChangeRequest? = null
 
-    /** Xem trước vừa bị 409 và đã tải lại hồ sơ: bị lần nữa thì dừng, chờ "Thử lại", không lặp mãi. */
+    /** Xem trước vừa bị từ chối và đã tự tải lại hoặc tính lại: bị lần nữa thì dừng, chờ "Thử lại", không lặp mãi. */
     private var reloaded = false
 
     /** Tải hồ sơ hoặc xem trước; lần mới hủy lần cũ nên kết quả muộn không ghi đè. */
@@ -163,7 +163,7 @@ class StudentChangeViewModel(
         if (kind == ChangeKind.TRANSFER) {
             val studying = currentEnrollments(p)
             classes = returnClasses(
-                apiCall { api.list("active") }.items, p.pastEnrollments,
+                apiCall { api.list("active") }.items, studiedClasses(p),
                 leaving = studying.first { it.enrollmentId == _state.value.enrollmentId }.classId, studying = studying.map { it.classId }.toSet(),
             )
         } else if (kind == ChangeKind.RETURN) {
@@ -396,12 +396,14 @@ class StudentChangeViewModel(
         if (unsure) lost = sent
         val picked = _state.value.picked.takeIf { kind == ChangeKind.TRANSFER }
         if (picked != null && (http?.code == ApiError.READONLY_PLAN_LIMIT || http?.detailString("reason") in TARGET_CHANGED)) {
-            _state.update { it.copy(saving = false, confirming = false) }
+            // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
+            if (saving) lost = null
+            _state.update { it.copy(saving = false, confirming = false, unsure = lost != null) }
             load(ChangeProblem.ClassChanged(picked.name))
             return
         }
-        if (picked?.noFee == false && http?.httpStatus == 422 && "keepDiscounts" in http.errors) {
-            if (saving) lost = null
+        if (picked != null && http?.httpStatus == 422 && "keepDiscounts" in http.errors && (saving || !reloaded)) {
+            if (saving) lost = null else reloaded = true
             _state.update { s ->
                 s.copy(
                     saving = false, confirming = false, unsure = lost != null,
