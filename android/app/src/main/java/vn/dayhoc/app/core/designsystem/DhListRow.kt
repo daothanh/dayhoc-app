@@ -51,6 +51,7 @@ fun DhListRow(
     below: @Composable (() -> Unit)? = null,
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
+    subtitleMaxLines: Int = Int.MAX_VALUE,
 ) {
     val colors = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
@@ -79,7 +80,7 @@ fun DhListRow(
                     title, style = TeachHubText.body, color = colors.onSurface,
                     maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                 )
-                if (subtitle != null) Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant)
+                if (subtitle != null) Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
                 below?.invoke()
             }
             trailing?.invoke()

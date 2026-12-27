@@ -64,6 +64,7 @@ import vn.dayhoc.app.teacher.payout.PayoutSender
 import vn.dayhoc.app.teacher.payout.PayoutWriteApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.ClaimDone
+import vn.dayhoc.app.teacher.compliance.ComplianceApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
@@ -184,6 +185,8 @@ class AppContainer(
     val claimDone = MutableStateFlow<ClaimDone?>(null)
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
+
+    val complianceApi: ComplianceApi = network.retrofit.create(ComplianceApi::class.java)
 
     val settingsApi: SettingsApi = network.retrofit.create(SettingsApi::class.java)
     val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)

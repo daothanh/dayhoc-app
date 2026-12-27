@@ -36,6 +36,9 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.teacher.compliance.TaxLevel
+import vn.dayhoc.app.teacher.compliance.level
+import vn.dayhoc.app.teacher.compliance.shortVnd
 import vn.dayhoc.app.teacher.payout.bankTitle
 import vn.dayhoc.app.teacher.payout.maskedNumber
 import vn.dayhoc.app.teacher.payout.maskedSpoken
@@ -50,6 +53,7 @@ fun MoreContent(
     onPayout: () -> Unit,
     onDunning: () -> Unit,
     onQuietHours: () -> Unit,
+    onCompliance: () -> Unit,
     onLogout: suspend () -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
@@ -65,6 +69,12 @@ fun MoreContent(
             SettingLine(stringResource(R.string.debt_auto_dunning), state.dunning, onDunning) {
                 if (it.enabled) stringResource(R.string.more_dunning_on, it.offsetsDays.size) else stringResource(R.string.debt_auto_dunning_off)
             }
+            DhListRow(
+                stringResource(R.string.tax_title),
+                subtitle = state.tax?.let { stringResource(if (it.level == TaxLevel.Exceeded) R.string.more_tax_reached else R.string.more_tax_near, shortVnd(it.thresholdAmount)) },
+                onClick = onCompliance,
+                trailing = { DhChevron() },
+            )
         }
         Block(stringResource(R.string.notif_title)) {
             SettingLine(stringResource(R.string.quiet_title), state.quiet, onQuietHours) { quietRange(it) }
