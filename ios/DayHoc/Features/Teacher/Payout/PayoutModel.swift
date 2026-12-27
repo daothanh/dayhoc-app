@@ -2,6 +2,7 @@ import Foundation
 import Observation
 
 /// [T17] Tài khoản nhận tiền. Số đầy đủ chỉ nằm trong `form`, xóa ngay khi rời lần nhập.
+/// `adding`: mở thẳng màn thêm từ Học phí (M18), lùi hoặc thêm xong thì đóng màn chứ không về danh sách.
 /// Cùng ca kiểm thử với `PayoutViewModelTest` bên Android.
 @Observable @MainActor
 final class PayoutModel {
@@ -51,6 +52,8 @@ final class PayoutModel {
     private(set) var message: Message?
     /// Tài khoản đã lưu từ lần gửi trước (`CONFLICT_STALE`).
     private(set) var savedBefore: String?
+    /// Khác `nil` = đóng màn; `true` = vì vừa thêm xong. Chỉ khi mở thẳng màn thêm (M18).
+    private(set) var closed: Bool?
 
     let otp: OtpEntry
     private let loadAccounts: @MainActor () async throws -> [PayoutAccountDTO]
@@ -58,6 +61,7 @@ final class PayoutModel {
     private let loadBanks: @MainActor () async throws -> [BankDTO]
     private let loadEmail: @MainActor () async throws -> String
     private let newId: () -> String
+    private let adding: Bool
 
     /// Lệnh có mã chưa rõ kết quả. Còn nó thì không mở việc mới: gửi lại đúng yêu cầu cũ trước.
     @ObservationIgnored private var pending: PayoutCommand?
@@ -77,7 +81,8 @@ final class PayoutModel {
         loadBanks: @escaping @MainActor () async throws -> [BankDTO],
         loadEmail: @escaping @MainActor () async throws -> String,
         otp: OtpEntry,
-        newId: @escaping () -> String = { UUID().uuidString.lowercased() }
+        newId: @escaping () -> String = { UUID().uuidString.lowercased() },
+        adding: Bool = false
     ) {
         self.loadAccounts = loadAccounts
         self.sender = sender
@@ -85,6 +90,11 @@ final class PayoutModel {
         self.loadEmail = loadEmail
         self.otp = otp
         self.newId = newId
+        self.adding = adding
+        if adding {
+            step = .form
+            draftId = newId()
+        }
     }
 
     /// Mỗi lần màn hiện: tải phần còn thiếu.
@@ -115,8 +125,10 @@ final class PayoutModel {
         loadTask?.cancel()
         failed = false
         loadTask = Task {
-            guard let items = await reload(), !Task.isCancelled, !submitting, let pending, isApplied(pending.op, items) else { return }
-            finish(pending.op, items)
+            guard let items = await reload(), !Task.isCancelled, !submitting else { return }
+            if let pending, isApplied(pending.op, items) { finish(pending.op, items) }
+            // Mở thẳng màn thêm mà đã có tài khoản (vd. app bị tắt sau khi server lưu): cho xem trước, không mời nhập trùng.
+            if adding, step == .form, editing == nil, form == PayoutForm(), closed == nil, !items.isEmpty { toList(nil) }
         }
     }
 
@@ -350,6 +362,10 @@ final class PayoutModel {
     // MARK: Lùi
 
     private func closeForm() {
+        if adding, editing == nil {
+            closed = false
+            return
+        }
         toList(nil)
         // Lần lưu tên chưa rõ kết quả: danh sách mới cho biết tên nào đang lưu.
         if pendingName != nil { load() }
@@ -424,6 +440,12 @@ final class PayoutModel {
         pendingName = nil
         otp.close()
         otp.consumed()
+        // Giữ màn đang mở, khóa nút, cho tới khi đóng hẳn; nội dung mất theo model.
+        if adding, case .add = op {
+            submitting = true
+            closed = true
+            return
+        }
         switch op {
         case .add: toList(.added)
         case .edit: toList(.saved)
@@ -476,6 +498,11 @@ final class PayoutModel {
             switch command.op {
             case .add(let id):
                 if applied ?? (code == "CONFLICT_STALE") {
+                    // Đúng số vừa xem lại thì coi như thêm xong; khác (bản lưu là lần nhập trước) thì phải cho giáo viên thấy.
+                    if adding, let saved = items?.first(where: { $0.id == id }), saved.bankBin == form.bankBin,
+                       last4(saved.accountNoMasked) == last4(form.accountNo) {
+                        return finish(command.op, items)
+                    }
                     pending = nil
                     otp.close()
                     toList(nil)

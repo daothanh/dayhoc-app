@@ -164,8 +164,8 @@ struct TeacherSpaceView: View {
     /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
     @State private var debtRoute: StudentDebtRoute?
-    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15).
-    @State private var payout = false
+    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15, hoặc từ T10 khi chốt mà chưa có tài khoản).
+    @State private var payout: PayoutRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -250,11 +250,12 @@ struct TeacherSpaceView: View {
                             toast: Binding(get: { app.toast }, set: { app.toast = $0 }),
                             // Chạm nhanh hai lần, hai dòng: giữ màn đang mở, không đổi route giữa chừng.
                             onOpenStudent: { if debtRoute == nil { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) } },
-                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
+                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } },
+                            onAddPayout: { payout = PayoutRoute(adding: true) }
                         )
                     } else {
                         MoreView(
-                            model: more, onPayout: { payout = true }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
+                            model: more, onPayout: { payout = PayoutRoute() }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
                         )
                     }
                 }
@@ -341,7 +342,7 @@ struct TeacherSpaceView: View {
                     if !isFailed(notice) { Task { await today.refresh() } }
                 }
                 // T17 đang mở thì T17 tự đẩy: hai màn cùng cấp sẽ thay nhau, mất lệnh chưa rõ kết quả.
-                .navigationDestination(isPresented: Binding(get: { notifications && !payout }, set: { notifications = $0 })) { notificationsHost }
+                .navigationDestination(isPresented: Binding(get: { notifications && payout == nil }, set: { notifications = $0 })) { notificationsHost }
                 .navigationDestination(item: $classDetail) { route in
                     ClassDetailHost(
                         app: app,
@@ -360,8 +361,11 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $debtRoute) { route in
                     StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
                 }
-                .navigationDestination(isPresented: $payout) {
-                    PayoutHost(app: app, onClose: { payout = false })
+                .navigationDestination(item: $payout) { route in
+                    PayoutHost(app: app, adding: route.adding, onClose: { added in
+                        payout = nil
+                        if added { app.toast = payoutAddedText(String(localized: "fees.issue.confirm")) }
+                    })
                         .navigationDestination(isPresented: $notifications) { notificationsHost }
                 }
                 .navigationDestination(item: $classForm) { route in
@@ -389,8 +393,9 @@ struct TeacherSpaceView: View {
                 .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.notice) { _, notice in
-                    guard let notice else { return }
-                    app.toast = feesNoticeText(notice)
+                    // Thiếu tài khoản nhận tiền: `FeesView` hỏi bằng hộp thoại.
+                    guard let notice, let text = feesNoticeText(notice) else { return }
+                    app.toast = text
                     fees.noticeShown()
                 }
                 .onChange(of: scenePhase) { _, phase in

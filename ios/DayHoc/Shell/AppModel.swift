@@ -158,7 +158,7 @@ final class AppModel {
     }
 
     /// [T17] Mỗi lần mở màn Tài khoản nhận tiền.
-    func makePayoutModel() -> PayoutModel {
+    func makePayoutModel(adding: Bool = false) -> PayoutModel {
         let (payout, auth) = (PayoutAPI(api: env.api), env.auth)
         let email: @MainActor () async throws -> String = { [weak self] in
             if let known = self?.accountEmail { return known }
@@ -171,7 +171,8 @@ final class AppModel {
                 write: { try await payout.send($0, key: $1, token: $2) }
             ),
             loadBanks: banks.get, loadEmail: email,
-            otp: OtpEntry(loadEmail: email, send: { try await auth.sendPayoutOtp(email: $0) })
+            otp: OtpEntry(loadEmail: email, send: { try await auth.sendPayoutOtp(email: $0) }),
+            adding: adding
         )
     }
 

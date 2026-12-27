@@ -19,6 +19,8 @@ struct TeacherInvoiceHost: View {
     @State private var route: TeacherInvoiceRoute
     @State private var linked: TeacherInvoiceRoute?
     @State private var debt: StudentDebtRoute?
+    /// Lời nhắc khi thêm xong tài khoản nhận tiền; khác `nil` = màn thêm đang mở (M18).
+    @State private var payoutAdded: String?
 
     init(context: FeesContext, invoiceId: String, below: String? = nil, debtBelow: OpenStudentDebt? = nil, onClose: @escaping () -> Void) {
         self.context = context
@@ -36,7 +38,8 @@ struct TeacherInvoiceHost: View {
             onClose: onClose,
             onReplaced: { route = TeacherInvoiceRoute(invoiceId: $0, replaced: true) },
             onOpenInvoice: { if $0 == below { onClose() } else if linked == nil { linked = TeacherInvoiceRoute(invoiceId: $0) } },
-            onOpenDebt: openDebt
+            onOpenDebt: openDebt,
+            onAddPayout: { payoutAdded = $0 }
         )
         .id(route.id)
         .navigationDestination(item: $linked) { next in
@@ -44,6 +47,12 @@ struct TeacherInvoiceHost: View {
         }
         .navigationDestination(item: $debt) { next in
             StudentDebtHost(context: context, route: next, invoiceBelow: route.invoiceId, onClose: { debt = nil })
+        }
+        .navigationDestination(isPresented: Binding(get: { payoutAdded != nil }, set: { if !$0 { payoutAdded = nil } })) {
+            PayoutHost(app: context.app, adding: true, onClose: { added in
+                if added, let payoutAdded { context.onToast(payoutAdded) }
+                payoutAdded = nil
+            })
         }
     }
 
@@ -65,10 +74,11 @@ private struct TeacherInvoiceScreen: View {
     let onReplaced: (String) -> Void
     let onOpenInvoice: (String) -> Void
     let onOpenDebt: (String, String) -> Void
+    let onAddPayout: (String) -> Void
 
     var body: some View {
         TeacherInvoiceView(model: model, timeZone: timeZone, onToast: onToast, onClose: onClose, onReplaced: onReplaced, onOpenInvoice: onOpenInvoice,
-                           onOpenDebt: onOpenDebt)
+                           onOpenDebt: onOpenDebt, onAddPayout: onAddPayout)
     }
 }
 
@@ -86,6 +96,8 @@ struct TeacherInvoiceView: View {
     let onOpenInvoice: (String) -> Void
     /// Công nợ của học sinh (T11d): mã và tên học viên.
     let onOpenDebt: (String, String) -> Void
+    /// Mở thẳng màn thêm tài khoản nhận tiền (M18), kèm lời nhắc khi thêm xong.
+    let onAddPayout: (String) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -113,10 +125,17 @@ struct TeacherInvoiceView: View {
             if model.confirmingIssue, let inv = model.invoice {
                 IssueDialog(invoice: inv, model: model, today: dayString(Date(), timeZone))
             }
+            if model.notice == .issueFailed(.payoutMissing), let inv = model.invoice {
+                let action = issueMode(inv) == .settle ? String(localized: "fees.replacement.settle") : String(localized: "fees.issue.confirm")
+                PayoutMissingDialog(action: action, onDismiss: model.noticeShown) {
+                    model.noticeShown()
+                    onAddPayout(payoutAddedText(action))
+                }
+            }
         }
         .onChange(of: model.notice) { _, notice in
-            guard let notice else { return }
-            onToast(teacherInvoiceNoticeText(notice))
+            guard let notice, let text = teacherInvoiceNoticeText(notice) else { return }
+            onToast(text)
             model.noticeShown()
         }
         .onChange(of: model.openReplacement) { _, id in
@@ -683,8 +702,8 @@ struct ErrorText: View {
     }
 }
 
-/// Chữ toast cho kết quả điều chỉnh / hủy.
-func teacherInvoiceNoticeText(_ n: TeacherInvoiceNotice) -> String {
+/// Chữ toast cho kết quả điều chỉnh, hủy, chốt; `nil` = báo bằng `PayoutMissingDialog`.
+func teacherInvoiceNoticeText(_ n: TeacherInvoiceNotice) -> String? {
     switch n {
     case .adjusted: String(localized: "fees.adjust.saved")
     case .voided: String(localized: "fees.void.done")

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Những thứ T10a và T11d cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
 struct FeesContext {
+    let app: AppModel
     let fees: any FeesDataSource
     let receivables: any ReceivablesDataSource
     let timeZone: TimeZone
@@ -12,6 +13,7 @@ struct FeesContext {
 
     @MainActor
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
+        self.app = app
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
         timeZone = app.today.timeZone

@@ -1,15 +1,22 @@
 import SwiftUI
 
+/// Mở T17 từ tab Thêm; `adding` = mở thẳng màn thêm từ Học phí (M18). Số tài khoản không được nằm trong route.
+struct PayoutRoute: Identifiable, Hashable {
+    let id = UUID()
+    var adding = false
+}
+
 /// Giữ `PayoutModel` suốt đời màn T17.
 struct PayoutHost: View {
     let app: AppModel
-    let onClose: () -> Void
+    /// `true` khi mở thẳng màn thêm và vừa thêm xong.
+    let onClose: (_ added: Bool) -> Void
     @State private var model: PayoutModel
 
-    init(app: AppModel, onClose: @escaping () -> Void) {
+    init(app: AppModel, adding: Bool = false, onClose: @escaping (_ added: Bool) -> Void) {
         self.app = app
         self.onClose = onClose
-        _model = State(initialValue: app.makePayoutModel())
+        _model = State(initialValue: app.makePayoutModel(adding: adding))
     }
 
     var body: some View {
@@ -23,7 +30,7 @@ struct PayoutHost: View {
 struct PayoutView: View {
     let model: PayoutModel
     let onToast: (String) -> Void
-    let onClose: () -> Void
+    let onClose: (_ added: Bool) -> Void
 
     @State private var picking = false
     @FocusState private var focus: PayoutField?
@@ -33,7 +40,7 @@ struct PayoutView: View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 DhAppBar(
-                    title: title, onBack: { if !model.back() { onClose() } },
+                    title: title, onBack: { if !model.back() { onClose(false) } },
                     leading: { EmptyView() }, trailing: { EmptyView() }
                 )
                 ScrollView {
@@ -58,6 +65,7 @@ struct PayoutView: View {
                 .presentationDetents([.large])
                 .presentationBackground(colors.surface)
         }
+        .onChange(of: model.closed) { _, added in if let added { onClose(added) } }
         .onChange(of: model.step) { AccessibilityNotification.ScreenChanged().post() }
         // Cắt ở đây chứ không trong `setName`: giá trị không đổi thì ô vẫn hiện phần gõ thừa.
         .onChange(of: model.form.accountName) { _, name in if name.count > maxAccountName { model.setName(String(name.prefix(maxAccountName))) } }

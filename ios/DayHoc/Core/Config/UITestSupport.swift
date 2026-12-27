@@ -50,6 +50,9 @@ enum UITestLaunch {
         case feesReplacementList = "fees-replacement-list"
         /// Công nợ (T11, T11d): "Học viên Một" quá hạn 2 ngày với hóa đơn `i1` trả một phần, "Học viên Hai" chưa tới hạn. Biến thể theo `scenario`.
         case feesDebts = "fees-debts"
+        /// Chốt từng hóa đơn và thiếu tài khoản nhận tiền (M18): kỳ 12/2026 đang soạn, 30 bản nháp 1.000.000 đ "Học viên 00"…"Học viên 29".
+        /// Máy chủ so `expectedTotalAmount` với tổng hiện tại. Biến thể theo `scenario`.
+        case feesIssue = "fees-issue"
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
         /// Tài khoản nhận tiền (T17): mã `111111` sai (còn 4 lần), `999999` mất phản hồi lần đầu rồi gửi lại cùng khóa thì lưu.
@@ -62,10 +65,17 @@ enum UITestLaunch {
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
+    /// `feesIssue`, ghép bằng `+`, chỉ đổi "Học viên 00": `covered` (0 đ, số dư trả đủ), `adjusted` (0 đ, điều chỉnh kỳ trước, server cho chốt),
+    /// `zero` (0 đ, không phát sinh), `replacement` (là hóa đơn thay thế), `overdue` (hạn đã qua), `changed` / `changed-zero` (số đổi thành 900.000 đ / 0 đ ngay trước lần chốt đầu),
+    /// `new-total-failed` (kèm `changed`: tải số mới lỗi một lần), `lost` (lần chốt đầu mất phản hồi), `slow` (chốt mất 6 giây);
+    /// chung cho cả kỳ: `no-payout` (chưa có tài khoản nhận tiền, thêm xong thì chốt được), `offline` (máy mất mạng).
     /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
     /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử),
     /// `payout-two` (có hai tài khoản nhận tiền), `payout-push` (chạm push đúng lúc lệnh lưu mất phản hồi), `payout-failed` (danh sách tài khoản nhận tiền mất mạng ở hai lần tải đầu).
     static let scenario = argument("-uiTestScenario")
+
+    /// Các biến thể ghép bằng `+` trong `scenario`.
+    static var variants: Set<String> { Set((scenario ?? "").split(separator: "+").map(String.init)) }
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
     #if DEBUG
@@ -116,6 +126,11 @@ final class UITestTokenStore: TokenStore, @unchecked Sendable {
     func clear() { lock.withLock { tokens = nil } }
 }
 
+private struct UITestOffline: ConnectivityMonitor {
+    let isOnline = false
+    func updates() -> AsyncStream<Bool> { AsyncStream { $0.yield(false) } }
+}
+
 extension AppEnvironment {
     /// Môi trường cho UI test: `URLSession` dùng `UITestMockURLProtocol`, token trong bộ nhớ.
     /// Có phiên sẵn cho các màn cần đi qua cửa đăng nhập (chọn vai trò, onboarding).
@@ -131,7 +146,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .account:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .account:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .login, .otpInvalid, .otpLocked:
             break
@@ -142,7 +157,8 @@ extension AppEnvironment {
             tokenStore: tokenStore,
             clientInfo: "teachhub-app/uitest (ios)"
         )
-        let env = AppEnvironment(api: api, tokenStore: tokenStore)
+        let offline = mode == .feesIssue && UITestLaunch.variants.contains("offline")
+        let env = AppEnvironment(api: api, tokenStore: tokenStore, connectivity: offline ? UITestOffline() : nil)
         if mode == .account, let kind = UITestLaunch.scenario, kind.hasPrefix("attendance-") {
             let stalled = kind == "attendance-stalled"
             let batch = OutboxBatch(
@@ -261,6 +277,9 @@ final class UITestBackend: @unchecked Sendable {
     private var payouts: [[String: Any]] = []
     private var payoutLostKey: String?
     private var payoutLoads = 0
+    /// Mode `feesIssue`: khóa của lệnh chốt mất phản hồi, các khóa server đã từ chối hẳn.
+    private var issueLostKey: String?
+    private var issueRefusedKeys: Set<String> = []
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -280,6 +299,7 @@ final class UITestBackend: @unchecked Sendable {
             feesInvoices = switch mode {
             case .feesReplacement: Self.seedReplacement()
             case .feesReplacementList: Self.seedReplacementList()
+            case .feesIssue: Self.seedIssue()
             default: Self.seedInvoices()
             }
             feesAdjustFailed = false
@@ -288,6 +308,7 @@ final class UITestBackend: @unchecked Sendable {
             debtReminded = false
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             (payouts, payoutLostKey, payoutLoads) = ([], nil, 0)
+            (issueLostKey, issueRefusedKeys) = (nil, [])
             if UITestLaunch.scenario == "payout-two" {
                 payouts = [
                     ["id": "a1", "bankBin": "970436", "accountNoMasked": "******6789", "accountName": "NGUYEN THI LAN", "isPrimary": true],
@@ -304,7 +325,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts:
+            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue:
                 onboardingCurrent = nil
                 classes = []
             case .account:
@@ -331,6 +352,7 @@ final class UITestBackend: @unchecked Sendable {
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
         if mode == .feesReplacement, let stub = lock.withLock({ replacementRoute(method, path, request) }) { return stub }
         if mode == .feesReplacementList, let stub = lock.withLock({ replacementListRoute(method, path, request) }) { return stub }
+        if mode == .feesIssue, let stub = lock.withLock({ issueRoute(method, path, request) }) { return stub }
         if mode == .feesInvoice, let stub = lock.withLock({ feesInvoiceRoute(method, path, request) }) { return stub }
         if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
@@ -683,7 +705,7 @@ final class UITestBackend: @unchecked Sendable {
     private static func replacementInvoice(_ id: String, _ status: String, _ lines: [(kind: String, description: String, amount: Int)]) -> [String: Any] {
         let total = max(0, lines.map(\.amount).reduce(0, +))
         let today = Date()
-        let due = dayString(today.addingTimeInterval(UITestLaunch.scenario == "overdue" ? -2 * 86400 : 10 * 86400), .current)
+        let due = dayString(today.addingTimeInterval(UITestLaunch.variants.contains("overdue") ? -2 * 86400 : 10 * 86400), .current)
         return ["id": id, "periodId": "p1", "periodMonth": "2026-12-01", "code": status == "draft" ? NSNull() : "TH-25K7Q9", "status": status,
                 "studentId": "s1", "studentName": "Học viên Một", "totalAmount": total, "paidAmount": 0, "carriedAmount": 0,
                 "remainingAmount": status == "issued" ? total : 0, "dueDate": due, "voidedAt": NSNull(), "voidReason": NSNull(),
@@ -811,6 +833,100 @@ final class UITestBackend: @unchecked Sendable {
                 feesInvoices[inv["id"] as? String ?? ""]?.merge(["status": "issued", "code": "TH-7M2X4K", "remainingAmount": inv["totalAmount"] ?? 0]) { $1 }
             }
             return .ok(Self.json(["issuedCount": done.count, "skipped": [Any](), "totalAmount": total(done), "invoices": [Any]()]))
+        default:
+            return feesInvoiceRoute(method, path, request)
+        }
+    }
+
+    // MARK: - Chốt từng hóa đơn (mode `fees-issue`)
+
+    private static func seedIssue() -> [String: [String: Any]] {
+        let has = UITestLaunch.variants
+        var all = Dictionary(uniqueKeysWithValues: (0..<30).map { n in
+            let student: [String: Any] = ["studentName": String(format: "Học viên %02d", n), "studentId": "s\(n)"]
+            return ("i\(n)", replacementInvoice("i\(n)", "draft", [("session", "Buổi 1", 1_000_000)]).merging(student) { $1 })
+        })
+        if has.contains("covered") { setLines(&all, [("session", "Buổi 1", 700_000), ("carry_over", "Trả thừa kỳ trước", -700_000)]) }
+        if has.contains("adjusted") {
+            setLines(&all, [("session", "Buổi 1", 400_000), ("prev_adjustment", "Điều chỉnh kỳ trước", -400_000)])
+            all["i0"]?["issuable"] = true
+        }
+        if has.contains("zero") { setLines(&all, [("session", "Buổi 1", 0)]) }
+        if has.contains("replacement") {
+            all["i0"]?["replacesInvoiceId"] = "a0"
+            all["a0"] = replacementInvoice("a0", "void", [("session", "Buổi 1", 1_000_000)]).merging(["studentName": "Học viên 00", "replacementInvoiceId": "i0"]) { $1 }
+        }
+        return all
+    }
+
+    private static func setLines(_ all: inout [String: [String: Any]], _ lines: [(kind: String, description: String, amount: Int)]) {
+        let new = replacementInvoice("i0", "draft", lines)
+        for key in ["lines", "totalAmount"] { all["i0"]?[key] = new[key] }
+    }
+
+    /// Gọi trong `lock`.
+    private func issueRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        let has = UITestLaunch.variants
+        let all = (0..<30).compactMap { feesInvoices["i\($0)"] }
+        func total(_ invoices: [[String: Any]]) -> Int { invoices.map { $0["totalAmount"] as? Int ?? 0 }.reduce(0, +) }
+        func isDraft(_ inv: [String: Any]) -> Bool { inv["status"] as? String == "draft" }
+        let drafts = all.filter(isDraft), issued = all.filter { !isDraft($0) }
+        let period: [String: Any] = [
+            "id": "p1", "periodMonth": "2026-12-01", "closeDate": "2026-12-31", "dueDate": all[1]["dueDate"] ?? "", "status": drafts.isEmpty ? "closed" : "drafting",
+            "draftCount": drafts.count, "issuedCount": issued.count, "voidCount": 0, "draftTotalAmount": total(drafts), "issuedTotalAmount": total(issued),
+        ]
+        switch (method, path) {
+        case ("GET", "/v1/banks"): return .ok(Self.banks)
+        case ("GET", "/v1/payout-accounts"): return .ok(Self.json(["items": payouts]))
+        case (_, let p) where p.hasPrefix("/v1/payout-accounts"):
+            return payoutWrite(method, String(p.dropFirst("/v1/payout-accounts/".count)), request)
+        case ("GET", "/v1/billing-periods"):
+            return .ok(Self.json(["items": [period], "total": 1, "page": 1, "pageSize": 12]))
+        case ("GET", "/v1/billing-periods/p1"):
+            let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+            func param(_ name: String) -> String? { query.first { $0.name == name }?.value }
+            let status = param("status"), page = param("page").flatMap { Int($0) } ?? 1, size = param("pageSize").flatMap { Int($0) } ?? 20
+            let matching = all.filter { status == nil || $0["status"] as? String == status }
+            let items = Array(matching.dropFirst((page - 1) * size).prefix(size))
+            return .ok(Self.json(period.merging(["invoices": ["items": items, "total": matching.count, "page": page, "pageSize": size]]) { $1 }))
+        case ("GET", "/v1/invoices/i0") where has.contains("new-total-failed") && debtCalls["changed"] == 1:
+            debtCalls["changed"] = 2
+            return .offline
+        case ("POST", "/v1/billing-periods/p1/issue"):
+            let key = request.value(forHTTPHeaderField: "Idempotency-Key") ?? ""
+            let body = Self.body(of: request)
+            if issueRefusedKeys.contains(key) { return .error(422, "IDEMPOTENCY_KEY_REUSED") }
+            if has.contains("no-payout"), payouts.isEmpty {
+                issueRefusedKeys.insert(key)
+                return .error(422, "PAYOUT_ACCOUNT_MISSING")
+            }
+            if has.contains("lost") {
+                guard let lost = issueLostKey else {
+                    issueLostKey = key
+                    return .lost
+                }
+                if lost != key { return .error(422, "IDEMPOTENCY_KEY_REUSED") }
+            }
+            if debtCalls["changed"] == nil, has.contains("changed") || has.contains("changed-zero") {
+                debtCalls["changed"] = 1
+                Self.setLines(&feesInvoices, [("session", "Buổi 1", has.contains("changed") ? 900_000 : 0)])
+            }
+            let ids = body["invoiceIds"] as? [String]
+            let chosen = ids.map { ids in ids.compactMap { feesInvoices[$0] } } ?? drafts
+            guard chosen.allSatisfy(isDraft) else { return .error(422, "VALIDATION_FAILED") }
+            if ids != nil, body["expectedTotalAmount"] as? Int != total(chosen) {
+                issueRefusedKeys.insert(key)
+                return UITestStub(
+                    status: 409, json: #"{"code":"CONFLICT_STALE","message":"","requestId":"ui-test","details":{"reason":"total_changed","totalAmount":\#(total(chosen))}}"#
+                )
+            }
+            for inv in chosen {
+                let zero = inv["totalAmount"] as? Int == 0
+                feesInvoices[inv["id"] as? String ?? ""]?.merge(["status": zero ? "paid" : "issued", "code": "TH-7M2X4K", "remainingAmount": inv["totalAmount"] ?? 0]) { $1 }
+            }
+            var stub = UITestStub.ok(Self.json(["issuedCount": chosen.count, "skipped": [Any](), "totalAmount": total(chosen), "invoices": [Any]()]))
+            if has.contains("slow") { stub.delay = 6 }
+            return stub
         default:
             return feesInvoiceRoute(method, path, request)
         }
@@ -1142,7 +1258,7 @@ final class UITestBackend: @unchecked Sendable {
             return #"{"items":[],"lastMembershipId":null}"#
         case .roleStudent:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
-        case .feesDebts:
+        case .feesDebts, .feesIssue:
             // Cùng múi giờ với ngày hạn trong `debtsRoute`, như máy chủ thật.
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#
         default:

@@ -542,6 +542,12 @@ struct InvoiceReplacementModelTests {
         #expect(source.issueKeys[1] != source.issueKeys[2])
         #expect(m.notice == .issueFailed(.payoutMissing))
         #expect(m.canIssue)
+        // Thêm tài khoản xong chốt lại: server đã từ chối hẳn nên là khóa mới.
+        await openIssue(m)
+        source.issueQueue = [.success(IssueResultDTO(issuedCount: 1, totalAmount: 750_000))]
+        await m.issue()
+        #expect(source.issueKeys[2] != source.issueKeys[3])
+        #expect(m.notice == .replacementSent)
     }
 
     @Test func reloadSeesNewLinesTellsT10() async {

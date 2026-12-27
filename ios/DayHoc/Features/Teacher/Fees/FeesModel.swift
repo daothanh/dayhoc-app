@@ -72,7 +72,9 @@ final class FeesModel {
         // Trang kế của bộ lọc cũ không được ghi đè trang đầu mới.
         moreTask?.cancel()
         nameTask?.cancel()
-        loadingMore = false
+        // Trang kế tải lỗi hoặc đang tải dở: tải lại gồm cả trang đó, kẻo cuối danh sách không còn gì để tải tiếp.
+        // Giữ `loadingMore` trong lúc tải để lượt tải khác thay lượt này vẫn biết.
+        loadingMore = loadMoreFailed || loadingMore
         loadMoreFailed = false
         let t = Task { await load() }
         task = t
@@ -89,13 +91,14 @@ final class FeesModel {
             let latest = periods.first
             var banner = replacementBanner(periods)
             var first: InvoicePageDTO?
-            if let latest { first = try await source.invoices(periodId: latest.id, page: 1, status: chipStatus(chip), pageSize: feesPageSize) }
+            if let latest { first = try await loadPages(latest.id, chip, latest.id == period?.id ? page + (loadingMore ? 1 : 0) : 1) }
             try Task.checkCancellation()
             guard chip == self.chip else { return }
             period = latest
             invoices = first?.items ?? []
             total = first?.total ?? 0
-            page = 1
+            page = first?.page ?? 1
+            loadingMore = false
             loaded = true
             if let id = banner?.periodId {
                 // Cùng kỳ, cùng số: giữ tên đang hiện trong lúc tải lại tên.
@@ -107,9 +110,24 @@ final class FeesModel {
             if Task.isCancelled || error is CancellationError || chip != self.chip { return }
             // Đổi chip lỗi: danh sách rỗng không có nghĩa là "không có hóa đơn".
             if listLoading { listFailed = true } else if loaded { refreshFailures += 1 } else { failed = true }
+            loadMoreFailed = loadingMore
+            loadingMore = false
         }
         loading = false
         listLoading = false
+    }
+
+    /// Tải lại đủ `pages` trang đã mở, để quay về từ màn khác vẫn đúng vị trí cuộn; danh sách ngắn đi thì dừng sớm.
+    private func loadPages(_ periodId: String, _ chip: FeeChip, _ pages: Int) async throws -> InvoicePageDTO {
+        var items: [InvoiceSummaryDTO] = []
+        var n = 0
+        while true {
+            n += 1
+            let next = try await source.invoices(periodId: periodId, page: n, status: chipStatus(chip), pageSize: feesPageSize)
+            let known = Set(items.map(\.id))
+            items += next.items.filter { !known.contains($0.id) }
+            if n >= pages || n * feesPageSize >= next.total { return InvoicePageDTO(items: items, total: next.total, page: n) }
+        }
     }
 
     /// Tên trên banner; lỗi thì banner bỏ tên, phần còn lại của T10 không ảnh hưởng.
@@ -165,6 +183,8 @@ final class FeesModel {
         invoices = []
         total = 0
         page = 0
+        loadingMore = false
+        loadMoreFailed = false
         listLoading = loaded
         await refresh()
     }

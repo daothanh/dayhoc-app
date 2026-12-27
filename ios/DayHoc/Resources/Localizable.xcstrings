@@ -9076,13 +9076,24 @@
         }
       }
     },
-    "fees.error.payout": {
+    "fees.payout.body %@": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chưa có tài khoản nhận tiền nên chưa gửi hóa đơn nào. Thêm tài khoản nhận tiền rồi gửi lại."
+            "value": "Chưa gửi hóa đơn nào. Thêm tài khoản để phụ huynh quét mã VietQR, rồi quay lại đây bấm %@."
+          }
+        }
+      }
+    },
+    "fees.payout.added %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thêm tài khoản nhận tiền. Bấm %@ để gửi hóa đơn."
           }
         }
       }
