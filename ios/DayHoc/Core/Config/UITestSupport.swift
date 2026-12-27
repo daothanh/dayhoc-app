@@ -58,6 +58,8 @@ enum UITestLaunch {
         case feesClaims = "fees-claims"
         /// Tổng quan thu chi (T12) và Khoản thu của tháng (T12b): xem `OverviewUITests`.
         case feesOverview = "fees-overview"
+        /// Tuân thủ & thuế (T13) và Sổ doanh thu (T13b): xem `ComplianceUITests`.
+        case compliance
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
         /// Tài khoản nhận tiền (T17): mã `111111` sai (còn 4 lần), `999999` mất phản hồi lần đầu rồi gửi lại cùng khóa thì lưu.
@@ -173,7 +175,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview, .account, .students:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview, .compliance, .account, .students:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .invite where UITestLaunch.scenario != "login":
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
@@ -402,6 +404,9 @@ final class UITestBackend: @unchecked Sendable {
     /// Mode `feesIssue`: khóa của lệnh chốt mất phản hồi, các khóa server đã từ chối hẳn.
     private var issueLostKey: String?
     private var issueRefusedKeys: Set<String> = []
+    /// Mode `compliance`: trạng thái checklist và số giấy chứng nhận đã lưu.
+    private var complianceStatus: [String: String] = [:]
+    private var complianceNumber: String?
 
     /// Theo tín hiệu của `UITestSignals`.
     private var heldReleased = false
@@ -447,6 +452,7 @@ final class UITestBackend: @unchecked Sendable {
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             (payouts, payoutLostKey, payoutLoads) = ([], nil, 0)
             (issueLostKey, issueRefusedKeys) = (nil, [])
+            (complianceStatus, complianceNumber) = ([:], nil)
             if UITestLaunch.scenario == "payout-two" {
                 payouts = [
                     ["id": "a1", "bankBin": "970436", "accountNoMasked": "******6789", "accountName": "NGUYEN THI LAN", "isPrimary": true],
@@ -463,7 +469,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview:
+            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview, .compliance:
                 onboardingCurrent = nil
                 classes = []
             case .account:
@@ -503,6 +509,7 @@ final class UITestBackend: @unchecked Sendable {
         if mode == .feesInvoice, let stub = lock.withLock({ feesInvoiceRoute(method, path, request) }) { return stub }
         if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
         if mode == .feesOverview, let stub = lock.withLock({ reportsRoute(method, path, request) }) { return stub }
+        if mode == .compliance, let stub = lock.withLock({ complianceRoute(method, path, request) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -738,6 +745,59 @@ final class UITestBackend: @unchecked Sendable {
         default:
             return nil
         }
+    }
+
+    // MARK: - Tuân thủ & thuế (mode `compliance`)
+
+    /// "Bây giờ" ở server là 2026, lũy kế 412.350.000 đ gần ngưỡng 500 triệu. Gọi trong `lock`.
+    private func complianceRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        switch (method, path) {
+        case ("GET", "/v1/plan-usage"):
+            return .ok(#"{"plan":{"code":"free","status":"free"}}"#)
+        case ("GET", "/v1/compliance/revenue-book"):
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let year = query.first { $0.name == "year" }?.value.flatMap(Int.init) ?? 2026
+            let total = year == 2026 ? 412_350_000 : 0
+            let low: [String: Any] = ["thresholdAmount": 500_000_000, "warnAmount": 400_000_000, "progressPercent": year == 2026 ? 82.5 : 0.0, "status": year == 2026 ? "warning" : "below"]
+            let high: [String: Any] = ["thresholdAmount": 1_000_000_000, "warnAmount": 800_000_000, "progressPercent": year == 2026 ? 41.2 : 0.0, "status": "below"]
+            let alerts: [[String: Any]] = year == 2026 ? [["id": "low", "thresholdAmount": 500_000_000, "dismissedAt": NSNull()]] : []
+            let entries: [[String: Any]] = year == 2026
+                ? [["id": "e1", "kind": "reversal", "invoiceId": "i1", "invoiceCode": "HD-1", "studentName": "Học viên Một", "method": "cash", "entryDate": "\(year)-11-05", "amount": -600_000]]
+                : []
+            return .ok(Self.json([
+                "year": year, "cumulativeAmount": total, "monthly": [Any](), "thresholds": [low, high], "alerts": alerts,
+                "entries": ["items": entries, "total": entries.count, "page": 1, "pageSize": 1, "totalAmount": total],
+            ]))
+        case ("GET", "/v1/notifications"):
+            return .ok(#"{"items":[{"id":"n1","type":"tax_threshold_alert","payload":{"fiscalYear":2026,"milestone":"400m"},"createdAt":"2026-12-22T03:00:00Z"}]}"#)
+        case ("GET", "/v1/compliance/checklist"):
+            return .ok(Self.json(["items": complianceChecklistItems()]))
+        case ("PATCH", let p) where p.hasPrefix("/v1/compliance/checklist/"):
+            let itemKey = String(p.dropFirst("/v1/compliance/checklist/".count))
+            let body = Self.body(of: request)
+            complianceStatus[itemKey] = body["status"] as? String ?? "todo"
+            if itemKey == "registration_number", let data = body["data"] as? [String: Any] {
+                complianceNumber = data["registrationNo"] as? String
+            } else if itemKey == "registration_number" {
+                complianceNumber = nil
+            }
+            return .ok(Self.json(["items": complianceChecklistItems()]))
+        default:
+            return nil
+        }
+    }
+
+    private func complianceChecklistItems() -> [[String: Any]] {
+        func item(_ key: String, _ title: String) -> [String: Any] {
+            let data: Any
+            if key == "registration_number", let no = complianceNumber {
+                data = ["registrationNo": no]
+            } else {
+                data = NSNull()
+            }
+            return ["itemKey": key, "title": title, "description": "Mô tả", "status": complianceStatus[key] ?? "todo", "auto": false, "data": data]
+        }
+        return [item("business_registration", "Đăng ký hộ kinh doanh"), item("registration_number", "Lưu số giấy chứng nhận")]
     }
 
     // MARK: - Công nợ (mode `fees-debts`; `classes` dùng chung để mở từ hồ sơ học sinh)

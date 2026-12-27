@@ -27,27 +27,33 @@ final class MoreModel {
     private(set) var payout = PayoutRow.loading
     private(set) var dunning = SettingRow<DunningSettingsDTO>.loading
     private(set) var quiet = SettingRow<QuietHoursDTO>.loading
+    /// Ngưỡng cao nhất ở mức cảnh báo hoặc đã đạt trong năm nay; `nil` = chưa tới, đang tải hoặc lỗi: dòng không có phụ đề.
+    private(set) var tax: TaxThresholdDTO?
 
     private let load: () async throws -> PlanUsageDTO
     private let timeZone: TimeZone
     private let loadPayouts: () async throws -> [PayoutAccountDTO]
     private let loadBanks: () async throws -> [BankDTO]
     private let settings: any SettingsService
+    private let compliance: any ComplianceService
     @ObservationIgnored private var loading = false
     @ObservationIgnored private var payoutTask: Task<Void, Never>?
     @ObservationIgnored private var settingsTask: Task<Void, Never>?
+    @ObservationIgnored private var taxTask: Task<Void, Never>?
 
     init(
         timeZone: TimeZone,
         loadPayouts: @escaping () async throws -> [PayoutAccountDTO],
         loadBanks: @escaping () async throws -> [BankDTO],
         settings: any SettingsService,
+        compliance: any ComplianceService,
         load: @escaping () async throws -> PlanUsageDTO
     ) {
         self.timeZone = timeZone
         self.loadPayouts = loadPayouts
         self.loadBanks = loadBanks
         self.settings = settings
+        self.compliance = compliance
         self.load = load
     }
 
@@ -55,9 +61,11 @@ final class MoreModel {
     func refresh() async {
         let payout = refreshPayout()
         let settings = refreshSettings()
+        let tax = refreshTax()
         await Task { await reload() }.value
         await payout.value
         await settings.value
+        await tax.value
     }
 
     /// Vừa đổi ở T17 về thì lần tải cũ bị bỏ, không ghi đè.
@@ -92,6 +100,16 @@ final class MoreModel {
             self.quiet = q
         }
         settingsTask = task
+        return task
+    }
+
+    private func refreshTax() -> Task<Void, Never> {
+        taxTask?.cancel()
+        let task = Task { [compliance] in
+            let value = try? await compliance.revenueBook(year: nil, page: 1, pageSize: 1)
+            if !Task.isCancelled { tax = value.flatMap { highestAlerting($0.thresholds) } }
+        }
+        taxTask = task
         return task
     }
 

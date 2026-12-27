@@ -53,8 +53,10 @@ struct NotificationRulesTests {
     @Test func taxThreshold() throws {
         let a = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("400m")]), timeZone: vn))
         #expect(a.title == "Doanh thu năm 2026 đã vượt mốc 400 triệu")
+        #expect(a.tax == 2026)
         let b = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("800m")]), timeZone: vn))
         #expect(b.title == "Doanh thu năm 2026 đã vượt mốc 800 triệu")
+        #expect(b.tax == 2026)
         #expect(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("1b")]), timeZone: vn) == nil)
     }
 

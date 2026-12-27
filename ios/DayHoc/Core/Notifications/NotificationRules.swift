@@ -15,6 +15,8 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var claim: ClaimTarget?
     /// Thông báo về con hoặc lịch lớp (phụ huynh): chạm dòng mở tab Con đúng em, đúng tuần.
     var child: ChildTarget?
+    /// `tax_threshold_alert` (giáo viên): năm của thông báo đã mở màn Tuân thủ & thuế.
+    var tax: Int?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -71,6 +73,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var student: String?
     var claim: ClaimTarget?
     var child: ChildTarget?
+    var tax: Int?
 
     func childTarget(day: String? = nil) -> ChildTarget {
         ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
@@ -104,6 +107,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         guard let year = p.int("fiscalYear"), let milestone = p.string("milestone") else { return nil }
         let million = milestone == "400m" ? 400 : milestone == "800m" ? 800 : nil
         guard let million else { return nil }
+        tax = year
         title = String(localized: "notifications.taxThreshold \(String(year)) \(million)")
     case "subscription_expiring":
         guard let days = p.int("offsetDays") else { return nil }
@@ -176,7 +180,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child, tax: tax
     )
 }
 

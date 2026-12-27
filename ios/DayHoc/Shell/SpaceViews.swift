@@ -183,6 +183,8 @@ struct TeacherSpaceView: View {
     @State private var quietHours = false
     /// [T12b] Khoản thu của tháng (màn đẩy từ T12).
     @State private var paymentsRoute: PaymentsRoute?
+    /// [T13] Tuân thủ & thuế (màn đẩy từ T15).
+    @State private var compliance: ComplianceRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -194,7 +196,7 @@ struct TeacherSpaceView: View {
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
         _more = State(initialValue: MoreModel(
             timeZone: app.today.timeZone, loadPayouts: PayoutAPI(api: app.api).list, loadBanks: app.banks.get,
-            settings: SettingsAPI(api: app.api)
+            settings: SettingsAPI(api: app.api), compliance: ComplianceAPI(api: app.api)
         ) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
         _claims = State(initialValue: PendingClaimsModel(source: TransferClaimAPI(api: app.api)))
@@ -318,6 +320,9 @@ struct TeacherSpaceView: View {
                 PaymentsHost(context: feesContext, reports: ReportsAPI(api: app.api), route: route, onClose: { paymentsRoute = nil })
             }
             .notificationsCover(app: app, context: feesContext, isPresented: $notificationsOver)
+            .navigationDestination(item: $compliance) { route in
+                ComplianceHost(app: app, context: feesContext, year: route.year, onBack: { compliance = nil })
+            }
             .navigationDestination(item: $classForm) { route in
                 ClassFormHost(
                     app: app,
@@ -404,6 +409,7 @@ struct TeacherSpaceView: View {
                     onPayout: { payout = PayoutRoute() },
                     onDunning: { dunning = true },
                     onQuietHours: { quietHours = true },
+                    onCompliance: { compliance = ComplianceRoute(year: nil) },
                     onLogout: app.requestLogout,
                     onDeleteAccount: { app.deletingAccount = true }
                 )
@@ -511,7 +517,7 @@ struct TeacherSpaceView: View {
         guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
-            || payout != nil || paymentsRoute != nil || history != nil || dunning || quietHours
+            || payout != nil || paymentsRoute != nil || history != nil || dunning || quietHours || compliance != nil
         if pushed { notificationsOver = true } else { notifications = true }
     }
 

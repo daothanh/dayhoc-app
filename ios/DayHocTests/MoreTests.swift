@@ -11,11 +11,12 @@ final class MoreTests {
     private var payouts: () async throws -> [PayoutAccountDTO] = { [] }
     private var banks: () async throws -> [BankDTO] = { [BankDTO(bin: "970436", shortName: "Vietcombank")] }
     private let settings = FakeSettingsService()
+    private let tax = TaxSource()
 
     private func model() -> MoreModel {
         MoreModel(
             timeZone: zone, loadPayouts: { [unowned self] in try await payouts() }, loadBanks: { [unowned self] in try await banks() },
-            settings: settings
+            settings: settings, compliance: tax
         ) { [unowned self] in
             calls += 1
             return PlanUsageDTO(plan: try await reply())
@@ -133,4 +134,51 @@ final class MoreTests {
         await m.refresh()
         #expect(m.dunning == .failed)
     }
+
+    /// Cùng ca với `dong tuan thu theo nguong cao nhat, chua toi hoac loi thi khong co phu de` bên Android.
+    @Test func taxRowShowsHighestAlertingThresholdOrNothing() async {
+        let m = model()
+        func tax() async -> TaxThresholdDTO? {
+            await m.refresh()
+            return m.tax
+        }
+        self.tax.book = Self.book(399_999_999)
+        #expect(await tax() == nil)
+        self.tax.book = Self.book(850_000_000)
+        let warning = await tax()
+        #expect(warning?.thresholdAmount == 1_000_000_000)
+        #expect(warning?.status == "warning")
+        self.tax.book = Self.book(512_350_000)
+        let exceeded = await tax()
+        #expect(exceeded?.thresholdAmount == 500_000_000)
+        #expect(exceeded?.status == "exceeded")
+        self.tax.error = APIError(kind: .offline)
+        #expect(await tax() == nil)
+    }
+
+    private static func book(_ total: Int) -> RevenueBookDTO {
+        let thresholds = [500_000_000, 1_000_000_000].map { t -> TaxThresholdDTO in
+            let warn = t / 10 * 8
+            let progress = (Double(total) * 1000 / Double(t)).rounded() / 10
+            let status = total >= t ? "exceeded" : (total >= warn ? "warning" : "below")
+            return TaxThresholdDTO(thresholdAmount: t, warnAmount: warn, progressPercent: progress, status: status)
+        }
+        return RevenueBookDTO(year: 2026, cumulativeAmount: total, thresholds: thresholds, alerts: [],
+                              entries: RevenueEntryPageDTO(items: [], total: 0, page: 1, totalAmount: total))
+    }
+}
+
+private final class TaxSource: ComplianceService, @unchecked Sendable {
+    var book: RevenueBookDTO?
+    var error: APIError?
+
+    func revenueBook(year: Int?, page: Int, pageSize: Int) async throws -> RevenueBookDTO {
+        if let error { throw error }
+        return book ?? RevenueBookDTO(year: 2026, cumulativeAmount: 0, thresholds: [], alerts: [],
+                                      entries: RevenueEntryPageDTO(items: [], total: 0, page: 1, totalAmount: 0))
+    }
+
+    func dismissAlert(id: String) async throws {}
+    func checklist() async throws -> ChecklistDTO { ChecklistDTO(items: []) }
+    func updateItem(itemKey: String, key: String, body: UpdateItemRequest) async throws -> ChecklistDTO { ChecklistDTO(items: []) }
 }

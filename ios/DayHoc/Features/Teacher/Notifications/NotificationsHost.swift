@@ -10,6 +10,8 @@ struct NotificationsHost: View {
 
     @State private var model: NotificationsModel
     @State private var claim: TransferClaimRoute?
+    /// [T13] mở từ thông báo thuế; Back về danh sách.
+    @State private var tax: ComplianceRoute?
     /// Push chạm khi đang xem một lần báo: màn Thông báo khác chồng lên, không đóng việc đang làm.
     @State private var over = false
 
@@ -29,19 +31,30 @@ struct NotificationsHost: View {
         NotificationsView(
             model: model,
             onClose: onClose,
-            onOpen: { if let target = $0.claim, claim == nil { claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId) } },
+            onOpen: open,
             onError: { app.toast = String(localized: "notifications.refreshFailed") }
         )
         .navigationDestination(item: $claim) { route in
             TransferClaimHost(context: context, route: route, onClose: { claim = nil })
         }
+        .navigationDestination(item: $tax) { route in
+            ComplianceHost(app: app, context: context, year: route.year, onBack: { tax = nil })
+        }
         .onChange(of: app.push.openNotificationsRequested, initial: true, takePush)
         .notificationsCover(app: app, context: context, isPresented: $over)
     }
 
+    private func open(_ item: NotificationItem) {
+        if let target = item.claim, claim == nil {
+            claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId)
+        } else if let year = item.tax, tax == nil {
+            tax = ComplianceRoute(year: year)
+        }
+    }
+
     private func takePush() {
         if over { return }
-        if claim != nil {
+        if claim != nil || tax != nil {
             over = app.push.consumeOpenRequest()
         } else {
             _ = app.push.consumeOpenRequest()
