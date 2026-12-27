@@ -6,7 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +62,7 @@ fun DhChip(text: String, modifier: Modifier = Modifier, style: DhChipStyle = DhC
         style == DhChipStyle.Warning || style == DhChipStyle.Danger
     Row(
         modifier = modifier
-            .height(24.dp)
+            .heightIn(min = 24.dp)
             .defaultMinSize(minWidth = 24.dp)
             .clip(shape)
             .background(container)

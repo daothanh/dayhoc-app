@@ -77,6 +77,9 @@ import vn.dayhoc.app.shell.UnsyncedPrompt
 import vn.dayhoc.app.shell.studentDebt
 import vn.dayhoc.app.shell.studentProfile
 import vn.dayhoc.app.shell.teacherInvoice
+import vn.dayhoc.app.core.localdb.CachedJson
+import vn.dayhoc.app.core.localdb.JsonCache
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
 import vn.dayhoc.app.teacher.TeacherSpace
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
 import vn.dayhoc.app.teacher.classes.ClassesApi
@@ -273,6 +276,7 @@ class ReceivablesFlowTest {
                     onOpenStudentDebt = { _, _ -> },
                     online = MutableStateFlow(true),
                     attendanceNotice = remember { MutableStateFlow(null) },
+                    followUps = remember { FollowUpStore(NoCache, MutableStateFlow(null)) },
                     loadRepeat = { null },
                     onOpenAttendance = { _, _, _ -> },
                     onOpenHistory = {},
@@ -345,7 +349,7 @@ class ReceivablesFlowTest {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api, MutableStateFlow(null)) {}
                         studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
-                        studentProfile(nav, classes, MutableStateFlow(true))
+                        studentProfile(nav, classes, MutableStateFlow(true), vn.dayhoc.app.teacher.classes.NoPendingAttendance)
                     }
                 }
             }
@@ -622,7 +626,7 @@ private class DebtTodayApi(private val debts: DebtFlowApi) : TodayApi {
     override suspend fun sessions(from: String, to: String) = SessionList(emptyList())
     override suspend fun classes(status: String, pageSize: Int) = ClassInfoPage(emptyList())
     override suspend fun receivables(pageSize: Int) = debts.receivables(1, "amount", "desc", null, null, pageSize)
-    override suspend fun notifications(limit: Int) = NotificationInfo()
+    override suspend fun notifications(membershipId: String?, limit: Int) = NotificationInfo()
     override suspend fun attendance(sessionId: String): AttendanceInfo = error("không dùng")
 }
 
@@ -740,4 +744,11 @@ private class DebtFlowApi : FeesApi, ReceivablesApi {
     override suspend fun issue(id: String, key: String, body: IssueRequest): IssueResultDto = error("không dùng")
     override suspend fun adjust(id: String, key: String, body: AdjustmentRequest): InvoiceDto = error("không dùng")
     override suspend fun voidInvoice(id: String, key: String, body: VoidRequest): VoidResultDto = error("không dùng")
+}
+
+private object NoCache : JsonCache {
+    override fun userId(): String? = null
+    override suspend fun cached(kind: String, userId: String, tenantId: String): CachedJson? = null
+    override suspend fun cache(kind: String, userId: String, tenantId: String, json: String) = Unit
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) = Unit
 }

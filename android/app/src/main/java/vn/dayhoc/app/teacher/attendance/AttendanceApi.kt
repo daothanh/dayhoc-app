@@ -42,6 +42,10 @@ data class SessionAttendanceDto(
     val serverTime: String? = null,
 )
 
+/** Bản chụp sau khi ghi [marks] (theo `studentId`). */
+fun SessionAttendanceDto.withMarks(marks: Map<String, CurrentDto>) =
+    copy(items = items.map { i -> marks[i.studentId]?.let { i.copy(status = it.status, note = it.note) } ?: i })
+
 /** `status == null`: chưa điểm danh, app hiểu là "Có mặt". */
 @Serializable
 data class AttendanceItemDto(
@@ -101,7 +105,13 @@ data class SyncResultDto(
     val sessionStatus: String,
     val results: List<MutationResultDto>,
     val parentsToNotify: Int = 0,
+    /** Học phí lệch của em đã nghỉ khi buổi thuộc tháng đã gửi hóa đơn; trống ở server cũ. */
+    val adjustments: List<AttendanceAdjustmentDto> = emptyList(),
 )
+
+/** [amount] âm = trừ, dương = thu thêm; [appliesToMonth] `YYYY-MM`, `null` = em không còn kỳ sau. */
+@Serializable
+data class AttendanceAdjustmentDto(val studentId: String, val amount: Long, val appliesToMonth: String? = null)
 
 /** `result`: applied | duplicate | stale | rejected. */
 @Serializable

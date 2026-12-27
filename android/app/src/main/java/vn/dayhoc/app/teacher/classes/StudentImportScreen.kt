@@ -182,17 +182,32 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         )
                     }
                     section(R.string.import_section_valid, s.valid) { r ->
+                        val back = r.returning
                         DhListRow(
                             title = rowTitle(r.row, s.row(r.row)?.fullName),
-                            subtitle = schoolLine(s.row(r.row)),
+                            subtitle = when {
+                                back == null -> schoolLine(s.row(r.row))
+                                back.leftOn == null -> stringResource(R.string.import_returning_sub_no_date)
+                                else -> stringResource(R.string.import_returning_sub, formatDay(back.leftOn))
+                            },
                             trailing = {
-                                if (r.status == "existing") {
+                                if (back != null) {
+                                    DhChip(stringResource(R.string.status_return), style = DhChipStyle.Dashed)
+                                } else if (r.status == "existing") {
                                     DhChip(stringResource(R.string.import_tag_existing), style = DhChipStyle.Outline)
                                 } else {
                                     // Kiểu Success tự vẽ dấu ✓.
                                     DhChip(stringResource(R.string.import_tag_valid), style = DhChipStyle.Success)
                                 }
                             },
+                        )
+                    }
+                    if (s.valid.any { it.returning != null }) item {
+                        Text(
+                            stringResource(R.string.import_returning_note),
+                            Modifier.padding(horizontal = Dimens.spacingPage, vertical = Dimens.spacingControl),
+                            style = TeachHubText.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

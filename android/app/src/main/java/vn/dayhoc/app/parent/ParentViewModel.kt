@@ -3,6 +3,7 @@ package vn.dayhoc.app.parent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,6 +37,8 @@ data class ParentUiState(
     val children: List<FamilyStudentDto> = emptyList(),
     val selectedId: String? = null,
     val week: WeekView? = null,
+    /** Một ngày trong tuần đang xem khi mở từ tin đổi lịch; `null` = tuần này. */
+    val weekDay: LocalDate? = null,
     val weekLoading: Boolean = false,
     val weekFailed: Boolean = false,
     /** Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng). */
@@ -77,6 +80,7 @@ class ParentViewModel(
     val state: StateFlow<ParentUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var childrenJob: Job? = null
     private var weekJob: Job? = null
     private var absencesJob: Job? = null
 
@@ -96,6 +100,7 @@ class ParentViewModel(
     /** Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản. */
     fun load() {
         if (job?.isActive == true) return
+        childrenJob?.cancel()
         _state.update { if (it.phase == ParentPhase.Failed && it.offline) it.copy(retrying = true) else it.copy(phase = ParentPhase.Loading) }
         job = viewModelScope.launch {
             try {
@@ -104,11 +109,12 @@ class ParentViewModel(
                 opening = null
                 val wanted = target?.let { childToOpen(it.studentIds, children, selectedChild.value) }
                 val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
+                val day = target?.day.takeIf { wanted != null }
                 // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
                 ensureActive()
                 selectedChild.value = selected
                 _state.update {
-                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null)
+                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null, weekDay = otherWeek(day, today()))
                 }
                 if (target != null && wanted == null && target.studentIds.isNotEmpty()) _state.update { it.copy(gone = Gone.Child(target.name)) }
                 selected?.let(::loadWeek)
@@ -127,6 +133,38 @@ class ParentViewModel(
         load()
     }
 
+    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
+    fun refreshChildren() {
+        if (_state.value.phase != ParentPhase.Ready || childrenJob?.isActive == true) return
+        childrenJob = viewModelScope.launch {
+            try {
+                val children = apiCall { api.students() }.items
+                val selected = childToOpen(emptyList(), children, selectedChild.value)
+                ensureActive()
+                selectedChild.value = selected
+                val before = _state.value.selected
+                val after = children.firstOrNull { it.id == selected }
+                _state.update { it.copy(children = children) }
+                if (after?.id == before?.id && after?.away == before?.away) return@launch
+                weekJob?.cancel()
+                absencesJob?.cancel()
+                val gone = before?.takeIf { b -> children.none { it.id == b.id } }?.let { Gone.Child(it.fullName) }
+                _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList(), gone = gone ?: it.gone) }
+                selected?.let(::loadWeek)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                toConsent(e)
+            }
+        }
+    }
+
+    /** Rời tuần của tin đổi lịch. */
+    fun showThisWeek() {
+        _state.update { it.copy(week = null, weekDay = null) }
+        retryWeek()
+    }
+
     /** Hóa đơn mở từ thông báo trả 404. */
     fun invoiceGone(studentId: String?) = _state.update { it.copy(gone = Gone.Invoice(studentId)) }
 
@@ -136,7 +174,7 @@ class ParentViewModel(
     fun select(id: String) {
         if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
         selectedChild.value = id
-        _state.update { it.copy(selectedId = id, week = null, absences = emptyList()) }
+        _state.update { it.copy(selectedId = id, week = null, weekDay = null, absences = emptyList()) }
         loadWeek(id)
     }
 
@@ -147,7 +185,7 @@ class ParentViewModel(
     /** Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ. */
     fun refreshAbsences() {
         if (_state.value.phase != ParentPhase.Ready) return
-        val id = _state.value.selectedId ?: return
+        val id = _state.value.selected?.takeUnless { it.away }?.id ?: return
         absencesJob?.cancel()
         absencesJob = viewModelScope.launch {
             try {
@@ -256,12 +294,19 @@ class ParentViewModel(
     }
 
     private fun loadWeek(id: String) {
-        refreshAbsences()
         weekJob?.cancel()
+        // Đang nghỉ: không có lịch, không có báo vắng để hỏi.
+        if (_state.value.selected?.away == true) {
+            absencesJob?.cancel()
+            _state.update { it.copy(week = null, weekLoading = false, weekFailed = false, absences = emptyList()) }
+            return
+        }
+        refreshAbsences()
         _state.update { it.copy(weekLoading = true, weekFailed = false) }
+        val day = _state.value.weekDay?.toString()
         weekJob = viewModelScope.launch {
             try {
-                val week = weekView(apiCall { api.attendance(id) }, now(), zone)
+                val week = weekView(apiCall { api.attendance(id, day) }, now(), zone)
                 _state.update { if (it.selectedId == id) it.copy(week = week, weekLoading = false, offline = false) else it }
             } catch (e: CancellationException) {
                 throw e
@@ -272,6 +317,8 @@ class ParentViewModel(
             }
         }
     }
+
+    private fun today() = now().atZone(zone).toLocalDate()
 
     /** Lỗi từ màn khác của không gian phụ huynh (tab Thông báo): 403 `CONSENT_REQUIRED` → P01a, lỗi khác bỏ qua. */
     fun onApiError(e: ApiError) {

@@ -68,7 +68,15 @@ interface ClassesApi {
     @PUT("enrollments/{id}/fee-override")
     suspend fun putFeeOverride(@Path("id") enrollmentId: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): FeeOverrideResultDto
 
-    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
+    /** Tạm nghỉ, nghỉ hẳn, học lại, rời lớp. `dryRun` thì không ghi, không gửi [key]; bỏ trống ngày thì server chọn ngày mặc định. */
+    @POST("students/{id}/changes")
+    suspend fun changeStudent(@Path("id") studentId: String, @Header("Idempotency-Key") key: String?, @Body body: StudentChangeRequest): StudentChangeResultDto
+
+    /** Hủy lịch chưa tới ngày; đã hủy rồi gọi lại vẫn thành công. */
+    @POST("student-changes/{id}/cancel")
+    suspend fun cancelStudentChange(@Path("id") changeId: String, @Header("Idempotency-Key") key: String): StudentChangeDto
+
+    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. 409 `CONFLICT_STALE`: đã kích hoạt, hoặc [familyAccessEnded]. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
 
@@ -259,7 +267,18 @@ data class StudentImportResultDto(
 
 /** [status]: `new` · `existing` (dùng lại hồ sơ có sẵn) · `already_enrolled` (bỏ qua) · `invalid`. */
 @Serializable
-data class ImportRowResult(val row: Int, val status: String, val errors: List<ImportRowError> = emptyList(), val studentId: String? = null)
+data class ImportRowResult(
+    val row: Int,
+    val status: String,
+    val errors: List<ImportRowError> = emptyList(),
+    val studentId: String? = null,
+    /** Em đã nghỉ học lại bằng hồ sơ cũ; `null` = không phải, hoặc server cũ. */
+    val returning: ImportReturningDto? = null,
+)
+
+/** [leftOn]: ngày nghỉ gần nhất. */
+@Serializable
+data class ImportReturningDto(val leftOn: String? = null, val effectiveOn: String? = null)
 
 @Serializable
 data class ImportRowError(val field: String, val code: String, val message: String)
@@ -288,7 +307,73 @@ data class StudentProfileDto(
     /** Lịch sử đổi trạng thái; mới nhất trước. */
     val statusHistory: List<StudentStatusChangeDto> = emptyList(),
     val receivables: StudentReceivableHistoryDto,
+    /** Lịch đổi trạng thái chưa tới ngày. */
+    val pendingChange: StudentChangeDto? = null,
+    /** Mọi lần đổi, gồm lịch chờ và đã hủy; mới nhất trước. `null` = server cũ, chưa đổi được trạng thái. */
+    val changes: List<StudentChangeDto>? = null,
+    /** Lớp đã rời; trống ở server cũ. */
+    val pastEnrollments: List<PastEnrollmentDto> = emptyList(),
 )
+
+/** [kind] theo [ChangeKind]; [effectiveOn] của nghỉ, rời là ngày đầu tiên KHÔNG học. */
+@Serializable
+data class StudentChangeDto(
+    val id: String,
+    val kind: String,
+    val effectiveOn: String,
+    val reason: String? = null,
+    val changedByName: String? = null,
+    val createdAt: String = "",
+    val cancelledAt: String? = null,
+    val cancelledByName: String? = null,
+    val fromClassName: String? = null,
+    val toClassName: String? = null,
+)
+
+/** Lớp đã rời; vào lại thì dùng [feeOverride] cũ. */
+@Serializable
+data class PastEnrollmentDto(
+    val enrollmentId: String,
+    val classId: String,
+    val className: String,
+    val classStatus: String = "active",
+    val leftOn: String? = null,
+    val feeOverride: FeeOverrideDto? = null,
+)
+
+@Serializable
+data class StudentChangeRequest(
+    val kind: String,
+    val effectiveOn: String? = null,
+    val reason: String? = null,
+    /** Lớp muốn rời. */
+    val enrollmentId: String? = null,
+    /** Lớp học lại, khi đã nghỉ hẳn. */
+    val classId: String? = null,
+    val dryRun: Boolean = false,
+)
+
+@Serializable
+data class StudentChangeResultDto(val change: StudentChangeDto? = null, val impact: StudentChangeImpactDto)
+
+/** [earliestOn] `null` = không gì chặn, sau [latestOn] = chưa chọn được ngày nào; [latestOn] = ngày mai theo giờ của giáo viên. */
+@Serializable
+data class StudentChangeImpactDto(
+    val effectiveOn: String,
+    val earliestOn: String? = null,
+    val latestOn: String,
+    val outstandingAmount: Long = 0,
+    val creditAmount: Long = 0,
+    val months: List<ImpactMonthDto> = emptyList(),
+    val leavingClasses: List<LeavingClassDto> = emptyList(),
+)
+
+/** Số của tháng `YYYY-MM` chưa chốt; [state] `draft` (đã có hóa đơn nháp) | `projected`. */
+@Serializable
+data class ImpactMonthDto(val month: String, val amount: Long, val state: String = "projected")
+
+@Serializable
+data class LeavingClassDto(val classId: String, val className: String)
 
 /** `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`. */
 @Serializable

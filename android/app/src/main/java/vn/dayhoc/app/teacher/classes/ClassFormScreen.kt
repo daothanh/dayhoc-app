@@ -251,6 +251,7 @@ internal fun SelectInput(
     onClick: () -> Unit,
     leadingIcon: Int? = null,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Dimens.fieldRadius)
@@ -258,7 +259,7 @@ internal fun SelectInput(
         shape = shape,
         color = if (enabled) colors.surface else colors.surfaceContainerLow,
         border = androidx.compose.foundation.BorderStroke(1.dp, if (isError) colors.error else if (enabled) colors.outline else colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Row(
             Modifier.padding(start = 12.dp, end = 8.dp).heightIn(min = 56.dp),

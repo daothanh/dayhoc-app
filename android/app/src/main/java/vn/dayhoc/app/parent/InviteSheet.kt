@@ -39,7 +39,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
- * [P05a] Sheet "Dán link hoặc nhập mã mời" (Figma B18, lỗi B28, tạm khóa B29). Một ô nhập; "Tiếp tục" tắt khi ô trống,
+ * [P05a] Sheet "Dán link hoặc nhập mã mời" (Figma B18, lỗi B28, tạm khóa B29). Một ô nhập; "Tiếp tục" theo [canSubmitInvite],
  * đang gửi thì "Đang kiểm tra…". Bị khóa thì banner đếm ngược, ô và nút tắt tới hết giờ.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,7 +76,8 @@ fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onClearError: 
             },
         )
     }
-    val submit = { if (text.isNotBlank() && !locked) onRedeem(text) }
+    val ready = canSubmitInvite(text) && !locked
+    val submit = { if (ready) onRedeem(text) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.navigationBarsPadding().imePadding().padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingPage),
@@ -109,7 +110,7 @@ fun InviteSheet(state: ParentUiState, onRedeem: (String) -> Unit, onClearError: 
             DhPrimaryButton(
                 stringResource(R.string.parent_invite_continue),
                 submit,
-                enabled = text.isNotBlank() && !locked,
+                enabled = ready,
                 loading = state.redeeming,
                 loadingText = stringResource(R.string.parent_invite_checking),
             )

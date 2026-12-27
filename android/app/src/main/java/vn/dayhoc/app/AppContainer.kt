@@ -54,6 +54,8 @@ import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
+import vn.dayhoc.app.teacher.attendance.OutboxPendingAttendance
 import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
@@ -219,7 +221,13 @@ class AppContainer(
     /** Lịch và danh sách học sinh lưu sẵn trên máy (D2, D3). */
     val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
 
-    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
+    /** Em không ghi được hoặc lệch học phí ở các buổi vừa gửi, hiện ở Hôm nay tới khi "Đã hiểu". */
+    val followUps = FollowUpStore(localStore, localStore.owner)
+
+    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore, record = followUps::add) { localStore.owner.value }
+
+    /** Điểm danh của một em còn trên máy, phải gửi trước khi đổi trạng thái học. */
+    val pendingAttendance = OutboxPendingAttendance(localStore, localStore, syncEngine) { localStore.owner.value }
 
     /** Hôm nay và Lịch phải tải lại: vừa đồng bộ xong điểm danh, hoặc vai trò mới vừa thay bản lưu. */
     val lessonsChanged: Flow<Unit> = merge(syncEngine.events.filterIsInstance<SyncEvent.Synced>().map { }, membershipStore.refreshed)
