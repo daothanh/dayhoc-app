@@ -435,7 +435,8 @@ struct StudentProfileView: View {
     @ViewBuilder
     private func history(_ p: StudentProfileDTO) -> some View {
         // Server cũ chỉ có lần đổi trạng thái đã xảy ra.
-        let lines = p.changes?.map { historyLine($0, pendingId: p.pendingChange?.id, zone: zone) } ?? p.statusHistory.map {
+        // Ghi rõ kiểu: Xcode 26 (CI) suy ra cặp không tên từ nhánh `??`.
+        let lines: [(title: String, sub: String)] = p.changes?.map { historyLine($0, pendingId: p.pendingChange?.id, zone: zone) } ?? p.statusHistory.map {
             (String(localized: "studentProfile.historyLine \(studentStatusText($0.fromStatus)) \(studentStatusText($0.toStatus)) \(formatDay($0.changedAt))"), "")
         }
         if lines.isEmpty {
