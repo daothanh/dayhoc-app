@@ -91,4 +91,28 @@ class LocalStoreCorruptFileTest {
         assertEquals(listOf("k"), reopened.all().map { it.idempotencyKey })
         reopened.remove("k")
     }
+
+    /** Danh sách học sinh mất khi vai trò bị thu hồi hoặc người khác (kể cả phụ huynh) đăng nhập; điểm danh và dấu ghi thu chưa xong thì còn. */
+    @Test
+    fun danh_sach_hoc_sinh_khong_nam_lai_cho_nguoi_sau_hoac_vai_tro_bi_thu_hoi() = runBlocking {
+        val a = OutboxOwner("A", "t1")
+        val store = store()
+        store.rememberUser("A")
+        store.adopt(a)
+        store.enqueue(batch("k"))
+        store.addPaymentAttempt(a, PaymentAttempt("i1", "s1", "TH-1", "k1", "{}", 10))
+        store.put("s1", a, "{}")
+        store.keepTenants("A", setOf("t1"))
+        assertEquals("{}", store.get("s1", a))
+        store.keepTenants("A", setOf("t2"))
+        assertEquals(null, store.get("s1", a))
+
+        store.put("s1", a, "{}")
+        store.rememberUser("B")
+        store.cache("memberships", "B", "", "{}")
+        assertEquals(null, store.get("s1", a))
+        assertEquals(listOf("k"), store.all().map { it.idempotencyKey })
+        assertEquals(1, store.paymentAttemptCountOf("A"))
+        store.wipe("B")
+    }
 }
