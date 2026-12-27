@@ -66,6 +66,7 @@ final class AppModel {
     }
 
     /// `nil`: không có push nào, hoặc không gian đang mở tự nhận, hoặc phải chờ (lời mời đang mở, form đang gửi, vai trò còn từ bản lưu).
+    /// shortcut: đang thiết lập (T02) mà chạm push giáo viên thì chờ thiết lập xong mới mở, Android mở chồng lên; làm tiếp khi có người gặp.
     var pushTurn: PushTurn? {
         guard push.openNotificationsRequested, inside, invites.state == nil, !UnsavedChanges.shared.saving,
               let role = notificationRole(push.openNotificationsType), role != memberships.active?.role else { return nil }
@@ -435,6 +436,8 @@ final class AppModel {
         let api = OnboardingAPI(api: env.api)
         // Mạng chậm, vào bằng vai trò đã lưu: giáo viên có thể đang điểm danh, đổi màn sẽ mất phần chưa lưu. Lần mở sau kiểm lại.
         if memberships.stale { return }
+        // Vừa chạm push của giáo viên: không gian giáo viên sắp mở đúng tin đó, thiết lập để lần mở sau.
+        if push.openRequested(for: Roles.teacher) { return }
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         guard (try? await api.get())?.current != nil, case .teacher = route else { return }
         // Trả lời chậm: trong lúc chờ, giáo viên đã kịp nhập hoặc đang gửi thì không thay màn.

@@ -59,7 +59,11 @@ private struct WindowCover<Cover: View>: UIViewRepresentable {
             self.window = nil
             self.host = nil
             let done = { [previous] in
-                if window.isKeyWindow { previous?.makeKey() }
+                // Cửa sổ trước có thể vừa đóng (đổi vai trò gỡ màn Thông báo phủ): trả phím cho cửa sổ còn hiện.
+                if window.isKeyWindow {
+                    let next = previous?.isHidden == false ? previous : window.windowScene?.windows.first { $0 !== window && !$0.isHidden }
+                    next?.makeKey()
+                }
                 window.isHidden = true
                 // Gỡ hẳn, kể cả sheet đang mở trên đó: UIKit còn giữ cửa sổ một lúc, dữ liệu và dấu chưa lưu của phiên cũ thì không được ở lại.
                 window.rootViewController?.dismiss(animated: false)

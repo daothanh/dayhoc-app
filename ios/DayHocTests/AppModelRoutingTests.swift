@@ -123,6 +123,26 @@ struct AppModelRoutingTests {
         #expect(model.push.takeNotificationId() == "n1")
     }
 
+    /// Còn bước thiết lập dở: tin vừa chạm phải mở được, không bị màn thiết lập thay mất.
+    @Test func pushGiaoVienKhiConThietLapDoThiMoTin() async {
+        let items = Self.parentRole + "," + Self.teacherRole
+        let pending = Self.onboardingPending
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/me/memberships": Stub(json: #"{"items":[\#(items)],"lastMembershipId":"m2"}"#)
+            case "/v1/onboarding": Stub(json: pending)
+            default: Stub(json: "{}")
+            }
+        }
+        await model.start()
+        #expect(name(model.route) == "parent")
+        model.push.tapped(opensNotifications: true, type: "billing_ready", notificationId: "n1")
+        #expect(model.pushTurn == .open(membershipId: "m1"))
+        await model.openPushRole("m1")
+        #expect(name(model.route) == "teacher")
+        #expect(model.push.openRequested(for: Roles.teacher))
+    }
+
     @Test func pushCuaVaiTroKhongCoThiBo() async {
         let model = await signedIn(Self.teacherRole)
         model.push.tapped(opensNotifications: true, type: "student_absent", notificationId: "n1")

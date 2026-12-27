@@ -72,6 +72,9 @@ final class NotificationTargetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chuyển sang vai trò Phụ huynh?"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(typed.exists, "Ở lại thì số đang nhập phải còn")
 
+        // Màn Thông báo phủ lên trên: hộp hỏi vẫn ở trên cùng, đổi xong thì màn phủ cũng đóng.
+        postSignal("push-claim")
+        XCTAssertTrue(app.staticTexts["Bằng số còn nợ"].waitForExistence(timeout: 20), "Lần báo của push phủ lên, số chưa sửa")
         postSignal("push-parent")
         app.press(app.buttons["push.switch.confirm"])
         XCTAssertTrue(app.buttons["Vai trò Phụ huynh"].waitForExistence(timeout: 10), "Phải sang không gian phụ huynh")
