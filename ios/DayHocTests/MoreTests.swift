@@ -8,9 +8,13 @@ final class MoreTests {
     private let zone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
     private var calls = 0
     private var reply: () async throws -> PlanDTO = { PlanDTO() }
+    private var payouts: () async throws -> [PayoutAccountDTO] = { [] }
+    private var banks: () async throws -> [BankDTO] = { [BankDTO(bin: "970436", shortName: "Vietcombank")] }
 
     private func model() -> MoreModel {
-        MoreModel(timeZone: zone) { [unowned self] in
+        MoreModel(
+            timeZone: zone, loadPayouts: { [unowned self] in try await payouts() }, loadBanks: { [unowned self] in try await banks() }
+        ) { [unowned self] in
             calls += 1
             return PlanUsageDTO(plan: try await reply())
         }
@@ -36,6 +40,7 @@ final class MoreTests {
         #expect(m.plan == nil && !m.failed)
         await m.refresh()
         #expect(m.failed)
+        #expect(m.payout == .missing)
         reply = { PlanDTO() }
         await m.refresh()
         #expect(!m.failed)
@@ -60,6 +65,39 @@ final class MoreTests {
         await m.refresh()
         #expect(m.plan == PlanView(kind: .pro))
         #expect(!m.failed)
+    }
+
+    @Test func payoutRowShowsPrimaryMissingFailedOrUnknownBank() async {
+        let m = model()
+        #expect(m.payout == .loading)
+        payouts = { [PayoutAccountDTO(id: "a", bankBin: "970436", accountNoMasked: "******6789", accountName: "LAN", isPrimary: true)] }
+        await m.refresh()
+        #expect(m.payout == .primary(bank: "Vietcombank", bin: "970436", last4: "6789"))
+        banks = { throw APIError(kind: .offline) }
+        await m.refresh()
+        #expect(m.payout == .primary(bank: nil, bin: "970436", last4: "6789"))
+        payouts = { throw APIError(kind: .offline) }
+        await m.refresh()
+        #expect(m.payout == .failed)
+        payouts = { [] }
+        await m.refresh()
+        #expect(m.payout == .missing)
+    }
+
+    @Test func latePayoutLoadDoesNotOverwriteNewerOne() async {
+        let gate = AsyncGate()
+        payouts = {
+            await gate.wait()
+            return [PayoutAccountDTO(id: "a", bankBin: "970436", accountNoMasked: "******6789", accountName: "LAN", isPrimary: true)]
+        }
+        let m = model()
+        let first = Task { await m.refresh() }
+        await runPending()
+        payouts = { [] }
+        await m.refresh()
+        await gate.open()
+        await first.value
+        #expect(m.payout == .missing)
     }
 
     /// Rời tab rồi quay lại ngay (`.task` cũ bị hủy, lần mới gặp lần cũ đang tải): vẫn có gói.
