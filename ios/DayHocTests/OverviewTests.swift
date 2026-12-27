@@ -14,6 +14,8 @@ final class FakeReports: ReportsDataSource {
     /// Lời gọi của tháng này (`nil` = không kèm tháng) chờ tới khi hoàn tất.
     var gates: [String?: FeesGate] = [:]
     var periodGate: FeesGate?
+    /// Riêng `revenue-by-class` không kèm tháng về sau các khối khác.
+    var classGate: FeesGate?
     var periods: [BillingPeriodDTO] = []
     /// Khác `nil`: trả nguyên thay cho số suy từ tháng.
     var forcedOverview: MonthOverviewDTO?
@@ -36,6 +38,7 @@ final class FakeReports: ReportsDataSource {
 
     func revenueByClass(month: String?) async throws -> RevenueByClassDTO {
         try await call("class", month)
+        if month == nil, let classGate { await classGate.wait() }
         let m = month ?? classNow ?? now
         let rows = classes ?? [ClassRevenueDTO(classId: "c1", className: "Lớp \(m)", archived: false, collectedAmount: collected(m), attendancePercent: 92.0)]
         return RevenueByClassDTO(month: m, items: rows)
@@ -184,10 +187,11 @@ struct OverviewModelTests {
     @Test func monthChangeMidFirstLoadKeepsBlocksConsistent() async {
         api.classNow = "2031-06"
         let gate = FeesGate()
-        api.gates[nil] = gate
+        api.classGate = gate
         let vm = OverviewModel(source: api)
         let loading = Task { await vm.refresh() }
         await gate.reached()
+        while vm.numbers.data == nil { await Task.yield() }
         gate.release()
         await loading.value
         #expect(api.calls.contains("class:nil"))
