@@ -73,7 +73,7 @@ class PushTapFlowTest : AppFlowHarness() {
             val start = if (r.url.queryParameter("week") == "2099-03-04") "2099-03-02" else "2026-12-21"
             """{"studentId":"s2","weekStart":"$start","weekEnd":"$start","summary":{},"sessions":[]}"""
         }
-        "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
+        "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[{"id":"c-$id","name":"${if (id == "s2") "Toán 9B" else "Toán 9A"}","teacherName":"Cô Mẫu"}]}""" }}]}"""
         "family/invoices" -> {
             invoiceFilter = r.url.queryParameter("studentId")
             """{"items":[]}"""
@@ -149,6 +149,8 @@ class PushTapFlowTest : AppFlowHarness() {
         waitTeacher()
         push("p1", "class_transferred")
         waitForText("Trần An ▾")
+        // Tab Con ghi lớp mới của đúng em.
+        waitForText("Toán 9B · Cô Mẫu")
         assertEquals("m2", container.membershipStore.state.value.active?.id)
         waitRead("p1")
         // Tin không nói em nào: giữ em đang chọn.

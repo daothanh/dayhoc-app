@@ -95,6 +95,7 @@ class FollowUpStore(private val cache: JsonCache, private val owner: StateFlow<O
     private suspend fun read(o: OutboxOwner): FollowUpBook =
         cache.cached(KIND, o.userId, o.tenantId)?.json?.let { runCatching { json.decodeFromString(FollowUpBook.serializer(), it) }.getOrNull() } ?: FollowUpBook()
 
+    // shortcut: LocalStore.cache() nuốt lỗi CSDL nên riêng lần ghi này lỗi thì mất thẻ báo lệch; cần chắc hơn thì cho cache() báo lỗi.
     private suspend fun write(o: OutboxOwner, book: FollowUpBook) {
         cache.cache(KIND, o.userId, o.tenantId, json.encodeToString(FollowUpBook.serializer(), book))
         version.value++
