@@ -1,6 +1,7 @@
 package vn.dayhoc.app.teacher.classes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -115,8 +118,8 @@ fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boo
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
             if (!hasNetwork) DhOfflineBanner(stringResource(R.string.today_offline_title), stringResource(R.string.student_edit_offline))
             val scroll = rememberScrollState()
-            // Ô ngày ở trên cùng: bị chặn thì đưa về đó, kể cả khi vừa bấm nút ở dưới.
-            LaunchedEffect(s.dateBlock, s.waiting) { if (s.classes == null && (s.dateBlock != null || s.waiting.isNotEmpty())) scroll.animateScrollTo(0) }
+            // Banner điểm danh chờ gửi ở trên cùng: đưa về đó, kể cả khi vừa bấm nút ở dưới.
+            LaunchedEffect(s.waiting) { if (s.waiting.isNotEmpty()) scroll.animateScrollTo(0) }
             Column(
                 Modifier.weight(1f).verticalScroll(scroll).padding(Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
@@ -246,10 +249,19 @@ private fun DateField(s: StudentChangeUiState, enabled: Boolean, vm: StudentChan
     )
     val problem = s.dateBlock?.takeIf { it.kind != null || it.message != null || s.date.isAfter(it.latestOn) }?.let { blockText(it, s.date, s.picked?.name, str) }
     val value = s.date?.let { formatDay(it.toString()) }.orEmpty()
-    FormField(label, Modifier.fillMaxWidth().then(Live), required = true, error = problem, helper = if (problem != null) null else dateHelper(s.kind, s.earliestOn, s.latestOn, str)) {
+    val focus = remember { FocusRequester() }
+    val field = remember { BringIntoViewRequester() }
+    // Ngày bị chặn: đưa cả ô ngày lẫn lý do vào màn, ô ngày nhận focus.
+    LaunchedEffect(s.dateBlock) {
+        if (s.dateBlock != null) {
+            focus.requestFocus()
+            field.bringIntoView()
+        }
+    }
+    FormField(label, Modifier.fillMaxWidth().bringIntoViewRequester(field).then(Live), required = true, error = problem, helper = if (problem != null) null else dateHelper(s.kind, s.earliestOn, s.latestOn, str)) {
         SelectInput(
             value, null, isError = problem != null, onClick = { picking = true }, leadingIcon = R.drawable.ic_calendar_blank, enabled = enabled && s.date != null,
-            modifier = Modifier.semantics {
+            modifier = Modifier.focusRequester(focus).focusable().semantics {
                 contentDescription = "$label, $value"
                 if (problem != null) error(problem)
             },

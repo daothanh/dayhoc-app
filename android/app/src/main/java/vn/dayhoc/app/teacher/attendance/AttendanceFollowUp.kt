@@ -80,7 +80,7 @@ fun followUpTexts(f: AttendanceFollowUp, str: (Int, List<Any>) -> String): List<
     return listOfNotNull(dropped, shift)
 }
 
-/** Việc của các buổi gửi nền xong khi T04 đã đóng, giữ tới khi giáo viên bấm "Đã hiểu". */
+/** Việc cần báo của các buổi vừa gửi, giữ tới khi giáo viên đọc xong hộp ở T04 hoặc bấm "Đã hiểu" ở Hôm nay. */
 class FollowUpStore(private val cache: JsonCache, private val owner: StateFlow<OutboxOwner?>) {
     private val mutex = Mutex()
     private val version = MutableStateFlow(0)
@@ -97,7 +97,22 @@ class FollowUpStore(private val cache: JsonCache, private val owner: StateFlow<O
         version.value++
     }
 
-    suspend fun add(o: OutboxOwner, item: AttendanceFollowUp) = change(o) { it - item + item }
+    /**
+     * Cộng vào việc chưa đọc của cùng buổi: server trả chênh lệch theo từng lô, sửa đi rồi sửa lại thì về 0.
+     * Trả bản đã cộng; `null` = không còn gì phải báo, việc cũ cũng bỏ.
+     */
+    suspend fun add(o: OutboxOwner, item: AttendanceFollowUp): AttendanceFollowUp? {
+        var merged: AttendanceFollowUp? = null
+        change(o) { all ->
+            val (same, others) = all.partition { it.sessionId == item.sessionId }
+            merged = (same + item).reduce { a, b ->
+                val shifts = (a.shifts + b.shifts).groupBy { it.studentId to it.month }.values.map { g -> g.last().copy(amount = g.sumOf { it.amount }) }
+                b.copy(shifts = shifts.filter { it.amount != 0L }, notSaved = (a.notSaved + b.notSaved).distinct())
+            }.takeIf { it.shifts.isNotEmpty() || it.notSaved.isNotEmpty() }
+            others + listOfNotNull(merged)
+        }
+        return merged
+    }
 
     suspend fun done(item: AttendanceFollowUp) {
         owner.value?.let { o -> change(o) { it - item } }

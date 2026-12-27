@@ -663,6 +663,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                         notify = { n -> container.attendanceNotice.value = if (n is AttendanceNotice.SavedLocal) n.copy(endsAt = route.endsAt) else n },
                         onEnqueued = container::onOutboxEnqueued,
                         undoKey = undoKey,
+                        onFollowUpRead = container.followUps::done,
                     )
                 }
                 val state by vm.state.collectAsState()
@@ -676,9 +677,15 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     // Lưu xong thì màn tự đóng: mở Công nợ thay chỗ nó.
                     onOpenDebts = { f ->
                         if (nav.currentBackStackEntry?.id == entry.id) {
-                            nav.popBackStack()
-                            f.byHand.singleOrNull()?.let { nav.navigate(StudentDebtRoute(it.studentId, it.name)) }
-                                ?: run { container.teacherLanding.value = TeacherLanding(TAB_FEES, section = DEBTS_SECTION) }
+                            val one = f.byHand.singleOrNull()
+                            if (one != null) {
+                                nav.popBackStack()
+                                nav.navigate(StudentDebtRoute(one.studentId, one.name))
+                            } else {
+                                // T04 mở từ Thông báo: về hẳn Hôm nay mới đổi được tab.
+                                container.teacherLanding.value = TeacherLanding(TAB_FEES, section = DEBTS_SECTION)
+                                nav.popBackStack(TeacherRoute, inclusive = false)
+                            }
                         }
                     },
                     onClose = rememberWhenTop(nav, entry) { nav.popBackStack() },

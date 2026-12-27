@@ -7,12 +7,14 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import vn.dayhoc.app.core.network.ApiError
@@ -97,6 +99,8 @@ class AttendanceViewModel(
     private val collapseDelayMs: Long = 300,
     /** "Hoàn tác" (A08): khóa lô cần bỏ khi tải xong lần đầu; bỏ được thì giá trị của lô thành thay đổi chưa lưu. */
     private var undoKey: String? = null,
+    /** Bỏ thẻ ở Hôm nay của việc vừa đọc ở hộp. */
+    private val onFollowUpRead: suspend (AttendanceFollowUp) -> Unit = {},
 ) : ViewModel() {
     /** Mutation của lô vừa "Hoàn tác", giữ tới khi áp được (tải lại sau lỗi vẫn còn). */
     private var restore: List<OutboxMutation> = emptyList()
@@ -110,7 +114,9 @@ class AttendanceViewModel(
     /** Lô đã lập nhưng giáo viên đổi trạng thái sau đó: xóa khi lưu lại. */
     private val superseded = mutableListOf<String>()
     private var collapseJob: Job? = null
-    private var sessionDate = ""
+
+    /** Buổi vừa tải kèm phần còn chờ gửi: lưu lại khi lần gửi nền đã bỏ bản chụp trong lúc màn này mở. */
+    private var loaded: SessionAttendanceDto? = null
 
     /** Đóng màn sau khi đọc hộp [AttendanceUiState.followUp]; `null` = ở lại xem bản mới hơn của server. */
     private var savedNotice: AttendanceNotice? = null
@@ -168,7 +174,7 @@ class AttendanceViewModel(
                 _state.update { it.copy(loading = false, loadFailed = true) }
                 return@launch
             }
-            sessionDate = dto.sessionDate
+            loaded = dto.withMarks(batches.filter { it.state == OutboxState.Pending }.flatMap { it.mutations }.associate { it.studentId to CurrentDto(it.status, it.note) })
             val failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode
             _state.update {
                 it.copy(
@@ -301,13 +307,13 @@ class AttendanceViewModel(
         enqueued = batch
         when (val o = report.outcomes[key]) {
             is BatchOutcome.Synced -> {
-                val rows = _state.value.rows
-                val applied = applyResults(rows, batch.mutations, o.result.results)
-                val followUp = followUpOf(sessionDate, o.result) { id -> rows.firstOrNull { it.studentId == id }?.name }
+                val applied = applyResults(_state.value.rows, batch.mutations, o.result.results)
+                val followUp = o.followUp
                 enqueued = null
                 if (applied.staleCount == 0) {
                     val notice = AttendanceNotice.Saved(o.result.parentsToNotify, followUp?.takeIf { it.brief })
                     if (followUp == null || followUp.brief) {
+                        if (followUp != null) dropCard(followUp)
                         notify(notice)
                         _state.update { it.copy(saving = false, done = true) }
                     } else {
@@ -375,6 +381,8 @@ class AttendanceViewModel(
 
     private suspend fun buildBatch(owner: OutboxOwner, s: AttendanceUiState): OutboxBatch {
         val now = formatIso(clock.instant(), clock.zone)
+        val shown = loaded
+        if (shown != null && savedRoster(owner) == null) roster.put(sessionId, owner, Json.encodeToString(SessionAttendanceDto.serializer(), shown))
         return OutboxBatch(
             idempotencyKey = newId(),
             sessionId = sessionId,
@@ -396,10 +404,25 @@ class AttendanceViewModel(
 
     /** Đã đọc hộp: lưu xong hẳn thì đóng màn. */
     fun followUpRead() {
+        val read = _state.value.followUp ?: return
         val notice = savedNotice
         savedNotice = null
         if (notice != null) notify(notice)
-        _state.update { it.copy(followUp = null, done = it.done || notice != null) }
+        _state.update { it.copy(followUp = null, saving = notice != null) }
+        viewModelScope.launch {
+            // Bỏ thẻ trước khi về Hôm nay; "Mở Công nợ" đóng màn ngay nên không được hủy giữa chừng.
+            withContext(NonCancellable) { dropCard(read) }
+            if (notice != null) _state.update { it.copy(saving = false, done = true) }
+        }
+    }
+
+    /** Lỗi thì thẻ còn ở Hôm nay, bấm "Đã hiểu" là xong. */
+    private suspend fun dropCard(f: AttendanceFollowUp) = try {
+        onFollowUpRead(f)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Unit
     }
 
     fun staleNoticeShown() = _state.update { it.copy(staleNotice = false) }

@@ -3,7 +3,9 @@ package vn.dayhoc.app.teacher.classes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -221,6 +223,23 @@ class StudentChangeFlowTest {
         press(hasText("Học lại từ 27/12"))
         compose.waitForText("Đã cho Trần Bình học lại từ 27/12")
         compose.runOnIdle { assertEquals(CLASS_ID, api.changeBodies.last().classId) }
+    }
+
+    @Test
+    fun hoc_lai_bi_chan_ngay_thi_dua_o_ngay_vao_man_va_focus() {
+        api.profile = changeStudentProfile().copy(status = "left", statusEffectiveOn = "2026-12-20", enrollments = emptyList(), changes = listOf(LEAVE_SOON.copy(effectiveOn = "2026-12-20")))
+        api.page = { ClassPageDto((1..15).map { ClassDto("c$it", "Lớp $it", "Toán", 9, "offline", 20, 2, emptyList()) }, 15) }
+        val blocked = "Lớp đã dạy ngày này."
+        api.changeResult = { r ->
+            if (r.effectiveOn == null) throw ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = JsonObject(mapOf("effectiveOn" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(blocked))))))
+            StudentChangeImpactDto(r.effectiveOn, "2026-12-26", "2026-12-28")
+        }
+        open()
+        press(hasText("Học lại"))
+        press(hasText("Lớp 1"))
+        compose.waitForText(blocked)
+        compose.onNode(hasText(blocked)).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Học lại từ ngày", substring = true)).assertIsFocused()
     }
 
     @Test

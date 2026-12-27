@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -447,6 +448,7 @@ class AttendanceViewModelTest {
         assertTrue(notices.isEmpty())
         vm.followUpRead()
         vm.followUpRead()
+        advanceUntilIdle()
         assertEquals(listOf<AttendanceNotice>(AttendanceNotice.Saved(0)), notices)
         assertTrue(vm.state.value.done)
         assertTrue(outbox.all().isEmpty())
@@ -936,6 +938,59 @@ class AttendanceViewModelTest {
         assertFalse(vm.state.value.canSave)
         assertEquals(FeeShift("s3", "Phạm Dũng", -200_000), vm.state.value.followUp!!.byHand.single())
         vm.followUpRead()
+        advanceUntilIdle()
         assertTrue(vm.state.value.done)
+    }
+
+    /** Hộp T04 và thẻ Hôm nay dùng chung một việc đã lưu. */
+    private fun TestScope.stored(store: FollowUpStore): AttendanceViewModel {
+        api.attendance = { attendanceDto(students) }
+        val e = AttendanceSyncEngine(api, outbox, roster, record = store::add) { OWNER }
+        return AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), e, net, { OWNER }, { notices += it }, {}, clock, { "id-${++seq}" }, onFollowUpRead = store::done).also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun `hop chua doc ma app bi tat thi con the, doc xong thi khong con the`() = runTest {
+        val store = FollowUpStore(MemoryCache(), kotlinx.coroutines.flow.MutableStateFlow(OWNER))
+        val vm = stored(store)
+        shifted(null)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf(vm.state.value.followUp), store.items.first())
+        vm.followUpRead()
+        advanceUntilIdle()
+        assertTrue(store.items.first().isEmpty())
+        assertTrue(vm.state.value.done)
+    }
+
+    @Test
+    fun `sua lai o T04 bu het the chua doc thi khong hien hop, bao thoang qua thi khong de lai the`() = runTest {
+        val store = FollowUpStore(MemoryCache(), kotlinx.coroutines.flow.MutableStateFlow(OWNER))
+        store.add(OWNER, AttendanceFollowUp("sess-1", "2026-11-09", listOf(FeeShift("s3", "Phạm Dũng", 200_000))))
+        val vm = stored(store)
+        shifted(null)
+        vm.save()
+        advanceUntilIdle()
+        assertNull(vm.state.value.followUp)
+        assertTrue(vm.state.value.done)
+        assertTrue(store.items.first().isEmpty())
+        val again = stored(store)
+        shifted("2026-12")
+        again.save()
+        advanceUntilIdle()
+        assertTrue(again.state.value.done)
+        assertTrue(store.items.first().isEmpty())
+    }
+
+    @Test
+    fun `lo nen bo ban chup luc T04 dang mo thi luu ngoai mang van co ngay va ten lop`() = runTest {
+        val vm = vm()
+        roster.map.clear()
+        net.set(false)
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        val pending = OutboxPendingAttendance(outbox, roster, engine) { OWNER }
+        assertEquals("Toán 9A", pending.of("s1").single().className)
     }
 }

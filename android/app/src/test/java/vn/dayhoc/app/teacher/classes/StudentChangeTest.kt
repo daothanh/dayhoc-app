@@ -454,6 +454,24 @@ class StudentChangeViewModelTest {
     }
 
     @Test
+    fun `xem truoc 409 mai thi dung lai cho thu lai`() = runTest(dispatcher) {
+        val vm = vm()
+        val before = api.changeBodies.size
+        // Chặn ở 20 lần để ca này không treo khi vòng lặp quay lại.
+        api.fail = { if (it == "change:dry" && api.changeBodies.size - before < 20) conflict("ly_do_moi") else null }
+        vm.setDate(LocalDate.parse("2026-12-28"))
+        advanceUntilIdle()
+        assertEquals(2, api.changeBodies.size - before)
+        assertTrue(vm.state.value.previewFailed)
+        assertFalse(vm.state.value.previewing)
+        assertFalse(vm.state.value.canSubmit)
+        api.fail = { null }
+        vm.retryPreview()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
     fun `loi tai, loi tinh, khong thay ho so`() = runTest(dispatcher) {
         api.fail = { if (it.startsWith("profile")) ApiError.Network else null }
         val vm = vm()

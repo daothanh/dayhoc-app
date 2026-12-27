@@ -221,7 +221,10 @@ class AppContainer(
     /** Lịch và danh sách học sinh lưu sẵn trên máy (D2, D3). */
     val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
 
-    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
+    /** Em không ghi được hoặc lệch học phí ở các buổi vừa gửi, hiện ở Hôm nay tới khi "Đã hiểu". */
+    val followUps = FollowUpStore(localStore, localStore.owner)
+
+    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore, record = followUps::add) { localStore.owner.value }
 
     /** Điểm danh của một em còn trên máy, phải gửi trước khi đổi trạng thái học. */
     val pendingAttendance = OutboxPendingAttendance(localStore, localStore, syncEngine) { localStore.owner.value }
@@ -232,9 +235,6 @@ class AppContainer(
     /** Thông báo T03 hiện sau khi T04 đóng hoặc khi đồng bộ nền bỏ lô; T03 lấy rồi đặt lại `null`. */
     val attendanceNotice = MutableStateFlow<AttendanceNotice?>(null)
 
-    /** Em không ghi được hoặc lệch học phí ở các buổi gửi nền, hiện ở Hôm nay tới khi "Đã hiểu". */
-    val followUps = FollowUpStore(localStore, localStore.owner)
-
     /** Buổi có lô trong outbox của chủ hiện tại (chờ hoặc lỗi), đọc từ outbox nên không cần mạng. */
     val outboxSessions: Flow<OutboxSessions> = combine(localStore.batches, localStore.owner, ::outboxSessionsOf).distinctUntilChanged()
 
@@ -242,7 +242,6 @@ class AppContainer(
         appScope.launch {
             syncEngine.events.collect { e ->
                 when {
-                    e is SyncEvent.FollowUp -> followUps.add(e.owner, e.item)
                     e is SyncEvent.Dropped -> attendanceNotice.value = AttendanceNotice.Dropped(e.code)
                     e is SyncEvent.Synced && e.rejected > 0 -> attendanceNotice.value = AttendanceNotice.PartlyRejected(e.rejected)
                 }

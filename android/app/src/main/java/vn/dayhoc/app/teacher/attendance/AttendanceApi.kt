@@ -42,6 +42,10 @@ data class SessionAttendanceDto(
     val serverTime: String? = null,
 )
 
+/** Bản chụp sau khi ghi [marks] (theo `studentId`). */
+fun SessionAttendanceDto.withMarks(marks: Map<String, CurrentDto>) =
+    copy(items = items.map { i -> marks[i.studentId]?.let { i.copy(status = it.status, note = it.note) } ?: i })
+
 /** `status == null`: chưa điểm danh, app hiểu là "Có mặt". */
 @Serializable
 data class AttendanceItemDto(

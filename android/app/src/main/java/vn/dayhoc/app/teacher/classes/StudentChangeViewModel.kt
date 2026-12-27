@@ -113,6 +113,9 @@ class StudentChangeViewModel(
     /** Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi"). */
     private var lost: StudentChangeRequest? = null
 
+    /** Xem trước vừa bị 409 và đã tải lại hồ sơ: bị lần nữa thì dừng, chờ "Thử lại", không lặp mãi. */
+    private var reloaded = false
+
     /** Tải hồ sơ hoặc xem trước; lần mới hủy lần cũ nên kết quả muộn không ghi đè. */
     private var job: Job? = null
 
@@ -234,6 +237,7 @@ class StudentChangeViewModel(
                     impact = dryRun(on)
                 }
             }
+            reloaded = false
             val earliest = impact.earliestOn
             _state.update {
                 it.copy(
@@ -265,6 +269,7 @@ class StudentChangeViewModel(
     }
 
     fun retryPreview() {
+        reloaded = false
         if (!_state.value.locked) startPreview(_state.value.date)
     }
 
@@ -363,7 +368,8 @@ class StudentChangeViewModel(
         val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
         val unsure = saving && e.retryable && !blocked
         if (unsure) lost = sent
-        if (http?.code == ApiError.CONFLICT_STALE) {
+        if (http?.code == ApiError.CONFLICT_STALE && (saving || !reloaded)) {
+            if (!saving) reloaded = true
             _state.update { it.copy(saving = false, confirming = false, previewing = false) }
             load(conflict = true)
             return
