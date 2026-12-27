@@ -43,6 +43,7 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceNoticeEffect
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
 import vn.dayhoc.app.teacher.attendance.SessionSheet
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
@@ -73,8 +74,8 @@ internal const val TAB_CLASSES = 2
 internal const val TAB_FEES = 3
 internal const val TAB_MORE = 4
 
-/** Tab mở theo yêu cầu từ ngoài; [periodId] = kỳ ở tab Học phí, [notice] = câu báo một lần. */
-data class TeacherLanding(val tab: Int, val periodId: String? = null, @StringRes val notice: Int? = null)
+/** Tab mở theo yêu cầu từ ngoài; [periodId] = kỳ ở tab Học phí, [section] = mục của tab đó, [notice] = câu báo một lần. */
+data class TeacherLanding(val tab: Int, val periodId: String? = null, @StringRes val notice: Int? = null, val section: Int = 0)
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
@@ -108,6 +109,7 @@ fun TeacherSpace(
     onOpenStudentDebt: (studentId: String, name: String) -> Unit,
     online: StateFlow<Boolean>,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
+    followUps: FollowUpStore,
     loadRepeat: suspend (classId: String) -> String?,
     /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
     onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
@@ -200,7 +202,7 @@ fun TeacherSpace(
         landing.value = null
         tab = to.tab
         if (to.tab == TAB_FEES) {
-            feesSection.intValue = 0
+            feesSection.intValue = to.section
             fees.showPeriod(to.periodId)
         }
         // Đặt lại `null` đổi khóa của effect này: báo ở scope của màn.
@@ -296,8 +298,20 @@ fun TeacherSpace(
         actions = { TeacherAppBarActions(todayState, onOpenNotifications) },
     ) {
         if (tab == 0) {
+            val pendingFollowUps by followUps.items.collectAsStateWithLifecycle(emptyList())
             TodayContent(
                 state = todayState,
+                followUps = pendingFollowUps,
+                onFollowUpRead = { scope.launch { followUps.done(it) } },
+                onFollowUpDebts = { f ->
+                    val one = f.byHand.singleOrNull()
+                    if (one != null) {
+                        onOpenStudentDebt(one.studentId, one.name)
+                    } else {
+                        feesSection.intValue = DEBTS_SECTION
+                        tab = TAB_FEES
+                    }
+                },
                 zone = zone,
                 onRefresh = today::refresh,
                 onOverdue = {

@@ -12,10 +12,11 @@ val OWNER = OutboxOwner("u1", "t1")
 class InMemoryOutbox(initial: List<OutboxBatch> = emptyList()) : OutboxStore {
     private val state = MutableStateFlow(initial)
     var failOnAll = false
+    var failRemove = false
     override val batches: Flow<List<OutboxBatch>> = state
     override suspend fun enqueue(batch: OutboxBatch) { state.value = state.value.filter { it.idempotencyKey != batch.idempotencyKey } + batch }
     override suspend fun all(): List<OutboxBatch> { if (failOnAll) error("outbox hỏng"); return state.value }
-    override suspend fun remove(idempotencyKey: String) { state.value = state.value.filter { it.idempotencyKey != idempotencyKey } }
+    override suspend fun remove(idempotencyKey: String) { if (failRemove) error("outbox hỏng"); state.value = state.value.filter { it.idempotencyKey != idempotencyKey } }
     override suspend fun addAttempt(idempotencyKey: String) = update(idempotencyKey) { it.copy(attempts = it.attempts + 1) }
     override suspend fun markFailed(idempotencyKey: String, code: String) =
         update(idempotencyKey) { it.copy(state = OutboxState.Failed, errorCode = code) }

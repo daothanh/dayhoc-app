@@ -175,6 +175,10 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     private val notice = MutableStateFlow<AttendanceNotice?>(null)
     private var undoKey: String? = null
 
+    /** Thẻ ở Hôm nay của các buổi gửi nền. */
+    val followUps = MutableStateFlow<List<AttendanceFollowUp>>(emptyList())
+    val openedDebts = mutableListOf<AttendanceFollowUp>()
+
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
     fun Harness(start: String) = TeachHubTheme {
@@ -190,7 +194,11 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                     nav.navigate("attendance")
                 }
                 Box {
-                    TodayContent(s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {})
+                    val cards by followUps.collectAsStateWithLifecycle()
+                    TodayContent(
+                        s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {},
+                        followUps = cards, onFollowUpRead = { f -> followUps.value -= f }, onFollowUpDebts = { openedDebts += it },
+                    )
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
             }
@@ -207,7 +215,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                         undoKey = undoKey.also { undoKey = null },
                     )
                 }
-                AttendanceScreen(vm, null, ZONE, onClose = { nav.popBackStack() })
+                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onClose = { nav.popBackStack() })
             }
         }
     }

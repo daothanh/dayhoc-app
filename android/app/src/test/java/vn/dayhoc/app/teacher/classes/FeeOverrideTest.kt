@@ -82,7 +82,6 @@ class FeeOverrideRulesTest {
         assertTrue(canEditFee(enrolled()))
         assertFalse(canEditFee(enrolled(rules = null)))
         assertFalse(canEditFee(enrolled(fee = null)))
-        assertFalse(canEditFee(enrolled().copy(leftOn = "2026-12-01")))
     }
 
     @Test

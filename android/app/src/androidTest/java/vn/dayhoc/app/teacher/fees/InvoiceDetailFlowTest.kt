@@ -101,6 +101,18 @@ class InvoiceDetailFlowTest {
         compose.waitForText("1.100.000 đ")
     }
 
+    /** Server không tính được chênh lệch của tháng trước thì nêu lớp và buổi để giáo viên tự thêm. */
+    @Test
+    fun ban_nhap_co_chenh_lech_chua_tinh_duoc() {
+        val api = DetailFlowApi()
+        api.invoices["i0"] = api.invoices.getValue("i0").copy(unresolvedAdjustments = listOf(UnresolvedAdjustmentDto("2026-10", "Toán 9A", listOf("2026-10-05", "2026-10-07"))))
+        show(api)
+        compose.waitFor(hasText("Học viên Một") and hasClickAction())
+        compose.onNode(hasText("Học viên Một") and hasClickAction()).performClick()
+        compose.waitFor(hasText("Hệ thống chưa tự tính được chênh lệch tháng 10", substring = true))
+        compose.onNode(hasText("Toán 9A, buổi 05/10, 07/10. Hãy tự thêm giảm trừ hoặc phụ thu.", substring = true)).assertExists()
+    }
+
     @Test
     fun luu_giam_tru_loi_mang_thi_bao_trong_sheet_luu_lai_cung_khoa() {
         val api = DetailFlowApi().apply { failNextAdjust = true }
@@ -173,7 +185,7 @@ private class DetailFlowApi : FeesApi {
             InvoiceLineDto("s$i", "session", "Buổi $i", 200_000, sessionDate = "2026-11-0$i", className = "Toán 9A")
         }
     }
-    private val invoices = mutableMapOf(
+    val invoices = mutableMapOf(
         "i0" to InvoiceDto("i0", "2026-11-01", null, "draft", "Học viên Một", 1_200_000, dueDate = "2026-12-05", lines = sessions),
         "i1" to InvoiceDto(
             "i1", "2026-11-01", "TH-25K7Q9", "issued", "Học viên Hai", 800_000, remainingAmount = 800_000, dueDate = "2026-12-05",

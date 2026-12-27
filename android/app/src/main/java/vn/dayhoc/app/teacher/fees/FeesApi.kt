@@ -139,7 +139,13 @@ data class InvoiceDto(
     val issuedAt: String? = null,
     /** Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `null` = server cũ ([issueMode] tự xét các dòng). */
     val issuable: Boolean? = null,
+    /** Lớp có điểm danh sửa sau khi hóa đơn cũ đã gửi mà server không tính được chênh lệch; chỉ ở bản nháp. */
+    val unresolvedAdjustments: List<UnresolvedAdjustmentDto> = emptyList(),
 )
+
+/** [month] `YYYY-MM`; [sessionDates] `YYYY-MM-DD`. */
+@Serializable
+data class UnresolvedAdjustmentDto(val month: String, val className: String, val sessionDates: List<String> = emptyList())
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */
 @Serializable

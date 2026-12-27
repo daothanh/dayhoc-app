@@ -84,6 +84,7 @@ import vn.dayhoc.app.core.designsystem.DhEmptyState
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhIconButton
 import vn.dayhoc.app.core.designsystem.DhInfoBanner
+import vn.dayhoc.app.teacher.classes.dayMonth
 import vn.dayhoc.app.core.designsystem.DhListGroup
 import vn.dayhoc.app.core.designsystem.DhListRow
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
@@ -317,6 +318,13 @@ private fun InvoiceBody(
             Text(meta.joinToString(" · "), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
         if (explainZero) ZeroBanner(s.totalChanged)
+        if (isDraft(inv)) inv.unresolvedAdjustments.forEach { u ->
+            DhInfoBanner(
+                stringResource(R.string.fees_unresolved_title, u.month.takeLast(2)),
+                stringResource(R.string.fees_unresolved_body, u.className, u.sessionDates.joinToString { dayMonth(it) }),
+                warning = true,
+            )
+        }
         if (status == InvoiceStatus.PendingConfirmation) PendingClaimEntry(onOpenClaim)
         debtStudentId(inv)?.let { id ->
             DhListGroup {

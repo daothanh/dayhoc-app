@@ -14,6 +14,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
+import vn.dayhoc.app.teacher.attendance.PendingAttendance
+import vn.dayhoc.app.teacher.attendance.WaitingSession
 import vn.dayhoc.app.teacher.settings.QuietHoursDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 
@@ -127,4 +129,11 @@ internal fun ClassesHarness(
             })
         }
     }
+}
+
+/** Máy không còn điểm danh chờ gửi. */
+internal object NoPendingAttendance : PendingAttendance {
+    override suspend fun of(studentId: String) = emptyList<WaitingSession>()
+    override suspend fun send() = Unit
+    override suspend fun discard(sessionIds: Set<String>) = Unit
 }

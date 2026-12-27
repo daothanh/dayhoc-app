@@ -64,6 +64,27 @@ class ParentViewModelTest {
     }
 
     @Test
+    fun `con dang nghi thi khong hoi lich va bao vang, doi sang con dang hoc thi co`() = runTest {
+        selected.value = "a"
+        api.students = { FamilyStudentListDto(listOf(child("a").copy(status = "paused", statusEffectiveOn = "2026-12-27"), child("b"), child("c").copy(classes = emptyList(), status = "left", teacherName = "Cô Lan"))) }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("a", vm.state.value.selectedId)
+        assertFalse(vm.state.value.weekLoading)
+        assertFalse(vm.state.value.weekFailed)
+        assertNull(vm.state.value.week)
+        assertFalse(api.calls.any { it.startsWith("attendance") || it.startsWith("absences") })
+        assertEquals("Cô Lan", classLine(vm.state.value.children[2]))
+        vm.select("b")
+        advanceUntilIdle()
+        assertEquals(listOf("students", "attendance:b"), api.familyCalls)
+        // Đổi lại em đang nghỉ khi tuần của em kia chưa về: không hiện nhầm.
+        vm.select("c")
+        advanceUntilIdle()
+        assertNull(vm.state.value.week)
+    }
+
+    @Test
     fun `hai con nho con da chon trong phien va doi con tai lai tuan`() = runTest {
         selected.value = "b"
         api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
