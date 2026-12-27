@@ -388,6 +388,7 @@ private final class FakePending: PendingAttendance, @unchecked Sendable {
 struct StudentChangeModelTests {
     private let api = FakeClassesAPI()
     private let pending = FakePending()
+    private let planApi = FakePlanAPI()
 
     init() {
         api.profile = student()
@@ -395,7 +396,7 @@ struct StudentChangeModelTests {
     }
 
     private func model(_ kind: ChangeKind = .leave, _ enrollmentId: String? = nil) async -> StudentChangeModel {
-        let m = StudentChangeModel(source: api, attendance: pending, studentId: "s1", kind: kind, enrollmentId: enrollmentId)
+        let m = StudentChangeModel(source: api, attendance: pending, plan: testPlanClient(planApi), studentId: "s1", kind: kind, enrollmentId: enrollmentId)
         await m.load()
         return m
     }
@@ -691,7 +692,7 @@ struct StudentChangeModelTests {
             await gate.wait()
             return impact()
         }
-        let m = StudentChangeModel(source: api, attendance: pending, studentId: "s1", kind: .pause)
+        let m = StudentChangeModel(source: api, attendance: pending, plan: testPlanClient(), studentId: "s1", kind: .pause)
         let load = Task { await m.load() }
         await gate.arrived(1)
         load.cancel()
@@ -794,13 +795,85 @@ struct StudentChangeModelTests {
         #expect(!m.canSubmit)
     }
 
-    @Test func returnOverPlanLimit() async {
+    /// 402 tới khi bật dùng thử.
+    private func overLimit(_ name: String) {
+        api.fail = { [planApi] in $0 == name && planApi.granted == 0 ? limit402(20, 20) : nil }
+    }
+
+    @Test func returnOverPlanLimitTrialThenSendsSameDate() async {
         api.profile = student("paused")
         let m = await model(.return)
-        fail("change", http(402, "PLAN_LIMIT_EXCEEDED"))
+        overLimit("change")
         await m.submit()
-        #expect(m.problem == .planLimit)
-        #expect(!m.canSubmit)
+        #expect(m.gate.dialog?.limit.kind == .return)
+        m.gate.dismiss()
+        #expect(m.canSubmit)
+        await m.submit()
+        // Bật thử xong tự gửi lại đúng ngày đã chọn.
+        await m.gate.primary()
+        #expect(sent.count == 3)
+        #expect(sent.allSatisfy { $0 == sent[0] })
+        #expect(m.result == .done(String(localized: "plan.savedReturn")))
+    }
+
+    @Test func returnOverPlanLimitAtPreviewAsksOnTapAndNeverAutoSaves() async {
+        api.profile = student("paused")
+        overLimit("change:dry")
+        let m = await model(.return)
+        #expect(m.overLimit)
+        #expect(m.date == nil)
+        #expect(m.gate.dialog == nil)
+        #expect(m.canSubmit)
+        await m.submit()
+        #expect(m.gate.dialog?.limit.kind == .returnPreview)
+        await m.gate.primary()
+        #expect(!m.overLimit)
+        #expect(m.problem == nil)
+        #expect(m.date == "2026-12-27")
+        #expect(sent.isEmpty)
+        await m.submit()
+        #expect(sent.count == 1)
+    }
+
+    /// Máy khác đã bật Pro: bấm là xem trước lại ngay, không hỏi.
+    @Test func returnOverPlanLimitAtPreviewAlreadyProPreviewsAgain() async {
+        api.profile = student("paused")
+        overLimit("change:dry")
+        let m = await model(.return)
+        planApi.usageValue = trialPlan()
+        // Lần xem trước khi bấm vẫn 402, lần sau khi biết đã có Pro thì được.
+        api.fail = { [planApi] in $0 == "change:dry" && planApi.usageCalls == 0 ? limit402(20, 20) : nil }
+        await m.submit()
+        #expect(m.gate.dialog == nil)
+        #expect(m.date == "2026-12-27")
+        #expect(!m.overLimit && m.canSubmit)
+        #expect(sent.isEmpty)
+    }
+
+    @Test func returnOverPlanLimitAtPreviewRoomFreedShowsDate() async {
+        api.profile = student("paused")
+        overLimit("change:dry")
+        let m = await model(.return)
+        api.fail = { _ in nil }
+        await m.submit()
+        #expect(m.gate.dialog == nil)
+        #expect(m.date == "2026-12-27")
+        #expect(sent.isEmpty)
+    }
+
+    @Test func transferOverPlanLimitTrialThenSendsAgain() async {
+        transferring()
+        let m = await transferModel()
+        overLimit("change")
+        await transfer(m)
+        #expect(m.gate.dialog?.limit.kind == .return)
+        #expect(!m.confirming)
+        await m.gate.primary()
+        #expect(sent.count == 2)
+        #expect(sent.allSatisfy { $0 == sent[0] })
+        // Câu "đã lưu lịch học lại" không hợp chuyển lớp.
+        #expect(m.result != .done(String(localized: "plan.savedReturn")))
+        #expect(m.result != nil)
     }
 
     @Test func leaveOneClass() async {

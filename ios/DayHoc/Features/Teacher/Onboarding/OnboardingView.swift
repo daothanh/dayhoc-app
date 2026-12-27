@@ -34,6 +34,7 @@ struct OnboardingView: View {
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .bottom) { DhToast(text: $model.message) }
             .overlay { WarningDialog(ask: model.warning) }
+            .overlay { PlanLimitDialog(gate: model.gate) }
             .navigationDestination(item: $editClassRoute) { route in
                 ClassFormHost(
                     app: app,
@@ -233,7 +234,7 @@ private struct AddStudentsStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading(title: "onboarding.studentsTitle", caption: "onboarding.studentsCaption")
-                StudentEntryFields(adder: model.adder)
+                StudentEntryFields(adder: model.adder, note: model.gate.note)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
@@ -259,6 +260,7 @@ private struct AddStudentsStep: View {
 /// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a].
 struct StudentEntryFields: View {
     @Bindable var adder: StudentAdder
+    var note: SaveNote?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -298,10 +300,11 @@ struct StudentEntryFields: View {
             .padding(.bottom, adder.phoneError ? 22 : 0)
         }
         .disabled(adder.busy)
+        PlanNoteLine(note: note, subject: .student, button: String(localized: "onboarding.addStudent"))
         // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
         let ready = !adder.name.trimmingCharacters(in: .whitespaces).isEmpty && !adder.busy && !adder.enrollFailed
         DhSecondaryButton(
-            title: adder.busy ? "onboarding.saving" : "onboarding.addStudent",
+            title: adder.busy ? "onboarding.saving" : note == .unsure ? "retry" : "onboarding.addStudent",
             icon: "plus",
             identifier: "onboarding.addStudent",
             emphasized: ready

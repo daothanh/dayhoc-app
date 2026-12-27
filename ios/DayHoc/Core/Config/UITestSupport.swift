@@ -479,7 +479,7 @@ final class UITestBackend: @unchecked Sendable {
             case .account:
                 onboardingCurrent = nil
                 classes = []
-                if UITestLaunch.scenario?.hasPrefix("classes") == true { (managed, rosters) = Self.seedClasses() }
+                if UITestLaunch.scenario?.hasPrefix("classes") == true || UITestLaunch.scenario == "plan" { (managed, rosters) = Self.seedClasses() }
             case .classes, .attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail:
                 onboardingCurrent = nil
                 classes = []
@@ -588,6 +588,16 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/notifications") where scenario == "plan":
             return .ok(#"{"items":[{"id":"n1","type":"subscription_expiring","payload":{"offsetDays":7},"createdAt":"2026-12-22T03:00:00Z"}]}"#)
         case ("GET", "/v1/classes"):
+            return classRoute(method, path, request)
+        // Đủ 3 lớp của gói Miễn phí: chỉ tạo được khi đã bật dùng thử.
+        case ("POST", "/v1/classes") where scenario == "plan":
+            guard trialOn else {
+                return UITestStub(status: 402, json: #"{"code":"PLAN_LIMIT_EXCEEDED","message":"","requestId":"ui-test","details":{"limit":3,"current":3,"attempted":1}}"#)
+            }
+            let created = Self.body(of: request).merging(["status": "active", "warnings": [Any]()]) { $1 }
+            managed.append(created)
+            return .created(Self.json(created))
+        case (_, let p) where scenario == "plan" && p.hasPrefix("/v1/classes/"):
             return classRoute(method, path, request)
         case ("POST", "/v1/auth/otp/send"):
             return ["delete_account", "payout_account"].contains(Self.body(of: request)["purpose"] as? String) ? .noContent : .error(422, "VALIDATION_FAILED")

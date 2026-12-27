@@ -23,7 +23,7 @@ private struct Caption: View {
 }
 
 /// Vì sao chưa lưu được, trên nút Lưu của T18, T19.
-private struct SaveNote: View {
+private struct SaveHint: View {
     let online: Bool
     let error: SettingSaveError?
 
@@ -151,7 +151,7 @@ struct DunningScreen: View {
     private func bottomBar(_ s: SettingState<DunningSettingsDTO>) -> some View {
         DhBottomActionBar {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
-                SaveNote(online: online, error: s.error)
+                SaveHint(online: online, error: s.error)
                 DhPrimaryButton(title: "classForm.save", loadingTitle: "payout.saving", isLoading: s.saving, identifier: "settings.save") {
                     if s.saved?.enabled == true && s.draft?.enabled == false {
                         confirmOff = true
@@ -443,7 +443,7 @@ struct QuietHoursScreen: View {
     private func bottomBar(_ s: SettingState<QuietHoursDTO>) -> some View {
         DhBottomActionBar {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
-                SaveNote(online: online, error: s.error)
+                SaveHint(online: online, error: s.error)
                 DhPrimaryButton(title: "classForm.save", loadingTitle: "payout.saving", isLoading: s.saving, identifier: "settings.save") {
                     Task { await model.save() }
                 }

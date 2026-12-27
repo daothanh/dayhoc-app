@@ -22,8 +22,7 @@ final class DeleteAccountUITests: XCTestCase {
     private func tap(_ button: String, line: UInt = #line) {
         let b = app.buttons[button].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 15), "Phải có nút \"\(button)\"", line: line)
-        for _ in 0..<4 where !b.isHittable { app.swipeUp() }
-        b.tap()
+        app.press(b)
     }
 
     /// Tab Thêm → Xóa tài khoản → M04.

@@ -134,7 +134,7 @@ struct ClassFormModelTests {
 
     @Test func invalidFormDoesNotCallAPI() async {
         let api = FakeClassesAPI()
-        let m = ClassFormModel(source: api, classId: nil) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: nil) { start }
         await m.start()
         #expect(await m.save() == false)
         #expect(api.calls == ["list:active"])
@@ -143,7 +143,7 @@ struct ClassFormModelTests {
 
     @Test func createCallsCreateRulesFeeInOrder() async {
         let api = FakeClassesAPI()
-        let m = ClassFormModel(source: api, classId: nil) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: nil) { start }
         await m.start()
         fill(m) { $0.feeType = FeeTypes.perSession; $0.amount = "150000" }
         #expect(await m.save())
@@ -156,7 +156,7 @@ struct ClassFormModelTests {
         let api = FakeClassesAPI()
         var rulesFail = true
         api.fail = { $0 == "rules" && rulesFail ? offline : nil }
-        let m = ClassFormModel(source: api, classId: nil) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: nil) { start }
         await m.start()
         fill(m)
         await m.save()
@@ -176,7 +176,7 @@ struct ClassFormModelTests {
             feeType: FeeTypes.perSession, feeAmount: 150_000,
             scheduleRules: [ClassRuleDTO(weekday: 1, startTime: "17:30", durationMin: 90)]
         )
-        let m = ClassFormModel(source: api, classId: "c1") { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1") { start }
         await m.start()
         #expect(m.fields.name == "Toán 9A")
 
@@ -191,7 +191,7 @@ struct ClassFormModelTests {
             id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01",
             scheduleRules: [ClassRuleDTO(weekday: 1, startTime: "17:30", durationMin: 90)]
         )
-        let m = ClassFormModel(source: api, classId: "c1") { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1") { start }
         await m.start()
         m.fields.feeType = FeeTypes.monthly
         m.fields.amount = "800000"
@@ -211,7 +211,7 @@ struct ClassFormModelTests {
     @Test func feeFieldTakesPastedAmountRefusesOverMaxAndZeroIsStillAnError() async {
         let api = FakeClassesAPI()
         api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
-        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .fee) { start }
         await m.start()
         m.fields.feeType = FeeTypes.perSession
         m.setAmount("500.000,00")
@@ -231,7 +231,7 @@ struct ClassFormModelTests {
 
     @Test func dirtyOnlyWhenFormDiffersFromOpened() async {
         let api = FakeClassesAPI()
-        let m = ClassFormModel(source: api, classId: nil) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: nil) { start }
         await m.start()
         #expect(!m.dirty)
         m.fields.name = "Toán"
@@ -240,7 +240,7 @@ struct ClassFormModelTests {
         #expect(!m.dirty)
 
         api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
-        let e = ClassFormModel(source: api, classId: "c1") { start }
+        let e = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1") { start }
         await e.start()
         #expect(!e.dirty)
         e.fields.capacity = "20"
@@ -255,7 +255,7 @@ struct ClassFormModelTests {
             creates += 1
             return creates == 1 ? offline : APIError(kind: .http, status: 409, code: "CONFLICT_STALE")
         }
-        let m = ClassFormModel(source: api, classId: nil) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: nil) { start }
         await m.start()
         fill(m)
         await m.save()
@@ -285,7 +285,7 @@ struct ClassFormModelTests {
     @Test func infoScreenSendsOnlyInfoPatch() async {
         let api = FakeClassesAPI()
         perSessionClass(api)
-        let m = ClassFormModel(source: api, classId: "c1", section: .info) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .info) { start }
         await m.start()
         m.fields.name = "Toán 9B"
         m.fields.capacity = "20"
@@ -298,7 +298,7 @@ struct ClassFormModelTests {
     @Test func scheduleScreenSendsOnlyRulesPut() async {
         let api = FakeClassesAPI()
         perSessionClass(api)
-        let m = ClassFormModel(source: api, classId: "c1", section: .schedule) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .schedule) { start }
         await m.start()
         m.addRow()
         var row = m.fields.rows[1]
@@ -313,7 +313,7 @@ struct ClassFormModelTests {
     @Test func feeScreenSendsAbsenceRulesThroughFeePatch() async {
         let api = FakeClassesAPI()
         perSessionClass(api)
-        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .fee) { start }
         await m.start()
         m.fields.chargeExcused = false
         await m.save()
@@ -328,7 +328,7 @@ struct ClassFormModelTests {
         let api = FakeClassesAPI()
         // Dữ liệu cũ có sức chứa sai: màn Học phí vẫn lưu được.
         api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "offline", capacity: 0, startDate: "2026-12-01")
-        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .fee) { start }
         await m.start()
         m.fields.feeType = FeeTypes.monthly
         m.fields.amount = "800000"
@@ -336,7 +336,7 @@ struct ClassFormModelTests {
         #expect(api.calls.filter(writes.contains) == ["fee"])
         #expect(m.errors.isEmpty)
 
-        let info = ClassFormModel(source: api, classId: "c1", section: .info) { start }
+        let info = ClassFormModel(source: api, plan: testPlanClient(), classId: "c1", section: .info) { start }
         await info.start()
         #expect(await !info.save())
         #expect(info.errors == [.capacity])

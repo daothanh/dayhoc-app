@@ -84,13 +84,20 @@ final class StudentChangeModel {
         return impact.effectiveOn == date && previewedClassId == classId && previewedKeepDiscounts == effectiveKeepDiscounts
             && !previewing && waiting.isEmpty && dateBlock == nil
     }
-    var canSubmit: Bool { !locked && lockedClass == nil && ready && problem != .planLimit && problem != .readOnlyClass }
+    var canSubmit: Bool { !locked && lockedClass == nil && (ready || overLimit) && problem != .readOnlyClass }
+
+    /// Vượt gói nên server chưa trả ngày và học phí: nút vẫn bấm được để xem trước lại (P25).
+    var overLimit: Bool { problem == .planLimit && impact == nil && !previewing }
 
     private var effectiveKeepDiscounts: Bool? { discounts.isEmpty ? nil : asksDiscounts && keepDiscounts }
 
     private let source: any ClassesDataSource
     private let attendance: any PendingAttendance
     private let studentId: String
+    /// Hộp thoại chạm giới hạn gói.
+    let gate: PlanGate
+    /// 402 của lần xem trước gần nhất, để lấy số cho hộp thoại.
+    @ObservationIgnored private var overLimitError: APIError?
     // shortcut: như Android, khóa chỉ sống theo form; đóng form hoặc tắt app thì tải lại hồ sơ.
     @ObservationIgnored private let keys = IdempotencyKeys()
     /// Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi").
@@ -107,12 +114,13 @@ final class StudentChangeModel {
     /// Lý do 409 nói về lớp chuyển tới.
     private static let targetChanged: Set<String> = ["already_in_class", "class_archived"]
 
-    init(source: any ClassesDataSource, attendance: any PendingAttendance, studentId: String, kind: ChangeKind, enrollmentId: String? = nil) {
+    init(source: any ClassesDataSource, attendance: any PendingAttendance, plan: PlanClient, studentId: String, kind: ChangeKind, enrollmentId: String? = nil) {
         self.source = source
         self.attendance = attendance
         self.studentId = studentId
         self.kind = kind
         self.enrollmentId = enrollmentId
+        gate = PlanGate(client: plan)
     }
 
     private func start(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
@@ -298,6 +306,7 @@ final class StudentChangeModel {
             previewedClassId = targetClass
             previewedKeepDiscounts = targetKeep
             impact = fresh
+            if problem == .planLimit { problem = nil }
             earliestOn = fresh.earliestOn
             latestOn = fresh.latestOn
             waiting = left.filter { $0.blocks(day) }
@@ -329,6 +338,7 @@ final class StudentChangeModel {
     @discardableResult
     func setDate(_ day: String) -> Task<Void, Never>? {
         guard !locked, !confirming, day != date else { return nil }
+        gate.edited()
         impact = nil
         waiting = []
         date = day
@@ -340,6 +350,7 @@ final class StudentChangeModel {
     @discardableResult
     func pickClass(_ id: String) -> Task<Void, Never>? {
         guard !locked, !confirming, classId != id, classes?.contains(where: { $0.id == id && $0.open }) == true else { return nil }
+        gate.edited()
         impact = nil
         waiting = []
         classId = id
@@ -389,7 +400,14 @@ final class StudentChangeModel {
 
     /// Nút chính. Nghỉ hẳn, rời lớp, chuyển lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn.
     func submit() async {
-        guard canSubmit else { return }
+        guard canSubmit, !confirming, !gate.opening else { return }
+        if overLimit {
+            gate.edited()
+            await start { [self] in await preview(date, fallback: true) }.value
+            // Ngoài tác vụ xem trước: có Pro thì xem trước lại, lệnh mới hủy tác vụ cũ.
+            if overLimit { await askPlan() }
+            return
+        }
         guard !reasonMissing else {
             showErrors = true
             return
@@ -403,6 +421,13 @@ final class StudentChangeModel {
         }
     }
 
+    /// Có Pro rồi chỉ xem trước lại: giáo viên chưa thấy ngày và học phí nên không tự lưu.
+    private func askPlan() async {
+        guard let e = overLimitError else { return }
+        let saveNow = await gate.open(planLimit(e, kind: .returnPreview)) { [weak self] in await self?.retryPreview() }
+        if saveNow { await retryPreview() }
+    }
+
     /// "Xem lại".
     func dismissConfirm() { if !saving { confirming = false } }
 
@@ -412,6 +437,7 @@ final class StudentChangeModel {
 
     private func send(_ body: StudentChangeRequest) async {
         let (name, className) = (name, kind == .transfer ? picked?.name : leavingName)
+        gate.edited()
         saving = true
         problem = nil
         var posted = false
@@ -420,6 +446,7 @@ final class StudentChangeModel {
             if body != lost?.sent, let on = body.effectiveOn {
                 let blocking = try await attendance.of(studentId).filter { $0.blocks(on) }
                 if !blocking.isEmpty {
+                    gate.paused()
                     saving = false
                     confirming = false
                     waiting = blocking
@@ -428,22 +455,36 @@ final class StudentChangeModel {
             }
             try Task.checkCancellation()
             let (source, id) = (source, studentId)
-            let impact = try await keys.run("change", body) {
+            let impact = try await keys.run("change", body) { key in
                 posted = true
-                return try await source.changeStudent(id, body, key: $0)
+                return try await gate.waiting { try await source.changeStudent(id, body, key: key) }
             }.impact
+            // saved() luôn gọi để xóa trạng thái gói; câu "đã lưu lịch học lại" chỉ đúng với học lại.
+            let pro = await gate.saved()
             saving = false
             confirming = false
-            result = .done(doneText(kind, name, className: className, impact))
+            result = .done(pro && kind == .return ? String(localized: "plan.savedReturn") : doneText(kind, name, className: className, impact))
         } catch let e as APIError where posted {
+            if isPlanLimit(e) {
+                lost = nil
+                let saveNow = await gate.open(planLimit(e, kind: .return)) { [weak self] in await self?.send(body) }
+                saving = false
+                confirming = false
+                unsure = false
+                if saveNow { await send(body) }
+                return
+            }
             await failed(e, saving: true, sent: body)
+            gate.paused()
         } catch is CancellationError where posted {
+            gate.paused()
             remember(lost: body)
             unsure = true
             saving = false
             confirming = false
             problem = .unsure
         } catch {
+            gate.paused()
             saving = false
             confirming = false
             problem = .saveFailed
@@ -515,13 +556,14 @@ final class StudentChangeModel {
         // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
         if wasSaving, !lostReply, !blocked { lost = nil }
         let block = dateBlockOf(e)
+        if isPlanLimit(e) { overLimitError = e }
         let limited = e.code == "PLAN_LIMIT_EXCEEDED" || e.code == readOnlyPlanLimit
         saving = false
         previewing = false
         // Hộp xác nhận không có chỗ nêu lỗi: đóng lại, lỗi nằm ngay trên nút.
         confirming = false
         unsure = lost != nil
-        problem = if block != nil {
+        let problem: ChangeProblem? = if block != nil {
             nil
         } else if limited {
             e.code == readOnlyPlanLimit ? .readOnlyClass : .planLimit
@@ -534,6 +576,10 @@ final class StudentChangeModel {
         } else {
             (e.status == 422 ? e.firstFieldError : nil).map(ChangeProblem.rejected) ?? .saveFailed
         }
+        // Vừa bật Pro rồi tự lưu mà hỏng: dòng báo của gói nói cả hai việc.
+        let reason: String = if case .rejected(let message)? = problem { message } else { String(localized: "feeOverride.saveFailed") }
+        let noted = wasSaving && block == nil && problem != .readOnlyClass && gate.failed(e, reason: reason)
+        self.problem = noted ? nil : problem
         previewFailed = !wasSaving && block == nil && !limited
         dateBlock = block
         if let block {

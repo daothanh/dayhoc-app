@@ -96,7 +96,8 @@ final class PlanClient {
         return .active(usage)
     }
 
-    private func waitInProgress<T>(onWait: () -> Void, call: () async throws -> T) async throws -> T {
+    /// Server đang xử lý lần gửi trước (`IDEMPOTENCY_IN_PROGRESS`): đợi rồi gửi lại cùng khóa.
+    func waitInProgress<T: Sendable>(onWait: () -> Void = {}, call: () async throws -> T) async throws -> T {
         for _ in 0..<Self.busyRetries {
             do {
                 return try await call()

@@ -256,7 +256,11 @@ final class AppModel {
     /// Banner ở T03: mở lại onboarding đúng bước đã bỏ qua.
     func openOnboarding(startingAt step: OnboardingStep) {
         guard case .teacher = route else { return }
-        route = .onboarding(OnboardingModel(api: OnboardingAPI(api: env.api), startStep: step))
+        route = .onboarding(OnboardingModel(
+            api: OnboardingAPI(api: env.api),
+            plan: PlanClient(api: PlanAPI(api: env.api), onPro: env.attendance.resumeReadOnly),
+            startStep: step
+        ))
     }
 
     func finishOnboarding() {
@@ -387,7 +391,10 @@ final class AppModel {
         let api = OnboardingAPI(api: env.api)
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         guard (try? await api.get())?.current != nil, case .teacher = route else { return }
-        route = .onboarding(OnboardingModel(api: api))
+        route = .onboarding(OnboardingModel(
+            api: api,
+            plan: PlanClient(api: PlanAPI(api: env.api), onPro: env.attendance.resumeReadOnly)
+        ))
     }
 
     private func checkVersion() async {

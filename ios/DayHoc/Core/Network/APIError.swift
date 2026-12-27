@@ -52,6 +52,13 @@ struct APIError: Error, Equatable {
     /// Thông báo đầu tiên của server theo trường, nếu có.
     var firstFieldError: String? { fieldErrors.values.lazy.compactMap(\.first).first }
 
+    /// Số nguyên trong `details.<key>` của body lỗi (vd `limit`, `current`, `attempted` của 402 giới hạn gói).
+    func detailInt(_ key: String) -> Int? {
+        guard let body else { return nil }
+        let details = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["details"] as? [String: Any]
+        return details?[key] as? Int
+    }
+
     init(status: Int, body: Data, retryAfterHeader: String?) {
         let parsed = try? JSONDecoder().decode(ErrorBody.self, from: body)
         self.init(

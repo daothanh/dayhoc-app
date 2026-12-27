@@ -2,7 +2,7 @@ import Foundation
 
 // DTO viết tay theo openapi.json (tag subscription). Chỉ khai trường app dùng.
 struct PlanUsageDTO: Decodable, Equatable, Sendable {
-    let plan: PlanDTO
+    var plan: PlanDTO
     let limits: PlanLimitsDTO
     let usage: PlanCountsDTO
     let readOnly: PlanReadOnlyDTO

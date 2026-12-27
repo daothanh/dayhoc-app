@@ -70,6 +70,9 @@ final class OnboardingModel {
     /// Bước 2: thêm từng học viên vào lớp đang làm.
     let adder: StudentAdder
 
+    /// Hộp thoại chạm giới hạn gói (bước 2).
+    let gate: PlanGate
+
     // Bước 3
     var rows: [ScheduleRow] = []
     /// Học phí Trọn khóa đang chờ lịch của lớp này (nhắc giáo viên: bỏ qua thì chưa ghi học phí).
@@ -93,6 +96,7 @@ final class OnboardingModel {
 
     init(
         api: OnboardingAPI,
+        plan: PlanClient,
         pendingFee: PendingFeeStore = PendingFeeStore(),
         startStep: OnboardingStep? = nil,
         today: @escaping () -> Date = { .now }
@@ -101,6 +105,7 @@ final class OnboardingModel {
         pendingStart = startStep
         self.pendingFee = pendingFee
         self.today = today
+        gate = PlanGate(client: plan)
         warning = WarningAsk { [api] classId, key, body in
             try await api.acknowledgeWarning(classId: classId, key: key, body: body)
         }
@@ -108,6 +113,7 @@ final class OnboardingModel {
         adder.classId = { [weak self] in self?.classItem?.id }
         adder.onMessage = { [weak self] in self?.message = $0 }
         adder.today = { dayString(today(), .autoupdatingCurrent) }
+        adder.gate = gate
     }
 
     func editClassShown() {

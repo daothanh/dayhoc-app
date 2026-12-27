@@ -83,7 +83,7 @@ struct OnboardingModelTests {
 
     private func makeModel(_ server: MockServer) -> OnboardingModel {
         let today = today
-        return OnboardingModel(api: OnboardingAPI(api: server.makeClient(tokenStore: store)), pendingFee: fees) { today }
+        return OnboardingModel(api: OnboardingAPI(api: server.makeClient(tokenStore: store)), plan: testPlanClient(), pendingFee: fees) { today }
     }
 
     @Test func unsavedOnlyWhenTypedOrScheduleChanged() async {
@@ -104,7 +104,7 @@ struct OnboardingModelTests {
     @Test func startStepAppliesOnlyToFirstLoad() async throws {
         let server = FakeBackend(current: "add_students").server()
         let model = OnboardingModel(
-            api: OnboardingAPI(api: server.makeClient(tokenStore: store)), pendingFee: fees, startStep: .setSchedule
+            api: OnboardingAPI(api: server.makeClient(tokenStore: store)), plan: testPlanClient(), pendingFee: fees, startStep: .setSchedule
         ) { today }
         await model.load()
         #expect(model.step == .setSchedule)
@@ -187,7 +187,7 @@ struct OnboardingModelTests {
         #expect(model.step == .addStudents)
     }
 
-    @Test func rejectedEnrollmentExplainsAndFreesForm() async {
+    @Test func enrollmentOverPlanOpensDialogAndFreesForm() async {
         let server = FakeBackend(current: "add_students", classes: Self.oneClass).server { request in
             request.url?.path == "/v1/classes/c1/enrollments" ? .error(402, "PLAN_LIMIT_EXCEEDED") : nil
         }
@@ -197,7 +197,8 @@ struct OnboardingModelTests {
         model.adder.name = "Nguyễn Văn Nam"
         await model.adder.add(guardian: "Phụ huynh của Nguyễn Văn Nam")
 
-        #expect(model.message == String(localized: "students.errorLimit"))
+        #expect(model.gate.dialog?.limit.kind == .student)
+        #expect(model.message == nil)
         #expect(!model.adder.enrollFailed)
         #expect(!model.adder.busy)
         #expect(model.adder.added.isEmpty)
@@ -277,7 +278,9 @@ struct OnboardingModelTests {
         }
         let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
         adder.classId = { "c7" }
-        let model = AddStudentModel(adder: adder)
+        let gate = PlanGate(client: testPlanClient())
+        adder.gate = gate
+        let model = AddStudentModel(adder: adder, gate: gate)
         model.addDrafts([("Lê Chi", "+84 912 345 678"), ("Lê Chi", "0912345678"), ("  ", nil), ("Trần Bình", nil)])
         #expect(model.drafts.map(\.name) == ["Lê Chi", "Trần Bình"])
         #expect(model.drafts.first?.phone == "0912345678")

@@ -4,6 +4,19 @@ import Testing
 
 private let vn = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
 
+/// PlanClient cho test form (không chạm mạng thật).
+@MainActor
+func testPlanClient(_ api: FakePlanAPI = FakePlanAPI()) -> PlanClient {
+    PlanClient(api: api, sleep: { _ in })
+}
+
+/// 402 `PLAN_LIMIT_EXCEEDED` với chi tiết số giới hạn; `attempted` mặc định 1.
+func limit402(_ limit: Int, _ current: Int, _ attempted: Int = 1) -> APIError {
+    var e = APIError(kind: .http, status: 402, code: "PLAN_LIMIT_EXCEEDED")
+    e.body = try! JSONSerialization.data(withJSONObject: ["details": ["limit": limit, "current": current, "attempted": attempted]])
+    return e
+}
+
 private func freePlan(trial: Bool = true, classes: Int = 3, students: Int = 20) -> PlanUsageDTO {
     PlanUsageDTO(
         plan: PlanDTO(trialAvailable: trial),
@@ -12,7 +25,7 @@ private func freePlan(trial: Bool = true, classes: Int = 3, students: Int = 20) 
     )
 }
 
-private func trialPlan(_ daysLeft: Int = 14) -> PlanUsageDTO {
+func trialPlan(_ daysLeft: Int = 14) -> PlanUsageDTO {
     PlanUsageDTO(
         plan: PlanDTO(code: "pro", status: "trialing", currentPeriodEnd: "2027-01-05T07:15:00Z", daysLeft: daysLeft),
         usage: PlanCountsDTO(activeClasses: 5, activeStudents: 23)
@@ -99,6 +112,48 @@ struct PlanRulesTests {
         #expect(planView(PlanUsageDTO(plan: PlanDTO(code: "pro", status: "paused", currentPeriodEnd: "hôm nào đó"))).endsAt == nil)
         #expect(planView(PlanUsageDTO(plan: PlanDTO(code: "vip", status: "???"))).kind == .free)
         #expect(try JSONDecoder().decode(PlanUsageDTO.self, from: Data(#"{"plan":{}}"#.utf8)) == PlanUsageDTO(plan: PlanDTO()))
+    }
+
+    @Test func planLimitReads402Details() {
+        #expect(planLimit(limit402(3, 3), kind: .class) == PlanLimit(kind: .class, limit: 3, current: 3, over: 1, count: 1))
+        // Hết hạn còn 5 lớp: muốn tạo thêm thì lưu trữ 3; sau khi lưu trữ một lớp thì còn 2.
+        #expect(planLimit(limit402(3, 5), kind: .class).over == 3)
+        #expect(planLimit(limit402(3, 4), kind: .class).over == 2)
+        // Còn 3 em chưa lưu, tính cả em đang ở form.
+        #expect(planLimit(limit402(20, 20), kind: .student, unsaved: 3) == PlanLimit(kind: .student, limit: 20, current: 20, over: 3, count: 3))
+        #expect(planLimit(limit402(20, 19), kind: .student, unsaved: 3).over == 2)
+    }
+
+    @Test func limitTextClassDialog() {
+        let one = PlanLimit(kind: .class, limit: 3, current: 3, over: 1)
+        let t = limitText(one, freePlan())
+        #expect(t.title == "Gói Miễn phí mở tối đa 3 lớp")
+        #expect(t.body == ["Bạn đang mở 3 lớp, lớp này vượt 1 lớp.", "Dùng thử Pro để mở không giới hạn lớp và học sinh. Lớp bạn vừa nhập sẽ tự lưu."])
+        let used = limitText(PlanLimit(kind: .class, limit: 3, current: 5, over: 3), expiredPlan())
+        #expect(used.title == "Pro đã hết hạn, chỉ mở được 3 lớp")
+        #expect(used.body.first == "Bạn đang có 5 lớp. Muốn tạo lớp mới, cần lưu trữ 3 lớp trước.")
+        #expect(used.archive)
+        // Chưa kiểm tra được quyền thử: giữ tiêu đề và tình trạng.
+        #expect(limitText(one, nil).body == ["Bạn đang mở 3 lớp, lớp này vượt 1 lớp."])
+    }
+
+    @Test func limitTextStudentDialogs() {
+        #expect(limitText(PlanLimit(kind: .student, limit: 20, current: 20, over: 1), freePlan()).body ==
+            ["Bạn đang có 20 em, thêm em này thì vượt 1 em.", "Dùng thử Pro để nhận không giới hạn học sinh. Em này sẽ tự lưu."])
+        let many = PlanLimit(kind: .student, limit: 20, current: 20, over: 3, count: 3)
+        #expect(limitText(many, freePlan()).body ==
+            ["Bạn đang có 20 em, còn 3 em chưa lưu, vượt 3 em.", "Dùng thử Pro để nhận không giới hạn học sinh. 3 em còn lại sẽ tự lưu."])
+        #expect(limitText(many, freePlan(trial: false)).body.last ==
+            "Muốn thêm, hãy cho ít nhất 3 em tạm nghỉ hoặc nghỉ hẳn trong hồ sơ của em. Em nghỉ hẳn sẽ rời mọi lớp.")
+        #expect(limitText(PlanLimit(kind: .returnPreview, limit: 20, current: 20, over: 1), freePlan()).body ==
+            ["Bạn đang có 20 em, cho em này học lại thì vượt 1 em.", "Dùng thử Pro để nhận không giới hạn học sinh."])
+        #expect(limitText(PlanLimit(kind: .return, limit: 20, current: 20, over: 1), freePlan()).body.last ==
+            "Dùng thử Pro để nhận không giới hạn học sinh. Lịch học lại sẽ tự lưu.")
+        let file = PlanLimit(kind: .import, limit: 20, current: 14, over: 24, count: 30)
+        #expect(limitText(file, freePlan()).body ==
+            ["Bạn đang có 14 em, file có 30 em mới, vượt 24 em. Chưa em nào được lưu.", "Dùng thử Pro để nhận không giới hạn học sinh. Danh sách này sẽ tự nhập."])
+        #expect(limitText(file, freePlan(trial: false)).body.last ==
+            "Bớt ít nhất 24 em trong file rồi nhập lại, hoặc cho em không còn học tạm nghỉ, nghỉ hẳn. Em nghỉ hẳn sẽ rời mọi lớp.")
     }
 }
 

@@ -760,6 +760,17 @@
         }
       }
     },
+    "classArchive.final": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản này chưa mở lại được lớp đã lưu trữ. Tháng đang học vẫn có thể được tính học phí."
+          }
+        }
+      }
+    },
     "classArchive.title %@": {
       "extractionState": "manual",
       "localizations": {
@@ -6200,7 +6211,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Còn chỗ cho %lld học sinh, file có %lld em mới. Nâng cấp gói hoặc bớt dòng rồi nhập lại."
+            "value": "Còn chỗ cho %lld học sinh, file có %lld em mới."
           }
         }
       }
@@ -13091,6 +13102,17 @@
         }
       }
     },
+    "plan.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để sau"
+          }
+        }
+      }
+    },
     "plan.leftUntil %lld %@ %@": {
       "extractionState": "manual",
       "localizations": {
@@ -13102,6 +13124,270 @@
         }
       }
     },
+    "plan.limitArchiveBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính từ hôm nay. Điểm danh, điểm số và hóa đơn cũ vẫn còn."
+          }
+        }
+      }
+    },
+    "plan.limitArchiveHow": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cách làm: tab Lớp, chọn lớp, Cài đặt, Lưu trữ lớp."
+          }
+        }
+      }
+    },
+    "plan.limitArchiveTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ thì học sinh rời lớp đó"
+          }
+        }
+      }
+    },
+    "plan.limitAutoImport": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danh sách này sẽ tự nhập."
+          }
+        }
+      }
+    },
+    "plan.limitAutoReturn": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch học lại sẽ tự lưu."
+          }
+        }
+      }
+    },
+    "plan.limitAutoStudent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em này sẽ tự lưu."
+          }
+        }
+      }
+    },
+    "plan.limitAutoStudents %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld em còn lại sẽ tự lưu."
+          }
+        }
+      }
+    },
+    "plan.limitClassNow %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang mở %lld lớp, lớp này vượt %lld lớp."
+          }
+        }
+      }
+    },
+    "plan.limitClassTitle %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Miễn phí mở tối đa %lld lớp"
+          }
+        }
+      }
+    },
+    "plan.limitClassTitleExpired %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro đã hết hạn, chỉ mở được %lld lớp"
+          }
+        }
+      }
+    },
+    "plan.limitClassTry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng thử Pro để mở không giới hạn lớp và học sinh. Lớp bạn vừa nhập sẽ tự lưu."
+          }
+        }
+      }
+    },
+    "plan.limitClassUsed %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang có %lld lớp. Muốn tạo lớp mới, cần lưu trữ %lld lớp trước."
+          }
+        }
+      }
+    },
+    "plan.limitImportNow %lld %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang có %lld em, file có %lld em mới, vượt %lld em. Chưa em nào được lưu."
+          }
+        }
+      }
+    },
+    "plan.limitImportUsed %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bớt ít nhất %lld em trong file rồi nhập lại, hoặc cho em không còn học tạm nghỉ, nghỉ hẳn. Em nghỉ hẳn sẽ rời mọi lớp."
+          }
+        }
+      }
+    },
+    "plan.limitOver": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vượt giới hạn gói Miễn phí"
+          }
+        }
+      }
+    },
+    "plan.limitReturnNow %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang có %lld em, cho em này học lại thì vượt %lld em."
+          }
+        }
+      }
+    },
+    "plan.limitReturnWait": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày và học phí sẽ hiện khi gói còn chỗ."
+          }
+        }
+      }
+    },
+    "plan.limitStudentNow %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang có %lld em, thêm em này thì vượt %lld em."
+          }
+        }
+      }
+    },
+    "plan.limitStudentTitle %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói Miễn phí nhận tối đa %lld học sinh"
+          }
+        }
+      }
+    },
+    "plan.limitStudentTitleExpired %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro đã hết hạn, chỉ nhận được %lld học sinh"
+          }
+        }
+      }
+    },
+    "plan.limitStudentTry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng thử Pro để nhận không giới hạn học sinh."
+          }
+        }
+      }
+    },
+    "plan.limitStudentUsed %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muốn thêm, hãy cho ít nhất %lld em tạm nghỉ hoặc nghỉ hẳn trong hồ sơ của em. Em nghỉ hẳn sẽ rời mọi lớp."
+          }
+        }
+      }
+    },
+    "plan.limitStudentsNow %lld %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang có %lld em, còn %lld em chưa lưu, vượt %lld em."
+          }
+        }
+      }
+    },
+    "plan.limitTrialNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mỗi tài khoản dùng thử một lần. Hết 14 ngày, lớp vượt giới hạn chuyển sang chỉ xem, dữ liệu còn nguyên."
+          }
+        }
+      }
+    },
     "plan.noSale": {
       "extractionState": "manual",
       "localizations": {
@@ -13109,6 +13395,127 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bản này chưa bán Pro trong app."
+          }
+        }
+      }
+    },
+    "plan.noteClassPartly %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro đã bật. Lớp đã tạo nhưng chưa lưu xong lịch hoặc học phí. %@ Bấm Tạo lớp để lưu tiếp."
+          }
+        }
+      }
+    },
+    "plan.noteLater": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu: vượt giới hạn gói Miễn phí"
+          }
+        }
+      }
+    },
+    "plan.noteLaterUnsure %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu. Chưa rõ đã bật dùng thử chưa, bấm %@ để thử lại."
+          }
+        }
+      }
+    },
+    "plan.notePartly %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro đã bật. Đã lưu %lld em, còn %lld em chưa lưu"
+          }
+        }
+      }
+    },
+    "plan.noteRejected %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro đã bật, nội dung chưa lưu. %@"
+          }
+        }
+      }
+    },
+    "plan.noteSavingClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro. Đang lưu lớp…"
+          }
+        }
+      }
+    },
+    "plan.noteSavingImport": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro. Đang lưu danh sách…"
+          }
+        }
+      }
+    },
+    "plan.noteSavingReturn": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro. Đang lưu lịch học lại…"
+          }
+        }
+      }
+    },
+    "plan.noteSavingStudent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro. Đang lưu học sinh…"
+          }
+        }
+      }
+    },
+    "plan.noteStopped %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu %lld em. Còn %lld em chưa lưu: vượt giới hạn gói Miễn phí"
+          }
+        }
+      }
+    },
+    "plan.noteUnsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã lưu chưa do lỗi kết nối. Giữ nguyên nội dung rồi thử lại."
           }
         }
       }
@@ -13179,6 +13586,17 @@
         }
       }
     },
+    "plan.problemUnchecked": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa kiểm tra được quyền dùng thử."
+          }
+        }
+      }
+    },
     "plan.problemUnsure": {
       "extractionState": "manual",
       "localizations": {
@@ -13230,6 +13648,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lớp chỉ xem là gì?"
+          }
+        }
+      }
+    },
+    "plan.savedClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro và đã lưu lớp"
+          }
+        }
+      }
+    },
+    "plan.savedImport": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro và đã lưu danh sách"
+          }
+        }
+      }
+    },
+    "plan.savedReturn": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro và đã lưu lịch học lại"
+          }
+        }
+      }
+    },
+    "plan.savedStudent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro và đã lưu học sinh"
+          }
+        }
+      }
+    },
+    "plan.savedStudentFrom %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật Pro. %@ vào lớp từ %@."
           }
         }
       }
@@ -13362,6 +13835,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn đã dùng thử Pro. Bản này chưa bán Pro trong app."
+          }
+        }
+      }
+    },
+    "plan.understood": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hiểu"
           }
         }
       }

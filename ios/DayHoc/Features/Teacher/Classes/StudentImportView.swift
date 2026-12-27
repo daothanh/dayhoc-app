@@ -19,7 +19,11 @@ struct StudentImportHost: View {
     init(app: AppModel, route: StudentImportRoute, onDone: @escaping () -> Void, onMessage: @escaping (String) -> Void) {
         self.onDone = onDone
         self.onMessage = onMessage
-        _model = State(initialValue: StudentImportModel(source: ClassesAPI(api: app.api), classId: route.classId))
+        _model = State(initialValue: StudentImportModel(
+            source: ClassesAPI(api: app.api),
+            plan: PlanClient(api: PlanAPI(api: app.api), onPro: app.attendance.resumeReadOnly),
+            classId: route.classId
+        ))
     }
 
     var body: some View { StudentImportView(model: model, onDone: onDone, onMessage: onMessage) }
@@ -60,7 +64,7 @@ struct StudentImportView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .reportUnsaved(!model.rows.isEmpty && model.done == nil, saving: model.saving)
+        .reportUnsaved(!model.rows.isEmpty && model.done == nil, saving: model.saving, model.gate.lost ? .sent : .form)
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
@@ -82,6 +86,7 @@ struct StudentImportView: View {
             }
         }
         .sheet(item: $template) { url in ActivityView(items: [url.url]) }
+        .overlay { PlanLimitDialog(gate: model.gate) }
     }
 
     @ViewBuilder
@@ -165,18 +170,26 @@ struct StudentImportView: View {
         } else if let preview = model.preview {
             let n = model.valid.count
             DhBottomActionBar {
-                if !preview.plan.exceeds, let note {
-                    Text(note)
-                        .dhText(TeachHubTokens.Typo.caption)
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, TeachHubTokens.Dimens.spacingInline)
+                VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                    if model.gate.note != nil {
+                        PlanNoteLine(note: model.gate.note, subject: .import, button: String(localized: "import.commit \(n)"))
+                    } else if !preview.plan.exceeds, let note {
+                        Text(note)
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, TeachHubTokens.Dimens.spacingInline)
+                    }
+                    DhPrimaryButton(
+                        title: model.saving ? "onboarding.saving" : model.gate.note == .unsure ? "retry" : "import.commit \(n)",
+                        isLoading: model.saving || model.gate.opening,
+                        identifier: "import.commit"
+                    ) {
+                        Task { await model.commit() }
+                    }
+                    .disabled(n == 0 || model.saving || model.loading)
                 }
-                DhPrimaryButton(title: model.saving ? "onboarding.saving" : "import.commit \(n)", identifier: "import.commit") {
-                    Task { await model.commit() }
-                }
-                .disabled(n == 0 || model.saving || model.loading || preview.plan.exceeds)
             }
         }
     }

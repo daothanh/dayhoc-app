@@ -217,6 +217,7 @@ struct TeacherSpaceView: View {
         if done == .archived { classDetail = nil }
         app.toast = switch done {
         case .created: String(localized: "classForm.doneCreated")
+        case .createdWithPro: String(localized: "plan.savedClass")
         case .saved: String(localized: "classForm.doneSaved")
         case .archived: String(localized: "classForm.doneArchived")
         }

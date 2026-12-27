@@ -20,7 +20,10 @@ struct StudentChangeHost: View {
         self.onClose = onClose
         self.onDone = onDone
         _model = State(initialValue: StudentChangeModel(
-            source: ClassesAPI(api: app.api), attendance: app.attendance.pending, studentId: studentId, kind: route.kind, enrollmentId: route.enrollmentId
+            source: ClassesAPI(api: app.api),
+            attendance: app.attendance.pending,
+            plan: PlanClient(api: PlanAPI(api: app.api), onPro: app.attendance.resumeReadOnly),
+            studentId: studentId, kind: route.kind, enrollmentId: route.enrollmentId
         ))
         _online = State(initialValue: app.connectivity.isOnline)
     }
@@ -76,6 +79,7 @@ struct StudentChangeView: View {
         .navigationBarBackButtonHidden()
         .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: discardForm)
         .overlay { dialog }
+        .overlay { PlanLimitDialog(gate: model.gate) }
         .sheet(isPresented: $pickingReason) { reasonSheet }
         .reportUnsaved(model.unsaved, saving: model.saving, model.unsure ? .sent : .form)
         .onChange(of: model.result) { _, r in if let r { onDone(r) } }
@@ -146,6 +150,8 @@ struct StudentChangeView: View {
         if let classes = model.classes { classPicker(classes, transfer: transfer) }
         if model.classes != nil, model.classId == nil {
             muted("change.pickClassHint")
+        } else if model.overLimit {
+            if model.classes == nil { muted("plan.limitReturnWait") }
         } else {
             dateField.id(Anchor.date)
             if model.asksDiscounts { keepDiscounts }
@@ -343,7 +349,12 @@ struct StudentChangeView: View {
         DhBottomActionBar {
             VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
                 problem
-                DhPrimaryButton(title: "\(buttonText)", loadingTitle: "onboarding.saving", isLoading: model.saving && !model.confirming, identifier: "change.submit") {
+                DhPrimaryButton(
+                    title: model.gate.note == .unsure ? "retry" : "\(buttonText)",
+                    loadingTitle: "onboarding.saving",
+                    isLoading: (model.saving && !model.confirming) || model.gate.opening,
+                    identifier: "change.submit"
+                ) {
                     typing = false
                     Task { await model.submit() }
                 }
@@ -367,13 +378,15 @@ struct StudentChangeView: View {
     @ViewBuilder private var problem: some View {
         if let locked = model.lockedClass {
             banner(String(localized: "change.returnLocked \(locked) \(model.name)"))
+        } else if model.gate.note != nil {
+            PlanNoteLine(note: model.gate.note, subject: .return, button: buttonText)
         } else {
             switch model.problem {
             case nil: EmptyView()
             case .conflict: banner(String(localized: "change.conflict \(model.name)"), String(localized: "change.conflictBody"))
             case .unsure: banner(String(localized: "change.unsure"))
             case .rateLimited: banner(String(localized: "invite.rateLimited"))
-            case .planLimit: banner(String(localized: "students.errorLimit"))
+            case .planLimit: banner(String(localized: "plan.limitOver"))
             case .readOnlyClass: banner(String(localized: "classSettings.readOnly"))
             case .classChanged(let name): banner(String(localized: "change.classChanged \(name)"))
             case .saveFailed: banner(String(localized: "onboarding.errorGeneric"))

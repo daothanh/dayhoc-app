@@ -19,12 +19,19 @@ struct StudentDraft: Identifiable, Equatable {
 @Observable @MainActor
 final class AddStudentModel {
     let adder: StudentAdder
-    var drafts: [StudentDraft] = []
+    let gate: PlanGate
+    var drafts: [StudentDraft] = [] { didSet { if drafts != oldValue { gate.edited() } } }
     private(set) var savingAll = false
     @ObservationIgnored private var nextId = 0
 
-    init(adder: StudentAdder) {
+    init(adder: StudentAdder, gate: PlanGate) {
         self.adder = adder
+        self.gate = gate
+        adder.waitingCount = { [weak self] in self.map { $0.batch == nil ? 0 : $0.drafts.count } ?? 0 }
+        adder.resume = { [weak self] again in
+            guard let self, let batch else { return await again() }
+            await saveRest(guardian: batch, first: again)
+        }
     }
 
     /// Số em sẽ lưu khi bấm "Lưu": các nháp + em đang nằm trong form.
@@ -35,8 +42,16 @@ final class AddStudentModel {
 
     var pendingCount: Int { drafts.count + (adder.name.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1) }
 
+    /// Số em đã lưu trong lượt "Lưu n học sinh" này.
+    var savedCount: Int { adder.added.count - addedBefore }
+
+    @ObservationIgnored private var addedBefore = 0
+    /// Tên phụ huynh mặc định của lượt "Lưu n học sinh" chưa xong; `nil` = không có lượt nào.
+    @ObservationIgnored private var batch: ((String) -> String)?
+
     /// Liên hệ đã chọn thành nháp; số chuẩn hóa về 0xxx, số không đọc được thì bỏ, trùng thì bỏ.
     func addDrafts(_ contacts: [(name: String, phone: String?)]) {
+        if pendingCount == 0 { batch = nil }
         for c in contacts {
             let name = String(c.name.trimmingCharacters(in: .whitespaces).prefix(120))
             let phone = normalizePhone(c.phone)
@@ -50,21 +65,36 @@ final class AddStudentModel {
 
     /// Lưu lần lượt: em đang trong form trước, rồi từng nháp. Dừng ở em trùng tên, lỗi hoặc sai số (em đó nằm lại
     /// trong form để sửa); bấm "Lưu" lần nữa thì chạy tiếp. `guardian` = "Phụ huynh của <tên>".
-    func saveAll(guardian: (String) -> String) async {
-        guard !savingAll else { return }
+    func saveAll(guardian: @escaping (String) -> String) async {
+        guard !savingAll, !adder.busy else { return }
+        if batch == nil { addedBefore = adder.added.count }
+        batch = guardian
+        await saveRest(guardian: guardian, first: nil)
+    }
+
+    private func saveRest(guardian: @escaping (String) -> String, first: (() async -> Void)?) async {
         savingAll = true
-        defer { savingAll = false }
+        var again = first
         while true {
-            if adder.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            if again == nil, adder.name.trimmingCharacters(in: .whitespaces).isEmpty {
                 guard !drafts.isEmpty else { break }
                 let next = drafts.removeFirst()
                 adder.name = next.name
                 adder.phone = next.phone ?? ""
             }
             let before = adder.added.count
-            await adder.add(guardian: guardian(adder.name.trimmingCharacters(in: .whitespaces)))
+            if let pending = again {
+                await pending()
+                again = nil
+            } else {
+                await adder.add(guardian: guardian(adder.name.trimmingCharacters(in: .whitespaces)))
+            }
             if adder.added.count == before { break }
         }
+        let left = pendingCount > 0
+        if !left { batch = nil }
+        gate.paused(note: left ? .partly : nil)
+        savingAll = false
     }
 }
 
@@ -104,7 +134,9 @@ struct AddStudentHost: View {
         adder.classId = { classId }
         adder.onMessage = onMessage
         adder.today = { dayString(.now, tenantTimeZone(app.memberships.active)) }
-        _model = State(initialValue: AddStudentModel(adder: adder))
+        let gate = PlanGate(client: PlanClient(api: PlanAPI(api: app.api), onPro: app.attendance.resumeReadOnly))
+        adder.gate = gate
+        _model = State(initialValue: AddStudentModel(adder: adder, gate: gate))
     }
 
     var body: some View {
@@ -145,7 +177,7 @@ struct AddStudentView: View {
             )
             ScrollView {
                 VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingPage) {
-                    StudentEntryFields(adder: adder)
+                    StudentEntryFields(adder: adder, note: model.drafts.isEmpty ? model.gate.note : nil)
                     if !model.drafts.isEmpty {
                         Text("addStudent.drafts \(model.drafts.count)")
                             .dhText(TeachHubTokens.Typo.section)
@@ -173,13 +205,22 @@ struct AddStudentView: View {
                             )
                             .disabled(locked)
                         } else {
-                            DhPrimaryButton(
-                                title: model.savingAll ? "onboarding.saving" : "addStudent.saveAll \(model.pendingCount)",
-                                identifier: "addStudent.saveAll"
-                            ) {
-                                Task { await model.saveAll { String(localized: "onboarding.guardianDefaultName \($0)") } }
+                            VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                                PlanNoteLine(
+                                    note: model.gate.note,
+                                    subject: .student,
+                                    button: String(localized: "addStudent.saveAll \(model.pendingCount)"),
+                                    savedCount: model.savedCount,
+                                    left: model.pendingCount
+                                )
+                                DhPrimaryButton(
+                                    title: model.savingAll ? "onboarding.saving" : model.gate.note == .unsure ? "retry" : "addStudent.saveAll \(model.pendingCount)",
+                                    identifier: "addStudent.saveAll"
+                                ) {
+                                    Task { await model.saveAll { String(localized: "onboarding.guardianDefaultName \($0)") } }
+                                }
+                                .disabled(locked)
                             }
-                            .disabled(locked)
                         }
                     }
                 }
@@ -188,10 +229,11 @@ struct AddStudentView: View {
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
-        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onDone)
-        .reportUnsaved(adder.enrollFailed || model.dirty, saving: adder.busy || model.savingAll)
+        .discardChangesAlert(isPresented: $confirmDiscard, prompt: model.gate.lost ? .sent : .form, onDiscard: onDone)
+        .reportUnsaved(adder.enrollFailed || model.dirty || model.gate.lost, saving: adder.busy || model.savingAll, model.gate.lost ? .sent : .form)
         .studentDuplicateAlert(adder)
         .studentJoinBlockedAlert(adder)
+        .overlay { PlanLimitDialog(gate: model.gate) }
         .onAppear {
             // Chỉ lần vào đầu: quay lại từ nền không mở lại.
             if fromContacts, !opened {

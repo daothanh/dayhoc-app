@@ -17,7 +17,7 @@ private func warnedClass(grade: Int = 4, readOnly: Bool = false, status: String 
 @MainActor
 final class ClassWarningTests {
     private func makeForm(_ api: FakeClassesAPI, classId: String? = nil, section: ClassSection? = nil) -> ClassFormModel {
-        ClassFormModel(source: api, classId: classId, section: section) { warningStart }
+        ClassFormModel(source: api, plan: testPlanClient(), classId: classId, section: section) { warningStart }
     }
 
     private func fillCreate(_ m: ClassFormModel) {

@@ -28,6 +28,30 @@ final class PlanUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Về tab Thêm phải thấy gói vừa đổi")
     }
 
+    /// Tạo lớp thứ tư: "Để sau" giữ nguyên form, bật dùng thử thì lớp tự lưu.
+    func testCreateClassOverLimitThenTrialSavesIt() {
+        let app = openMore()
+        app.buttons["nav.2"].tap()
+        app.press(app.buttons["+ Tạo lớp mới"])
+        let name = app.textFields["classForm.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        name.enter("Toán nâng cao")
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Chọn môn")).firstMatch)
+        app.press(app.buttons["Toán"].firstMatch)
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Chọn khối")).firstMatch)
+        app.press(app.buttons["9"].firstMatch)
+        app.press(app.buttons["Xóa buổi 1"])
+        app.press(app.buttons["classForm.submit"])
+        app.see("Gói Miễn phí mở tối đa 3 lớp")
+        app.press(app.buttons["planLimit.later"])
+        app.gone("Gói Miễn phí mở tối đa 3 lớp")
+        XCTAssertTrue(name.waitUntil("value == %@", "Toán nâng cao"), "Để sau phải giữ nguyên form")
+        app.press(app.buttons["classForm.submit"])
+        app.press(app.buttons["planLimit.primary"])
+        app.seePart("Đã bật Pro")
+        app.see("Toán nâng cao")
+    }
+
     /// Thông báo gói mở màn Gói; Back về danh sách thông báo.
     func testNotificationOpensPlanAndBackReturnsToList() {
         let app = openMore()

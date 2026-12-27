@@ -1,13 +1,14 @@
 import Foundation
 import Observation
 
-/// Kết quả đóng màn: danh sách lớp báo một lần. `archived` đến từ tab Cài đặt của chi tiết lớp.
-enum ClassFormDone: Equatable, Sendable { case created, saved, archived }
+/// Kết quả đóng màn: danh sách lớp báo một lần. `createdWithPro`: vừa bật dùng thử vì vượt gói. `archived` đến từ tab Cài đặt của chi tiết lớp.
+enum ClassFormDone: Equatable, Sendable { case created, createdWithPro, saved, archived }
 
-/// Vừa tạo lớp và đã trả lời hộp Thông tư 29: vào lớp đó, `edit` thì mở luôn J02.
+/// Vừa tạo lớp và đã trả lời hộp Thông tư 29: vào lớp đó, `edit` thì mở luôn J02. `pro`: vừa bật dùng thử vì vượt gói.
 struct CreatedClass: Equatable, Sendable {
     let id: String
     let edit: Bool
+    var pro = false
 }
 
 /// [T06c] Tạo và sửa lớp. Tạo: `POST /classes` (id do app sinh) → `PUT schedule-rules` → `PATCH` học phí.
@@ -19,7 +20,9 @@ struct CreatedClass: Equatable, Sendable {
 /// Cùng ca kiểm thử với `ClassFormViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassFormModel {
-    var fields = ClassFields()
+    var fields = ClassFields() {
+        didSet { if oldValue != fields { gate.edited() } }
+    }
     /// Sửa lớp: đang tải lớp từ server.
     private(set) var loading: Bool
     private(set) var loadFailed = false
@@ -71,11 +74,15 @@ final class ClassFormModel {
     /// Thông tư 29 (V16): hỏi sau khi lớp, lịch và học phí đã lưu xong.
     let warning: WarningAsk
 
-    init(source: any ClassesDataSource, classId: String?, section: ClassSection? = nil, today: @escaping () -> Date = { .now }) {
+    /// Tạo lớp vượt gói.
+    let gate: PlanGate
+
+    init(source: any ClassesDataSource, plan: PlanClient, classId: String?, section: ClassSection? = nil, today: @escaping () -> Date = { .now }) {
         self.source = source
         self.classId = classId
         self.section = section
         self.today = today
+        gate = PlanGate(client: plan)
         id = classId
         loading = classId != nil
         warning = WarningAsk { [source] classId, key, body in
@@ -170,6 +177,7 @@ final class ClassFormModel {
         showErrors = true
         let f = fields
         if !formErrors(f, section: section).isEmpty { return false }
+        gate.edited()
         saving = true
         do {
             let base: ClassFields
@@ -177,7 +185,7 @@ final class ClassFormModel {
             guard let cid = id else { throw APIError(kind: .invalidResponse) }
             let source = source
             if let body = infoPatch(old: base, new: f) {
-                let updated = try await keys.run("info", body) { try await source.update(cid, body, key: $0) }
+                let updated = try await keys.run("info", body) { key in try await gate.waiting { try await source.update(cid, body, key: key) } }
                 warnings = updated.warnings
                 var s = base
                 s.name = f.name
@@ -201,7 +209,9 @@ final class ClassFormModel {
                         return true
                     }
                 }
-                _ = try await keys.run("rules", rules) { try await source.putRules(cid, RulesRequest(rules: rules), key: $0) }
+                _ = try await keys.run("rules", rules) { key in
+                    try await gate.waiting { try await source.putRules(cid, RulesRequest(rules: rules), key: key) }
+                }
                 var withRows = current
                 withRows.rows = f.rows
                 saved = withRows
@@ -219,26 +229,36 @@ final class ClassFormModel {
                 }
                 var real = body
                 if clearOverrides && body == confirmedFee { real.fields["feeOverrides"] = .string("clear") }
-                _ = try await keys.run("fee", real) { try await source.update(cid, real, key: $0) }
+                _ = try await keys.run("fee", real) { key in try await gate.waiting { try await source.update(cid, real, key: key) } }
                 saved = f
             }
+            let pro = await gate.saved()
             if !editing && needsAcknowledge(warnings) {
                 saving = false
                 warning.ask(WarningPrompt(classId: cid, className: f.name.trimmingCharacters(in: .whitespaces), created: true)) { [weak self] answer in
-                    self?.created = CreatedClass(id: cid, edit: answer == .edit)
+                    self?.created = CreatedClass(id: cid, edit: answer == .edit, pro: pro)
                 }
                 return true
             }
             saving = false
-            done = editing ? .saved : .created
+            done = editing ? .saved : (pro ? .createdWithPro : .created)
         } catch {
-            if (error as? APIError)?.code == "CLASS_HAS_ATTENDANCE" {
+            let e = error as? APIError
+            if !editing, let e, isPlanLimit(e) {
+                let saveNow = await gate.open(planLimit(e, kind: .class)) { [weak self] in await self?.save() }
+                saving = false
+                if saveNow { await save() }
+                return true
+            }
+            if e?.code == "CLASS_HAS_ATTENDANCE" {
                 // Server khóa ngày bắt đầu: trả về ngày đã lưu và khóa ô, các trường khác giữ nguyên.
                 startLocked = true
                 fields.startDate = saved?.startDate ?? fields.startDate
             }
+            let reason = Self.errorText(error)
+            let noted = e.map { gate.failed($0, reason: reason, partly: saved != nil) } == true
             saving = false
-            message = Self.errorText(error)
+            if !noted { message = reason }
         }
         return true
     }
@@ -251,7 +271,7 @@ final class ClassFormModel {
         let body = createBody(id: newId, f)
         let source = source
         do {
-            let created = try await keys.run("create", body) { try await source.create(body, key: $0) }
+            let created = try await keys.run("create", body) { key in try await gate.waiting { try await source.create(body, key: key) } }
             warnings = created.warnings
         } catch {
             // Lần trước mất mạng nhưng server đã tạo lớp id này; form đã sửa nên body khác → CONFLICT_STALE: coi như đã tạo.
