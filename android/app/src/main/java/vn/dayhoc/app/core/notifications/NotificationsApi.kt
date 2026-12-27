@@ -13,8 +13,9 @@ import retrofit2.http.Query
 // `payload` giữ nguyên JSON: mỗi `type` một dạng, đọc lỏng ở NotificationRules; sai kiểu ở một tin không được làm hỏng cả trang.
 
 interface NotificationsApi {
+    /** [membershipId] = vai trò đang mở (`/me/memberships`): tin và số chưa đọc theo vai trò này, không phụ thuộc vai trò server lưu. 404 = vai trò đã bị thu hồi. */
     @GET("notifications")
-    suspend fun list(@Query("cursor") cursor: String? = null, @Query("limit") limit: Int = PAGE_SIZE): NotificationPageDto
+    suspend fun list(@Query("membershipId") membershipId: String?, @Query("cursor") cursor: String? = null, @Query("limit") limit: Int = PAGE_SIZE): NotificationPageDto
 
     /** [key] = `Idempotency-Key`: UUID mỗi lần gọi. 1..100 mã. */
     @POST("notifications/read")
@@ -44,7 +45,7 @@ data class NotificationDto(
 )
 
 @Serializable
-data class MarkReadRequest(val ids: List<String>)
+data class MarkReadRequest(val ids: List<String>, val membershipId: String? = null)
 
 @Serializable
 data class MarkReadResult(val updated: Int = 0, val unreadCount: Int = 0)

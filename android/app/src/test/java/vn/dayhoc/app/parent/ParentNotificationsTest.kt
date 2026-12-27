@@ -121,7 +121,7 @@ class ParentNotificationsTest {
         var unreadAfterRead = 0
         val read = mutableListOf<String>()
 
-        override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+        override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
             error?.let { throw it }
             return page
         }

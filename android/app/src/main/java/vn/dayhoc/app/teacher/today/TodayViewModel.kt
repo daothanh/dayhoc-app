@@ -112,6 +112,10 @@ class TodayViewModel(
     private val offline: OfflineSchedule? = null,
     /** Mỗi lần phát: dữ liệu trên server vừa đổi (đồng bộ xong điểm danh, vai trò vừa làm mới), tải lại và bỏ lượt đang bay. */
     reloadOn: Flow<Unit> = emptyFlow(),
+    /** Vai trò đang mở: chuông đếm tin của đúng vai trò này. */
+    private val membershipId: String? = null,
+    /** Lỗi khi lấy số chưa đọc ([vn.dayhoc.app.core.session.MembershipStore.onRoleError]). */
+    private val onNotificationsError: (ApiError) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
@@ -201,7 +205,16 @@ class TodayViewModel(
         val classes = async { apiCall { api.classes() }.items.associateBy { it.id } }
         val onboarding = async { soft { api.onboarding() } }
         val receivables = async { soft { api.receivables() } }
-        val notifications = async { soft { api.notifications() } }
+        val notifications = async {
+            soft {
+                try {
+                    apiCall { api.notifications(membershipId) }
+                } catch (e: ApiError) {
+                    onNotificationsError(e)
+                    throw e
+                }
+            }
+        }
 
         val now = clock.instant()
         val dtos = sessions.await()
