@@ -27,6 +27,9 @@ sealed class ApiError : Exception() {
         /** Lỗi theo trường của 422: `{ "endDate": ["…"] }`. */
         val errors: JsonObject = JsonObject(emptyMap()),
     ) : ApiError() {
+        /** Không kèm [details], [errors]: có thể chứa tên, SĐT và lọt vào log qua thông điệp của lỗi bọc ngoài. */
+        override fun toString() = "ApiError.Http(code=$code, httpStatus=$httpStatus)"
+
         fun detailInt(key: String): Int? = (details[key] as? JsonPrimitive)?.intOrNull
         fun detailString(key: String): String? = (details[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
