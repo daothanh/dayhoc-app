@@ -202,6 +202,9 @@ final class InviteLinkUITests: XCTestCase {
         XCTAssertTrue(enabled(amount))
         tap(app, amount)
         amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "123000")
+        // Máy chậm nhận phím trễ: chờ ô đủ số rồi mới gửi thông báo.
+        let typed = expectation(for: NSPredicate { field, _ in ((field as? XCUIElement)?.value as? String)?.filter(\.isNumber) == "123000" }, evaluatedWith: amount)
+        wait(for: [typed], timeout: 10)
         tapPush()
         see(app, "Thông báo")
         XCTAssertFalse(amount.isHittable)
