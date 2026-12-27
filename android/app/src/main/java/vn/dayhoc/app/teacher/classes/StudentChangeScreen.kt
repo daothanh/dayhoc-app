@@ -75,6 +75,11 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.teacher.onboarding.DAY_MONTH
 import vn.dayhoc.app.teacher.onboarding.DateDialog
+import vn.dayhoc.app.teacher.plan.PlanGateState
+import vn.dayhoc.app.teacher.plan.PlanLimitDialog
+import vn.dayhoc.app.teacher.plan.PlanNoteLine
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.SaveSubject
 
 private val Live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
@@ -82,6 +87,7 @@ private val Live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 @Composable
 fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boolean>, onClose: () -> Unit, onDone: (EditResult) -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val plan by viewModel.gate.state.collectAsStateWithLifecycle()
     val hasNetwork by online.collectAsStateWithLifecycle()
     val str = rememberStr()
     LaunchedEffect(s.result) { s.result?.let(onDone) }
@@ -140,10 +146,10 @@ fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boo
             if (!s.loadFailed && !noClass) {
                 DhBottomActionBar {
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
-                        Problem(s)
+                        Problem(s, plan)
                         DhPrimaryButton(
-                            buttonText(s), viewModel::submit,
-                            enabled = s.canSubmit && hasNetwork, loading = s.saving && !s.confirming, loadingText = stringResource(R.string.onboarding_saving),
+                            if (plan.note == SaveNote.Unsure) stringResource(R.string.retry) else buttonText(s), viewModel::submit,
+                            enabled = s.canSubmit && hasNetwork, loading = (s.saving && !s.confirming) || plan.opening, loadingText = stringResource(if (s.saving) R.string.onboarding_saving else R.string.status_return),
                         )
                     }
                 }
@@ -151,6 +157,7 @@ fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boo
         }
     }
     if (s.confirming) ConfirmDialog(s, viewModel, str)
+    PlanLimitDialog(viewModel.gate)
 }
 
 @Composable
@@ -178,17 +185,18 @@ private fun buttonText(s: StudentChangeUiState): String {
 
 /** Lỗi ngay trên nút. */
 @Composable
-private fun Problem(s: StudentChangeUiState) {
+private fun Problem(s: StudentChangeUiState, plan: PlanGateState) {
     if (s.lockedClass != null) {
         DhInfoBanner(stringResource(R.string.change_return_locked, s.lockedClass, s.name), null, Live, warning = true)
         return
     }
+    if (plan.note != null) return PlanNoteLine(plan.note, SaveSubject.Return, buttonText(s))
     val text = when (val p = s.problem) {
         null -> return
         ChangeProblem.Conflict -> return DhInfoBanner(stringResource(R.string.change_conflict, s.name), stringResource(R.string.change_conflict_body), Live, warning = true)
         ChangeProblem.Unsure -> stringResource(R.string.fee_override_unsure)
         ChangeProblem.RateLimited -> stringResource(R.string.invite_rate_limited)
-        ChangeProblem.PlanLimit -> stringResource(R.string.students_error_limit)
+        ChangeProblem.PlanLimit -> stringResource(R.string.plan_limit_over)
         ChangeProblem.ReadOnlyClass -> stringResource(R.string.class_settings_read_only)
         is ChangeProblem.ClassChanged -> stringResource(R.string.change_class_changed, p.name)
         ChangeProblem.SaveFailed -> stringResource(R.string.fee_override_save_failed)
@@ -210,6 +218,10 @@ private fun Form(s: StudentChangeUiState, p: StudentProfileDto, online: Boolean,
     }
     if (s.classes != null && s.classId == null) {
         Muted(stringResource(R.string.change_pick_class_hint))
+        return
+    }
+    if (s.overLimit) {
+        if (s.classes == null) Muted(stringResource(R.string.plan_limit_return_wait))
         return
     }
     DateField(s, enabled, vm, str)

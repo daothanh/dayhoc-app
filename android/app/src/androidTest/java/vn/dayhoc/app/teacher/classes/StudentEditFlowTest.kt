@@ -37,6 +37,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.shell.StudentProfileRoute
 import vn.dayhoc.app.shell.studentProfile
+import vn.dayhoc.app.teacher.plan.plan
 
 internal fun editableStudent() = StudentProfileDto(
     id = "s1",
@@ -80,7 +81,7 @@ class StudentEditFlowTest {
                         Text("Màn gốc")
                         DhTextButton("Mở hồ sơ", { nav.navigate(StudentProfileRoute("s1")) })
                     }
-                    studentProfile(nav, api, online, NoPendingAttendance)
+                    studentProfile(nav, api, online, NoPendingAttendance, { plan() })
                 }
             }
         }

@@ -23,6 +23,7 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -39,6 +40,7 @@ import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.StudentCandidate
 import vn.dayhoc.app.teacher.onboarding.StudentDto
 import vn.dayhoc.app.teacher.onboarding.earliestJoin
+import vn.dayhoc.app.teacher.plan.plan
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AddStudentViewModelTest {
@@ -52,7 +54,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `them hai hoc sinh lien tiep vao dung lop`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
@@ -72,7 +74,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `lien he thanh nhap, so duoc chuan hoa, so nuoc ngoai giu nguyen`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.addDrafts(listOf(contact("Lê Chi", "+84 912 345 678"), contact("Trần Bình"), contact("Phạm Dũng", "gọi sau"), contact("Vũ An", "+65 9123 4567")))
 
@@ -85,7 +87,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `lan chon sau nam tren cung, nhap cu con nguyen`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi", "0912345678")))
         vm.renameDraft(vm.state.value.drafts.single().key, "Chi (em)")
 
@@ -97,7 +99,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `chon lai lien he cu thi bao, so theo ten va so goc du da sua ten`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Mẹ Chi", "0912345678"), contact("Trần Bình")))
         vm.renameDraft(vm.state.value.drafts.first().key, "Lê Chi")
 
@@ -111,7 +113,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `trung so khac ten thi giu ca hai`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Lê An", "0912345678")))
         assertEquals(listOf("Lê Chi", "Lê An"), vm.names())
         assertNull(vm.state.value.snack)
@@ -119,7 +121,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `nhan ra em da them va em dang o form, bo nhap roi thi chon lai duoc`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Trần Bình", "123")))
         vm.saveAll { it }
         advanceUntilIdle()
@@ -141,7 +143,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `em tu danh ba dung o form thi van la luu, sua xong luu tiep`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi", "123")))
         vm.saveAll { it }
         advanceUntilIdle()
@@ -171,7 +173,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `xoa ten em khong co so thi bo nguon, luu tay xong van chon lai duoc`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         val picked = contact("Tên từ danh bạ")
         vm.addDrafts(listOf(picked))
         api.createStudentError = ApiError.Network
@@ -194,7 +196,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `nhap khong co so bi xoa ten truoc khi luu van dung o form`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Tên từ danh bạ"), contact("Học sinh tiếp theo")))
         vm.renameDraft(vm.state.value.drafts.first().key, "")
 
@@ -213,7 +215,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `chi go so ma chua go ten thi luu nhap khong de len so do`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.adder.update(phone = "0987654321")
         vm.addDrafts(listOf(contact("Lê Chi")))
         vm.saveAll { it }
@@ -225,7 +227,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `mot nguoi nhieu so thi mot nhap, lay so dau va dem so khac nhau`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi", "0912345678", "+84 912 345 678", "0987654321")))
         val d = vm.state.value.drafts.single()
         assertEquals("0912345678" to 2, d.phone to d.phoneCount)
@@ -254,7 +256,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `doc loi hoac rong thi bao, nhap cu con nguyen`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.pick { listOf(contact("Lê Chi")) }
         advanceUntilIdle()
         val reads = listOf<suspend () -> List<PickedContact>>({ throw SecurityException("hết quyền") }, { emptyList() }, { listOf(contact("  ", "0912345678")) })
@@ -269,7 +271,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `ket qua chon so ve muon khong ghi de form da sua`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.adder.update(name = "Học sinh mẫu")
         vm.adder.pickedPhone {
             vm.adder.update(phone = "+12025550100")
@@ -282,7 +284,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `cho doc so tu danh ba thi khong them hoac luu som`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Nháp mẫu")))
         vm.adder.update(name = "Học sinh mẫu")
         val result = CompletableDeferred<String?>()
@@ -313,7 +315,7 @@ class AddStudentViewModelTest {
     @Test
     fun `app bi dung khi bo chon dang mo thi con nguyen, ket qua cong vao nhap cu`() = runTest {
         val saved = SavedStateHandle()
-        val vm = AddStudentViewModel(api, "c7", saved)
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
         vm.addDrafts(listOf(contact("Đã Thêm", "0900000001"), contact("Mẹ Chi", "0912345678", "0987654321"), contact("Sai Số", "123")))
         vm.renameDraft(vm.state.value.drafts[1].key, "Lê Chi")
         api.createStudentError = null
@@ -323,7 +325,7 @@ class AddStudentViewModelTest {
         vm.adder.update(name = "Sai Số A")
         val before = vm.state.value
 
-        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        val again = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
 
         assertEquals(before.copy(snack = null, saveStops = 0, form = before.form.copy(showErrors = false)), again.state.value)
         assertEquals("Sai Số A" to "123", again.state.value.form.run { name to phone })
@@ -340,7 +342,7 @@ class AddStudentViewModelTest {
     @Test
     fun `dung lai giua luc luu thi khong ket o trang thai dang luu, em dang luu con trong form`() = runTest {
         val saved = SavedStateHandle()
-        val vm = AddStudentViewModel(api, "c7", saved)
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
         vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Trần Bình")))
         api.enrollError = ApiError.Network
         vm.saveAll { it }
@@ -349,7 +351,7 @@ class AddStudentViewModelTest {
         val firstId = api.studentCalls.single().id
         vm.adder.update(name = "Tên khác", phone = "+12025550100")
 
-        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        val again = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
         with(again.state.value) {
             assertFalse(savingAll || form.busy || form.enrollFailed)
             assertEquals("Lê Chi" to "0912345678", form.name to form.phone)
@@ -373,7 +375,7 @@ class AddStudentViewModelTest {
                 awaitCancellation()
             }
         }
-        val vm = AddStudentViewModel(beforeDeath, "c7", saved)
+        val vm = AddStudentViewModel(beforeDeath, plan(), "c7", saved)
         vm.adder.update(name = "Học sinh mẫu", phone = "+12025550100")
         val creating = requireNotNull(vm.adder.add("Phụ huynh"))
         runCurrent()
@@ -388,7 +390,7 @@ class AddStudentViewModelTest {
         api.createStudentError = ApiError.Http(
             ApiError.STUDENT_POSSIBLE_DUPLICATE, 409, details = JsonObject(mapOf("candidates" to JsonArray(listOf(candidate)))),
         )
-        val again = AddStudentViewModel(api, "c7", restored)
+        val again = AddStudentViewModel(api, plan(), "c7", restored)
         again.adder.add("Phụ huynh")
         advanceUntilIdle()
 
@@ -400,7 +402,7 @@ class AddStudentViewModelTest {
     @Test
     fun `timeout roi sua cach viet va xac nhan them moi van dung cung id`() = runTest {
         val saved = SavedStateHandle()
-        val vm = AddStudentViewModel(api, "c7", saved)
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
         vm.adder.update(name = "Học sinh mẫu", phone = "+12025550100")
         api.createStudentError = ApiError.Timeout
         vm.adder.add("Phụ huynh")
@@ -408,7 +410,7 @@ class AddStudentViewModelTest {
         val sent = api.studentCalls.single()
 
         vm.adder.update(name = "  Học sinh mẫu ", phone = "001 (202) 555-0100")
-        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        val again = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
         assertEquals(sent.id, again.state.value.form.creation?.id)
         val candidate = buildJsonObject {
             put("id", "ho-so-khac")
@@ -443,7 +445,7 @@ class AddStudentViewModelTest {
         )
         for (edit in edits) {
             val saved = SavedStateHandle()
-            val vm = AddStudentViewModel(api, "c7", saved)
+            val vm = AddStudentViewModel(api, plan(), "c7", saved)
             vm.adder.update(name = "Học sinh mẫu", phone = "+12025550100")
             api.createStudentError = ApiError.Network
             vm.adder.add("Phụ huynh")
@@ -451,7 +453,7 @@ class AddStudentViewModelTest {
             val first = api.studentCalls.last()
             edit(vm)
 
-            val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+            val again = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
             assertNull(again.state.value.form.creation)
             api.createStudentError = null
             again.adder.add("Phụ huynh")
@@ -463,8 +465,30 @@ class AddStudentViewModelTest {
     }
 
     @Test
+    fun `tao em A het gio, dung lai man roi doi sang em B thi tao id moi`() = runTest {
+        val saved = SavedStateHandle()
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
+        vm.adder.update(name = "Học sinh A", phone = "+12025550100")
+        api.createStudentError = ApiError.Timeout
+        vm.adder.add("Phụ huynh A")
+        advanceUntilIdle()
+        val first = api.studentCalls.single()
+
+        val restored = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
+        assertEquals(first.id, restored.state.value.form.creation?.id)
+        restored.adder.update(name = "Học sinh B", phone = "+12025550101")
+        api.createStudentError = null
+        restored.adder.add("Phụ huynh B")
+        advanceUntilIdle()
+        val second = api.studentCalls.last()
+        assertEquals("Học sinh B", second.fullName)
+        assertTrue(first.id != second.id)
+        assertEquals(listOf("c7" to second.id), api.enrollCalls)
+    }
+
+    @Test
     fun `vuot 200 em chi nhan toi tran ke ca em o form, bo mot em thi chon tiep`() {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.adder.update(name = "Học sinh nhập tay")
         val batch = List(198) { contact("Học sinh $it") }
         vm.addDrafts(batch)
@@ -491,20 +515,24 @@ class AddStudentViewModelTest {
     @Test
     fun `200 nhap dai nhat van vua gioi han luu trang thai`() = runTest {
         val saved = SavedStateHandle()
-        val vm = AddStudentViewModel(api, "c7", saved)
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
         vm.addDrafts(List(200) { contact("$it" + "ễ".repeat(200)) })
 
         assertEquals(200, vm.names().size)
+        assertFalse(vm.state.value.canEditForm)
+        vm.adder.update(name = "Học sinh nhập tay")
+        assertEquals(200, vm.state.value.pendingCount)
+        assertFalse(vm.state.value.hasFormStudent)
         // Bundle ghi chuỗi UTF-16; giao dịch Binder cả app chung khoảng 1 MB.
         val bytes = saved.get<String>(AddStudentViewModel.KEPT)!!.length * 2
         assertTrue("$bytes", bytes < 80_000)
-        assertEquals(vm.names(), AddStudentViewModel(api, "c7", saved.afterDeath()).names())
+        assertEquals(vm.names(), AddStudentViewModel(api, plan(), "c7", saved.afterDeath()).names())
     }
 
     @Test
     fun `luu gon ten goc va van khoi phuc ten da sua cung nguon da them`() = runTest {
         val saved = SavedStateHandle()
-        val vm = AddStudentViewModel(api, "c7", saved)
+        val vm = AddStudentViewModel(api, plan(), "c7", saved)
         val unchanged = contact("Tên không sửa")
         val renamed = contact("Tên gốc")
         vm.addDrafts(listOf(unchanged, renamed))
@@ -518,13 +546,13 @@ class AddStudentViewModelTest {
         }
 
         assertNamesStoredOnce()
-        val restoredDrafts = AddStudentViewModel(api, "c7", saved.afterDeath()).state.value.drafts
+        val restoredDrafts = AddStudentViewModel(api, plan(), "c7", saved.afterDeath()).state.value.drafts
         assertEquals(vm.state.value.drafts, restoredDrafts)
 
         vm.saveAll { it }
         advanceUntilIdle()
         assertNamesStoredOnce()
-        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        val again = AddStudentViewModel(api, plan(), "c7", saved.afterDeath())
         assertEquals(vm.state.value.form.added, again.state.value.form.added)
         again.addDrafts(listOf(unchanged, renamed))
         assertTrue(again.state.value.drafts.isEmpty())
@@ -538,7 +566,7 @@ class AddStudentViewModelTest {
             "drafts":[{"key":0,"name":"Tên đã sửa","source":{"name":"Tên gốc","phone":null}}],
             "formSource":null,"addedSources":[{"name":"Nguồn đã thêm","phone":null}]}
         """.trimIndent()
-        val vm = AddStudentViewModel(api, "c7", SavedStateHandle(mapOf(AddStudentViewModel.KEPT to snapshot)))
+        val vm = AddStudentViewModel(api, plan(), "c7", SavedStateHandle(mapOf(AddStudentViewModel.KEPT to snapshot)))
 
         assertEquals(listOf("Tên đã sửa"), vm.names())
         assertEquals(ContactSource("Tên gốc", null), vm.state.value.drafts.single().source)
@@ -548,13 +576,13 @@ class AddStudentViewModelTest {
 
     @Test
     fun `du lieu luu hong thi mo man trong`() = runTest {
-        val vm = AddStudentViewModel(api, "c7", SavedStateHandle(mapOf(AddStudentViewModel.KEPT to "{hỏng")))
+        val vm = AddStudentViewModel(api, plan(), "c7", SavedStateHandle(mapOf(AddStudentViewModel.KEPT to "{hỏng")))
         assertEquals(AddStudentUiState(), vm.state.value)
     }
 
     @Test
     fun `luu lan luot, dung o em trung ten roi chay tiep`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf(contact("Lê Chi"), contact("Trần Bình", "0912345678"), contact("Phạm Dũng")))
         api.createStudentError = ApiError.Http(ApiError.STUDENT_POSSIBLE_DUPLICATE, 422)
 
@@ -578,15 +606,16 @@ class AddStudentViewModelTest {
     }
 
     @Test
-    fun `het han muc goi bao loi va mo khoa form`() = runTest {
+    fun `het han muc goi mo hop thoai va mo khoa form`() = runTest {
         api.enrollError = ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402)
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
         advanceUntilIdle()
 
-        assertEquals(R.string.students_error_limit, vm.state.value.snack?.res)
+        assertNotNull(vm.gate.state.value.dialog)
+        assertNull(vm.state.value.snack)
         assertFalse(vm.state.value.form.busy)
         assertFalse(vm.state.value.form.enrollFailed)
     }
@@ -594,7 +623,7 @@ class AddStudentViewModelTest {
     @Test
     fun `lop chi xem thi server tu choi ghi danh, bao che do chi xem`() = runTest {
         api.enrollError = ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402)
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
@@ -612,7 +641,7 @@ class AddStudentViewModelTest {
 
     /** Ngày 27/12/2026, em có sẵn vừa bị server chặn vì tháng 12 đã gửi hóa đơn. */
     private fun TestScope.blockedVm(): AddStudentViewModel {
-        val vm = AddStudentViewModel(api, "c7") { LocalDate.of(2026, 12, 27) }
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
         api.enrollError = joinedOnError()
         vm.adder.update(name = "Lê Chi", phone = "0912345678")
         vm.adder.pickExisting(StudentCandidate("s9", "Lê Chi"))
@@ -658,6 +687,85 @@ class AddStudentViewModelTest {
         assertEquals("Lê Chi" to "0912345678", vm.state.value.form.run { name to phone })
         assertTrue(vm.adder.idle)
         assertEquals(1, api.enrollRequests.size)
+    }
+
+    @Test
+    fun `ghi danh gap 402, sua cach viet ten va so van nhan ra cung ho so co san`() = runTest {
+        val vm = AddStudentViewModel(api, plan(), "c7")
+        api.enrollError = ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402)
+        vm.adder.update(name = "Học sinh mẫu", phone = "+12025550100")
+        vm.adder.pickExisting(StudentCandidate("s9", "Học sinh mẫu"))
+        advanceUntilIdle()
+        assertNotNull(vm.gate.state.value.dialog)
+
+        vm.gate.dismiss()
+        vm.adder.update(name = "  Học sinh mẫu ", phone = "001 (202) 555-0100")
+        api.enrollError = null
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        assertTrue(api.studentCalls.isEmpty())
+        assertEquals(listOf("s9", "s9"), api.enrollRequests.map { it.second.studentId })
+        assertEquals(listOf("c7" to "s9"), api.enrollCalls)
+    }
+
+    /** Hồ sơ mới vừa tạo thì bị chặn ngày vào lớp, giáo viên chọn "Để sau". */
+    private fun TestScope.createdThenLater(): AddStudentViewModel {
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
+        api.enrollError = joinedOnError()
+        vm.adder.update(name = "Lê Chi", phone = "0912345678")
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        vm.adder.dismissBlocked()
+        api.enrollError = null
+        return vm
+    }
+
+    @Test
+    fun `de sau o hop ngay roi luu lai cung ten va so thi chi ghi danh, khong tao trung`() = runTest {
+        val vm = createdThenLater()
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        val id = api.studentCalls.single().id
+        assertEquals(listOf(id, id), api.enrollRequests.map { it.second.studentId })
+        assertEquals(listOf("Lê Chi"), vm.state.value.form.added.map { it.name })
+    }
+
+    @Test
+    fun `de sau roi nhap so khong hop le thi chan truoc khi dung lai ho so`() = runTest {
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
+        api.enrollError = joinedOnError()
+        vm.adder.update(name = "Học sinh mẫu")
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.form.blocked)
+        vm.adder.dismissBlocked()
+        api.enrollError = null
+
+        vm.adder.update(phone = "+")
+        assertNull(vm.adder.add("Phụ huynh"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.form.phoneError)
+        assertEquals(1, api.enrollRequests.size)
+
+        vm.adder.update(phone = "")
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        val id = api.studentCalls.single().id
+        assertEquals(listOf(id, id), api.enrollRequests.map { it.second.studentId })
+    }
+
+    @Test
+    fun `de sau o hop ngay roi doi ten hoac so thi la em khac`() = runTest {
+        for (edit in listOf<(AddStudentViewModel) -> Unit>({ it.adder.update(phone = "0912345679") }, { it.adder.update(name = "Lê Chi B") })) {
+            api.studentCalls.clear()
+            api.enrollRequests.clear()
+            val vm = createdThenLater()
+            edit(vm)
+            vm.adder.add("Phụ huynh của Lê Chi")
+            advanceUntilIdle()
+            assertEquals(2, api.studentCalls.map { it.id }.distinct().size)
+            assertEquals(2, api.enrollRequests.map { it.second.studentId }.distinct().size)
+        }
     }
 
     @Test

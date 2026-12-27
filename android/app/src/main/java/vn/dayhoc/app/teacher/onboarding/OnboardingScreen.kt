@@ -105,6 +105,10 @@ import vn.dayhoc.app.core.designsystem.LocalButtonBorderColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.classes.WarningDialog
+import vn.dayhoc.app.teacher.plan.PlanLimitDialog
+import vn.dayhoc.app.teacher.plan.PlanNoteLine
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.SaveSubject
 
 private const val TOTAL_STEPS = 3
 internal val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
@@ -325,16 +329,18 @@ private fun ColumnScope.CreateClassStep(state: OnboardingUiState, vm: Onboarding
 @Composable
 private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: OnboardingViewModel) {
     val form = state.students
+    val plan by vm.gate.state.collectAsStateWithLifecycle()
+    PlanLimitDialog(vm.gate)
     ScrollBody {
         Heading(stringResource(R.string.onboarding_students_title), stringResource(R.string.onboarding_students_caption))
-        StudentEntryFields(form, vm.adder)
+        StudentEntryFields(form, vm.adder, plan.note)
         AddedStudents(form.added)
     }
     if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), vm.adder::retryEnroll)
     RecordNotice(state, vm)
     ActionBar(
         text = stringResource(R.string.onboarding_students_continue, form.added.size),
-        enabled = form.added.isNotEmpty() && !form.busy && !form.enrollFailed && !state.saving && !state.recordFailed,
+        enabled = form.added.isNotEmpty() && vm.adder.idle && !state.saving && !state.recordFailed,
         onClick = vm::finishStudents,
     )
 
@@ -344,7 +350,7 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
 
 /** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh". Dùng ở B08 và [T06a]. */
 @Composable
-internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
+internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder, note: SaveNote? = null, enabled: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
@@ -358,7 +364,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         }
     }
     val guardian = stringResource(R.string.onboarding_guardian_default_name, form.normalizedName)
-    val editable = !form.busy && !form.enrollFailed
+    val editable = enabled && !form.busy && !form.enrollFailed
     val canAdd = editable && !form.readingPhone
 
     DhTextField(
@@ -413,9 +419,11 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "addStudentScale",
     )
+    val addText = stringResource(R.string.onboarding_add_student)
+    PlanNoteLine(note, SaveSubject.Student, addText)
     CompositionLocalProvider(LocalButtonBorderColor provides addBorder) {
         DhSecondaryButton(
-            text = stringResource(if (form.busy) R.string.onboarding_saving else R.string.onboarding_add_student),
+            text = if (form.busy) stringResource(R.string.onboarding_saving) else if (note == SaveNote.Unsure) stringResource(R.string.retry) else addText,
             onClick = { adder.add(guardian) },
             enabled = canAdd,
             icon = painterResource(R.drawable.ic_add),

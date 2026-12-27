@@ -43,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.onboarding.readPickedPhone
 
 /** [T06a] Chọn từ danh bạ. Bộ chọn là app của máy: test thay nó bằng [FakePicker] ở tầng ActivityResult, liên hệ là dữ liệu giả. */
@@ -86,13 +87,13 @@ class ContactPickFlowTest {
     fun vao_tu_danh_ba_thi_mo_bo_chon_mot_lan_huy_thi_ve_form_dung_lai_khong_mo_nua() {
         val picker = FakePicker()
         val saved = SavedStateHandle()
-        var vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID, saved)
+        var vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID, saved)
         val tester = show({ vm }, picker)
         compose.runOnIdle {
             assertEquals(listOf(expected), picker.opened.map { it.action })
             vm.addDrafts(listOf(PickedContact("Lê Chi", listOf("0912345678"))))
             // Hệ thống dừng app lúc bộ chọn đang mở: ViewModel mới, chỉ còn trạng thái đã lưu.
-            vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID, SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
+            vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID, SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
         }
         tester.emulateSavedInstanceStateRestore()
         compose.waitForText("TỪ DANH BẠ (1)")
@@ -110,7 +111,7 @@ class ContactPickFlowTest {
     @Test
     fun khong_co_ung_dung_danh_ba_thi_bao_va_van_go_tay_duoc() {
         val picker = FakePicker(missing = setOf(multi, Intent.ACTION_PICK))
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, picker)
         compose.waitForText("Máy này không có ứng dụng danh bạ. Bạn vẫn có thể gõ tay.")
         // Có bộ chọn mới thì thử nó trước rồi mới tới bộ chọn một số.
@@ -120,7 +121,7 @@ class ContactPickFlowTest {
     @Test
     fun doc_ket_qua_loi_thi_bao() {
         val picker = FakePicker()
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, picker)
         compose.runOnIdle { picker.finish(Activity.RESULT_OK, Intent().setData(Uri.parse("content://vn.dayhoc.khong.co/1"))) }
         compose.waitForText("Chưa lấy được liên hệ. Chọn lại hoặc gõ tay.")
@@ -129,7 +130,7 @@ class ContactPickFlowTest {
     @Test
     fun huy_chon_so_ke_ca_co_uri_thi_khong_doc_va_khong_bao_loi() {
         val picker = FakePicker()
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, picker, fromContacts = false)
         val phone = "+12025550100"
         compose.runOnIdle { vm.adder.update(phone = phone) }
@@ -148,7 +149,7 @@ class ContactPickFlowTest {
 
     @Test
     fun cho_doc_so_thi_khoa_them_va_luu_doc_loi_thi_mo_lai() {
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, FakePicker(), fromContacts = false)
         val result = CompletableDeferred<String?>()
         val reading = compose.runOnIdle {
@@ -175,7 +176,7 @@ class ContactPickFlowTest {
     @Test
     fun mo_bo_chon_so_bi_tu_choi_thi_bao_khong_mo_duoc_danh_ba() {
         val picker = FakePicker(denied = setOf(Intent.ACTION_PICK))
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, picker, fromContacts = false)
 
         compose.onNodeWithContentDescription("Chọn số từ danh bạ").performScrollTo().performClick()
@@ -216,7 +217,7 @@ class ContactPickFlowTest {
 
     @Test
     fun bam_luu_tu_cuoi_danh_sach_thi_cuon_len_loi_kiem_tra_tuc_thi() {
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, FakePicker(), fromContacts = false)
         compose.runOnIdle {
             vm.addDrafts(listOf(PickedContact("Sai số", listOf("123"))) + List(11) { PickedContact("Nháp $it", emptyList()) })
@@ -234,7 +235,7 @@ class ContactPickFlowTest {
 
     @Test
     fun luu_dung_o_em_sai_so_nut_van_la_luu_va_nhom_danh_ba_nam_tren_da_them() {
-        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        val vm = AddStudentViewModel(FakeOnboardingApi(), plan(), CLASS_ID)
         show({ vm }, FakePicker(), fromContacts = false)
         compose.onNodeWithText("Chọn từ danh bạ").assertIsDisplayed()
         compose.runOnIdle {

@@ -110,7 +110,7 @@ class PushTapFlowTest : AppFlowHarness() {
         push("t2", "billing_ready")
         waitForText("Chốt & gửi 1 hóa đơn")
         push("t3", "subscription_expiring")
-        waitForText("Điều khoản sử dụng")
+        waitForText("Gói của bạn")
         push("t4", "session_reminder")
         waitForText("Buổi học này không còn xem được")
         waitRead("t1", "t2", "t3", "t4")

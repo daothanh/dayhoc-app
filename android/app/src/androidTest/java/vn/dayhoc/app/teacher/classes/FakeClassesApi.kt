@@ -38,7 +38,10 @@ open class FakeClassesApi : ClassesApi {
         return detail!!
     }
 
+    val createKeys = mutableListOf<String>()
+
     override suspend fun create(key: String, body: JsonObject): ClassDetailDto {
+        createKeys += key
         hit("create", body)
         return detail ?: ClassDetailDto("x", "", "", 1, "offline", startDate = "2026-12-01")
     }

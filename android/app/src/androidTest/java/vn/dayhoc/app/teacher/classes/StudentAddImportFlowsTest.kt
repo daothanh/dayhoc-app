@@ -36,6 +36,7 @@ import vn.dayhoc.app.teacher.onboarding.RulesRequest
 import vn.dayhoc.app.teacher.onboarding.StepStatusRequest
 import vn.dayhoc.app.teacher.onboarding.StudentDto
 import vn.dayhoc.app.teacher.onboarding.StudentPage
+import vn.dayhoc.app.teacher.plan.plan
 
 /**
  * E2E Thêm học sinh (T06a, hỏi bỏ thay đổi J07) và Nhập từ Excel/CSV (T07c). Bộ chọn file là UI của hệ thống nên test
@@ -48,7 +49,7 @@ class StudentAddImportFlowsTest {
     @Test
     fun them_hoc_sinh_go_ten_roi_quay_lai_thi_hoi_bo_thay_doi() {
         var done = false
-        val vm = AddStudentViewModel(UnusedOnboardingApi, CLASS_ID)
+        val vm = AddStudentViewModel(UnusedOnboardingApi, plan(), CLASS_ID)
         compose.setContent { TeachHubTheme { AddStudentScreen(vm, fromContacts = false, onDone = { done = true }) } }
         compose.waitForText("Họ tên học sinh *")
 
@@ -77,7 +78,7 @@ class StudentAddImportFlowsTest {
                 else ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = JsonObject(mapOf("joinedOn" to JsonArray(listOf(JsonPrimitive(message))))))
             }
         }
-        val vm = AddStudentViewModel(api, CLASS_ID) { LocalDate.of(2026, 12, 27) }
+        val vm = AddStudentViewModel(api, plan(), CLASS_ID) { LocalDate.of(2026, 12, 27) }
         compose.setContent { TeachHubTheme { AddStudentScreen(vm, fromContacts = false, onDone = {}) } }
         compose.waitForText("Họ tên học sinh *")
         compose.onNodeWithText("Họ tên học sinh *").performTextInput("Lê Minh Châu")
@@ -94,9 +95,8 @@ class StudentAddImportFlowsTest {
         compose.waitGone("Tháng 12 đã gửi hóa đơn")
         compose.onNodeWithText("Lê Minh Châu").assertIsDisplayed()
 
+        // Lưu lại đúng tên: dùng hồ sơ đã chọn, không hỏi trùng lần nữa.
         compose.onNode(ADD).performClick()
-        compose.waitForText("Đúng, là em này")
-        compose.onNodeWithText("Đúng, là em này").performClick()
         compose.waitForText("Cho vào lớp từ 01/01")
         compose.onNodeWithText("Cho vào lớp từ 01/01").performClick()
         compose.waitForText("Lê Minh Châu vào lớp từ 01/01.")
@@ -109,7 +109,7 @@ class StudentAddImportFlowsTest {
             val plain = importResult
             importResult = { req -> plain(req).let { r -> r.copy(rows = r.rows.mapIndexed { i, x -> if (i == 0) x.copy(returning = ImportReturningDto("2026-11-15", "2026-12-27")) else x }) } }
         }
-        val vm = StudentImportViewModel(api, CLASS_ID)
+        val vm = StudentImportViewModel(api, plan(), CLASS_ID)
         compose.setContent { TeachHubTheme { StudentImportScreen(vm, onDone = {}) } }
         compose.waitForText("Chọn file")
         compose.runOnIdle { vm.load("hs.csv") { "Họ tên\nLê Chi\nTrần Bình".toByteArray() } }
@@ -121,7 +121,7 @@ class StudentAddImportFlowsTest {
     @Test
     fun nhap_csv_co_dong_tieu_de_lop_phia_tren_thi_bo_dong_do_va_hien_danh_sach_xem_truoc() {
         val api = FakeClassesApi()
-        val vm = StudentImportViewModel(api, CLASS_ID)
+        val vm = StudentImportViewModel(api, plan(), CLASS_ID)
         compose.setContent { TeachHubTheme { StudentImportScreen(vm, onDone = {}) } }
         compose.waitForText("Chọn file")
 
@@ -152,7 +152,7 @@ class StudentAddImportFlowsTest {
     @Test
     fun nhap_csv_khong_phai_utf8_thi_bao_loi_luu_lai_csv_utf8() {
         val api = FakeClassesApi()
-        val vm = StudentImportViewModel(api, CLASS_ID)
+        val vm = StudentImportViewModel(api, plan(), CLASS_ID)
         compose.setContent { TeachHubTheme { StudentImportScreen(vm, onDone = {}) } }
         compose.waitForText("Chọn file")
 

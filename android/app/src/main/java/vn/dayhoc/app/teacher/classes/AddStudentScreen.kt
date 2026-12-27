@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.dayhoc.app.core.DiscardPrompt
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -56,6 +57,10 @@ import vn.dayhoc.app.teacher.onboarding.DuplicateDialog
 import vn.dayhoc.app.teacher.onboarding.JoinBlockedDialog
 import vn.dayhoc.app.teacher.onboarding.Notice
 import vn.dayhoc.app.teacher.onboarding.StudentEntryFields
+import vn.dayhoc.app.teacher.plan.PlanLimitDialog
+import vn.dayhoc.app.teacher.plan.PlanNoteLine
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.SaveSubject
 
 /** [T06a] Sheet Thêm học sinh: Nhập thủ công · Chọn từ danh bạ · Nhập từ Excel theo mẫu. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,6 +94,7 @@ fun AddStudentSheet(onManual: () -> Unit, onContacts: () -> Unit, onExcel: () ->
 fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDone: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val form = s.form
+    val plan by viewModel.gate.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r, *it.args.toTypedArray()) } }
     LaunchedEffect(s.snack) {
@@ -111,14 +117,15 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     }
 
     // Đang tạo / ghi danh dở: chưa cho rời màn, kẻo học viên đã tạo mà không vào lớp.
-    val locked = form.busy || form.enrollFailed || s.savingAll
+    val locked = form.busy || form.enrollFailed || form.readingPhone || s.savingAll
     // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
-    UnsavedChanges.Report(form.enrollFailed || s.unsaved, saving = form.busy || s.savingAll)
+    val prompt = if (plan.lost) DiscardPrompt.Sent else DiscardPrompt.Form
+    UnsavedChanges.Report(form.enrollFailed || s.unsaved, saving = form.busy || s.savingAll, prompt)
     BackHandler(enabled = locked || s.unsaved) { leave() }
     if (confirmDiscard) {
-        DiscardDialog(onKeep = { confirmDiscard = false }) {
+        DiscardDialog(onKeep = { confirmDiscard = false }, prompt) {
             confirmDiscard = false
             onDone()
         }
@@ -147,10 +154,12 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
                             enabled = !locked,
                         )
                     }
+                    val saveAll = stringResource(R.string.add_student_save_all, s.pendingCount)
+                    PlanNoteLine(plan.note, SaveSubject.Student, saveAll, Modifier.padding(bottom = Dimens.spacingContent), s.savedCount, s.pendingCount)
                     DhPrimaryButton(
-                        text = stringResource(if (s.savingAll) R.string.onboarding_saving else R.string.add_student_save_all, s.pendingCount),
+                        text = if (s.savingAll) stringResource(R.string.onboarding_saving) else if (plan.note == SaveNote.Unsure) stringResource(R.string.retry) else saveAll,
                         onClick = { viewModel.saveAll(guardianOf) },
-                        enabled = !locked && !form.readingPhone,
+                        enabled = !locked,
                     )
                 } else {
                     DhPrimaryButton(
@@ -174,7 +183,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                StudentEntryFields(form, viewModel.adder)
+                StudentEntryFields(form, viewModel.adder, plan.note.takeUnless { s.fromContacts }, enabled = !s.savingAll && s.canEditForm)
                 if (s.drafts.isNotEmpty()) {
                     Text(
                         stringResource(R.string.add_student_drafts, s.drafts.size),
@@ -190,6 +199,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
             if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), viewModel.adder::retryEnroll)
         }
     }
+    PlanLimitDialog(viewModel.gate)
     form.duplicates?.let { DuplicateDialog(it, viewModel.adder) }
     form.blocked?.let { JoinBlockedDialog(it, viewModel.adder) }
 }

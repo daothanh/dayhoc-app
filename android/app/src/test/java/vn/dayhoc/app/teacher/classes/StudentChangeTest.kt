@@ -2,15 +2,18 @@ package vn.dayhoc.app.teacher.classes
 
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -18,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,6 +31,11 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.resourceStr
 import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.onboarding.Snack
+import vn.dayhoc.app.teacher.plan.FakePlanApi
+import vn.dayhoc.app.teacher.plan.LimitKind
+import vn.dayhoc.app.teacher.plan.limit402
+import vn.dayhoc.app.teacher.plan.plan
 
 private val STR: Str = resourceStr
 private val VN: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -379,7 +388,7 @@ class StudentChangeRulesTest {
 private class FakePending(var sessions: List<WaitingSession> = emptyList()) : PendingAttendance {
     var sent = 0
     val discarded = mutableListOf<Set<String>>()
-    var onSend: () -> Unit = { sessions = emptyList() }
+    var onSend: suspend () -> Unit = { sessions = emptyList() }
     override suspend fun of(studentId: String) = sessions
     override suspend fun send() { sent++; onSend() }
     override suspend fun discard(sessionIds: Set<String>) { discarded += sessionIds; sessions = sessions.filter { it.sessionId !in sessionIds } }
@@ -393,12 +402,13 @@ class StudentChangeViewModelTest {
         changeResult = { impact(it.effectiveOn ?: "2026-12-27") }
     }
     private val pending = FakePending()
+    private val planApi = FakePlanApi()
 
     @Before fun before() = Dispatchers.setMain(dispatcher)
     @After fun after() = Dispatchers.resetMain()
 
     private fun TestScope.vm(kind: String = ChangeKind.LEAVE, enrollmentId: String? = null) =
-        StudentChangeViewModel(api, pending, "s1", kind, enrollmentId) { STR(it, emptyList()) }.also { advanceUntilIdle() }
+        StudentChangeViewModel(api, pending, plan(planApi), "s1", kind, enrollmentId) { STR(it, emptyList()) }.also { advanceUntilIdle() }
 
     private val sent get() = api.changeBodies.filter { !it.dryRun }
     private val sentKeys get() = api.changeBodies.zip(api.changeKeys).filter { !it.first.dryRun }.map { it.second }
@@ -722,11 +732,57 @@ class StudentChangeViewModelTest {
     fun `hoc lai vuot goi`() = runTest(dispatcher) {
         api.profile = student("paused")
         val vm = vm(ChangeKind.RETURN)
-        api.fail = { if (it == "change") ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402) else null }
+        api.fail = { if (it == "change" && planApi.granted == 0) limit402(20, 20) else null }
         vm.submit()
         advanceUntilIdle()
-        assertEquals(ChangeProblem.PlanLimit, vm.state.value.problem)
-        assertFalse(vm.state.value.canSubmit)
+        assertEquals(LimitKind.Return, vm.gate.state.value.dialog?.limit?.kind)
+        vm.gate.dismiss()
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        // Bật thử xong tự gửi lại đúng ngày đã chọn.
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertEquals(3, sent.size)
+        assertEquals(1, sent.distinct().size)
+        assertEquals(EditResult.Done(Snack(R.string.plan_saved_return)), vm.state.value.result)
+    }
+
+    @Test
+    fun `hoc lai vuot goi ngay luc xem truoc thi khong tu mo hop thoai va khong tu luu`() = runTest(dispatcher) {
+        api.profile = student("paused")
+        api.fail = { if (it == "change:dry" && planApi.granted == 0) limit402(20, 20) else null }
+        val vm = vm(ChangeKind.RETURN)
+        assertTrue(vm.state.value.overLimit)
+        assertNull(vm.state.value.date)
+        assertNull(vm.gate.state.value.dialog)
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(LimitKind.ReturnPreview, vm.gate.state.value.dialog?.limit?.kind)
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.overLimit)
+        assertNull(vm.state.value.problem)
+        assertEquals(LocalDate.parse("2026-12-27"), vm.state.value.date)
+        assertTrue(sent.isEmpty())
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `hoc lai vuot goi luc xem truoc, da co cho thi bam lai hien ngay`() = runTest(dispatcher) {
+        api.profile = student("paused")
+        api.fail = { if (it == "change:dry") limit402(20, 20) else null }
+        val vm = vm(ChangeKind.RETURN)
+        api.fail = { null }
+        vm.submit()
+        advanceUntilIdle()
+        assertNull(vm.gate.state.value.dialog)
+        assertNotNull(vm.state.value.impact)
+        assertNull(vm.state.value.problem)
+        assertTrue(sent.isEmpty())
     }
 
     @Test
@@ -792,6 +848,22 @@ class StudentChangeViewModelTest {
     }
 
     @Test
+    fun `chuyen lop vuot goi cung qua hop thoai goi, bat thu xong tu gui lai`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        api.fail = { if (it == "change" && planApi.granted == 0) limit402(20, 20) else null }
+        transfer(vm)
+        assertEquals(LimitKind.Return, vm.gate.state.value.dialog?.limit?.kind)
+        assertFalse(vm.state.value.confirming)
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertEquals(2, sent.size)
+        assertEquals(1, sent.distinct().size)
+        // Câu "đã lưu lịch học lại" không hợp chuyển lớp: báo như chuyển lớp thường.
+        assertEquals(listOf("Trần Bình", "27/12", "Toán 9B"), (vm.state.value.result as EditResult.Done).snack.args)
+    }
+
+    @Test
     fun `D2_17 cong tac giu giam tru theo lop dich`() = runTest(dispatcher) {
         transferring()
         val vm = transferVm()
@@ -852,6 +924,155 @@ class StudentChangeViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
         assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `hoc phi cu ve sau 422 khong bat lai giu giam tru`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.changeResult = { body ->
+            if (body.keepDiscounts == true) throw noFeeError()
+            impact(body.effectiveOn ?: "2026-12-27")
+        }
+        val vm = transferVm()
+        assertEquals(true, vm.state.value.picked?.noFee)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, vm.state.value.picked?.noFee)
+        assertFalse(vm.state.value.asksDiscounts)
+        vm.confirm()
+        advanceUntilIdle()
+        assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `doi giu giam tru khong the xac nhan ban cu ke ca khi ket qua cu ve muon`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        val old = CompletableDeferred<Unit>()
+        api.changeResult = { body ->
+            if (body.keepDiscounts == true) withContext(NonCancellable) { old.await() }
+            impact(body.effectiveOn ?: "2026-12-27", debt = if (body.keepDiscounts == true) 1 else 2)
+        }
+        vm.submit()
+        advanceUntilIdle()
+        vm.setKeepDiscounts(false)
+        vm.submit()
+        vm.confirm()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirming)
+        assertTrue(sent.isEmpty())
+
+        old.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, vm.state.value.impact!!.outstandingAmount)
+        assertFalse(vm.state.value.confirming)
+        transfer(vm)
+        assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `tai hoc phi doi noi dung thi dong hop cu va doi xem truoc moi`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val vm = transferVm()
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirming)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+        vm.confirm()
+        advanceUntilIdle()
+        assertTrue(sent.isEmpty())
+        transfer(vm)
+        assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `hoc phi ve luc dang gui diem danh thi cho gui xong moi tinh lai`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        val sending = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        pending.sessions = listOf(WaitingSession("b1", "Toán 9A", LocalDate.parse("2026-12-27")))
+        pending.onSend = { sending.await(); pending.sessions = emptyList() }
+        val vm = transferVm()
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertEquals(1, pending.sent)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertTrue(vm.state.value.sending)
+        assertEquals(listOf(true), api.changeBodies.map { it.keepDiscounts })
+
+        sending.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.sending)
+        assertTrue(vm.state.value.waiting.isEmpty())
+        assertTrue(vm.state.value.canSubmit)
+        assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
+    }
+
+    @Test
+    fun `huy gui diem danh thi mo lai nut gui`() = runTest(dispatcher) {
+        pending.sessions = listOf(WaitingSession("b1", "Toán 9A", LocalDate.parse("2026-12-27")))
+        val vm = vm()
+        pending.onSend = { throw CancellationException() }
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.sending)
+        assertEquals(1, vm.state.value.waiting.size)
+
+        pending.onSend = { pending.sessions = emptyList() }
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `hoc phi ve sau khi mat phan hoi chuyen lop thi gui lai dung noi dung va khoa cu`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val vm = transferVm()
+        api.failAfter = { if (it == "change") ApiError.Timeout else null }
+        transfer(vm)
+        val original = sent.single()
+        val key = sentKeys.single()
+        assertEquals(true, original.keepDiscounts)
+        assertNotNull(key)
+        assertEquals(ChangeProblem.Unsure, vm.state.value.problem)
+        val previews = api.calls.count { it == "change:dry" }
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unsure)
+        api.failAfter = { null }
+        vm.submit()
+        advanceUntilIdle()
+
+        assertEquals(previews, api.calls.count { it == "change:dry" })
+        assertEquals(List(3) { original }, sent)
+        assertEquals(List(3) { key }, sentKeys)
+        assertTrue(vm.state.value.result is EditResult.Done)
     }
 
     @Test
