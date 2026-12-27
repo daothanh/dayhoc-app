@@ -76,6 +76,7 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.LocalSuccessColor
 import vn.dayhoc.app.core.designsystem.LocalWarningColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.notifications.NotificationItem
 import vn.dayhoc.app.core.notifications.NotificationTarget
@@ -572,6 +573,7 @@ private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddC
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             Text(stringResource(R.string.parent_pick_child), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)
+            val stacked = stackedText()
             state.children.forEach { c ->
                 val current = c.id == state.selectedId
                 DhListRow(
@@ -580,8 +582,10 @@ private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddC
                     highlighted = current,
                     onClick = { if (current) onDismiss() else onSelect(c.id) },
                     leading = { DhAvatar(c.fullName) },
+                    // Chữ to: hai nhãn cạnh nhau ép tên thành cột một chữ.
+                    below = if (c.away && stacked) ({ AwayChip(c) }) else null,
                     trailing = {
-                        if (c.away) AwayChip(c)
+                        if (c.away && !stacked) AwayChip(c)
                         if (current) DhChip(stringResource(R.string.parent_viewing), style = DhChipStyle.Filled) else DhChevron()
                     },
                 )

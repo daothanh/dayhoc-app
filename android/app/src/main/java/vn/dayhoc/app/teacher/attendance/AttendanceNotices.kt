@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.attendance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
@@ -55,8 +56,8 @@ internal fun FollowUpCard(f: AttendanceFollowUp, onRead: () -> Unit, onOpenDebts
     DhCard(style = DhCardStyle.Emphasis) {
         Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Dimens.spacingInline)) {
             followUpTexts(f, rememberResStr()).forEach {
-                Text(it.title, style = TeachHubText.bodyBold)
-                if (it.body.isNotEmpty()) Text(it.body, style = TeachHubText.body)
+                Text(it.title, style = TeachHubText.bodyBold, color = MaterialTheme.colorScheme.onSurface)
+                if (it.body.isNotEmpty()) Text(it.body, style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {

@@ -76,18 +76,18 @@ fun statusBanner(p: StudentProfileDto, str: Str): StatusBanner? {
     val action = BannerAction.Return.takeIf { canChangeStatus(p) }
     val since = p.statusEffectiveOn
     return when {
-        // Server cũ không trả ngày: giữ như trước, chỉ có nhãn trạng thái.
-        since == null || p.changes == null -> null
+        // Server cũ: giữ như trước, chỉ có nhãn trạng thái.
+        p.changes == null -> null
         p.status == "paused" -> {
             val classes = currentEnrollments(p).map { it.className }
             StatusBanner(
-                str(R.string.status_paused_title, listOf(dayMonth(since))),
+                if (since == null) str(R.string.student_status_paused, emptyList()) else str(R.string.status_paused_title, listOf(dayMonth(since))),
                 if (classes.isEmpty()) str(R.string.status_paused_body_no_class, emptyList()) else str(R.string.status_paused_body, listOf(joinNames(classes, str))),
                 action, warning = true,
             )
         }
         p.status == "left" -> StatusBanner(
-            str(R.string.status_left_title, listOf(formatDay(since))),
+            if (since == null) str(R.string.student_status_left, emptyList()) else str(R.string.status_left_title, listOf(formatDay(since))),
             listOfNotNull(reasonLine(p.leftReason, str), str(R.string.status_left_body, emptyList())).joinToString(" "),
             action, warning = true,
         )

@@ -110,6 +110,9 @@ class StudentChangeRulesTest {
         assertNull(statusBanner(student(), STR))
         // Server cũ, và loại lệnh app chưa biết.
         assertNull(statusBanner(student("paused", changes = null), STR))
+        // Nghỉ từ trước khi server ghi ngày: vẫn cho học lại được.
+        val old = statusBanner(student("left", emptyList()).copy(statusEffectiveOn = null), STR)!!
+        assertEquals("Đã nghỉ" to BannerAction.Return, old.title to old.action)
         assertEquals("Đổi trạng thái từ 28/12", statusBanner(student(pending = change("moi_la")), STR)!!.title)
     }
 
