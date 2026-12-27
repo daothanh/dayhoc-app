@@ -205,6 +205,27 @@ class InviteAllViewModelTest {
     }
 
     @Test
+    fun `em da nghi, gia dinh het quyen xem thi bo qua em do va di tiep`() = runTest {
+        api.roster = RosterDto(listOf(item("s1", guardian("g1", "not_invited")), item("s2", guardian("g2", "expired", "i2")), item("s3", guardian("g3", "not_invited")), item("s4", guardian("g4", "not_invited"))))
+        val vm = vm()
+        api.fail = {
+            when (it) {
+                "invite:s1", "resend:i2" -> api.conflict("family_access_ended")
+                "invite:s3" -> api.conflict("ly_do_la")
+                else -> null
+            }
+        }
+        vm.createAll()
+        advanceUntilIdle()
+        assertEquals(LinkState.FamilyEnded, vm.stateOf("s1"))
+        assertEquals(LinkState.FamilyEnded, vm.stateOf("s2"))
+        assertEquals("lý do lạ như cũ", LinkState.Activated, vm.stateOf("s3"))
+        assertTrue(vm.stateOf("s4") is LinkState.Ready)
+        assertEquals("không có nút tạo lại", 0, vm.s.retryable.size)
+        assertEquals(1, unshared(vm.s.links).size)
+    }
+
+    @Test
     fun `chi dong bang chia se thi chua tinh la da chia se`() = runTest {
         api.roster = RosterDto(listOf(item("s1", guardian("g1", "not_invited"))))
         val vm = vm()
@@ -285,6 +306,12 @@ class InviteAllViewModelTest {
             assertEquals(LinkState.Unsure, vm.stateOf("s1"))
         }
         assertEquals(1, unshared(vm.s.links).size)
+        // Gia đình hết quyền xem: link lần trước có tạo ra cũng không dùng được, không còn gì để giữ.
+        api.fail = { if (it == "invite:s1") api.conflict("family_access_ended") else null }
+        vm.retryAll()
+        advanceUntilIdle()
+        assertEquals(LinkState.FamilyEnded, vm.stateOf("s1"))
+        assertEquals(0, unshared(vm.s.links).size)
     }
 
     @Test

@@ -75,7 +75,7 @@ class TodayViewModelTest {
         api.notificationsError = ApiError.Http("NOT_FOUND", 404)
         vm.refresh(); advanceUntilIdle()
         assertEquals(listOf<ApiError?>(api.notificationsError), errors)
-        assertEquals(0, vm.state.value.data!!.unread)
+        assertEquals("lỗi thì giữ số cũ", 3, vm.state.value.data!!.unread)
         assertFalse("phần còn lại vẫn tải", vm.state.value.offline)
     }
 

@@ -226,6 +226,7 @@ private fun LinkRowView(row: LinkRow, sharable: Boolean, canCreate: Boolean, vm:
         LinkState.Unsure -> stringResource(R.string.invite_all_unsure)
         LinkState.Activated -> stringResource(R.string.invite_all_activated)
         LinkState.ReadOnly -> stringResource(R.string.invite_all_read_only)
+        LinkState.FamilyEnded -> stringResource(R.string.invite_family_ended, who.studentName)
         is LinkState.Ready -> if (state.shared == ShareWay.Copied && sharable) stringResource(R.string.invite_all_paste_first) else null
         else -> null
     }
