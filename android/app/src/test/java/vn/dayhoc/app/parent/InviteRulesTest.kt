@@ -28,7 +28,20 @@ class InviteRulesTest {
         assertNull(parseInviteInput("7K3QZ9XM4WA"))
         assertNull(parseInviteInput("mã 7K3QZ9XM hoặc 7K3QZ9XM4W"))
         // Chữ không dấu đứng cạnh mã 8 ký tự: gộp lại vừa đủ 10 nhưng không phải mã.
-        assertEquals(InviteInput.Code("7K3QZ9XM"), parseInviteInput("Ma 7K3QZ9XM"))
+        for (raw in listOf("Ma 7K3QZ9XM", "Ma moi 7K3QZ9XM", "7K3QZ9XM nha", "Ma\u00a07K3QZ9XM")) assertEquals(raw, InviteInput.Code("7K3QZ9XM"), parseInviteInput(raw))
+        assertNull(parseInviteInput("Ma 7K3Q-Z9XM"))
+        assertNull(parseInviteInput("Ma 7K3Q Z9XM"))
+    }
+
+    @Test
+    fun `ma 10 ky tu go tach nhom cuoi ngan thi khong bi cat con 8`() {
+        val want = InviteInput.Code("7K3QZ9XM4W")
+        for (raw in listOf("7K3QZ9XM-4W", "7K3QZ9XM 4W", "7K3QZ9XM 4 W", "7K 3Q Z9 XM 4W")) assertEquals(raw, want, parseInviteInput(raw))
+        // Gõ dở, hoặc nhóm cuối nằm trong câu: không gửi 8 ký tự đầu.
+        for (raw in listOf("7K3QZ9XM 4", "7K3QZ9XM-4", "Ma 7K3QZ9XM 4W", "mã 7K3QZ9XM-4W trong ứng dụng")) assertNull(raw, parseInviteInput(raw))
+        assertFalse(canSubmitInvite("7K3QZ9XM 4"))
+        assertFalse(canSubmitInvite("7K3QZ9XM-4"))
+        assertTrue(canSubmitInvite("7K3QZ9XM-4W"))
     }
 
     @Test
