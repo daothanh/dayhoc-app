@@ -48,6 +48,9 @@ final class AppModel {
         cleanUp: { [weak self] in await self?.cleanUpDeletedAccount($0) }
     )
 
+    /// Danh mục ngân hàng, dùng chung cho cả phiên app.
+    @ObservationIgnored private(set) lazy var banks = BankCatalog(api: env.api)
+
     let memberships: MembershipStore
     private let env: AppEnvironment
     var api: APIClient { env.api }
@@ -151,6 +154,24 @@ final class AppModel {
             countActiveClasses: { try await ClassesAPI(api: api).activeCount() },
             unsynced: { try await attendance.unsyncedSessions() },
             sync: { try await attendance.syncAllTenants() }
+        )
+    }
+
+    /// [T17] Mỗi lần mở màn Tài khoản nhận tiền.
+    func makePayoutModel() -> PayoutModel {
+        let (payout, auth) = (PayoutAPI(api: env.api), env.auth)
+        let email: @MainActor () async throws -> String = { [weak self] in
+            if let known = self?.accountEmail { return known }
+            return try await auth.me().email
+        }
+        return PayoutModel(
+            loadAccounts: payout.list,
+            sender: PayoutSender(
+                tokens: auth.tokenStore, refresh: { [api] in _ = try await api.refreshedToken(replacing: $0) },
+                write: { try await payout.send($0, key: $1, token: $2) }
+            ),
+            loadBanks: banks.get, loadEmail: email,
+            otp: OtpEntry(loadEmail: email, send: { try await auth.sendPayoutOtp(email: $0) })
         )
     }
 

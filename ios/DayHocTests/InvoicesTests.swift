@@ -151,7 +151,12 @@ struct InvoicesTests {
         #expect(inv.qrAmount == 700_000)
         #expect(inv.lines[1].amount == -100_000)
         #expect(inv.lines[1].className == nil)
-        #expect(bankLabel(try #require(inv.payout)) == "970436")
+        let payout = try #require(inv.payout), banks = [BankDTO(bin: "970436", shortName: "Vietcombank")]
+        #expect(payoutBankName(payout, banks) == "Vietcombank")
+        #expect(payoutBankName(payout, nil) == nil)
+        #expect(payoutBankName(PayoutDTO(bankBin: "111111", accountNo: "0001", accountName: "A"), banks) == nil)
+        #expect(payoutBankName(PayoutDTO(bankBin: "970436", bankName: "VCB", accountNo: "0001", accountName: "A"), banks) == "VCB")
+        #expect(bankTitle(nil, "970436") == "Mã ngân hàng 970436")
 
         let void = try JSONDecoder().decode(FamilyInvoiceDTO.self, from: Data(#"""
         {"id":"i2","code":"TH-25K7Q9","status":"void","studentId":"s1","studentName":"An","teacherName":"Cô Lan","periodMonth":"2026-12-01",

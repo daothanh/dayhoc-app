@@ -64,6 +64,21 @@ class TodayViewModelTest {
         assertEquals("2026-11-09" to "2026-11-09", api.sessionCalls.first())
     }
 
+    /** Máy khác mở vai trò khác: chuông vẫn đếm của vai trò đang mở ở đây. */
+    @Test
+    fun `chuong hoi so theo vai tro dang mo, vai tro bi thu hoi thi bao len tren`() = runTest {
+        val errors = mutableListOf<ApiError>()
+        val vm = TodayViewModel(api, clock, membershipId = "m1", onNotificationsError = { errors += it })
+        vm.refresh(); advanceUntilIdle()
+        assertEquals(listOf<String?>("m1"), api.notificationRoles)
+        assertEquals(3, vm.state.value.data!!.unread)
+        api.notificationsError = ApiError.Http("NOT_FOUND", 404)
+        vm.refresh(); advanceUntilIdle()
+        assertEquals(listOf<ApiError?>(api.notificationsError), errors)
+        assertEquals("lỗi thì giữ số cũ", 3, vm.state.value.data!!.unread)
+        assertFalse("phần còn lại vẫn tải", vm.state.value.offline)
+    }
+
     @Test
     fun `diem danh du 7 em, 1 em co mat thi dem 1 tren 7`() = runTest {
         api.attendance = AttendanceInfo(List(7) { AttendanceRow("$it") }, AttendanceSummary(present = 1))
@@ -278,7 +293,10 @@ private class FakeTodayApi : TodayApi {
         return ReceivablesDto(summary = ReceivablesSummaryDto(90_000_000, overdue = overdue))
     }
 
-    override suspend fun notifications(limit: Int): NotificationInfo {
+    val notificationRoles = mutableListOf<String?>()
+
+    override suspend fun notifications(membershipId: String?, limit: Int): NotificationInfo {
+        notificationRoles += membershipId
         notificationsError?.let { throw it }
         return NotificationInfo(3)
     }

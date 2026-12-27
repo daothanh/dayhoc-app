@@ -42,8 +42,8 @@ class NotificationsViewModel(
     private val api: NotificationsApi,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val onError: (ApiError) -> Unit = {},
-    /** Server trả tin theo vai trò nó biết là đang mở: chờ nó biết rồi mới tải; `true` = mở từ push ([MembershipStore.awaitReported]). */
-    private val ready: suspend (pushed: Boolean) -> Unit = {},
+    /** Vai trò của không gian chứa danh sách: máy khác mở vai trò khác thì tin và số chưa đọc ở đây không đổi theo. */
+    private val membershipId: String? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(NotificationsUiState())
     val state: StateFlow<NotificationsUiState> = _state.asStateFlow()
@@ -74,13 +74,12 @@ class NotificationsViewModel(
         _state.update { it.copy(loading = first, refreshing = !first, loadingMore = false, failed = false) }
         job = viewModelScope.launch {
             try {
-                ready(pushed != null)
-                var page = apiCall { api.list() }
+                var page = apiCall { api.list(membershipId) }
                 val unread = page.unreadCount
                 var dtos = page.items
                 var pages = 1
                 while (pushed != null && dtos.none { it.id == pushed } && page.nextCursor != null && pages++ < PUSH_PAGES) {
-                    page = apiCall { api.list(page.nextCursor) }
+                    page = apiCall { api.list(membershipId, page.nextCursor) }
                     dtos = (dtos + page.items).distinctBy { it.id }
                 }
                 val items = dtos.mapNotNull { d -> toNotificationItem(d, zone) }
@@ -118,7 +117,7 @@ class NotificationsViewModel(
         _state.update { it.copy(loadingMore = true) }
         job = viewModelScope.launch {
             try {
-                val page = apiCall { api.list(cursor) }
+                val page = apiCall { api.list(membershipId, cursor) }
                 _state.update { cur ->
                     val known = cur.items.map { it.id }.toSet()
                     cur.copy(
@@ -148,7 +147,7 @@ class NotificationsViewModel(
         setRead(listOf(id), true)
         viewModelScope.launch {
             try {
-                val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(listOf(id))) }
+                val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(listOf(id), membershipId)) }
                 _state.update { it.copy(unreadCount = r.unreadCount) }
             } catch (e: CancellationException) {
                 throw e
@@ -169,7 +168,7 @@ class NotificationsViewModel(
         viewModelScope.launch {
             for (chunk in ids.chunked(MAX_IDS)) {
                 try {
-                    val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(chunk)) }
+                    val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(chunk, membershipId)) }
                     _state.update { it.copy(unreadCount = r.unreadCount, hiddenUnreadIds = it.hiddenUnreadIds - chunk.toSet()) }
                 } catch (e: CancellationException) {
                     throw e

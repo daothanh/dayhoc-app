@@ -58,6 +58,19 @@ final class ParentInvoicesUITests: XCTestCase {
         XCTAssertTrue(amounts.contains { abs($0.frame.minX - label.minX) < 1 }, "Dòng Số tiền phải ghi số còn nợ")
     }
 
+    /// D1-34: hóa đơn cũ không có tên ngân hàng thì tra danh mục theo mã.
+    func testOldInvoiceLooksUpBankName() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", "no-bank-name"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Tuần này"].waitForExistence(timeout: 20), "Phải vào tab Con trước")
+        app.buttons["nav.2"].tap()
+        let card = app.staticTexts["Học phí T11/2026"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Vietcombank · 0000000000001")).firstMatch.waitForExistence(timeout: 10))
+    }
+
     /// backend#239 P8, cùng ca với `ParentSpaceFlowTest.hoa_don_khong_thu_dong_nao_va_hoa_don_da_huy` bên Android.
     func testPaidWithoutPaymentAndVoidedInvoice() {
         for scenario in ["paid-zero", "void"] {

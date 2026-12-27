@@ -657,6 +657,7 @@
     <string name="class_detail_no_guardian">Học sinh chưa có phụ huynh. Thêm phụ huynh trong hồ sơ học sinh để gửi lời mời.</string>
     <string name="class_detail_invite_created">Đã tạo link mời mới (hạn 7 ngày)</string>
     <string name="class_detail_invite_stale">Phụ huynh đã kích hoạt, không cần mời nữa.</string>
+    <string name="invite_family_ended">%1$s đã nghỉ và gia đình không còn quyền xem. Cho em học lại rồi mời.</string>
     <string name="invite_share_copy">Sao chép</string>
     <string name="invite_share_more">Khác</string>
     <string name="invite_share_copied">Đã sao chép link mời</string>
@@ -1127,11 +1128,11 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="parent_invite_close">Đóng</string>
     <string name="parent_invite_title">Nhập mã mời hoặc dán link</string>
     <string name="parent_invite_label">Mã mời hoặc link</string>
-    <string name="parent_invite_hint">Mã 8 ký tự trong tin nhắn giáo viên gửi.</string>
+    <string name="parent_invite_hint">Mã 8 hoặc 10 ký tự trong tin nhắn giáo viên gửi.</string>
     <string name="parent_invite_continue">Tiếp tục</string>
     <string name="parent_invite_checking">Đang kiểm tra…</string>
     <string name="parent_invite_invalid">Mã không đúng hoặc đã hết hạn.</string>
-    <string name="parent_invite_format">Nhập mã 8 ký tự hoặc dán nguyên link giáo viên gửi.</string>
+    <string name="parent_invite_format">Nhập mã 8 hoặc 10 ký tự, hoặc dán nguyên link giáo viên gửi.</string>
     <string name="parent_invite_generic">Chưa kiểm tra được mã. Thử lại sau.</string>
     <string name="parent_invite_locked_title">Tạm khóa nhập mã</string>
     <string name="parent_invite_locked_body">Nhập sai nhiều lần. Thử lại sau %1$s hoặc nhờ giáo viên gửi link mới.</string>
@@ -1159,6 +1160,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invite_not_opened">Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Bấm Kết nối để thử lại.</string>
     <string name="invite_rate_limited">Bạn thao tác quá nhanh, thử lại sau.</string>
     <string name="parent_week_title">Tuần này</string>
+    <string name="parent_week_other">Tuần %1$s</string>
+    <string name="parent_week_back">Về tuần này</string>
     <string name="parent_week_attended">Có mặt %1$d/%2$d</string>
     <string name="parent_week_legend">● có mặt · ○ vắng · ◌ sắp tới</string>
     <string name="parent_week_next">Buổi tới: %1$s</string>

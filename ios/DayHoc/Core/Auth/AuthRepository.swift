@@ -15,6 +15,11 @@ struct AuthRepository: Sendable {
         try await api.send("POST", "auth/otp/send", body: SendOtpRequest(email: email, purpose: "delete_account"), authorized: false)
     }
 
+    /// Mã chỉ dùng được để đổi tài khoản nhận tiền.
+    func sendPayoutOtp(email: String) async throws {
+        try await api.send("POST", "auth/otp/send", body: SendOtpRequest(email: email, purpose: "payout_account"), authorized: false)
+    }
+
     /// Đăng nhập (email chưa có tài khoản thì là đăng ký) và lưu token.
     func login(email: String, code: String) async throws -> UserDTO {
         try await openSession("auth/login", body: LoginRequest(email: email, code: code))

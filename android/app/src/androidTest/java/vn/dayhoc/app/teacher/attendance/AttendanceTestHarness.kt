@@ -152,7 +152,7 @@ private object FakeTodayApi : TodayApi {
     override suspend fun classes(status: String, pageSize: Int) = classPage()
     override suspend fun onboarding(): OnboardingDto = throw ApiError.Network
     override suspend fun receivables(pageSize: Int): ReceivablesDto = throw ApiError.Network
-    override suspend fun notifications(limit: Int) = NotificationInfo()
+    override suspend fun notifications(membershipId: String?, limit: Int) = NotificationInfo()
     override suspend fun attendance(sessionId: String): AttendanceInfo = throw ApiError.Network
 }
 

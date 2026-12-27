@@ -482,7 +482,7 @@ class OfflineScheduleTest {
                 answer()
                 return ReceivablesDto(summary = ReceivablesSummaryDto(90_000_000, overdue = OverdueDebtDto(2, 64_000_000)))
             }
-            override suspend fun notifications(limit: Int): NotificationInfo { answer(); return NotificationInfo(3) }
+            override suspend fun notifications(membershipId: String?, limit: Int): NotificationInfo { answer(); return NotificationInfo(3) }
             override suspend fun attendance(sessionId: String): AttendanceInfo { answer(); return AttendanceInfo(emptyList(), AttendanceSummary()) }
         }
     }

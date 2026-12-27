@@ -1,6 +1,7 @@
 package vn.dayhoc.app.parent
 
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -145,6 +147,111 @@ class ParentViewModelTest {
         advanceUntilIdle()
         assertNull(vm.state.value.gone)
     }
+
+    @Test
+    fun `may khac go lien ket thi tai lai danh sach con, khong nhay man`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        val vm = vm()
+        advanceUntilIdle()
+        // Em đang xem còn đó: giữ tuần, không tải lại tuần, không về skeleton.
+        api.students = { FamilyStudentListDto(listOf(child("a"))) }
+        vm.refreshChildren()
+        assertEquals(ParentPhase.Ready, vm.state.value.phase)
+        advanceUntilIdle()
+        assertEquals(listOf("a"), vm.state.value.children.map { it.id })
+        assertEquals(listOf("students", "attendance:a", "students"), api.familyCalls)
+        // Mất mạng, server lỗi: giữ danh sách cũ.
+        for (e in listOf(ApiError.Network, ApiError.Http("X", 500))) {
+            api.students = { throw e }
+            vm.refreshChildren(); advanceUntilIdle()
+            assertEquals(ParentPhase.Ready, vm.state.value.phase)
+            assertEquals(listOf("a"), vm.state.value.children.map { it.id })
+            assertNotNull(vm.state.value.week)
+        }
+        // Em đang xem bị gỡ: sang em còn lại và tải tuần của em đó.
+        api.students = { FamilyStudentListDto(listOf(child("b"))) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertEquals("b", vm.state.value.selectedId)
+        assertEquals("b", selected.value)
+        assertEquals("attendance:b", api.familyCalls.last())
+        assertEquals("báo em vừa bị gỡ", Gone.Child("Con a"), vm.state.value.gone)
+        vm.goneShown()
+        // Em đang xem chuyển sang nghỉ rồi học lại: thẻ tuần theo kịp.
+        api.students = { FamilyStudentListDto(listOf(child("b").copy(status = "paused"))) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertNull(vm.state.value.week)
+        api.students = { FamilyStudentListDto(listOf(child("b"))) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertNotNull(vm.state.value.week)
+        assertNull(vm.state.value.gone)
+        // Gỡ hết: P05.
+        api.students = { FamilyStudentListDto(emptyList()) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertNull(vm.state.value.selected)
+        assertNull(vm.state.value.week)
+        assertEquals(Gone.Child("Con b"), vm.state.value.gone)
+        // Điều khoản đổi bản: P01a như mọi lời gọi gia đình.
+        api.students = { throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertEquals(ParentPhase.Consent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `dang tai lai danh sach con ma cham thong bao thi van mo dung em`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.refreshChildren()
+        vm.openChild(NotificationTarget.Child(listOf("b"), "Con b"))
+        advanceUntilIdle()
+        assertEquals("b", vm.state.value.selectedId)
+    }
+
+    /** now = thứ Tư 16/12/2026. */
+    @Test
+    fun `tin doi lich mo dung tuan co buoi, ve tuan nay duoc`() = runTest {
+        api.students = { FamilyStudentListDto(listOf(child("a"), child("b"))) }
+        val vm = vm()
+        advanceUntilIdle()
+        val day = LocalDate.of(2026, 12, 28)
+        vm.openChild(NotificationTarget.Child(listOf("b"), null, day))
+        advanceUntilIdle()
+        assertEquals(day, vm.state.value.weekDay)
+        assertEquals("attendance:b:2026-12-28", api.familyCalls.last())
+        vm.retryWeek(); advanceUntilIdle()
+        assertEquals("Thử lại đúng tuần đó", "attendance:b:2026-12-28", api.familyCalls.last())
+        vm.showThisWeek()
+        assertNull(vm.state.value.week)
+        advanceUntilIdle()
+        assertNull(vm.state.value.weekDay)
+        assertEquals("attendance:b", api.familyCalls.last())
+        // Đổi con, hoặc tin khác không có ngày: về tuần này.
+        vm.openChild(NotificationTarget.Child(listOf("b"), null, day)); advanceUntilIdle()
+        vm.select("a"); advanceUntilIdle()
+        assertEquals("attendance:a", api.familyCalls.last())
+        vm.openChild(NotificationTarget.Child(emptyList(), null, day)); advanceUntilIdle()
+        vm.openChild(NotificationTarget.Child(emptyList(), null)); advanceUntilIdle()
+        assertNull(vm.state.value.weekDay)
+        // Buổi trong tuần này (Chủ nhật 20/12): như cũ.
+        vm.openChild(NotificationTarget.Child(emptyList(), null, LocalDate.of(2026, 12, 20))); advanceUntilIdle()
+        assertNull(vm.state.value.weekDay)
+        assertEquals("attendance:a", api.familyCalls.last())
+        // Em không còn xem được: em khác hiện tuần này.
+        vm.openChild(NotificationTarget.Child(listOf("x"), null, day)); advanceUntilIdle()
+        assertNull(vm.state.value.weekDay)
+    }
+
+    @Test
+    fun `loc hoc phi chi giu khi con em do va con chip de bo loc`() {
+        val two = listOf(child("a"), child("b"))
+        assertEquals("b", invoiceFilter("b", two))
+        assertNull(invoiceFilter("x", two))
+        assertNull(invoiceFilter("a", listOf(child("a"))))
+        assertNull(invoiceFilter(null, two))
+    }
+
+    @Test
+    fun `nhan tuan khac vat qua nam`() = assertEquals("28/12 – 03/01", weekRange(LocalDate.of(2027, 1, 3)))
 
     @Test
     fun `con da nho khong con trong danh sach thi chon con dau`() = runTest {
