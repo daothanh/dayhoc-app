@@ -67,6 +67,7 @@ enum ClaimNotice: Equatable { case sent, alreadyClaimed, notPayable }
 @Observable @MainActor
 final class PaymentClaimModel {
     static let noteMax = 300
+    static let amountMax = 100_000_000_000
 
     var isOpen = false
     private(set) var photo: PickedFile?
@@ -137,8 +138,7 @@ final class PaymentClaimModel {
     }
 
     func setAmount(_ text: String) {
-        let digits = text.filter { $0.isASCII && $0.isNumber }.drop { $0 == "0" }
-        amount = String(digits.prefix(11))
+        amount = String(amountInput(text, old: amount, max: Self.amountMax).drop { $0 == "0" })
         error = nil
     }
 

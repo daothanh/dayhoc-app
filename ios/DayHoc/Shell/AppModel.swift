@@ -35,7 +35,7 @@ final class AppModel {
 
     /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
     var deletingAccount = false
-    /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ.
+    /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ hoặc lần ghi thu chưa rõ kết quả.
     var unsyncedPrompt: UnsyncedPrompt?
     /// Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`.
     var openClassesTab = false
@@ -97,9 +97,9 @@ final class AppModel {
 
     func retry() async { await enter() }
 
-    /// Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ, lỗi thì hỏi trước.
+    /// Đăng xuất xóa điểm danh chưa gửi và dấu ghi thu chưa rõ của người này trên máy: còn gì, hoặc không đọc được, thì hỏi trước.
     func requestLogout() async {
-        unsyncedPrompt = await UnsyncedPrompt.make(env.attendance.unsyncedSessions)
+        unsyncedPrompt = await UnsyncedPrompt.make(env.attendance.unsyncedSessions, env.attendance.unsurePayments)
         if unsyncedPrompt == nil { await logout() }
     }
 
@@ -375,12 +375,33 @@ final class AppModel {
 /// Hộp hỏi trước khi đăng xuất. `count` `nil` = không đọc được máy còn gì: vẫn hỏi.
 struct UnsyncedPrompt: Equatable {
     let count: Int?
+    /// Lần ghi thu chưa rõ kết quả.
+    var attempts = 0
+
+    var title: String {
+        guard let count else { return String(localized: "logout.pending.titleUnknown") }
+        if attempts == 0 { return String(localized: "logout.pending.title \(count)") }
+        return count == 0 ? String(localized: "logout.attempts.title \(attempts)") : String(localized: "logout.both.title")
+    }
+
+    var body: String {
+        var parts: [String] = []
+        if count == nil || attempts == 0 {
+            parts.append(String(localized: "logout.pending.body"))
+        } else if let count, count > 0 {
+            parts.append(String(localized: "logout.both.body \(count)"))
+        }
+        if attempts > 0 { parts.append(String(localized: "logout.attempts.body")) }
+        // Không đọc được thì có thể cũng còn lần ghi thu.
+        if attempts > 0 || count == nil { parts.append(String(localized: "logout.attempts.check")) }
+        return parts.joined(separator: "\n\n")
+    }
 
     /// `nil` = chắc chắn không còn gì, đăng xuất luôn.
-    @MainActor static func make(_ unsynced: () async throws -> OutboxSessions) async -> UnsyncedPrompt? {
+    @MainActor static func make(_ unsynced: () async throws -> OutboxSessions, _ attempts: () async throws -> Int) async -> UnsyncedPrompt? {
         do {
-            let n = try await unsynced().pending.count
-            return n > 0 ? UnsyncedPrompt(count: n) : nil
+            let prompt = UnsyncedPrompt(count: try await unsynced().pending.count, attempts: try await attempts())
+            return prompt == UnsyncedPrompt(count: 0) ? nil : prompt
         } catch {
             return UnsyncedPrompt(count: nil)
         }

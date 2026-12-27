@@ -286,6 +286,7 @@ struct DateSelect: View {
     let date: Date?
     var invalid = false
     var minDate: Date?
+    var maxDate: Date?
     /// Ngày mở sẵn khi chưa chọn.
     let fallback: Date
     var onClear: (() -> Void)?
@@ -324,7 +325,7 @@ struct DateSelect: View {
                 .frame(minHeight: 44)
                 .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
                 .padding(.top, TeachHubTokens.Dimens.spacingControl)
-                DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)..., displayedComponents: .date)
+                DatePicker("classForm.dateHint", selection: $draft, in: selectableDates(from: minDate, to: maxDate), displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
@@ -335,6 +336,12 @@ struct DateSelect: View {
             .presentationBackground(colors.surface)
         }
     }
+}
+
+/// Đồng hồ máy chậm thì "hôm nay" có thể trước `lower`; khoảng ngược làm app dừng.
+func selectableDates(from lower: Date?, to upper: Date?) -> ClosedRange<Date> {
+    let lower = lower ?? .distantPast
+    return lower...max(lower, upper ?? .distantFuture)
 }
 
 // MARK: - Khối Thông tin lớp (I05, I07)
@@ -513,13 +520,6 @@ private struct FeeBlock: View {
     ]
     private static let maxInstallments = 12
 
-    private var amountBinding: Binding<String> {
-        Binding(
-            get: { thousands(model.fields.amount) },
-            set: { model.fields.amount = String($0.filter { $0.isASCII && $0.isNumber }.prefix(10)) }
-        )
-    }
-
     private var amountLabel: LocalizedStringKey {
         switch model.fields.feeType {
         case FeeTypes.monthly: "onboarding.feeAmountMonthly"
@@ -564,15 +564,14 @@ private struct FeeBlock: View {
             error: model.errors.contains(.amount) ? .amount : nil,
             helper: amountHelper
         ) {
-            DhTextField(
+            DhMoneyField(
                 label: nil,
-                text: amountBinding,
+                digits: { model.fields.amount },
                 prompt: "0",
                 identifier: "classForm.amount",
-                suffix: "đ",
-                invalid: model.errors.contains(.amount)
+                invalid: model.errors.contains(.amount),
+                onInput: model.setAmount
             )
-            .keyboardType(.numberPad)
         }
         .id(FormError.amount)
         switch f.feeType {

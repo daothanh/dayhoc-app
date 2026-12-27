@@ -223,7 +223,7 @@ final class TeacherInvoiceModel {
     }
 
     func setAmount(_ v: String) {
-        amount = String(v.filter { $0.isASCII && $0.isNumber }.prefix(10))
+        amount = amountDigits(v, max: adjustAmountMax)
         problems[.amount] = nil
     }
 
