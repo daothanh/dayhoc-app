@@ -99,22 +99,32 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
-    # shortcut: 164 ca UI chạy tuần tự, ước chừng 80 phút trên máy CI; chạm 120 phút thì chia UI test thành hai job (GitHub đang thiếu máy macOS nên chưa chia).
-    timeout-minutes: 120
+    # UI test chạy tuần tự trên một máy ảo nên chia ba job; mỗi job một phần, không sót lớp nào (tool/ios_test_shard.py).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Test trên simulator, build Release
+      - name: Test trên simulator
         run: |
           set -euo pipefail
           xcodebuild -version
           # Lấy simulator iPhone đầu tiên có sẵn trên runner (tên đổi theo bản Xcode của runner).
           sim=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
           echo "Simulator: $sim"
+          only=$(python3 ../tool/ios_test_shard.py ${{ matrix.shard }} 3)
+          echo "$only"
           xcodebuild test -project DayHoc.xcodeproj -scheme DayHoc -destination "platform=iOS Simulator,name=$sim" \
+            $only \
             -resultBundlePath "$RUNNER_TEMP/test.xcresult" -quiet
+      - name: Build Release
+        if: matrix.shard == 1
+        run: |
           xcodebuild build -project DayHoc.xcodeproj -scheme DayHoc -configuration Release \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
       # `-quiet` chỉ in tên ca hỏng: lấy câu lỗi và dòng từ kết quả test.
@@ -133,7 +143,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: ios-test-xcresult
+          name: ios-test-xcresult-${{ matrix.shard }}
           path: ${{ runner.temp }}/test.xcresult
           retention-days: 5
           if-no-files-found: ignore
