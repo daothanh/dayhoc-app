@@ -163,10 +163,10 @@ private fun titleText(s: StudentChangeUiState): String = when {
     else -> stringResource(R.string.change_title_return, s.name)
 }
 
-/** "Nghỉ hẳn từ 27/12"; chưa có ngày dùng được thì bỏ ngày. */
+/** "Nghỉ hẳn từ 27/12"; chưa chọn lớp hoặc chưa có ngày dùng được thì bỏ ngày. */
 @Composable
 private fun buttonText(s: StudentChangeUiState): String {
-    val on = s.date?.takeIf { s.dateBlock == null }?.let(DAY_MONTH::format)
+    val on = s.date?.takeIf { s.dateBlock == null && (s.classes == null || s.classId != null) }?.let(DAY_MONTH::format)
     return when (s.kind) {
         ChangeKind.LEAVE -> if (on == null) stringResource(R.string.status_leave) else stringResource(R.string.change_leave_from, on)
         ChangeKind.PAUSE -> if (on == null) stringResource(R.string.status_pause) else stringResource(R.string.change_pause_from, on)

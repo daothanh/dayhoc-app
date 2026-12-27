@@ -352,7 +352,8 @@ class StudentChangeFlowTest {
         press(hasText("Chuyển lớp") and hasAnyAncestor(isDialog()))
         compose.waitForText("Toán 9B vừa thay đổi. Chọn lại lớp.")
         compose.waitForText("Chọn lớp để xem ngày và học phí.")
-        compose.onNode(hasText("Chuyển từ 28/12") and hasClickAction()).assertIsNotEnabled()
+        // Chưa chọn lớp thì nút không còn ghi ngày cũ.
+        compose.onNode(hasText("Chuyển lớp") and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test
