@@ -92,6 +92,7 @@ class RecordPaymentRulesTest {
         // Tải lại do bị từ chối mà số không đổi: vẫn nói là chưa ghi.
         assertEquals(RecordBanner.Changed(null, 1_200_000, null), recordBanner(rebase(part("5").copy(reload = Reload.Loading), inv), alone))
         assertEquals(RecordBanner.ReloadFailed, recordBanner(part("5").copy(reload = Reload.Failed), alone))
+        assertEquals(RecordBanner.ClaimPending, recordBanner(part("1500000").copy(claimPending = true, reload = Reload.Failed), alone))
         assertNull(recordBanner(rebase(part("5"), inv), alone))
     }
 
@@ -724,5 +725,31 @@ class RecordPaymentViewModelTest {
         vm.open()
         assertEquals("", vm.s.record!!.typed)
         assertNotEquals(true, vm.s.record!!.sending)
+    }
+
+    @Test
+    fun `tai lai thay hoa don cho xac nhan chuyen khoan thi giu ban nhap, khoa ghi va hien ly do`() = runTest {
+        val vm = loaded()
+        vm.part("500000")
+        vm.setNote("Mẹ chuyển trước")
+        api.debt = api.debt.copy(invoices = api.debt.invoices.map { it.copy(status = "pending_confirmation") })
+        vm.refresh()
+        advanceUntilIdle()
+        val locked = vm.s.record!!
+        assertTrue(locked.claimPending)
+        assertEquals("500000", locked.typed)
+        assertEquals("Mẹ chuyển trước", locked.note)
+        assertNull(vm.s.notice)
+        assertEquals(RecordBanner.ClaimPending, recordBanner(locked, vm.s.debt!!))
+        vm.submitRecord()
+        advanceUntilIdle()
+        assertTrue(api.recordCalls.isEmpty() && store.rows.isEmpty())
+
+        api.debt = api.debt.copy(invoices = api.debt.invoices.map { it.copy(status = "issued") })
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.s.record!!.claimPending)
+        assertEquals("500000", vm.s.record!!.typed)
+        assertEquals("Mẹ chuyển trước", vm.s.record!!.note)
     }
 }

@@ -222,7 +222,7 @@ class StudentDebtViewModel(
         return if (voided) DebtNotice.RecordedThenVoided else DebtNotice.PaymentRecorded(amount)
     }
 
-    /** Sheet ghi thu đang mở thì theo số mới; hóa đơn không còn ghi được thì đóng và nói lý do. */
+    /** Sheet ghi thu đang mở thì theo số mới; chờ xác nhận chuyển khoản thì giữ bản nháp và khóa ghi; còn lại không ghi được thì đóng và nói lý do. */
     private fun StudentDebtUiState.rebased(debt: StudentReceivableHistoryDto): StudentDebtUiState {
         val form = record ?: return this
         // Đang gửi, hoặc đang hiện lần ghi chưa rõ: nội dung đã gửi không được đổi.
@@ -230,7 +230,8 @@ class StudentDebtViewModel(
         val inv = debt.invoices.firstOrNull { it.id == form.invoice.id }
         return when {
             inv == null -> copy(record = null, notice = DebtNotice.InvoiceGone)
-            canRecord(inv) -> copy(record = rebase(form, inv))
+            canRecord(inv) -> copy(record = rebase(form, inv).copy(claimPending = false))
+            recordBlock(inv.status) == RecordBlock.ClaimPending -> copy(record = rebase(form, inv).copy(claimPending = true))
             else -> copy(record = null, notice = DebtNotice.NotRecorded(recordBlock(inv.status)))
         }
     }
@@ -422,7 +423,7 @@ class StudentDebtViewModel(
         val s = _state.value
         val form = s.record ?: return
         val debt = s.debt ?: return
-        if (form.busy || s.attemptFor(form.invoice.id) != null) return
+        if (form.busy || form.claimPending || s.attemptFor(form.invoice.id) != null) return
         if (form.reload == Reload.Failed) {
             _state.update { it.copy(record = form.copy(reload = Reload.Loading)) }
             refresh()

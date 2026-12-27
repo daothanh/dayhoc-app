@@ -4,7 +4,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
@@ -97,5 +99,13 @@ class TodayRulesTest {
         )
         assertEquals("c", earliestPlanned(list)?.id)
         assertNull(earliestPlanned(listOf(dto("x", "2026-11-16T10:30:00+07:00", "cancelled"))))
+    }
+
+    @Test
+    fun `toSession lay readOnly tu lop da tai, chua biet thi false`() {
+        val dto = SessionDto("s1", "c1", "Toán 9A", "2026-11-09T10:30:00Z", "2026-11-09T12:00:00Z", "planned")
+        assertTrue(dto.toSession(ClassInfoDto("c1", "Toán 9A", readOnly = true), start)!!.readOnly)
+        assertFalse(dto.toSession(ClassInfoDto("c1", "Toán 9A", readOnly = false), start)!!.readOnly)
+        assertFalse(dto.toSession(null, start)!!.readOnly)
     }
 }

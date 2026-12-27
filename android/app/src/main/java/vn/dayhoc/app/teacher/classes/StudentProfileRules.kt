@@ -45,6 +45,12 @@ fun feeUnitRes(feeType: String): Int = when (feeType) {
     else -> R.string.student_fee_unit_per_session
 }
 
+/** Mọi lớp đang mở của em đều chỉ xem (vượt gói): khóa mời/gửi lại link phụ huynh. */
+fun allClassesReadOnly(p: StudentProfileDto, readOnlyClassIds: Set<String>): Boolean {
+    val active = currentEnrollments(p).filter { it.classStatus != "archived" }
+    return active.isNotEmpty() && active.all { it.classId in readOnlyClassIds }
+}
+
 private val DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /**
