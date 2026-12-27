@@ -626,7 +626,7 @@ private class DebtTodayApi(private val debts: DebtFlowApi) : TodayApi {
     override suspend fun sessions(from: String, to: String) = SessionList(emptyList())
     override suspend fun classes(status: String, pageSize: Int) = ClassInfoPage(emptyList())
     override suspend fun receivables(pageSize: Int) = debts.receivables(1, "amount", "desc", null, null, pageSize)
-    override suspend fun notifications(limit: Int) = NotificationInfo()
+    override suspend fun notifications(membershipId: String?, limit: Int) = NotificationInfo()
     override suspend fun attendance(sessionId: String): AttendanceInfo = error("không dùng")
 }
 
