@@ -90,7 +90,7 @@ struct DhBottomNav: View {
 }
 
 /// Nút phụ trung tính (DS v2 `outlinePrimary`): viền `buttonBorder` 2px, chữ onSurface, cao 48.
-/// `small` = cao 40 cho nút nằm trong nội dung; `icon` là ký hiệu SF dẫn trước nhãn (Figma: plus).
+/// `small` = vẽ cao 40, vùng chạm 44, cho nút nằm trong nội dung; `icon` là ký hiệu SF dẫn trước nhãn (Figma: plus).
 struct DhSecondaryButton: View {
     let title: LocalizedStringKey
     var fullWidth = true
@@ -125,7 +125,8 @@ struct DhSecondaryButton: View {
                     .stroke(isEnabled ? (emphasized ? colors.onSurface : colors.buttonBorder) : colors.outlineVariant, lineWidth: 2)
                     .animation(.easeOut(duration: 0.2), value: emphasized)
             )
-            .contentShape(RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.buttonRadius))
+            .padding(.vertical, small ? 2 : 0)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier ?? "")

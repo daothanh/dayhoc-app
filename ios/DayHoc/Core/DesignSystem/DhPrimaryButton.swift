@@ -6,7 +6,7 @@ struct DhPrimaryButton: View {
     let title: LocalizedStringKey
     var loadingTitle: LocalizedStringKey?
     var isLoading = false
-    /// Primary Small của Figma: cao 40, nhãn Button S, đệm ngang 12.
+    /// Primary Small của Figma: vẽ cao 40, vùng chạm 44; nhãn Button S, đệm ngang 12.
     var small = false
     /// Định danh cho UI test; `nil` thì không gắn.
     var identifier: String?
@@ -37,6 +37,8 @@ struct DhPrimaryButton: View {
                 active ? colors.primary : colors.surfaceContainerHighest,
                 in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.buttonRadius)
             )
+            .padding(.vertical, small ? 2 : 0)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isLoading)

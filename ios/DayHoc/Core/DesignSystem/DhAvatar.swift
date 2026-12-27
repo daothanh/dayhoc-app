@@ -12,6 +12,8 @@ struct DhAvatar: View {
             .dhText(TeachHubTokens.Typo.bodyBold)
             .foregroundStyle(colors.onSurface)
             .lineLimit(1)
+            // Chữ lớn (Dynamic Type) co lại cho vừa hình tròn cố định.
+            .minimumScaleFactor(0.5)
             .frame(width: size, height: size)
             .background(colors.surfaceContainerHighest, in: Circle())
             .overlay(Circle().stroke(colors.outlineVariant, lineWidth: 1.5))

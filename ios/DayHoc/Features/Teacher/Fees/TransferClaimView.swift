@@ -603,7 +603,7 @@ private struct ReasonField: View {
     var body: some View {
         DhTextField(
             label: "transfer.reason",
-            text: Binding(get: { text }, set: onChange),
+            text: Binding(get: { text }, set: { onChange($0) }),
             helper: "transfer.reason.count \(text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count) \(reasonMax)",
             error: problemKey(problem, nil, reasonMax),
             identifier: identifier,
