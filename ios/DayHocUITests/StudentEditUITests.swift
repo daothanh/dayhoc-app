@@ -60,7 +60,7 @@ final class StudentEditUITests: XCTestCase {
         app.press(save(app))
         app.see("Nhập họ tên phụ huynh")
         XCTAssertTrue(name.waitUntil("hasKeyboardFocus == true"), "Con trỏ phải về ô sai")
-        name.typeText("Trần Văn Mới")
+        name.enter("Trần Văn Mới")
 
         postSignal("offline")
         app.see("Cần có mạng để lưu.")

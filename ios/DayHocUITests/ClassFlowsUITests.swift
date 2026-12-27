@@ -28,7 +28,7 @@ final class ClassFlowsUITests: XCTestCase {
         let name = app.textFields["classForm.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10), "Không thấy màn sửa thông tin lớp")
         name.tap()
-        name.typeText(" Nâng cao")
+        name.enter(" Nâng cao")
 
         app.buttons["Đóng"].tap()
         let alert = app.alerts["Bỏ thay đổi?"]
@@ -87,7 +87,7 @@ final class ClassFlowsUITests: XCTestCase {
         let amount = app.textFields["classForm.amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 10), "Không thấy màn sửa học phí")
         amount.tap()
-        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "180000")
+        amount.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "180000")
         app.buttons["classForm.submit"].tap()
 
         let confirm = app.buttons["classImpact.feeConfirm"]
@@ -191,7 +191,7 @@ final class ClassFlowsUITests: XCTestCase {
         let name = app.textFields["onboarding.studentName"]
         XCTAssertTrue(name.waitForExistence(timeout: 10), "Không thấy màn nhập thủ công")
         name.tap()
-        name.typeText("Đỗ Văn Em")
+        name.enter("Đỗ Văn Em")
         app.buttons["Quay lại"].tap()
 
         XCTAssertTrue(app.alerts["Bỏ thay đổi?"].waitForExistence(timeout: 5), "Có chữ trong ô thì rời màn phải hỏi")

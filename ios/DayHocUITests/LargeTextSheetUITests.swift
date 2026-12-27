@@ -12,7 +12,7 @@ final class LargeTextSheetUITests: XCTestCase {
         let input = app.textFields["parent.invite.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         reach(app, input).tap()
-        input.typeText("7k3q-z9xm")
+        input.enter("7k3q-z9xm")
         reach(app, app.buttons["parent.invite.continue"]).tap()
         XCTAssertTrue(app.staticTexts["Đã thêm Nguyễn Nam"].waitForExistence(timeout: 10))
     }

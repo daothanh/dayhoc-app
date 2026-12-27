@@ -24,6 +24,9 @@ struct DhTextField: View {
     /// VoiceOver đọc khi form tự đặt nhãn phía trên (`label` `nil`).
     var spokenLabel: LocalizedStringKey?
 
+    /// Ô nhập riêng thay cho `TextField` (`DhMoneyField`); khung, nhãn, dòng lỗi giữ nguyên.
+    var input: AnyView?
+
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -38,12 +41,16 @@ struct DhTextField: View {
                 if let leadingIcon {
                     Image(systemName: leadingIcon).font(.system(size: 18)).foregroundStyle(colors.onSurfaceVariant)
                 }
-                TextField(label ?? spokenLabel ?? "", text: $text,
-                          prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) } ?? spokenLabel.map { _ in Text(verbatim: "") },
-                          axis: maxLines > 1 ? .vertical : .horizontal)
-                    .lineLimit(1...maxLines)
-                    .foregroundStyle(colors.onSurface)
-                    .accessibilityIdentifier(identifier ?? "")
+                if let input {
+                    input.accessibilityIdentifier(identifier ?? "")
+                } else {
+                    TextField(label ?? spokenLabel ?? "", text: $text,
+                              prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) } ?? spokenLabel.map { _ in Text(verbatim: "") },
+                              axis: maxLines > 1 ? .vertical : .horizontal)
+                        .lineLimit(1...maxLines)
+                        .foregroundStyle(colors.onSurface)
+                        .accessibilityIdentifier(identifier ?? "")
+                }
                 if let suffix {
                     Text(verbatim: suffix).foregroundStyle(colors.onSurfaceVariant)
                 }

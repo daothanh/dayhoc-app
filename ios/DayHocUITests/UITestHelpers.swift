@@ -10,6 +10,15 @@ extension XCUIElement {
         let ready = NSCompoundPredicate(andPredicateWithSubpredicates: [NSPredicate(format: "exists == true"), withVaList(args) { NSPredicate(format: format, arguments: $0) }])
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: self)], timeout: timeout) == .completed
     }
+
+    /// Gõ khi ô đã nhận bàn phím: máy CI chậm mở bàn phím trễ, gõ sớm thì XCTest báo lỗi. Chạm trượt thì chạm lại một lần.
+    func enter(_ text: String) {
+        if !waitUntil("hasKeyboardFocus == true", timeout: 5) {
+            tap()
+            XCTAssertTrue(waitUntil("hasKeyboardFocus == true"), "Ô phải nhận bàn phím: \(self)")
+        }
+        typeText(text)
+    }
 }
 
 extension XCUIApplication {
@@ -50,8 +59,7 @@ extension XCUIApplication {
         reveal(field)
         // Chạm cuối ô để con trỏ ở sau chữ cũ.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
-        XCTAssertTrue(field.waitUntil("hasKeyboardFocus == true"))
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + text)
+        field.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + text)
     }
 
     func hasValue(_ field: XCUIElement, _ value: String) { XCTAssertTrue(field.waitUntil("value == %@", value), "Ô phải là \(value): \(field)") }

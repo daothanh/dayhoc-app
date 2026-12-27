@@ -44,7 +44,7 @@ final class DeleteAccountUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         // Mã trước còn trong ô thì xóa.
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + code)
+        field.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + code)
         let button = app.buttons["delete.confirm"]
         XCTAssertTrue(button.waitUntilEnabled(), "Đủ 6 số thì nút bật, chưa tự gửi. Ô mã: \(String(describing: field.value))")
         button.tap()

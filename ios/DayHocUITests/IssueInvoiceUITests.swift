@@ -221,7 +221,7 @@ final class IssueInvoiceUITests: XCTestCase {
         let f = app.textFields[field]
         XCTAssertTrue(f.waitForExistence(timeout: 10))
         f.tap()
-        f.typeText(text)
+        f.enter(text)
     }
 
     func testWholePeriodBlockedAddAccountReturnsToSamePlace() {
