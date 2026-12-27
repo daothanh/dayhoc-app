@@ -48,6 +48,7 @@ import vn.dayhoc.app.teacher.today.TodayUiState
 
 private val ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 private val TABS = listOf("Hôm nay", "Lịch", "Lớp", "Học phí", "Thêm")
+private const val PENDING_CHIP = "Chờ đồng bộ — phụ huynh chưa được báo"
 
 /** Chữ 200% ở màn rộng 360dp: app bar, thẻ buổi, thanh tab không cắt chữ; cỡ thường giữ bố cục cũ. */
 class LargeTextTest {
@@ -58,20 +59,29 @@ class LargeTextTest {
     private val title = hasText("Hôm nay") and !inTab
     private val role = hasContentDescription("Vai trò Giáo viên")
 
-    private fun showToday(scale: Float) {
+    private fun showToday(scale: Float, pending: Boolean = false) {
         val start = Instant.now().plusSeconds(3600)
-        val session = TodaySession("s1", "Toán 9 nâng cao", start, start.plusSeconds(5400), SessionKind.Upcoming, 12, "Phòng 302", null, null, isMakeup = true)
-        val state = TodayUiState(TodayData(LocalDate.now(ZONE), listOf(session), null, emptyList(), null, 0, Instant.now()), loading = false)
-        val me = MembershipDto("m1", Roles.TEACHER, "Giáo viên · Cô Lan")
+        val session = TodaySession("s1", "Toán 9 nâng cao", start, start.plusSeconds(5400), SessionKind.Upcoming, 12, "Phòng 302", null, null, pending = pending, isMakeup = true)
+        val state = TodayUiState(
+            TodayData(LocalDate.now(ZONE), listOf(session), null, emptyList(), null, 0, Instant.now()),
+            loading = false,
+            pending = if (pending) setOf(session.id) else emptySet(),
+        )
         show(scale) {
             Column {
-                DhAppBar(title = "Hôm nay", leading = { RoleChip(MembershipStore.State(listOf(me), me)) {} }, trailing = { TeacherAppBarActions(state) {} })
+                TodayAppBar(state)
                 Box(Modifier.weight(1f)) {
                     TodayContent(state, ZONE, {}, {}, {}, {}, {}, {})
                     DhBottomNav(TABS.map { DhNavItem(it, R.drawable.ic_nav_calendar, R.drawable.ic_nav_calendar_bold) }, 0, {}, Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
+    }
+
+    @Composable
+    private fun TodayAppBar(state: TodayUiState) {
+        val me = MembershipDto("m1", Roles.TEACHER, "Giáo viên · Cô Lan")
+        DhAppBar(title = "Hôm nay", leading = { RoleChip(MembershipStore.State(listOf(me), me)) {} }, trailing = { TeacherAppBarActions(state) {} })
     }
 
     private fun show(scale: Float, content: @Composable () -> Unit) = compose.setContent {
@@ -137,6 +147,40 @@ class LargeTextTest {
         assertTrue(bounds(title).top < chip.bottom)
         assertEquals(1f, layout(hasText("Hôm nay") and inTab).layoutInput.density.fontScale, 0.01f)
         assertTrue(bounds("Buổi bù").top < bounds("Phòng 302").bottom)
+    }
+
+    @Test
+    fun chip_cho_dong_bo_trong_the_xuong_dong_va_hien_du_o_chu_200() {
+        showToday(2f, pending = true)
+        val chip = layout(hasText(PENDING_CHIP))
+        assertTrue(chip.lineCount > 1)
+        assertWhole(chip)
+    }
+
+    @Test
+    fun chip_cho_dong_bo_o_co_thuong_giu_nhan_va_mot_dong() {
+        showToday(1f, pending = true)
+        assertEquals(1, layout(hasText(PENDING_CHIP)).layoutInput.maxLines)
+        compose.onNode(hasText("Chờ đồng bộ (1)")).assertIsDisplayed()
+    }
+
+    @Test
+    fun app_bar_chu_200_hien_so_buoi_cho_va_giu_nhan_talkback() {
+        show(2f) {
+            Column {
+                TodayAppBar(TodayUiState(loading = false, pending = (1..12).map { "s$it" }.toSet()))
+                TodayAppBar(TodayUiState(loading = true))
+            }
+        }
+        val pending = hasContentDescription("Chờ đồng bộ (12)")
+        val syncing = hasContentDescription("Đang đồng bộ…")
+        compose.onNode(pending).assertIsDisplayed()
+        compose.onNode(syncing).assertIsDisplayed()
+        val count = hasText("12") and hasAnyAncestor(pending)
+        compose.onNode(count, useUnmergedTree = true).assertIsDisplayed()
+        assertWhole(layout(count), singleLine = true)
+        compose.onNode(hasText("12")).assertDoesNotExist()
+        compose.onNode(hasText("12") and hasAnyAncestor(syncing), useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun bounds(text: String) = bounds(hasText(text, substring = true))

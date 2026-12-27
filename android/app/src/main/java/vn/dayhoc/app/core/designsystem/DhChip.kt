@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.R
@@ -77,15 +79,23 @@ fun DhChip(text: String, modifier: Modifier = Modifier, style: DhChipStyle = DhC
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingInline, Alignment.CenterHorizontally),
     ) {
         if (style == DhChipStyle.Success) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(12.dp), tint = content)
-        Text(text, style = TeachHubText.label, color = content, maxLines = 1)
+        Text(text, style = TeachHubText.label, color = content, maxLines = if (stackedText()) Int.MAX_VALUE else 1)
     }
 }
 
-/** Chip trạng thái ở App Bar. Chữ lớn thì chỉ còn biểu tượng [icon], TalkBack đọc [text]. */
+/** Chip trạng thái ở App Bar. Chữ lớn thì hiện [icon] và [compactLabel] nếu có, TalkBack đọc [text]. */
 @Composable
-fun DhAppBarChip(text: String, @DrawableRes icon: Int) {
+fun DhAppBarChip(text: String, @DrawableRes icon: Int, compactLabel: String? = null) {
     if (stackedText()) {
-        Icon(painterResource(icon), text, Modifier.padding(horizontal = Dimens.spacingControl).size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
+        val color = MaterialTheme.colorScheme.onSurface
+        Row(
+            Modifier.padding(horizontal = Dimens.spacingControl).clearAndSetSemantics { contentDescription = text },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacingInline),
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
+            if (compactLabel != null) Text(compactLabel, style = TeachHubText.label, color = color)
+        }
     } else {
         DhChip(text, style = DhChipStyle.Dashed)
     }

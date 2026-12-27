@@ -1,6 +1,7 @@
 package vn.dayhoc.app.teacher.fees
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -9,9 +10,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -26,9 +30,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -57,6 +65,7 @@ import vn.dayhoc.app.shell.teacherInvoice
 private const val TIMEOUT_MS = 10_000L
 private val ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 private const val SEND = "Chốt & gửi hóa đơn này"
+private const val INVOICE_WINDOW = "invoiceWindow"
 
 /** E2E chốt từng hóa đơn nháp (Đợt 2, mục G), nối T10 và T10a như TeacherSpace. API giả, dữ liệu giả. */
 class IssueInvoiceFlowTest {
@@ -65,6 +74,7 @@ class IssueInvoiceFlowTest {
 
     private val api = OneIssueApi()
     private val online = MutableStateFlow(true)
+    private val windowMaxHeight = mutableStateOf(Dp.Unspecified)
 
     private fun open(name: String, fontScale: Float = 1f) {
         compose.setContent {
@@ -75,7 +85,7 @@ class IssueInvoiceFlowTest {
                 ) {
                     val nav = rememberNavController()
                     val changes = remember { MutableStateFlow<List<InvoiceDto>>(emptyList()) }
-                    NavHost(nav, startDestination = "fees") {
+                    NavHost(nav, startDestination = "fees", modifier = Modifier.heightIn(max = windowMaxHeight.value).testTag(INVOICE_WINDOW)) {
                         composable("fees") {
                             val fees = viewModel { FeesViewModel(api) }
                             LaunchedEffect(Unit) { fees.refresh() }
@@ -121,6 +131,17 @@ class IssueInvoiceFlowTest {
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
     private val inScroll = hasAnyAncestor(hasScrollAction())
+    private val viewport = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+    private val issueButton = hasText(SEND) and hasClickAction()
+
+    private fun revealLastItem(): Dp {
+        val item = compose.onNode(hasText("Phụ thu") and hasClickAction() and inScroll)
+        item.performScrollTo().assertIsDisplayed()
+        val bounds = item.getUnclippedBoundsInRoot()
+        val visible = compose.onNode(viewport).getUnclippedBoundsInRoot()
+        assertTrue("Mục cuối phải hiện trọn trong vùng cuộn", bounds.top >= visible.top && bounds.bottom <= visible.bottom)
+        return bounds.bottom
+    }
 
     private fun assertNoteBeforeTotal(note: SemanticsMatcher) {
         val node = compose.onNode(note and inScroll)
@@ -169,7 +190,26 @@ class IssueInvoiceFlowTest {
         val banner = hasText("Chưa gửi vì số tiền vừa đổi")
         waitFor(banner)
         assertNoteBeforeTotal(banner)
-        compose.onNode(hasText(SEND) and hasClickAction() and !inScroll).assertIsDisplayed()
+        val fixedButton = compose.onNode(issueButton and !inScroll).assertIsDisplayed()
+        assertTrue(revealLastItem() <= fixedButton.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun chu_200_cua_so_thap_cuon_den_muc_cuoi_va_nut_chot() {
+        api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 1_000_000, className = "Toán 9 nâng cao và ôn tập cuối kỳ"))
+        open("Học viên 00", fontScale = 2f)
+        compose.onNode(issueButton and !inScroll).assertIsDisplayed()
+        val window = compose.onNodeWithTag(INVOICE_WINDOW).getUnclippedBoundsInRoot()
+        val body = compose.onNode(viewport).getUnclippedBoundsInRoot()
+        // Thu cửa sổ sao cho nếu ghim nút, vùng cuộn chỉ còn cao 48dp.
+        compose.runOnIdle { windowMaxHeight.value = (window.bottom - window.top) - (body.bottom - body.top) + 48.dp }
+
+        compose.onNode(issueButton and !inScroll).assertIsNotDisplayed()
+        val lastBottom = revealLastItem()
+        val inlineButton = compose.onNode(issueButton and inScroll)
+        assertTrue(lastBottom <= inlineButton.getUnclippedBoundsInRoot().top)
+        inlineButton.performScrollTo().assertIsDisplayed().performClick()
+        waitFor(hasText("$SEND?"))
     }
 
     @Test

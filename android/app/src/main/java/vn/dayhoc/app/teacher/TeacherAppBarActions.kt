@@ -15,8 +15,13 @@ import vn.dayhoc.app.teacher.today.TodayUiState
 @Composable
 fun RowScope.TeacherAppBarActions(state: TodayUiState, onBell: () -> Unit) {
     // Số buổi còn chờ đồng bộ đọc từ outbox (Figma A25): hiện cả khi mất mạng.
+    val pendingCount = state.pending.size
     when {
-        state.pending.isNotEmpty() -> DhAppBarChip(stringResource(R.string.today_sync_pending, state.pending.size), R.drawable.ic_clock)
+        pendingCount > 0 -> DhAppBarChip(
+            stringResource(R.string.today_sync_pending, pendingCount),
+            R.drawable.ic_clock,
+            compactLabel = pendingCount.toString(),
+        )
         state.offline || state.nothingSaved -> DhAppBarChip(stringResource(R.string.today_sync_offline), R.drawable.ic_wifi_off)
         state.syncing -> DhAppBarChip(stringResource(R.string.today_sync_busy), R.drawable.ic_clock)
         state.stale -> DhAppBarChip(stringResource(R.string.saved_stale_title), R.drawable.ic_warning)
