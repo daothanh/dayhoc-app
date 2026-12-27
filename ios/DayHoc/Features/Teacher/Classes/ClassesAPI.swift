@@ -151,19 +151,23 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
     /// Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); `readOnlyReason` `plan_limit` | `nil`.
     var readOnly = false
     var readOnlyReason: String?
+    /// `active` | `archived`.
+    var status = "active"
+    var warnings: [ClassWarningDTO] = []
     /// Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `nil` ở mọi chỗ khác.
     var feeChange: FeeChangeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id, name, subject, grade, mode, location, capacity, startDate, endDate, feeType, feeAmount, feeRules, scheduleRules
-        case notificationSettings, reminderMinutes, weeklyDigest, firstAttendedOn, readOnly, readOnlyReason, feeChange
+        case notificationSettings, reminderMinutes, weeklyDigest, firstAttendedOn, readOnly, readOnlyReason, status, warnings, feeChange
     }
 
     init(
         id: String, name: String, subject: String, grade: Int, mode: String, location: String? = nil, capacity: Int? = nil,
         startDate: String, endDate: String? = nil, feeType: String? = nil, feeAmount: Int? = nil, feeRules: FeeRulesDTO? = nil,
         scheduleRules: [ClassRuleDTO] = [], notificationSettings: NotificationSettingsDTO = NotificationSettingsDTO(),
-        firstAttendedOn: String? = nil, readOnly: Bool = false, readOnlyReason: String? = nil
+        firstAttendedOn: String? = nil, readOnly: Bool = false, readOnlyReason: String? = nil,
+        status: String = "active", warnings: [ClassWarningDTO] = []
     ) {
         self.id = id
         self.name = name
@@ -182,6 +186,8 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         self.firstAttendedOn = firstAttendedOn
         self.readOnly = readOnly
         self.readOnlyReason = readOnlyReason
+        self.status = status
+        self.warnings = warnings
     }
 
     init(from decoder: any Decoder) throws {
@@ -206,6 +212,8 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         firstAttendedOn = try c.decodeIfPresent(String.self, forKey: .firstAttendedOn)
         readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
         readOnlyReason = try c.decodeIfPresent(String.self, forKey: .readOnlyReason)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "active"
+        warnings = try c.decodeIfPresent([ClassWarningDTO].self, forKey: .warnings) ?? []
         feeChange = try c.decodeIfPresent(FeeChangeDTO.self, forKey: .feeChange)
     }
 }
@@ -619,14 +627,16 @@ protocol ClassesDataSource: Sendable {
     /// `status` = `active` | `archived`.
     func list(status: String) async throws -> ClassPageDTO
     func get(_ id: String) async throws -> ClassEditDTO
-    /// Body có `id` do app sinh: gửi lại sau khi mất mạng không tạo lớp thứ hai.
-    func create(_ body: JSONBody, key: String) async throws
+    /// Body có `id` do app sinh: gửi lại sau khi mất mạng không tạo lớp thứ hai. Trả lớp vừa tạo (đọc `warnings`).
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO
     /// Body có `dryRun: true` thì server chạy thử rồi rollback (J06); `key` `nil` = không gửi header (chỉ khi chạy thử).
     @discardableResult
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO
     /// `RulesRequest.dryRun` = xem trước tác động (J04), không ghi gì; `key` `nil` = không gửi header (chỉ khi chạy thử).
     @discardableResult
     func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO
+    /// Gửi lại an toàn; 422 khi lớp không còn cảnh báo này.
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws
     func archive(_ id: String, key: String) async throws
     /// Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang.
     func roster(_ classId: String) async throws -> RosterDTO
@@ -671,8 +681,8 @@ struct ClassesAPI: ClassesDataSource {
 
     func get(_ id: String) async throws -> ClassEditDTO { try await api.request("GET", "classes/\(id)") }
 
-    func create(_ body: JSONBody, key: String) async throws {
-        try await api.send("POST", "classes", body: body, headers: ["Idempotency-Key": key])
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO {
+        try await api.request("POST", "classes", body: body, headers: ["Idempotency-Key": key])
     }
 
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {
@@ -681,6 +691,10 @@ struct ClassesAPI: ClassesDataSource {
 
     func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO {
         try await api.request("PUT", "classes/\(id)/schedule-rules", body: body, headers: idempotency(key))
+    }
+
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws {
+        try await api.send("POST", "classes/\(id)/warning-acknowledgements", body: body, headers: ["Idempotency-Key": key])
     }
 
     private func idempotency(_ key: String?) -> [String: String] { key.map { ["Idempotency-Key": $0] } ?? [:] }

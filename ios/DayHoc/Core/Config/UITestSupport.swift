@@ -392,6 +392,11 @@ final class UITestBackend: @unchecked Sendable {
     private var payouts: [[String: Any]] = []
     private var payoutLostKey: String?
     private var payoutLoads = 0
+    /// T18, T19 theo đường dẫn; `PUT` thay cả bản.
+    private var tenantSettings: [String: [String: Any]] = [
+        "/v1/tenant/settings/dunning": ["enabled": true, "offsetsDays": [-1, 3]],
+        "/v1/tenant/settings/quiet-hours": ["start": "21:30", "end": "07:00"],
+    ]
     /// Mode `feesIssue`: khóa của lệnh chốt mất phản hồi, các khóa server đã từ chối hẳn.
     private var issueLostKey: String?
     private var issueRefusedKeys: Set<String> = []
@@ -519,14 +524,14 @@ final class UITestBackend: @unchecked Sendable {
         case ("POST", "/v1/classes"):
             return lock.withLock {
                 if classes.isEmpty { classes = [Self.oneClass] }
-                return UITestStub(status: 201, json: "{}")
+                return .created(Self.oneClass)
             }
         case ("POST", let p) where p.hasSuffix("/enrollments"):
             return UITestStub(status: 201, json: #"{"joinedOn":"2026-01-01"}"#)
         case ("PUT", let p) where p.hasSuffix("/schedule-rules"):
             return .noContent
         case ("PATCH", let p) where p.hasPrefix("/v1/classes/"):
-            return .noContent
+            return .ok(Self.oneClass)
         case ("GET", "/v1/students"):
             return .ok(#"{"items":[]}"#)
         case ("POST", "/v1/students"):
@@ -563,6 +568,13 @@ final class UITestBackend: @unchecked Sendable {
             return classRoute(method, path, request)
         case ("POST", "/v1/auth/otp/send"):
             return ["delete_account", "payout_account"].contains(Self.body(of: request)["purpose"] as? String) ? .noContent : .error(422, "VALIDATION_FAILED")
+        case ("GET", let p) where tenantSettings[p] != nil:
+            return .ok(Self.json(tenantSettings[p]!))
+        case ("PUT", let p) where tenantSettings[p] != nil:
+            tenantSettings[p] = Self.body(of: request)
+            return .ok(Self.json(tenantSettings[p]!))
+        case ("GET", "/v1/tenant/settings/dunning/preview"):
+            return .ok(#"{"title":"Nhắc học phí tháng 12","body":"Học phí của em Nam đã quá hạn."}"#)
         case ("GET", "/v1/banks"):
             return .ok(Self.banks)
         case ("GET", "/v1/payout-accounts"):

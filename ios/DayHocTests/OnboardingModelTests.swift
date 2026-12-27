@@ -130,7 +130,7 @@ struct OnboardingModelTests {
             guard request.url?.path == "/v1/classes", request.httpMethod == "POST" else { return nil }
             return attempts.withLock { n in
                 n += 1
-                return n == 1 ? .error(503, "SERVICE_UNAVAILABLE") : Stub(status: 201, json: "{}")
+                return n == 1 ? .error(503, "SERVICE_UNAVAILABLE") : Stub(status: 201, json: #"{"id":"c1","name":"Toán 9A","startDate":"2026-11-23"}"#)
             }
         }
         let model = makeModel(server)
@@ -410,6 +410,65 @@ struct OnboardingModelTests {
         #expect(model.noClass)
         #expect(model.classItem == nil)
     }
+
+    /// Cùng ca với `lop tieu hoc thi hoi Thong tu 29 roi moi sang buoc 2` bên Android.
+    @Test func primaryAcademicClassAsksTt29BeforeStepTwo() async {
+        let warningClass = #"{"id":"c1","name":"Toán 4","startDate":"2026-11-23","warnings":[{"code":"TT29_PRIMARY_ACADEMIC","acknowledged":false}]}"#
+        var backend = FakeBackend(current: "create_class")
+        backend.classJson = warningClass
+        let model = makeModel(backend.server())
+        await model.load()
+        model.classForm = ClassForm(name: "Toán 4", subject: "Toán", grade: 4, feeType: FeeTypes.perSession, amount: "150000")
+
+        await model.createClass()
+        #expect(model.warning.prompt?.className == "Toán 4")
+        #expect(model.step == .createClass)
+        model.warning.acknowledge()
+        await until { model.step == .addStudents }
+        #expect(model.step == .addStudents)
+        #expect(model.editClass == nil)
+    }
+
+    /// Cùng ca với `sua lop o hop Thong tu 29 thi mo man sua va van sang buoc 2` bên Android.
+    @Test func editFromTt29OpensEditScreenAndStillProceeds() async {
+        let id = OSAllocatedUnfairLock(initialState: "")
+        let name = OSAllocatedUnfairLock(initialState: "Toán 4")
+        let server = FakeBackend(current: "create_class").server { request in
+            let path = request.url?.path ?? ""
+            if request.httpMethod == "POST", path == "/v1/classes" {
+                return Stub(status: 201, json: #"{"id":"\#(id.withLock { $0 })","name":"Toán 4","startDate":"2026-11-23","warnings":[{"code":"TT29_PRIMARY_ACADEMIC","acknowledged":false}]}"#)
+            }
+            if request.httpMethod == "PATCH", path.hasPrefix("/v1/classes/") {
+                return Stub(status: 200, json: #"{"id":"\#(id.withLock { $0 })","name":"Toán 4","startDate":"2026-11-23","warnings":[{"code":"TT29_PRIMARY_ACADEMIC","acknowledged":false}]}"#)
+            }
+            if request.httpMethod == "GET", path == "/v1/classes" {
+                return Stub(status: 200, json: #"{"items":[{"id":"\#(id.withLock { $0 })","name":"\#(name.withLock { $0 })","startDate":"2026-11-23"}]}"#)
+            }
+            return nil
+        }
+        let model = makeModel(server)
+        await model.load()
+        model.classForm = ClassForm(name: "Toán 4", subject: "Toán", grade: 4, feeType: FeeTypes.perSession, amount: "150000")
+
+        await model.createClass()
+        model.warning.answer(.edit)
+        await until { model.step == .addStudents && !model.saving && !model.stepLoading }
+        #expect(model.step == .addStudents)
+        #expect(model.editClass == model.classItem?.id)
+        let createdId = model.classItem?.id ?? ""
+        id.withLock { $0 = createdId }
+        model.editClassShown()
+        name.withLock { $0 = "Vẽ 4" }
+        model.shown()
+        await until { model.classItem?.name == "Vẽ 4" }
+        #expect(model.classItem?.name == "Vẽ 4")
+    }
+
+    /// Máy chủ giả trả lời ngoài luồng chính nên đếm lượt `yield` không đủ; quá 5 giây thì thôi, `#expect` sau đó báo đỏ.
+    private func until(_ done: () -> Bool) async {
+        let end = ContinuousClock.now + .seconds(5)
+        while !done(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
+    }
 }
 
 /// Chọn ngày vào lớp khi tháng này đã gửi hóa đơn: cùng ca với `AddStudentViewModelTest` (phần mới) bên Android.
@@ -543,6 +602,8 @@ struct StudentAdderJoinTests {
 private struct FakeBackend {
     let current: String?
     var classes: [String] = []
+    /// Phản hồi của `POST /classes` và `PATCH /classes/{id}` (đủ trường `ClassDTO`).
+    var classJson = #"{"id":"c1","name":"Toán 9A","startDate":"2026-11-23"}"#
 
     private static let order = ["create_class", "add_students", "set_schedule"]
 
@@ -558,6 +619,7 @@ private struct FakeBackend {
     /// `override` trả phản hồi riêng cho request nào cần; `nil` thì dùng mặc định.
     func server(_ override: @escaping @Sendable (URLRequest) -> Stub? = { _ in nil }) -> MockServer {
         let classes = classes
+        let classJson = classJson
         let current = OSAllocatedUnfairLock(initialState: current)
         return MockServer { request in
             if let stub = override(request) { return stub }
@@ -576,6 +638,10 @@ private struct FakeBackend {
                 return Stub(status: 200, json: #"{"items":[]}"#)
             case ("POST", "/v1/students"):
                 return Stub(status: 201, json: #"{"id":"s1","fullName":"Nguyễn Văn Nam","guardians":[]}"#)
+            case ("POST", "/v1/classes"):
+                return Stub(status: 201, json: classJson)
+            case ("PATCH", let p) where p.hasPrefix("/v1/classes/"):
+                return Stub(status: 200, json: classJson)
             case ("POST", _):
                 return Stub(status: 201, json: "{}")
             default:

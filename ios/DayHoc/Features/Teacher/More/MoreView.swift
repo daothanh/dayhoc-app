@@ -4,6 +4,8 @@ import SwiftUI
 struct MoreView: View {
     let model: MoreModel
     let onPayout: () -> Void
+    let onDunning: () -> Void
+    let onQuietHours: () -> Void
     let onLogout: () async -> Void
     let onDeleteAccount: () -> Void
 
@@ -14,7 +16,11 @@ struct MoreView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 block("more.section.plan") { planRow }
-                block("nav.fees") { payoutRow }
+                block("nav.fees") {
+                    payoutRow
+                    settingLine("debt.autoDunning", model.dunning, { $0.enabled ? String(localized: "more.dunningOn \($0.offsetsDays.count)") : String(localized: "debt.autoDunning.off") }, onDunning)
+                }
+                block("notifications.title") { settingLine("quiet.title", model.quiet, quietRange, onQuietHours) }
                 block("more.section.about") {
                     link("login.termsLinkTerms", DayHocLinks.terms)
                     link("login.termsLinkPrivacy", DayHocLinks.privacy)
@@ -85,6 +91,23 @@ struct MoreView: View {
     private func payoutRow(_ subtitle: String?, spoken: String? = nil) -> some View {
         DhListRow(title: "payout.title", subtitle: subtitle, onTap: onPayout) { DhChevron() }
             .accessibilityLabel([String(localized: "payout.title"), spoken ?? subtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// Dòng cài đặt chung: đang tải, lỗi (bỏ phụ đề, dòng vẫn mở được), hoặc giá trị.
+    @ViewBuilder private func settingLine<T>(_ title: LocalizedStringKey, _ row: SettingRow<T>, _ subtitle: (T) -> String, _ onOpen: @escaping () -> Void) -> some View {
+        switch row {
+        case .loading:
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
+                Text(title).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                DhSkeletonBar(width: 140, height: 9)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(TeachHubTokens.Dimens.spacingContent)
+        case .failed:
+            DhListRow(title: title, onTap: onOpen) { DhChevron() }
+        case .loaded(let value):
+            DhListRow(title: title, subtitle: subtitle(value), onTap: onOpen) { DhChevron() }
+        }
     }
 
     private func name(_ kind: PlanKind) -> LocalizedStringKey {

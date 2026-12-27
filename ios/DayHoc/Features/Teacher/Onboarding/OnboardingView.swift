@@ -11,8 +11,10 @@ let subjects = ["Toán", "Ngữ văn", "Tiếng Anh", "Vật lý", "Hóa học",
 
 /// [T02] Thiết lập lớp học 3 bước (Figma B07–B09).
 struct OnboardingView: View {
+    let app: AppModel
     @Bindable var model: OnboardingModel
     let onFinished: () -> Void
+    @State private var editClassRoute: ClassFormRoute?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -31,9 +33,29 @@ struct OnboardingView: View {
             .dhScreen()
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .bottom) { DhToast(text: $model.message) }
+            .overlay { WarningDialog(ask: model.warning) }
+            .navigationDestination(item: $editClassRoute) { route in
+                ClassFormHost(
+                    app: app,
+                    classId: route.classId,
+                    section: route.section,
+                    onClose: { editClassRoute = nil },
+                    onDone: { _ in
+                        editClassRoute = nil
+                        model.shown()
+                    },
+                    onMessage: { model.message = $0 }
+                )
+            }
         }
         .task { await model.load() }
+        .task { model.shown() }
         .onChange(of: model.finished) { _, done in if done { onFinished() } }
+        .onChange(of: model.editClass) { _, id in
+            guard let id else { return }
+            model.editClassShown()
+            editClassRoute = ClassFormRoute(classId: id, section: .info)
+        }
         .reportUnsaved(model.hasInput, saving: model.saving || model.adder.busy)
     }
 

@@ -41,15 +41,17 @@ struct ClassDTO: Decodable, Equatable, Sendable {
     let startDate: String
     var endDate: String?
     var scheduleRules: [RuleDTO] = []
+    var warnings: [ClassWarningDTO] = []
 
-    enum CodingKeys: String, CodingKey { case id, name, startDate, endDate, scheduleRules }
+    enum CodingKeys: String, CodingKey { case id, name, startDate, endDate, scheduleRules, warnings }
 
-    init(id: String, name: String, startDate: String, endDate: String? = nil, scheduleRules: [RuleDTO] = []) {
+    init(id: String, name: String, startDate: String, endDate: String? = nil, scheduleRules: [RuleDTO] = [], warnings: [ClassWarningDTO] = []) {
         self.id = id
         self.name = name
         self.startDate = startDate
         self.endDate = endDate
         self.scheduleRules = scheduleRules
+        self.warnings = warnings
     }
 
     init(from decoder: any Decoder) throws {
@@ -59,6 +61,7 @@ struct ClassDTO: Decodable, Equatable, Sendable {
         startDate = try c.decode(String.self, forKey: .startDate)
         endDate = try c.decodeIfPresent(String.self, forKey: .endDate)
         scheduleRules = try c.decodeIfPresent([RuleDTO].self, forKey: .scheduleRules) ?? []
+        warnings = try c.decodeIfPresent([ClassWarningDTO].self, forKey: .warnings) ?? []
     }
 }
 
@@ -155,13 +158,17 @@ struct OnboardingAPI: Sendable {
     }
 
     /// `id` do app sinh: gửi lại sau khi mất mạng hoặc kill app không tạo lớp thứ hai.
-    func createClass(_ body: CreateClassRequest, key: String) async throws {
-        try await api.send("POST", "classes", body: body, headers: ["Idempotency-Key": key])
+    func createClass(_ body: CreateClassRequest, key: String) async throws -> ClassDTO {
+        try await api.request("POST", "classes", body: body, headers: ["Idempotency-Key": key])
     }
 
     /// `POST /classes` chưa nhận học phí; đặt bằng `PATCH`, Trọn khóa cần lịch đã lưu.
-    func setFee(classId: String, _ body: FeePatch, key: String) async throws {
-        try await api.send("PATCH", "classes/\(classId)", body: body, headers: ["Idempotency-Key": key])
+    func setFee(classId: String, _ body: FeePatch, key: String) async throws -> ClassDTO {
+        try await api.request("PATCH", "classes/\(classId)", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func acknowledgeWarning(classId: String, key: String, body: AcknowledgeRequest) async throws {
+        try await api.send("POST", "classes/\(classId)/warning-acknowledgements", body: body, headers: ["Idempotency-Key": key])
     }
 
     func putRules(classId: String, _ rules: [RuleDTO], key: String) async throws {

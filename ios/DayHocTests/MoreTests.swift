@@ -10,10 +10,12 @@ final class MoreTests {
     private var reply: () async throws -> PlanDTO = { PlanDTO() }
     private var payouts: () async throws -> [PayoutAccountDTO] = { [] }
     private var banks: () async throws -> [BankDTO] = { [BankDTO(bin: "970436", shortName: "Vietcombank")] }
+    private let settings = FakeSettingsService()
 
     private func model() -> MoreModel {
         MoreModel(
-            timeZone: zone, loadPayouts: { [unowned self] in try await payouts() }, loadBanks: { [unowned self] in try await banks() }
+            timeZone: zone, loadPayouts: { [unowned self] in try await payouts() }, loadBanks: { [unowned self] in try await banks() },
+            settings: settings
         ) { [unowned self] in
             calls += 1
             return PlanUsageDTO(plan: try await reply())
@@ -116,5 +118,19 @@ final class MoreTests {
         await gate.open()
         await first.value
         #expect(m.plan?.kind == .free)
+    }
+
+    /// Cùng ca với `dong nhac no va gio yen lang, loi thi bo phu de` bên Android.
+    @Test func dunningAndQuietRowsLoadAndFailWithoutSubtitle() async {
+        let m = model()
+        await m.refresh()
+        #expect(m.dunning == .loaded(settings.dunning))
+        #expect(m.quiet == .loaded(settings.quiet))
+        settings.quiet = QuietHoursDTO(start: "9h", end: "07:00")
+        await m.refresh()
+        #expect(m.quiet == .failed)
+        settings.error = APIError(kind: .offline)
+        await m.refresh()
+        #expect(m.dunning == .failed)
     }
 }

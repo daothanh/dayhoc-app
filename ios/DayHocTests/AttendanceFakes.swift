@@ -93,13 +93,17 @@ final class FakeService: AttendanceService, Sendable {
     private let state = OSAllocatedUnfairLock(initialState: (
         get: { @Sendable () throws -> SessionAttendanceDTO in throw APIError(kind: .invalidResponse) },
         sync: { @Sendable (_: String, _: SyncRequestDTO) async throws -> SyncResultDTO in throw APIError(kind: .invalidResponse) },
-        calls: [(String, SyncRequestDTO)]()
+        history: { @Sendable (_: String?) async throws -> AttendanceHistoryDTO in throw APIError(kind: .invalidResponse) },
+        calls: [(String, SyncRequestDTO)](),
+        historyCursors: [String?]()
     ))
 
     var syncCalls: [(key: String, body: SyncRequestDTO)] { state.withLock { $0.calls.map { (key: $0.0, body: $0.1) } } }
+    var historyCursors: [String?] { state.withLock { $0.historyCursors } }
 
     func setGet(_ f: @escaping @Sendable () throws -> SessionAttendanceDTO) { state.withLock { $0.get = f } }
     func setSync(_ f: @escaping @Sendable (String, SyncRequestDTO) async throws -> SyncResultDTO) { state.withLock { $0.sync = f } }
+    func setHistory(_ f: @escaping @Sendable (String?) async throws -> AttendanceHistoryDTO) { state.withLock { $0.history = f } }
 
     func get(sessionId: String) async throws -> SessionAttendanceDTO { try state.withLock { $0.get }() }
     func sync(key: String, body: SyncRequestDTO) async throws -> SyncResultDTO {
@@ -108,6 +112,13 @@ final class FakeService: AttendanceService, Sendable {
             return s.sync
         }
         return try await f(key, body)
+    }
+    func history(sessionId: String, cursor: String?) async throws -> AttendanceHistoryDTO {
+        let f = state.withLock { s -> @Sendable (String?) async throws -> AttendanceHistoryDTO in
+            s.historyCursors.append(cursor)
+            return s.history
+        }
+        return try await f(cursor)
     }
     func repeatWeekdays(classId: String) async throws -> [Int] { [] }
 

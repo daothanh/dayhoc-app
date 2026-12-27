@@ -74,6 +74,8 @@ final class OnboardingModel {
     var rows: [ScheduleRow] = []
     /// Học phí Trọn khóa đang chờ lịch của lớp này (nhắc giáo viên: bỏ qua thì chưa ghi học phí).
     private(set) var pendingCourseFee: Int?
+    /// "Sửa lớp" ở hộp Thông tư 29: màn mở J02 của lớp này.
+    private(set) var editClass: String?
 
     private let api: OnboardingAPI
     private let pendingFee: PendingFeeStore
@@ -84,6 +86,10 @@ final class OnboardingModel {
     @ObservationIgnored private var createdClassId: String?
     @ObservationIgnored private var draftClassId: String?
     @ObservationIgnored private var nextRowId = 0
+    /// Thông tư 29 (V16). Hỏi xong mới ghi bước 1 và sang bước 2.
+    let warning: WarningAsk
+    @ObservationIgnored private var warned = false
+    @ObservationIgnored private var editing = false
 
     init(
         api: OnboardingAPI,
@@ -95,10 +101,24 @@ final class OnboardingModel {
         pendingStart = startStep
         self.pendingFee = pendingFee
         self.today = today
+        warning = WarningAsk { [api] classId, key, body in
+            try await api.acknowledgeWarning(classId: classId, key: key, body: body)
+        }
         adder = StudentAdder(api: api)
         adder.classId = { [weak self] in self?.classItem?.id }
         adder.onMessage = { [weak self] in self?.message = $0 }
         adder.today = { dayString(today(), .autoupdatingCurrent) }
+    }
+
+    func editClassShown() {
+        editing = true
+        editClass = nil
+    }
+
+    /// Màn hiện lại: vừa sửa lớp ở J02 thì tải lại tên, lịch của lớp. Đang ghi bước 1 thì bước sau tự tải.
+    func shown() {
+        if editing && !saving && step != .createClass { Task { await retryStep() } }
+        editing = false
     }
 
     func load() async {
@@ -159,7 +179,8 @@ final class OnboardingModel {
                 )
                 let api = api
                 do {
-                    try await keys.run("class", body) { try await api.createClass(body, key: $0) }
+                    let created = try await keys.run("class", body) { try await api.createClass(body, key: $0) }
+                    warned = needsAcknowledge(created.warnings)
                 } catch let error as APIError where retry && error.code == "CONFLICT_STALE" {
                     // Lần trước lỗi mạng nhưng server đã tạo lớp với id này; giáo viên sửa form nên body khác
                     // và server trả CONFLICT_STALE: coi như đã tạo, không sinh lớp thứ hai.
@@ -173,7 +194,8 @@ final class OnboardingModel {
             } else {
                 let fee = FeePatch(feeType: f.feeType, feeAmount: amount)
                 let api = api
-                try await keys.run("fee", "\(id)|\(fee)") { try await api.setFee(classId: id, fee, key: $0) }
+                let updated = try await keys.run("fee", "\(id)|\(fee)") { try await api.setFee(classId: id, fee, key: $0) }
+                warned = needsAcknowledge(updated.warnings)
             }
         } catch {
             // Server từ chối hẳn lệnh tạo: lần bấm sau là lớp mới (id mới).
@@ -183,8 +205,17 @@ final class OnboardingModel {
             return
         }
         // Lớp đã có: ẩn form để không tạo lần nữa, chỉ còn ghi bước.
-        classItem = ClassDTO(id: id, name: f.name.trimmingCharacters(in: .whitespaces), startDate: isoDate(today()))
-        await mark(.createClass, "done")
+        let cls = ClassDTO(id: id, name: f.name.trimmingCharacters(in: .whitespaces), startDate: isoDate(today()))
+        classItem = cls
+        if warned {
+            warning.ask(WarningPrompt(classId: cls.id, className: cls.name, created: true)) { [weak self] answer in
+                guard let self else { return }
+                if answer == .edit { self.editClass = cls.id }
+                Task { await self.mark(.createClass, "done") }
+            }
+        } else {
+            await mark(.createClass, "done")
+        }
     }
 
     // MARK: Bước 2
