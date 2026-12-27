@@ -33,14 +33,35 @@ final class AppModel {
     /// Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con.
     var parentSelectedChild: String?
 
+    /// Lời mời từ link; chỉ trong bộ nhớ, sống qua lần đăng nhập.
+    @ObservationIgnored private(set) lazy var invites: InviteFlow = {
+        let flow = InviteFlow(source: ParentAPI(api: env.api), memberships: memberships) { [weak self] in self?.parentSelectedChild = $0 }
+        flow.onConnected = { [weak self] in self?.inviteConnected($0) }
+        return flow
+    }()
+    /// Đổi mỗi lần nhận xong lời mời: dựng lại không gian phụ huynh để thấy con mới.
+    private(set) var parentSpace = 0
+
+    /// Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
+    var inviteShown: Bool {
+        guard invites.state != nil, !deletingAccount, !updateRequired else { return false }
+        return switch route {
+        case .launching, .login, .failed: false
+        case .rolePicker, .teacher, .onboarding, .parent, .student: true
+        }
+    }
+
     /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
     var deletingAccount = false
-    /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ.
+    /// Hỏi trước khi đăng xuất vì còn điểm danh chưa đồng bộ hoặc lần ghi thu chưa rõ kết quả.
     var unsyncedPrompt: UnsyncedPrompt?
     /// Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`.
     var openClassesTab = false
     /// Email đang đăng nhập, chỉ để hiện; `nil` khi chưa tải được thì ẩn dòng đó.
     private(set) var accountEmail: String?
+    private(set) var accountEmailFailed = false
+    /// Đổi khi hết phiên: email của người cũ về muộn thì bỏ.
+    @ObservationIgnored private var session = 0
     /// Lệnh xóa tài khoản, sống theo phiên app để giữ khóa của lệnh chưa rõ kết quả.
     @ObservationIgnored private(set) lazy var deletion = AccountDeletion.live(
         api: env.api, tokens: env.auth.tokenStore,
@@ -68,6 +89,8 @@ final class AppModel {
     @ObservationIgnored private var pushRegistration = PushRegistrationState()
     /// Đếm push đến khi app đang mở: không gian phụ huynh theo dõi để tải lại huy hiệu Thông báo.
     private(set) var foregroundPushes = 0
+    /// Đếm số lần đóng màn Thông báo phủ lên: màn bên dưới không ẩn rồi hiện lại nên phải tự tải lại theo số này.
+    var coverCloses = 0
     @ObservationIgnored private var expiryListener: Task<Void, Never>?
 
     init(env: AppEnvironment, push: PushController = .shared) {
@@ -97,9 +120,9 @@ final class AppModel {
 
     func retry() async { await enter() }
 
-    /// Đăng xuất xóa điểm danh chưa gửi trên máy này: còn lô chờ, lỗi thì hỏi trước.
+    /// Đăng xuất xóa điểm danh chưa gửi và dấu ghi thu chưa rõ của người này trên máy: còn gì, hoặc không đọc được, thì hỏi trước.
     func requestLogout() async {
-        unsyncedPrompt = await UnsyncedPrompt.make(env.attendance.unsyncedSessions)
+        unsyncedPrompt = await UnsyncedPrompt.make(env.attendance.unsyncedSessions, env.attendance.unsurePayments)
         if unsyncedPrompt == nil { await logout() }
     }
 
@@ -158,7 +181,7 @@ final class AppModel {
     }
 
     /// [T17] Mỗi lần mở màn Tài khoản nhận tiền.
-    func makePayoutModel() -> PayoutModel {
+    func makePayoutModel(adding: Bool = false) -> PayoutModel {
         let (payout, auth) = (PayoutAPI(api: env.api), env.auth)
         let email: @MainActor () async throws -> String = { [weak self] in
             if let known = self?.accountEmail { return known }
@@ -171,7 +194,8 @@ final class AppModel {
                 write: { try await payout.send($0, key: $1, token: $2) }
             ),
             loadBanks: banks.get, loadEmail: email,
-            otp: OtpEntry(loadEmail: email, send: { try await auth.sendPayoutOtp(email: $0) })
+            otp: OtpEntry(loadEmail: email, send: { try await auth.sendPayoutOtp(email: $0) }),
+            adding: adding
         )
     }
 
@@ -190,9 +214,23 @@ final class AppModel {
         deletingAccount = false
     }
 
-    private func loadAccountEmail() async {
-        guard accountEmail == nil, let me = try? await env.auth.me(), env.auth.hasSession else { return }
-        accountEmail = me.email
+    func loadAccountEmail() async {
+        guard accountEmail == nil else { return }
+        let mine = session
+        accountEmailFailed = false
+        let email = try? await env.auth.me().email
+        guard mine == session, !Task.isCancelled else { return }
+        if let email { accountEmail = email } else if accountEmail == nil { accountEmailFailed = true }
+    }
+
+    /// Nhận xong lời mời: đóng mọi thứ đang mở, sang không gian phụ huynh mới.
+    private func inviteConnected(_ child: String) {
+        invites.close()
+        addingRole = nil
+        toastAction = nil
+        toast = String(localized: "parent.invite.added \(child)")
+        parentSpace += 1
+        route = .parent
     }
 
     /// [T00] Đổi vai trò: không đăng nhập lại, chỉ đổi không gian.
@@ -342,11 +380,14 @@ final class AppModel {
 
     /// Về Đăng nhập và quên mọi trạng thái của phiên trên máy.
     private func showLogin() {
+        invites.sessionEnded()
+        session += 1
         deletion.reset()
         deletingAccount = false
         unsyncedPrompt = nil
         openClassesTab = false
         accountEmail = nil
+        accountEmailFailed = false
         // Học phí Trọn khóa đang chờ thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
         memberships.clear()
         addingRole = nil
@@ -374,12 +415,33 @@ final class AppModel {
 /// Hộp hỏi trước khi đăng xuất. `count` `nil` = không đọc được máy còn gì: vẫn hỏi.
 struct UnsyncedPrompt: Equatable {
     let count: Int?
+    /// Lần ghi thu chưa rõ kết quả.
+    var attempts = 0
+
+    var title: String {
+        guard let count else { return String(localized: "logout.pending.titleUnknown") }
+        if attempts == 0 { return String(localized: "logout.pending.title \(count)") }
+        return count == 0 ? String(localized: "logout.attempts.title \(attempts)") : String(localized: "logout.both.title")
+    }
+
+    var body: String {
+        var parts: [String] = []
+        if count == nil || attempts == 0 {
+            parts.append(String(localized: "logout.pending.body"))
+        } else if let count, count > 0 {
+            parts.append(String(localized: "logout.both.body \(count)"))
+        }
+        if attempts > 0 { parts.append(String(localized: "logout.attempts.body")) }
+        // Không đọc được thì có thể cũng còn lần ghi thu.
+        if attempts > 0 || count == nil { parts.append(String(localized: "logout.attempts.check")) }
+        return parts.joined(separator: "\n\n")
+    }
 
     /// `nil` = chắc chắn không còn gì, đăng xuất luôn.
-    @MainActor static func make(_ unsynced: () async throws -> OutboxSessions) async -> UnsyncedPrompt? {
+    @MainActor static func make(_ unsynced: () async throws -> OutboxSessions, _ attempts: () async throws -> Int) async -> UnsyncedPrompt? {
         do {
-            let n = try await unsynced().pending.count
-            return n > 0 ? UnsyncedPrompt(count: n) : nil
+            let prompt = UnsyncedPrompt(count: try await unsynced().pending.count, attempts: try await attempts())
+            return prompt == UnsyncedPrompt(count: 0) ? nil : prompt
         } catch {
             return UnsyncedPrompt(count: nil)
         }

@@ -4,9 +4,10 @@ import Testing
 
 private let today = "2026-12-07"
 
-func debtInvoice(_ id: String, _ status: String = "issued", remaining: Int = 1_000_000, due: String = "2026-12-05") -> DebtInvoiceDTO {
-    DebtInvoiceDTO(id: id, code: "TH-\(id)", periodMonth: "2026-11-01", status: status, totalAmount: 1_000_000, paidAmount: 1_000_000 - remaining,
-                   remainingAmount: remaining, dueDate: due)
+func debtInvoice(_ id: String, _ status: String = "issued", remaining: Int = 1_000_000, total: Int = 1_000_000, due: String = "2026-12-05",
+                 carried: Int = 0, issuedAt: String? = nil) -> DebtInvoiceDTO {
+    DebtInvoiceDTO(id: id, code: "TH-\(id)", periodMonth: "2026-11-01", status: status, totalAmount: total, paidAmount: total - remaining,
+                   remainingAmount: remaining, dueDate: due, carriedAmount: carried, issuedAt: issuedAt)
 }
 
 func makeDebt(net: Int = 1_000_000, ledger: Int = 0, invoices: [DebtInvoiceDTO]? = nil, oldest: String? = "2026-12-05", days: Int = 2,
@@ -15,7 +16,7 @@ func makeDebt(net: Int = 1_000_000, ledger: Int = 0, invoices: [DebtInvoiceDTO]?
     return StudentDebtDTO(
         studentId: "s1", studentName: "Học viên 1", outstandingAmount: net, invoiceOutstandingAmount: invoices.map(\.remainingAmount).reduce(0, +),
         ledgerBalanceAmount: ledger, oldestDueDate: oldest, overdueDays: days, tenantDunningEnabled: true, dunningEnabled: true,
-        enrollments: classes.map { DebtEnrollmentDTO(className: $0) }, invoices: invoices
+        enrollments: classes.map { DebtEnrollmentDTO(enrollmentId: "e-\($0)", className: $0, dunningEnabled: true) }, invoices: invoices
     )
 }
 
@@ -119,7 +120,7 @@ struct StudentDebtModelTests {
     private let api = FakeReceivables()
 
     private func loaded() async -> StudentDebtModel {
-        let m = StudentDebtModel(source: api, studentId: "s1")
+        let m = debtModel(api)
         await m.refresh()
         return m
     }
@@ -171,7 +172,7 @@ struct StudentDebtModelTests {
     }
 
     @Test func lateResponseDoesNotOverwriteAndDoubleRetryIsSafe() async {
-        let m = StudentDebtModel(source: api, studentId: "s1")
+        let m = debtModel(api)
         let slow = FeesGate()
         api.gate = slow
         let old = Task { await m.refresh() }

@@ -185,7 +185,7 @@ struct TeacherInvoiceModelTests {
     private final class Changed { var ids: [String] = [] }
 
     private func loaded(_ source: FakeFeesSource, _ changed: Changed = Changed()) async -> TeacherInvoiceModel {
-        let model = TeacherInvoiceModel(source: source, invoiceId: "i0") { changed.ids.append($0.id) }
+        let model = TeacherInvoiceModel(source: source, invoiceId: "i0", connectivity: FakeOnline()) { changed.ids.append($0.id) }
         await model.load()
         return model
     }
@@ -230,6 +230,20 @@ struct TeacherInvoiceModelTests {
         #expect(m.description == "Phụ thu tài liệu")
         await m.saveAdjust()
         #expect(source.adjustBodies == [AdjustmentRequest(amount: 50_000, description: "Phụ thu tài liệu", adjustmentReason: "Phụ thu tài liệu", kind: "surcharge")])
+    }
+
+    @Test func pastedAmountWithDecimalsOrTooLong() async {
+        let source = FakeFeesSource()
+        let m = await loaded(source)
+        m.openAdjust(.discount)
+        m.pickSuggestion("Giảm học phí")
+        m.setAmount("10000000000")
+        await m.saveAdjust()
+        #expect(m.problems == [.amount: .tooLong])
+        #expect(source.adjustBodies.isEmpty)
+        m.setAmount("500.000,00")
+        await m.saveAdjust()
+        #expect(source.adjustBodies.map(\.amount) == [-500_000])
     }
 
     @Test func invalidInputDoesNotCallApi() async {

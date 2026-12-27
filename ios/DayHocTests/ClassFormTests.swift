@@ -200,6 +200,35 @@ struct ClassFormModelTests {
         #expect(api.jsonBodies.last?["feeType"] == .string("monthly"))
     }
 
+    /// Đồng hồ máy chậm hơn ngày phát hành hóa đơn: ngày thu sớm nhất nằm sau "hôm nay" của máy, mở lịch không được làm app dừng.
+    @Test func dateRangeSurvivesMinAfterMax() {
+        let early = Date(timeIntervalSince1970: 0), late = Date(timeIntervalSince1970: 86_400)
+        #expect(selectableDates(from: late, to: early) == late...late)
+        #expect(selectableDates(from: early, to: late) == early...late)
+        #expect(selectableDates(from: nil, to: nil) == .distantPast ... .distantFuture)
+    }
+
+    @Test func feeFieldTakesPastedAmountRefusesOverMaxAndZeroIsStillAnError() async {
+        let api = FakeClassesAPI()
+        api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")
+        let m = ClassFormModel(source: api, classId: "c1", section: .fee) { start }
+        await m.start()
+        m.fields.feeType = FeeTypes.perSession
+        m.setAmount("500.000,00")
+        #expect(m.fields.amount == "500000")
+        for tooMuch in ["1000000001", "10000000000", String(repeating: "9", count: 30)] {
+            m.setAmount(tooMuch)
+            #expect(m.fields.amount == "500000")
+        }
+        m.setAmount("1.000.000.000")
+        #expect(m.fields.amount == "1000000000")
+        // Không được hiểu thành ô trống, vì trống = bỏ học phí.
+        m.setAmount("0")
+        await m.save()
+        #expect(m.errors == [.amount])
+        #expect(!api.calls.contains("fee"))
+    }
+
     @Test func dirtyOnlyWhenFormDiffersFromOpened() async {
         let api = FakeClassesAPI()
         let m = ClassFormModel(source: api, classId: nil) { start }

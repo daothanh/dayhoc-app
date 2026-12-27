@@ -123,9 +123,27 @@ struct AppModelRoutingTests {
     // MARK: Tab Thêm, xóa tài khoản (APP-2)
 
     @Test func unsyncedPromptAsksWhenAnythingIsLeftOrUnknown() async {
-        #expect(await UnsyncedPrompt.make { OutboxSessions() } == nil)
-        #expect(await UnsyncedPrompt.make { OutboxSessions(pending: ["a", "b"]) } == UnsyncedPrompt(count: 2))
-        #expect(await UnsyncedPrompt.make { throw KeychainError(status: errSecNotAvailable) } == UnsyncedPrompt(count: nil))
+        let broken = KeychainError(status: errSecNotAvailable)
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { 0 }) == nil)
+        #expect(await UnsyncedPrompt.make({ OutboxSessions(pending: ["a", "b"]) }, { 0 }) == UnsyncedPrompt(count: 2))
+        // AC34: còn lần ghi thu chưa rõ thì hỏi, kể cả khi không còn buổi nào.
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { 1 }) == UnsyncedPrompt(count: 0, attempts: 1))
+        #expect(await UnsyncedPrompt.make({ OutboxSessions(pending: ["a"]) }, { 2 }) == UnsyncedPrompt(count: 1, attempts: 2))
+        #expect(await UnsyncedPrompt.make({ throw broken }, { 0 }) == UnsyncedPrompt(count: nil))
+        #expect(await UnsyncedPrompt.make({ OutboxSessions() }, { throw broken }) == UnsyncedPrompt(count: nil))
+    }
+
+    @Test func unsyncedPromptMergesAttendanceAndPaymentsInOneBox() {
+        let unknown = UnsyncedPrompt(count: nil), sessions = UnsyncedPrompt(count: 2)
+        let payments = UnsyncedPrompt(count: 0, attempts: 1), both = UnsyncedPrompt(count: 1, attempts: 2)
+        #expect(unknown.title == "Có thể còn buổi chưa đồng bộ")
+        #expect(unknown.body.contains("xem mục Khoản thu"))
+        #expect(sessions.title == "Còn 2 buổi chưa đồng bộ")
+        #expect(sessions.body == "Đăng xuất sẽ xóa điểm danh chưa gửi trên máy này.")
+        #expect(payments.title == "Còn 1 lần ghi thu chưa rõ kết quả")
+        #expect(!payments.body.contains("điểm danh"))
+        #expect(both.title == "Còn dữ liệu chưa xử lý xong")
+        #expect(both.body.hasPrefix("Còn 1 buổi chưa đồng bộ.") && both.body.contains("lần ghi này"))
     }
 
     /// Còn lớp mà đang ở vai trò khác: chuyển sang Giáo viên rồi mở tab Lớp, đóng màn xóa.
@@ -180,5 +198,70 @@ struct AppModelRoutingTests {
         #expect(model.toast == "Đã xóa tài khoản")
         #expect(store.load() == nil)
         #expect(!model.deletingAccount)
+    }
+
+    /// Link đến lúc chưa đăng nhập thì chờ; nhận xong mở không gian phụ huynh mới.
+    @Test func inviteWaitsForLoginThenOpensParentSpace() async throws {
+        let roles = OSAllocatedUnfairLock(initialState: "")
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/auth/login": Stub(json: #"{"access_token":"a","refresh_token":"r","user":{"id":"u1","email":"ph@example.com","permissions":[]}}"#)
+            case "/v1/me/memberships": Stub(json: #"{"items":[\#(roles.withLock { $0 })]}"#)
+            case "/v1/invites/preview": Stub(json: #"{"teacherName":"Cô Giả","studentGivenName":"Nam","expiresAt":"2099-11-16T10:30:00Z"}"#)
+            case "/v1/invites/accept":
+                roles.withLock { value in
+                    value = #"{"id":"m2","role":"parent","label":"Phụ huynh"}"#
+                    return Stub(json: #"{"membershipId":"m2","studentId":"st1","studentName":"Nguyễn Nam"}"#)
+                }
+            default: Stub(json: "{}")
+            }
+        }
+        #expect(model.invites.open("https://dayhoc.app/i/#t=tok1"))
+        #expect(!model.inviteShown)
+        await model.start()
+        #expect(name(model.route) == "rolePicker")
+        #expect(model.inviteShown)
+        let flow = model.invites
+        flow.load()
+        for _ in 0..<500 where flow.state?.phase != .card { try await Task.sleep(for: .milliseconds(10)) }
+        let space = model.parentSpace
+        flow.connect()
+        for _ in 0..<500 where flow.state != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(name(model.route) == "parent")
+        #expect(model.parentSelectedChild == "st1")
+        #expect(model.parentSpace == space + 1)
+        #expect(model.toast == "Đã thêm Nguyễn Nam")
+        #expect(!model.inviteShown)
+    }
+
+    /// Hết phiên thì giữ lời mời, thẻ ẩn; đang xóa tài khoản cũng không che màn đó.
+    @Test func inviteSurvivesSessionEndButHidden() async {
+        let memberships = Self.memberships
+        let model = makeModel { $0.url?.path == "/v1/me/memberships" ? Stub(json: memberships) : Stub(json: "{}") }
+        await model.start()
+        model.invites.open("https://dayhoc.app/i/#t=tok1")
+        #expect(model.inviteShown)
+        model.deletingAccount = true
+        #expect(!model.inviteShown)
+        model.deletingAccount = false
+        model.dropSession()
+        #expect(name(model.route) == "login")
+        #expect(!model.inviteShown)
+        #expect(model.invites.state != nil)
+    }
+
+    /// Lỗi tải tài khoản thì báo để thẻ lời mời khóa Kết nối; thử lại được.
+    @Test func accountEmailFailureCanBeRetried() async {
+        let down = OSAllocatedUnfairLock(initialState: true)
+        let model = makeModel { request in
+            guard request.url?.path == "/v1/auth/me" else { return Stub(json: "{}") }
+            return down.withLock { $0 } ? .error(500, "INTERNAL_ERROR") : Stub(json: #"{"id":"u1","email":"ph@example.com","permissions":[]}"#)
+        }
+        await model.loadAccountEmail()
+        #expect(model.accountEmailFailed)
+        down.withLock { $0 = false }
+        await model.loadAccountEmail()
+        #expect(model.accountEmail == "ph@example.com")
+        #expect(!model.accountEmailFailed)
     }
 }

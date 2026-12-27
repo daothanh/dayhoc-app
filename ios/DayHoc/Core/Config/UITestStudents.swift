@@ -1,0 +1,175 @@
+#if DEBUG
+import Foundation
+
+/// Máy chủ giả của mode `students`: lớp Toán 9A với học sinh "Trần Bình" (hai phụ huynh, học hai lớp). Cùng dữ liệu với
+/// `StudentEditFlowTest`, `InviteAllFlowTest` bên Android. Biến thể theo `scenario`:
+/// `save-lost` (lần lưu đầu đã ghi nhưng mất phản hồi), `save-conflict` (lần lưu đầu: máy khác vừa gỡ người thứ hai),
+/// `dunning-fails` (tắt nhắc nợ của lớp Lý 9 lỗi lần đầu); `invites` (lớp 8 em để mời cả lớp), `invites-fail` (như trên, gửi lại cho Đỗ Hà
+/// lỗi lần đầu), `invites-one` (chỉ một em chưa mời), `invites-readonly` (lớp chỉ đọc),
+/// `invites-held` (tạo link đầu tiên chờ tín hiệu `release`).
+/// Gọi trong `lock` của `UITestBackend`.
+struct UITestStudentServer {
+    private let scenario = UITestLaunch.scenario ?? ""
+    private var students: [[String: Any]]
+    private var dunning = ["e1": true, "e2": true]
+    /// Số lần gọi theo `METHOD đường-dẫn`.
+    private var calls: [String: Int] = [:]
+    private var guardianSeq = 0
+
+    init() {
+        students = switch UITestLaunch.scenario ?? "" {
+        case let s where s.hasPrefix("invites"): Self.roster(onlyOne: s == "invites-one")
+        default: [Self.binh()]
+        }
+    }
+
+    mutating func respond(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        calls["\(method) \(path)", default: 0] += 1
+        let first = calls["\(method) \(path)"] == 1
+        let parts = path.split(separator: "/").map(String.init)
+        let body = UITestBackend.body(of: request)
+        switch (method, path) {
+        case ("GET", "/v1/me/memberships"):
+            return .ok(#"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"}],"lastMembershipId":"m1"}"#)
+        case ("GET", "/v1/classes"):
+            let all = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.value == "archived" } == true ? [] : [detail]
+            return json(["items": all, "total": all.count])
+        case ("GET", "/v1/classes/c1"):
+            return json(detail)
+        case ("GET", "/v1/classes/c1/roster"):
+            return json(["items": students.map { s in
+                ["studentId": s["id"]!, "fullName": s["fullName"]!, "studentStatus": "active", "inviteStatus": Self.status(of: s), "guardians": s["guardians"]!,
+                 "feeOverride": NSNull()]
+            }])
+        case ("GET", let p) where p.hasPrefix("/v1/students/"):
+            return index(parts[2]).map { json(profile(students[$0])) } ?? .error(404, "NOT_FOUND")
+        case ("PATCH", let p) where p.hasPrefix("/v1/students/"):
+            guard let i = index(parts[2]) else { return .error(404, "NOT_FOUND") }
+            if scenario == "save-conflict", first {
+                students[i]["guardians"] = Array(guardians(i).prefix(1))
+                return UITestStub(status: 422, json: #"{"code":"VALIDATION_FAILED","message":"","requestId":"ui-test","errors":{"guardians.1.id":["Sai"]}}"#)
+            }
+            save(i, body)
+            return scenario == "save-lost" && first ? .lost : json(profile(students[i]))
+        case ("PUT", let p) where p.hasPrefix("/v1/enrollments/") && p.hasSuffix("/dunning"):
+            if scenario == "dunning-fails", parts[2] == "e2", first { return .error(500, "INTERNAL_ERROR") }
+            dunning[parts[2]] = body["enabled"] as? Bool
+            return .ok("{}")
+        case ("POST", let p) where p.hasPrefix("/v1/students/") && p.hasSuffix("/invites"):
+            var stub = invited(body["guardianId"] as? String ?? "")
+            stub.held = scenario == "invites-held"
+            return stub
+        case ("POST", let p) where p.hasPrefix("/v1/invites/") && p.hasSuffix("/resend"):
+            if scenario == "invites-fail", parts[2] == "i-g4", first { return .error(403, "X") }
+            return invited(String(parts[2].dropFirst(2)))
+        default:
+            return nil
+        }
+    }
+
+    private var detail: [String: Any] {
+        let readOnly = scenario == "invites-readonly"
+        return ["id": "c1", "name": "Toán 9A", "subject": "Toán", "grade": 9, "mode": "offline", "location": "Phòng 201", "startDate": "2026-09-07",
+                "feeType": "per_session", "feeAmount": 200_000, "scheduleRules": [["weekday": 1, "startTime": "17:30", "durationMin": 90]],
+                "enrolledCount": students.count, "status": "active", "readOnly": readOnly, "readOnlyReason": readOnly ? "plan_limit" as Any : NSNull()]
+    }
+
+    private func index(_ id: String) -> Int? { students.firstIndex { $0["id"] as? String == id } }
+
+    private func guardians(_ i: Int) -> [[String: Any]] { students[i]["guardians"] as? [[String: Any]] ?? [] }
+
+    /// Thay cả danh sách phụ huynh như server: đổi SĐT hoặc email của người đang được mời thì link cũ hết hiệu lực.
+    private mutating func save(_ i: Int, _ body: [String: Any]) {
+        let old = guardians(i)
+        for (key, value) in body where key != "guardians" { students[i][key] = value }
+        guard let list = body["guardians"] as? [[String: Any]] else { return }
+        students[i]["guardians"] = list.map { g -> [String: Any] in
+            guard let before = old.first(where: { $0["id"] as? String == g["id"] as? String }) else {
+                guardianSeq += 1
+                return g.merging(["id": "g-new\(guardianSeq)", "inviteStatus": "not_invited"]) { $1 }
+            }
+            var now = before.merging(g) { $1 }
+            let moved = ["phone", "email"].contains { before[$0] as? String != g[$0] as? String }
+            if moved, before["inviteStatus"] as? String == "invited" {
+                now["inviteStatus"] = "not_invited"
+                now["latestInvite"] = nil
+            }
+            return now
+        }
+    }
+
+    private mutating func invited(_ guardianId: String) -> UITestStub {
+        for i in students.indices {
+            students[i]["guardians"] = guardians(i).map { g in
+                g["id"] as? String == guardianId ? g.merging(["inviteStatus": "invited", "latestInvite": Self.invite(guardianId, daysAgo: 0)]) { $1 } : g
+            }
+        }
+        return .created(#"{"url":"https://dayhoc.app/i/#t=UITEST-\#(guardianId)","shortCode":"UITEST"}"#)
+    }
+
+    private func profile(_ s: [String: Any]) -> [String: Any] {
+        let classes = [("e1", "Toán 9A"), ("e2", "Lý 9")]
+        return s.merging([
+            "status": "active", "statusHistory": [Any](),
+            "enrollments": classes.map { id, name in
+                ["enrollmentId": id, "classId": "c-\(id)", "className": name, "subject": id == "e1" ? "Toán" : "Vật lý", "mode": "offline", "classStatus": "active",
+                 "enrolledOn": "2026-12-01", "feeType": id == "e1" ? "per_session" as Any : NSNull(), "classFeeAmount": id == "e1" ? 200_000 as Any : NSNull()]
+            },
+            "receivables": [
+                "studentId": s["id"]!, "studentName": s["fullName"]!, "outstandingAmount": 1_200_000, "invoiceOutstandingAmount": 1_200_000,
+                "ledgerBalanceAmount": 0, "tenantDunningEnabled": true, "dunningEnabled": dunning.values.contains(true),
+                "enrollments": classes.map { id, name in ["enrollmentId": id, "classId": "c-\(id)", "className": name, "dunningEnabled": dunning[id]!] as [String: Any] },
+            ] as [String: Any],
+        ]) { $1 }
+    }
+
+    // MARK: - Dữ liệu mẫu
+
+    private static func binh() -> [String: Any] {
+        ["id": "s1", "fullName": "Trần Bình", "dob": "2012-05-12", "school": "Trường THCS Mẫu", "schoolClass": "Lớp 9", "note": "Cần kèm thêm phần hình học.",
+         "guardians": [
+             guardian("g1", "Trần Thị Mẫu", "mother", "activated", phone: "0900000003", email: "phuhuynh1@example.com"),
+             guardian("g2", "Trần Văn Mẫu", "father", "invited", phone: "0900000004", email: "phuhuynh2@example.com", daysAgo: 2),
+         ]]
+    }
+
+    private static func roster(onlyOne: Bool) -> [[String: Any]] {
+        let all: [[String: Any]] = [
+            pupil("s0", "Nguyễn An", guardian("g0", "Nguyễn Thị Mẫu", "mother", "activated")),
+            pupil("s1", "Lê Chi", guardian("g1", "Lê Thị Mẫu", "mother", "not_invited")),
+            pupil("s2", "Nguyễn Nam", guardian("g2", "Phạm Thị Mẫu", "mother", "expired", daysAgo: 9)),
+            pupil("s3", "Vũ Giang", guardian("g3", "Ngô Thị Mẫu", "mother", "not_invited")),
+            pupil("s4", "Đỗ Hà", guardian("g4", "Đỗ Văn Mẫu", "father", "expired", daysAgo: 8)),
+            pupil("s5", "Hoàng Em", guardian("g5", "Hoàng Văn Mẫu", "guardian", "not_invited")),
+            pupil("s6", "Trần Bình", guardian("g6", "Trần Văn Mẫu", "father", "invited", daysAgo: 2)),
+            pupil("s7", "Bùi Khánh"),
+        ]
+        return onlyOne ? Array(all.prefix(2)) : all
+    }
+
+    private static func pupil(_ id: String, _ name: String, _ guardians: [String: Any]...) -> [String: Any] { ["id": id, "fullName": name, "guardians": guardians] }
+
+    private static func guardian(_ id: String, _ name: String, _ relation: String, _ status: String, phone: String? = nil, email: String? = nil,
+                                 daysAgo: Double = 0) -> [String: Any] {
+        var g: [String: Any] = ["id": id, "fullName": name, "relation": relation, "inviteStatus": status]
+        g["phone"] = phone
+        g["email"] = email
+        if status != "not_invited" { g["latestInvite"] = invite(id, daysAgo: daysAgo) }
+        return g
+    }
+
+    /// Link có hạn 7 ngày.
+    private static func invite(_ guardianId: String, daysAgo: Double) -> [String: Any] {
+        ["id": "i-\(guardianId)", "expiresAt": Date().addingTimeInterval((7 - daysAgo) * 86_400).ISO8601Format()]
+    }
+
+    private static func status(of s: [String: Any]) -> String {
+        let all = (s["guardians"] as? [[String: Any]] ?? []).compactMap { $0["inviteStatus"] as? String }
+        return ["activated", "invited", "expired"].first(where: all.contains) ?? "not_invited"
+    }
+
+    private func json(_ object: Any) -> UITestStub {
+        .ok(String(decoding: (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8), as: UTF8.self))
+    }
+}
+#endif

@@ -77,7 +77,7 @@ struct StudentDebtActionsTests {
     }
 
     private func loaded() async -> StudentDebtModel {
-        let m = StudentDebtModel(source: api, studentId: "s1")
+        let m = debtModel(api)
         await m.refresh()
         return m
     }

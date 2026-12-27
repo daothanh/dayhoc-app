@@ -2,7 +2,7 @@ import SwiftUI
 
 /// App Bar `Root` (Figma Navigation/App Bar, A01): `leading` (chip vai trò), `title` H2 tuỳ chọn,
 /// `trailing` bên phải. Biến thể `Detail` (A03): `onBack` thêm nút quay lại 44 ở đầu, `subtitle` là dòng Caption
-/// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
+/// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao ít nhất 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
 struct DhAppBar<Leading: View, Trailing: View>: View {
     private let title: Text?
     private let subtitle: String?
@@ -50,8 +50,11 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
     }
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Tên riêng ở cỡ chữ trợ năng: xuống dòng, không cắt "…". `Root` còn chip vai trò nên giữ một dòng.
+        let lines = onBack != nil && typeSize.isAccessibilitySize ? 2 : 1
         HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
             if let onBack { DhBackButton(icon: backIcon, label: backLabel, action: onBack) }
             leading.fixedSize()
@@ -59,14 +62,14 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     title
                         .dhText(TeachHubTokens.Typo.h2)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
                             .dhText(TeachHubTokens.Typo.caption)
                             .foregroundStyle(colors.onSurfaceVariant)
-                            .lineLimit(1)
+                            .lineLimit(lines)
                     }
                 }
                 .layoutPriority(-1)
@@ -76,7 +79,8 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
         }
         .padding(.leading, onBack == nil ? TeachHubTokens.Dimens.spacingPage : TeachHubTokens.Dimens.spacingInline)
         .padding(.trailing, TeachHubTokens.Dimens.spacingInline)
-        .frame(height: 56)
+        // Chữ cỡ trợ năng thì cao thêm, không cắt dòng phụ đề.
+        .frame(minHeight: 56)
         .background(colors.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(colors.outlineVariant).frame(height: 1.5) }
     }

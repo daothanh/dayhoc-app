@@ -5,15 +5,18 @@ import SwiftUI
 /// Kích thước công tắc chưa có token nên khai tại đây. Khóa (`.disabled`): công tắc mờ như Switch Material bên Android.
 struct DhSwitchStyle: ToggleStyle {
     let colors: DhColors
+    /// Đang đổi: vòng xoay thay công tắc.
+    var busy = false
 
     func makeBody(configuration: Configuration) -> some View {
-        DhSwitchBody(configuration: configuration, colors: colors)
+        DhSwitchBody(configuration: configuration, colors: colors, busy: busy)
     }
 }
 
 private struct DhSwitchBody: View {
     let configuration: ToggleStyleConfiguration
     let colors: DhColors
+    let busy: Bool
 
     @Environment(\.isEnabled) private var isEnabled
 
@@ -21,15 +24,7 @@ private struct DhSwitchBody: View {
         HStack {
             configuration.label
             Spacer(minLength: TeachHubTokens.Dimens.spacingContent)
-            Capsule()
-                .fill(configuration.isOn ? colors.primary : colors.surface)
-                .overlay(Capsule().stroke(configuration.isOn ? colors.primary : colors.outline, lineWidth: 1.5))
-                .frame(width: 44, height: 26)
-                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(colors.onSurface).frame(width: 18, height: 18).padding(TeachHubTokens.Dimens.spacingInline)
-                }
-                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
-                .opacity(isEnabled ? 1 : 0.38)
+            if busy { DhSpinner().frame(width: 44, height: 26) } else { capsule }
         }
         .contentShape(Rectangle())
         .onTapGesture { if isEnabled { configuration.isOn.toggle() } }
@@ -37,6 +32,18 @@ private struct DhSwitchBody: View {
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? Text("switch.on") : Text("switch.off"))
         .accessibilityAction { if isEnabled { configuration.isOn.toggle() } }
+    }
+
+    private var capsule: some View {
+        Capsule()
+            .fill(configuration.isOn ? colors.primary : colors.surface)
+            .overlay(Capsule().stroke(configuration.isOn ? colors.primary : colors.outline, lineWidth: 1.5))
+            .frame(width: 44, height: 26)
+            .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                Circle().fill(colors.onSurface).frame(width: 18, height: 18).padding(TeachHubTokens.Dimens.spacingInline)
+            }
+            .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+            .opacity(isEnabled ? 1 : 0.38)
     }
 }
 
@@ -61,12 +68,14 @@ struct DhTextButton: View {
     }
 }
 
-/// Vòng xoay chờ của DS, màu mực (lime trên nền sáng không đọc được).
+/// Vòng xoay chờ của DS, màu mực (lime trên nền sáng không đọc được). `color` cho nền khác `surface`.
 struct DhSpinner: View {
+    var color: Color?
+
     @Environment(\.dhColors) private var colors
 
     var body: some View {
-        ProgressView().tint(colors.onSurface)
+        ProgressView().tint(color ?? colors.onSurface)
     }
 }
 

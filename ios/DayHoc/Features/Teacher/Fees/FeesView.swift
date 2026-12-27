@@ -10,11 +10,16 @@ enum FeesSection: Int { case period, debts, overview }
 struct FeesView: View {
     let model: FeesModel
     let debts: ReceivablesModel
+    let claims: PendingClaimsModel
     let timeZone: TimeZone
     @Binding var section: FeesSection
     @Binding var toast: String?
     let onOpenStudent: (ReceivableRowDTO) -> Void
+    /// Lần báo chuyển khoản ở mục Công nợ (T11c).
+    let onOpenClaim: (PendingClaimDTO) -> Void
     var onOpenInvoice: ((String) -> Void)?
+    /// Mở thẳng màn thêm tài khoản nhận tiền (M18).
+    let onAddPayout: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,7 +28,8 @@ struct FeesView: View {
             }
             switch section {
             case .period: FeesPeriodTab(model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice)
-            case .debts: ReceivablesView(model: debts, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent)
+            case .debts:
+                ReceivablesView(model: debts, claims: claims, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent, onOpenClaim: onOpenClaim)
             case .overview:
                 ScrollView {
                     DhEmptyState(title: "coming.soon", illustration: .wallet)
@@ -33,12 +39,39 @@ struct FeesView: View {
         }
         .overlay {
             if section == .period, let period = model.confirmPeriod { IssueAllDialog(period: period, model: model, today: dayString(Date(), timeZone)) }
+            if model.notice == .failed(.payoutMissing) {
+                PayoutMissingDialog(action: String(localized: "fees.issue.confirm"), onDismiss: model.noticeShown) {
+                    model.noticeShown()
+                    onAddPayout()
+                }
+            }
         }
         // Rời tab hoặc đổi mục lúc hộp thoại đang mở (hay đang kiểm số liệu) rồi quay lại: số trong hộp có thể đã cũ.
         .onAppear { model.dismissIssue() }
         .onChange(of: section) { model.dismissIssue() }
     }
 }
+
+/// M18: chốt bị chặn vì chưa có tài khoản nhận tiền. Dùng chung cho T10 và T10a; `action` là nhãn nút chốt của màn đang mở.
+struct PayoutMissingDialog: View {
+    let action: String
+    let onDismiss: () -> Void
+    let onAdd: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        DhDialog(onDismiss: onDismiss, buttons: {
+            DhDialogButtons(dismissTitle: "classArchive.later", onDismiss: onDismiss, confirmTitle: "payout.add", onConfirm: onAdd, confirmIdentifier: "payoutMissing.add")
+        }) {
+            Text("payout.emptyTitle").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            Text("fees.payout.body \(action)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+        }
+    }
+}
+
+/// Về từ màn thêm tài khoản: nhắc bấm chốt lại, không tự chốt.
+func payoutAddedText(_ action: String) -> String { String(localized: "fees.payout.added \(action)") }
 
 /// [T10b] Xác nhận chốt mọi bản nháp của kỳ (Figma IR15): số hóa đơn thay thế, tổng tiền, cảnh báo hạn đã qua.
 private struct IssueAllDialog: View {
@@ -302,8 +335,8 @@ private struct PendingReplacementBanner: View {
     }
 }
 
-/// Chữ toast cho kết quả "Chốt & gửi" và "Mở" hóa đơn thay thế.
-func feesNoticeText(_ n: FeesNotice) -> String {
+/// Chữ toast cho kết quả "Chốt & gửi" và "Mở" hóa đơn thay thế; `nil` = báo bằng `PayoutMissingDialog`.
+func feesNoticeText(_ n: FeesNotice) -> String? {
     switch n {
     case .sent(let count): String(localized: "fees.issue.sent \(count)")
     case .nothingToIssue: String(localized: "fees.nothingToIssue")
@@ -313,11 +346,11 @@ func feesNoticeText(_ n: FeesNotice) -> String {
     }
 }
 
-/// Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng hóa đơn thay thế (T10a).
-func issueErrorText(_ e: IssueError) -> String {
+/// Dùng chung cho "Chốt & gửi" cả kỳ (T10b) và chốt riêng một hóa đơn (T10a). `nil` = `PayoutMissingDialog`.
+func issueErrorText(_ e: IssueError) -> String? {
     switch e {
     case .network: String(localized: "fees.error.network")
-    case .payoutMissing: String(localized: "fees.error.payout")
+    case .payoutMissing: nil
     case .stale: String(localized: "fees.error.stale")
     case .inProgress: String(localized: "fees.error.inProgress")
     case .rateLimited: String(localized: "fees.error.rate")

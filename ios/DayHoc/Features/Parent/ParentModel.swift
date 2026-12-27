@@ -6,7 +6,6 @@ import Observation
 @Observable @MainActor
 final class ParentModel {
     enum Phase: Equatable { case loading, consent, failed, ready }
-    enum ConsentError: Equatable { case network, stale, generic }
 
     private(set) var phase: Phase = .loading
     /// Phiên bản điều khoản phụ huynh đang đọc ở P01a.
@@ -26,7 +25,7 @@ final class ParentModel {
     private(set) var cancelling: String?
     /// Lỗi hủy báo vắng; màn báo một lần rồi gọi `noticeShown()`.
     private(set) var notice: AbsenceError?
-    /// P05a đang gửi mã/link mời ("Đang kiểm tra…").
+    /// P05a đang gửi mã mời ("Đang kiểm tra…").
     private(set) var redeeming = false
     private(set) var inviteError: InviteError?
     /// 429 `INVITE_CODE_LOCKED` (B29): khóa nhập tới lúc này, màn đếm ngược.
@@ -43,11 +42,10 @@ final class ParentModel {
     /// Con đang xem sống theo phiên app (AppModel) để đổi vai trò rồi quay lại vẫn đúng con.
     private let remembered: () -> String?
     private let remember: (String?) -> Void
-    /// `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng.
-    private var consentKey: String?
-    /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server.
+    private let consent: ConsentSender
+    /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server.
     private var inviteKey: String?
-    private var lastInvite: InviteInput?
+    private var lastInvite: String?
     /// Danh sách con đã cũ (vừa nhận lời mời) trong lúc một lần `load()` còn chạy.
     private var reloadPending = false
     private var loadingChildren = false
@@ -64,6 +62,7 @@ final class ParentModel {
     ) {
         self.timeZone = timeZone
         self.source = source
+        consent = ConsentSender(source)
         self.remembered = remembered
         self.remember = remember
         self.now = now
@@ -166,22 +165,22 @@ final class ParentModel {
 
     func noticeShown() { notice = nil }
 
-    /// P05a "Tiếp tục": mã → `redeem-code`, link → `accept`. Thành công thì tải lại danh sách con và chọn con mới.
+    /// P05a "Tiếp tục" với mã ngắn (link thì đi qua thẻ lời mời, `InviteFlow`). Thành công thì tải lại danh sách con và chọn con mới.
     /// Membership phụ huynh đã có sẵn (đang ở không gian phụ huynh) nên không cần tải lại danh sách vai trò.
     func redeem(_ raw: String) async {
         guard !redeeming, (lockedUntil.map { $0 <= now() } ?? true) else { return }
-        guard let input = parseInviteInput(raw) else {
+        guard case .code(let code) = parseInviteInput(raw) else {
             inviteError = .format
             return
         }
-        let key = lastInvite == input ? inviteKey ?? UUID().uuidString.lowercased() : UUID().uuidString.lowercased()
+        let key = lastInvite == code ? inviteKey ?? UUID().uuidString.lowercased() : UUID().uuidString.lowercased()
         inviteKey = key
-        lastInvite = input
+        lastInvite = code
         redeeming = true
         inviteError = nil
         lockedUntil = nil
         do {
-            let accepted = try await source.redeemInvite(input, key: key)
+            let accepted = try await source.redeemCode(code, key: key)
             inviteKey = nil
             redeeming = false
             remember(accepted.studentId)
@@ -214,27 +213,16 @@ final class ParentModel {
     /// P01a "Đồng ý & tiếp tục".
     func accept() async {
         guard let version = termsVersion, !accepting else { return }
-        let key = consentKey ?? UUID().uuidString.lowercased()
-        consentKey = key
         accepting = true
         consentError = nil
-        do {
-            try await source.acceptConsent(termsVersion: version, key: key)
-            consentKey = nil
-            accepting = false
+        let failure = await consent.send(version)
+        accepting = false
+        if let failure {
+            consentError = failure.error
+            if let fresh = failure.termsVersion { termsVersion = fresh }
+        } else {
             termsVersion = nil
             await load()
-        } catch {
-            accepting = false
-            let api = error as? APIError
-            if api?.retryable != true { consentKey = nil }
-            if api?.code == "CONFLICT_STALE" {
-                // Điều khoản vừa đổi bản: lấy bản mới để phụ huynh đồng ý đúng văn bản hiện hành.
-                if let fresh = try? await source.consentStatus().currentTermsVersion { termsVersion = fresh }
-                consentError = .stale
-            } else {
-                consentError = api?.isOffline == true ? .network : .generic
-            }
         }
     }
 
@@ -272,11 +260,9 @@ final class ParentModel {
 
     /// 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này.
     private func toConsent(_ error: APIError?) async -> Bool {
-        guard let fromError = error?.consentTermsVersion else { return false }
-        var version = fromError
-        if version == nil { version = try? await source.consentStatus().currentTermsVersion }
+        guard let error, let needed = await consent.needed(error) else { return false }
         weekLoading = false
-        guard let version else {
+        guard let version = needed.termsVersion else {
             offline = false
             phase = .failed
             return true

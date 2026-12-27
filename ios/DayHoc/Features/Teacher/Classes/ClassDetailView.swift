@@ -26,6 +26,8 @@ struct ClassDetailHost: View {
     /// [T06i] Màn Thông báo cho phụ huynh, dùng chung `model`.
     @State private var notices = false
     @State private var profile: StudentProfileRoute?
+    /// [T06i] Mời phụ huynh cả lớp.
+    @State private var inviteAll: InviteAllRoute?
 
     init(
         app: AppModel,
@@ -55,6 +57,7 @@ struct ClassDetailHost: View {
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onNotices: { notices = true },
             onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
+            onInviteAll: { inviteAll = InviteAllRoute(classId: classId, className: model.detail?.name ?? "") },
             onMessage: onMessage,
             onArchived: { onFormDone(.archived) }
         )
@@ -107,15 +110,22 @@ struct ClassDetailHost: View {
         .navigationDestination(item: $profile) { route in
             StudentProfileHost(app: app, studentId: route.studentId, onBack: { profile = nil }, onInvoiceChanged: onInvoiceChanged, onMessage: onMessage)
         }
+        .navigationDestination(item: $inviteAll) { route in
+            InviteAllHost(app: app, route: route, onBack: { inviteAll = nil }, onInvoiceChanged: onInvoiceChanged, onMessage: onMessage)
+        }
     }
 }
 
 /// Bảng chia sẻ của hệ thống.
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
+    /// Đã chọn xong một cách chia sẻ; hủy thì không gọi.
+    var onShared: (UIActivity.ActivityType?) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { type, completed, _, _ in if completed { onShared(type) } }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
@@ -137,6 +147,7 @@ struct ClassDetailView: View {
     /// Mở màn Thông báo cho phụ huynh ([T06i], Figma I18).
     let onNotices: () -> Void
     let onOpenStudent: (String) -> Void
+    let onInviteAll: () -> Void
     let onMessage: (String) -> Void
     /// Lưu trữ từ tab Cài đặt xong.
     let onArchived: () -> Void
@@ -231,7 +242,7 @@ struct ClassDetailView: View {
                 }
                 Section {
                     if tab == 0 {
-                        StudentsTab(model: model, editable: editable(d), onAdd: { addSheet = true }, onOpen: onOpenStudent)
+                        StudentsTab(model: model, editable: editable(d), onAdd: { addSheet = true }, onOpen: onOpenStudent, onInviteAll: onInviteAll)
                     } else if tab == 2 {
                         ClassSettingsTab(
                             detail: d,
@@ -301,6 +312,7 @@ private struct StudentsTab: View {
     let editable: Bool
     let onAdd: () -> Void
     let onOpen: (String) -> Void
+    let onInviteAll: () -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -324,6 +336,12 @@ private struct StudentsTab: View {
                     }
                     DhFilterPill(text: String(localized: "classDetail.filterNotActivated \(model.notActivatedCount)"), selected: model.notActivatedOnly) {
                         model.notActivatedOnly = true
+                    }
+                }
+                if model.inviteAllCount > 0 {
+                    DhListGroup {
+                        DhListRow(title: "inviteAll.entry", subtitle: String(localized: "inviteAll.entrySub \(model.inviteAllCount)"), onTap: onInviteAll) { DhChevron() }
+                            .accessibilityIdentifier("classDetail.inviteAll")
                     }
                 }
             }

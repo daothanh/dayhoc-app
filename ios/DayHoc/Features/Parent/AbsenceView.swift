@@ -42,6 +42,7 @@ struct AbsenceView: View {
         .task { await model.watchConnectivity() }
         .task { await model.load() }
         .onChange(of: model.consentRequired) { if model.consentRequired { onClose() } }
+        .reportUnsaved(model.hasInput, saving: model.sending, .absence)
         .overlay {
             if discard {
                 DhDialog(onDismiss: { discard = false }, buttons: {

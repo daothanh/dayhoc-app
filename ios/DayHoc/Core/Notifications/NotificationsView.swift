@@ -4,6 +4,8 @@ import SwiftUI
 struct NotificationsView: View {
     let model: NotificationsModel
     let onClose: () -> Void
+    /// Chạm dòng, hoặc push vừa chạm có màn đích.
+    var onOpen: (NotificationItem) -> Void = { _ in }
     let onError: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -16,10 +18,15 @@ struct NotificationsView: View {
                 leading: { EmptyView() },
                 trailing: { NotificationsReadAllButton(model: model) }
             )
-            NotificationsList(model: model, onError: onError)
+            NotificationsList(model: model, onOpen: onOpen, onError: onError)
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.open) { _, item in
+            guard let item else { return }
+            model.opened()
+            onOpen(item)
+        }
         .task { await model.refresh() }
     }
 }
@@ -101,7 +108,7 @@ struct NotificationsList: View {
                         .foregroundStyle(colors.onSurfaceVariant)
                     ForEach(day.items) { item in
                         NotificationRow(item: item) {
-                            // shortcut: màn đích mới có hóa đơn của phụ huynh (`onOpen`); kỳ học phí, buổi học làm khi có màn.
+                            // shortcut: màn đích mới có hóa đơn của phụ huynh, lần báo chuyển khoản của giáo viên (`onOpen`); kỳ học phí, buổi học làm khi có màn.
                             Task { await model.markRead(item.id) }
                             onOpen(item)
                         }

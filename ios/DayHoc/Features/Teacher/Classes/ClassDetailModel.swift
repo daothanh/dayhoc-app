@@ -36,6 +36,7 @@ final class ClassDetailModel {
     private let source: any ClassesDataSource
     private let now: () -> Date
     @ObservationIgnored private let keys = IdempotencyKeys()
+    @ObservationIgnored private var inviteKeys = IdempotencyKeys()
     @ObservationIgnored private var busy = false
     /// Bản server đang giữ (lần tải cuối + các PATCH đã thành công): lỗi thì trả công tắc về đây.
     @ObservationIgnored private var confirmed: ClassEditDTO?
@@ -53,6 +54,11 @@ final class ClassDetailModel {
 
     var visible: [RosterRow] { filterRows(rows, query: query, notActivatedOnly: notActivatedOnly) }
     var notActivatedCount: Int { rows.filter { $0.state != .activated }.count }
+    /// Số phụ huynh của lối vào "Mời phụ huynh cả lớp"; 0 = ẩn (lớp chỉ đọc, đang tìm).
+    var inviteAllCount: Int {
+        guard let detail, editable(detail), query.trimmingCharacters(in: .whitespaces).isEmpty else { return 0 }
+        return rows.map(\.pendingGuardians).reduce(0, +)
+    }
 
     /// Lần đầu, kéo để làm mới, quay lại từ form sửa. Đang tải thì bỏ qua.
     func refresh() async {
@@ -79,6 +85,8 @@ final class ClassDetailModel {
             }
             self.detail = shown
             rows = roster.items.map { toStudentRow($0, now: t) }
+            // Đã thấy trạng thái mời mới nhất: khóa của lần mời mất phản hồi mà giữ thì có thể nhận lại link đã bị thu hồi.
+            inviteKeys = IdempotencyKeys()
             loading = false
             refreshing = false
         } catch {
@@ -105,7 +113,7 @@ final class ClassDetailModel {
         inviting.insert(row.id)
         do {
             let source = source
-            let created: InviteCreatedDTO = try await keys.run("invite-\(row.id)", "\(action)") {
+            let created: InviteCreatedDTO = try await inviteKeys.run("invite-\(row.id)", "\(action)") {
                 switch action {
                 case .create(let guardianId): try await source.createInvite(studentId: row.id, guardianId: guardianId, key: $0)
                 case .resend(let inviteId): try await source.resendInvite(inviteId, key: $0)

@@ -1,6 +1,38 @@
 import Foundation
 
-/// Ô "Dán link hoặc nhập mã mời" (P05a) đã đọc: mã ngắn → `redeem-code`, link → `accept` bằng token.
+/// Link mời mở app. `token` `nil` = đúng link mời của DayHoc nhưng mất hoặc hỏng mã.
+struct InviteLink: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let token: String?
+
+    /// Mã là bí mật: không in ra.
+    var description: String { "InviteLink" }
+    var debugDescription: String { description }
+}
+
+/// Chỉ nhận `https://dayhoc.app/i/`, khớp cả chuỗi; `nil` = không phải link mời, bỏ qua.
+/// Nơi khác có thể gửi link dài tùy ý: quá 2048 ký tự thì bỏ trước khi chạy regex.
+func parseInviteLink(_ link: String?) -> InviteLink? {
+    guard let link, link.utf16.count <= 2048,
+          let match = link.wholeMatch(of: /https:\/\/dayhoc\.app\/i\/(?:\?[^#]*)?(?:#(.*))?/) else { return nil }
+    let token = match.1?.wholeMatch(of: /(?:.*&)?t=([A-Za-z0-9_\-]{1,128})(?:&.*)?/)?.1
+    return InviteLink(token: token.map(String.init))
+}
+
+/// "17:30, 16/11/2026"; ngày sai định dạng thì `nil`.
+func formatInviteExpiry(_ iso: String, _ timeZone: TimeZone) -> String? {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = timeZone
+    f.dateFormat = "HH:mm, dd/MM/yyyy"
+    return isoDate(iso).map(f.string)
+}
+
+extension APIError {
+    /// Token sai, hết hạn, đã dùng, bị thu hồi (410) hoặc sai định dạng (422): xin link mới, thử lại vô ích.
+    var inviteUnusable: Bool { status == 410 || code == "VALIDATION_FAILED" }
+}
+
+/// Ô "Dán link hoặc nhập mã mời" (P05a) đã đọc: mã ngắn → `redeem-code`, link → thẻ lời mời (`InviteFlow`).
 enum InviteInput: Equatable, Sendable {
     case code(String)
     case token(String)

@@ -174,6 +174,9 @@ func adjustmentRequest(_ type: AdjustType, amount: Int, description: String, rea
 enum InvoiceWriteError: Equatable {
     case network, immutable, stale, validation, inProgress, rateLimited, notFound, generic
     case newerPeriod, nothingToBill, overLimit, notIssued, carryOver, alreadyVoid
+
+    /// Lệnh có thể đã được lưu.
+    var unsure: Bool { self == .network || self == .inProgress }
 }
 
 func invoiceWriteError(_ e: APIError) -> InvoiceWriteError {
@@ -250,19 +253,26 @@ func hasLockedSession(_ inv: TeacherInvoiceDTO, today: String) -> Bool {
     }
 }
 
-/// Phát sinh: tổng các dòng ngoài `carry_over`. Bằng 0 thì server không phát hành (`ZERO_AMOUNT`).
+/// Phát sinh: tổng các dòng ngoài `carry_over`.
 func incurred(_ inv: TeacherInvoiceDTO) -> Int { inv.lines.filter { LineKind.from($0.kind) != .carryOver }.map(\.amount).reduce(0, +) }
 
-/// `.send`: còn phải thu, gửi kèm VietQR. `.settle`: 0 đ do số dư trả đủ, chốt thành đã thanh toán. `.blocked`: không có phát sinh.
+/// `.send`: còn phải thu, gửi kèm VietQR. `.settle`: 0 đ do số dư hoặc điều chỉnh kỳ trước, chốt thành đã thanh toán.
+/// `.blocked`: không có gì để chốt.
 enum IssueMode: Equatable { case send, settle, blocked }
 
+/// Chốt được hay không theo `issuable` của server; server cũ không trả thì phát sinh 0 đ là không chốt được.
 func issueMode(_ inv: TeacherInvoiceDTO) -> IssueMode {
-    if incurred(inv) == 0 { return .blocked }
+    guard inv.issuable ?? (incurred(inv) != 0) else { return .blocked }
     return inv.totalAmount > 0 ? .send : .settle
 }
 
-/// Nút chốt riêng: chỉ ở hóa đơn thay thế còn nháp, không xét trạng thái kỳ.
-func showIssue(_ inv: TeacherInvoiceDTO) -> Bool { isDraftInvoice(inv) && inv.replacesInvoiceId != nil && inv.periodId != nil }
+/// Nút chốt riêng ở bản nháp, không xét trạng thái kỳ. Không có phát sinh: nháp thường không có nút, hóa đơn thay thế có nút khóa.
+func showIssue(_ inv: TeacherInvoiceDTO) -> Bool {
+    isDraftInvoice(inv) && inv.periodId != nil && (inv.replacesInvoiceId != nil || issueMode(inv) != .blocked)
+}
+
+/// Server không chốt vì tổng tính lại khác `expectedTotalAmount`.
+func totalChanged(_ e: APIError) -> Bool { e.code == "CONFLICT_STALE" && e.reason == "total_changed" }
 
 /// Dòng tay của `original` chưa có ở `replacement`: khớp theo loại và số tiền, mỗi dòng chỉ khớp một lần.
 func missingAdjustments(original: TeacherInvoiceDTO, replacement: TeacherInvoiceDTO) -> [InvoiceLineDTO] {

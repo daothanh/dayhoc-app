@@ -10,6 +10,7 @@ private func dto(_ type: String, _ payload: [String: PayloadValue] = [:], at: St
 
 private func s(_ v: String) -> PayloadValue { .string(v) }
 private func n(_ v: Double) -> PayloadValue { .number(v) }
+private let claimPayload = ["claimId": s("c"), "invoiceId": s("i")]
 
 struct NotificationRulesTests {
     @Test func absenceReportedWithReason() throws {
@@ -35,6 +36,8 @@ struct NotificationRulesTests {
     @Test func paymentClaim() throws {
         let item = try #require(notificationItem(dto("payment_claim_created", ["claimId": s("c"), "invoiceId": s("i")]), timeZone: vn))
         #expect(item.title == "Phụ huynh báo đã chuyển khoản")
+        #expect(item.claim == ClaimTarget(claimId: "c", invoiceId: "i"))
+        #expect(item.invoiceId == nil)
         #expect(item.subtitle == "09:05")
         #expect(item.avatarText == "DH")
     }
@@ -77,7 +80,9 @@ struct NotificationRulesTests {
         #expect(notificationItem(dto("something_new", ["x": s("y")]), timeZone: vn) == nil)
         #expect(notificationItem(dto("student_absence_reported", ["className": s("Toán")]), timeZone: vn) == nil)
         #expect(notificationItem(dto("billing_ready", ["periodMonth": s("2026-11-01")]), timeZone: vn) == nil)
-        #expect(notificationItem(dto("payment_claim_created", at: "không phải ngày"), timeZone: vn) == nil)
+        #expect(notificationItem(dto("payment_claim_created", claimPayload, at: "không phải ngày"), timeZone: vn) == nil)
+        #expect(notificationItem(dto("payment_claim_created", ["claimId": s("c")]), timeZone: vn) == nil)
+        #expect(notificationItem(dto("payment_claim_created", ["invoiceId": s("i")]), timeZone: vn) == nil)
     }
 
     @Test func pageDecodingSkipsBrokenItems() throws {
@@ -138,6 +143,22 @@ struct NotificationsModelTests {
         #expect(reported.last == 0)
     }
 
+    @Test func serverLearnsNewRoleBeforeLoading() async {
+        let source = FakeNotifications(pages: [nil: pageDTO(["a"], next: nil, unread: 1)])
+        var asked: [Bool] = []
+        var reportFails = true
+        let model = NotificationsModel(source: source, timeZone: vn) { pushed in
+            asked.append(pushed)
+            if reportFails { throw APIError(kind: .timeout) }
+        }
+        await model.refresh()
+        #expect(model.failed && model.items.isEmpty, "chưa báo được vai trò thì không tải nhầm hộp")
+        reportFails = false
+        await model.openPushed("a")
+        #expect(model.items.map(\.id) == ["a"])
+        #expect(asked == [false, true])
+    }
+
     @Test func readAllAlsoSendsHiddenUnreadItems() async {
         let page = NotificationsPageDTO(items: [
             dto("schedule_changed", ["className": s("Lý 8")], read: true, id: "a"),
@@ -153,6 +174,49 @@ struct NotificationsModelTests {
         #expect(source.marked == [["x"]])
         #expect(model.unreadCount == 0)
         #expect(!model.hasUnread)
+    }
+
+    private func page(_ items: [NotificationDTO]) -> NotificationsPageDTO { NotificationsPageDTO(items: items, nextCursor: nil, unreadCount: items.count) }
+
+    @Test func tappedClaimPushOpensItemOnFirstPageAndMarksRead() async {
+        let source = FakeNotifications(pages: [nil: page([dto("subscription_activated", id: "1"), dto("payment_claim_created", claimPayload, id: "2")])])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        // Lượt tải của màn đang chạy không được nuốt lần chạm push.
+        async let screen: Void = model.refresh()
+        async let push: Void = model.openPushed("2")
+        _ = await (screen, push)
+        #expect(model.open?.claim?.claimId == "c")
+        #expect(source.marked == [["2"]])
+        // Lượt tải khác xong trước khi màn kịp mở: không được làm mất.
+        await model.refresh()
+        #expect(model.open?.claim?.claimId == "c")
+        model.opened()
+        await model.refresh()
+        #expect(model.open == nil)
+    }
+
+    @Test func pushNotFoundOrOfAnotherTypeStaysOnTheList() async {
+        let source = FakeNotifications(pages: [nil: page([dto("subscription_activated", id: "1")])])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        for id in ["1", "cua-khong-gian-khac"] {
+            await model.openPushed(id)
+            #expect(model.open == nil)
+        }
+        // Tin tới trang đầu sau đó cũng không tự mở.
+        source.pages = [nil: page([dto("payment_claim_created", claimPayload, id: "cua-khong-gian-khac")])]
+        await model.refresh()
+        #expect(model.open == nil)
+        #expect(source.marked.isEmpty)
+    }
+
+    @Test func pushWhileOfflineOpensAfterRetry() async {
+        let source = FakeNotifications(pages: [:])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.openPushed("2")
+        #expect(model.failed)
+        source.pages = [nil: page([dto("payment_claim_created", claimPayload, id: "2")])]
+        await model.refresh()
+        #expect(model.open?.id == "2")
     }
 
     @Test func markAllChunksBy100() async {
@@ -185,7 +249,7 @@ struct NotificationsModelTests {
 }
 
 private final class FakeNotifications: NotificationsDataSource, @unchecked Sendable {
-    let pages: [String?: NotificationsPageDTO]
+    var pages: [String?: NotificationsPageDTO]
     var marked: [[String]] = []
     var markFails = false
     private var unread = 0

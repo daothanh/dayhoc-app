@@ -23,7 +23,7 @@ struct ParentSpaceView: View {
             remember: { [weak app] in app?.parentSelectedChild = $0 }
         )
         _model = State(initialValue: parent)
-        let n = NotificationsModel(source: NotificationsAPI(api: app.api))
+        let n = NotificationsModel(source: NotificationsAPI(api: app.api), ready: app.memberships.awaitReported)
         n.onError = { [weak parent] in await parent?.handleAPIError($0) }
         _notifications = State(initialValue: n)
         let fees = InvoicesModel(source: ParentAPI(api: app.api))
@@ -52,7 +52,9 @@ struct ParentSpaceView: View {
             // ZStack, không Group: `.task` trên Group gắn vào từng con, đổi P01a ↔ tab Con sẽ tải lại mãi khi tuần trả 403.
             ZStack {
                 if consent {
-                    ParentConsentView(model: model, onLogout: app.requestLogout, onDelete: deleteAccount)
+                    ConsentContent(termsVersion: model.termsVersion, accepting: model.accepting, error: model.consentError, onAccept: { Task { await model.accept() } }) {
+                        AccountTextButtons(onLogout: app.requestLogout, onDelete: deleteAccount)
+                    }
                 } else if tab == parentNotificationsTab {
                     VStack(spacing: 0) {
                         if model.offline || notifications.offline {
@@ -89,7 +91,7 @@ struct ParentSpaceView: View {
                                 AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:
-                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount) { child in
+                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive) { child in
                                 absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
                             }
                         }
@@ -111,7 +113,12 @@ struct ParentSpaceView: View {
             }
             // Chạm vào push (kể cả lúc app khởi động nguội) → tab Thông báo, tiêu thụ một lần.
             .onChange(of: app.push.openNotificationsRequested, initial: true) {
+                let waiting = app.push.openNotificationsRequested
                 tab = parentTab(afterPush: app.push, current: tab)
+                guard waiting, !app.push.openNotificationsRequested else { return }
+                // Chưa qua P01a thì chỉ ghi nhớ, lần tải sau tự báo lại vai trò cho server.
+                notifications.expectPushed(app.push.takeNotificationId() ?? "")
+                if canLoadNotifications { Task { await notifications.refresh() } }
             }
             // Push đến lúc app đang mở, hoặc quay lại từ nền: tải lại cho huy hiệu.
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
@@ -219,11 +226,13 @@ private struct ParentSkeleton: View {
     }
 }
 
-/// [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục".
-private struct ParentConsentView: View {
-    let model: ParentModel
-    let onLogout: () async -> Void
-    let onDelete: () -> Void
+/// [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". Dùng chung với thẻ lời mời.
+struct ConsentContent<Footer: View>: View {
+    let termsVersion: String?
+    let accepting: Bool
+    let error: ConsentError?
+    let onAccept: () -> Void
+    @ViewBuilder let footer: () -> Footer
 
     @State private var checked = false
     @State private var details = false
@@ -256,22 +265,20 @@ private struct ParentConsentView: View {
                         .accessibilityIdentifier("parent.consent.check")
                         DhTextButton(title: "parent.consent.details") { details = true }
                     }
-                    if let error = model.consentError {
+                    if let error {
                         Text(errorKey(error)).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.error)
                     }
                 }
                 .padding(TeachHubTokens.Dimens.spacingPage)
             }
             VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-                DhPrimaryButton(title: "parent.consent.accept", isLoading: model.accepting, identifier: "parent.consent.accept") {
-                    Task { await model.accept() }
-                }
-                .disabled(!checked)
-                AccountTextButtons(onLogout: onLogout, onDelete: onDelete)
+                DhPrimaryButton(title: "parent.consent.accept", isLoading: accepting, identifier: "parent.consent.accept", action: onAccept)
+                    .disabled(!checked)
+                footer()
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
-        .onChange(of: model.termsVersion) { checked = false }
+        .onChange(of: termsVersion) { checked = false }
         .sheet(isPresented: $details) {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSheetHeader(title: "parent.consent.sheetTitle") { details = false }
@@ -279,7 +286,7 @@ private struct ParentConsentView: View {
                     VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                         // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
                         Text("parent.consent.sheetBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                        if let version = model.termsVersion {
+                        if let version = termsVersion {
                             Text("parent.consent.version \(version)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                         }
                     }
@@ -293,7 +300,7 @@ private struct ParentConsentView: View {
         }
     }
 
-    private func errorKey(_ e: ParentModel.ConsentError) -> LocalizedStringKey {
+    private func errorKey(_ e: ConsentError) -> LocalizedStringKey {
         switch e {
         case .network: "error.offline"
         case .stale: "parent.consent.errorStale"
@@ -307,6 +314,8 @@ private struct ChildTab: View {
     let model: ParentModel
     let onLogout: () async -> Void
     let onDelete: () -> Void
+    /// Dán link ở P05a: mở thẻ lời mời với mã trong link.
+    let onInviteLink: (String) -> Void
     let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
@@ -352,7 +361,7 @@ private struct ChildTab: View {
             // Từ bốn con, sheet nửa màn che mất nút cuối: mở hết chiều cao như Android.
             .presentationDetents(model.children.count > 3 ? [.large] : [.medium, .large])
         }
-        .sheet(isPresented: $invite) { InviteSheetView(model: model) { invite = false } }
+        .sheet(isPresented: $invite) { InviteSheetView(model: model, onLink: onInviteLink) { invite = false } }
         .onChange(of: model.added) { _, name in if name != nil { invite = false } }
         .overlay {
             if let a = confirmCancel {

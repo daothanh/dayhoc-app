@@ -34,6 +34,7 @@ struct OnboardingView: View {
         }
         .task { await model.load() }
         .onChange(of: model.finished) { _, done in if done { onFinished() } }
+        .reportUnsaved(model.hasInput, saving: model.saving || model.adder.busy)
     }
 
     /// App Bar dùng chung `DhAppBar` (Figma `Navigation/App Bar`, B07–B09): tiêu đề, "Bỏ qua" chữ link bên phải.
@@ -118,7 +119,6 @@ private struct StepBody: View {
 
 private struct CreateClassStep: View {
     @Bindable var model: OnboardingModel
-    @Environment(\.dhColors) private var colors
     @Environment(\.tenantTimeZone) private var tenantZone
 
     private static let feeOptions: [(type: String, label: LocalizedStringKey)] = [
@@ -179,11 +179,10 @@ private struct CreateClassStep: View {
                         displayedComponents: .date
                     )
                 }
-                DhTextField(label: amountLabel(f.feeType), text: amountBinding, prompt: "0", helper: "onboarding.feeCaption", identifier: "onboarding.amount")
-                    .keyboardType(.numberPad)
-                    .overlay(alignment: .trailing) {
-                        Text(verbatim: "đ").foregroundStyle(colors.onSurfaceVariant).padding(.trailing, 12)
-                    }
+                DhMoneyField(
+                    label: amountLabel(f.feeType), digits: { model.classForm.amount }, prompt: "0", helper: "onboarding.feeCaption", identifier: "onboarding.amount",
+                    onInput: model.setAmount
+                )
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
@@ -192,13 +191,6 @@ private struct CreateClassStep: View {
                 await model.createClass()
             }
         }
-    }
-
-    private var amountBinding: Binding<String> {
-        Binding(
-            get: { model.classForm.amount },
-            set: { model.classForm.amount = String($0.filter { $0.isASCII && $0.isNumber }.prefix(10)) }
-        )
     }
 
     private func amountLabel(_ type: String) -> LocalizedStringKey {

@@ -19,6 +19,9 @@ struct TeacherInvoiceHost: View {
     @State private var route: TeacherInvoiceRoute
     @State private var linked: TeacherInvoiceRoute?
     @State private var debt: StudentDebtRoute?
+    /// Lời nhắc khi thêm xong tài khoản nhận tiền; khác `nil` = màn thêm đang mở (M18).
+    @State private var payoutAdded: String?
+    @State private var claim: TransferClaimRoute?
 
     init(context: FeesContext, invoiceId: String, below: String? = nil, debtBelow: OpenStudentDebt? = nil, onClose: @escaping () -> Void) {
         self.context = context
@@ -30,13 +33,16 @@ struct TeacherInvoiceHost: View {
 
     var body: some View {
         TeacherInvoiceScreen(
-            model: TeacherInvoiceModel(source: context.fees, invoiceId: route.invoiceId, replaced: route.replaced, onChanged: context.onChanged),
+            model: TeacherInvoiceModel(source: context.fees, invoiceId: route.invoiceId, replaced: route.replaced, connectivity: context.app.connectivity,
+                                       onChanged: context.onChanged),
             timeZone: context.timeZone,
             onToast: context.onToast,
             onClose: onClose,
             onReplaced: { route = TeacherInvoiceRoute(invoiceId: $0, replaced: true) },
             onOpenInvoice: { if $0 == below { onClose() } else if linked == nil { linked = TeacherInvoiceRoute(invoiceId: $0) } },
-            onOpenDebt: openDebt
+            onOpenDebt: openDebt,
+            onAddPayout: { payoutAdded = $0 },
+            onOpenClaim: { if claim == nil { claim = TransferClaimRoute(invoiceId: route.invoiceId) } }
         )
         .id(route.id)
         .navigationDestination(item: $linked) { next in
@@ -44,6 +50,15 @@ struct TeacherInvoiceHost: View {
         }
         .navigationDestination(item: $debt) { next in
             StudentDebtHost(context: context, route: next, invoiceBelow: route.invoiceId, onClose: { debt = nil })
+        }
+        .navigationDestination(isPresented: Binding(get: { payoutAdded != nil }, set: { if !$0 { payoutAdded = nil } })) {
+            PayoutHost(app: context.app, adding: true, onClose: { added in
+                if added, let payoutAdded { context.onToast(payoutAdded) }
+                payoutAdded = nil
+            })
+        }
+        .navigationDestination(item: $claim) { next in
+            TransferClaimHost(context: context, route: next, debtBelow: debtBelow, onClose: { claim = nil })
         }
     }
 
@@ -65,17 +80,20 @@ private struct TeacherInvoiceScreen: View {
     let onReplaced: (String) -> Void
     let onOpenInvoice: (String) -> Void
     let onOpenDebt: (String, String) -> Void
+    let onAddPayout: (String) -> Void
+    let onOpenClaim: () -> Void
 
     var body: some View {
         TeacherInvoiceView(model: model, timeZone: timeZone, onToast: onToast, onClose: onClose, onReplaced: onReplaced, onOpenInvoice: onOpenInvoice,
-                           onOpenDebt: onOpenDebt)
+                           onOpenDebt: onOpenDebt, onAddPayout: onAddPayout, onOpenClaim: onOpenClaim)
     }
 }
 
 /// [T10a] Chi tiết hóa đơn của giáo viên (Figma 40:3143): thẻ tổng, từng buổi, khác, điều chỉnh. Cùng màn với `InvoiceDetailScreen` bên Android.
 /// Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
-/// Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại, nút chốt riêng.
+/// Bản nháp chốt riêng được (Figma 329:2577). Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại.
 struct TeacherInvoiceView: View {
+    @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: TeacherInvoiceModel
     let timeZone: TimeZone
     let onToast: (String) -> Void
@@ -86,13 +104,17 @@ struct TeacherInvoiceView: View {
     let onOpenInvoice: (String) -> Void
     /// Công nợ của học sinh (T11d): mã và tên học viên.
     let onOpenDebt: (String, String) -> Void
+    /// Mở thẳng màn thêm tài khoản nhận tiền (M18), kèm lời nhắc khi thêm xong.
+    let onAddPayout: (String) -> Void
+    /// Lần báo chuyển khoản đang chờ của hóa đơn này (T11c).
+    let onOpenClaim: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             DhAppBar(
                 verbatimTitle: model.invoice.map { String(localized: "fees.invoice.title \($0.studentName)") } ?? "",
                 subtitle: model.invoice.map(subtitle),
-                onBack: onClose,
+                onBack: { if !model.issuing { onClose() } },
                 leading: { EmptyView() },
                 trailing: { if let inv = model.invoice { VoidMenu(action: voidAction(inv)) { model.askVoid() } } }
             )
@@ -113,12 +135,22 @@ struct TeacherInvoiceView: View {
             if model.confirmingIssue, let inv = model.invoice {
                 IssueDialog(invoice: inv, model: model, today: dayString(Date(), timeZone))
             }
+            if model.notice == .issueFailed(.payoutMissing), let inv = model.invoice {
+                let settle = issueMode(inv) == .settle
+                let action = settle ? String(localized: "fees.replacement.settle") : String(localized: "fees.issue.confirm")
+                PayoutMissingDialog(action: action, onDismiss: model.noticeShown) {
+                    model.noticeShown()
+                    // Hóa đơn 0 đ chỉ chốt, không gửi.
+                    onAddPayout(settle ? String(localized: "fees.payout.addedSettle \(action)") : payoutAddedText(action))
+                }
+            }
         }
         .onChange(of: model.notice) { _, notice in
-            guard let notice else { return }
-            onToast(teacherInvoiceNoticeText(notice))
+            guard let notice, let text = teacherInvoiceNoticeText(notice, model.invoice) else { return }
+            onToast(text)
             model.noticeShown()
         }
+        .reportUnsaved(model.hasUnsavedChanges, saving: model.saving || model.voiding || model.issuing, model.writeError?.unsure == true ? .sent : .form)
         .onChange(of: model.openReplacement) { _, id in
             guard let id else { return }
             model.replacementOpened()
@@ -127,7 +159,8 @@ struct TeacherInvoiceView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .dhScreen()
-        .task { await model.reload() }
+        .task(id: coverCloses) { await model.reload() }
+        .task { await model.watchConnectivity() }
     }
 
     private func subtitle(_ inv: TeacherInvoiceDTO) -> String {
@@ -139,7 +172,8 @@ struct TeacherInvoiceView: View {
 
     @ViewBuilder private var content: some View {
         if let invoice = model.invoice {
-            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice, onOpenDebt: onOpenDebt)
+            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice, onOpenDebt: onOpenDebt,
+                               onOpenClaim: onOpenClaim)
         } else if model.loading {
             VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSkeletonText()
@@ -177,79 +211,93 @@ private struct VoidMenu: View {
 }
 
 private struct TeacherInvoiceBody: View {
+    private static let top = "top"
+
     let invoice: TeacherInvoiceDTO
     let model: TeacherInvoiceModel
     let timeZone: TimeZone
     let onOpenInvoice: (String) -> Void
     let onOpenDebt: (String, String) -> Void
+    let onOpenClaim: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let isReplacement = invoice.replacesInvoiceId != nil
         let status = InvoiceStatus(rawValue: invoice.status)
         let groups = groupLines(invoice.lines)
-        ScrollView {
-            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                if status == .void {
-                    let parts = [
-                        invoice.voidedAt.flatMap(parseInstant).map { String(localized: "fees.void.bannerAt \(formatTime($0, timeZone)) \(invoiceDayMonthYear(dayString($0, timeZone)))") },
-                        invoice.voidReason.flatMap { $0.isEmpty ? nil : String(localized: "fees.void.bannerReason \($0)") },
-                        invoice.replacementInvoiceId == nil ? String(localized: "fees.void.noReplacement") : nil,
-                    ].compactMap { $0 }
-                    DhInfoBanner(title: "fees.void.bannerTitle", description: parts.joined(separator: "\n"), warning: true)
-                    if let id = invoice.replacementInvoiceId {
+        // Nháp thường không có phát sinh: không có thanh nút nên lý do nằm dưới thẻ tổng.
+        let explainZero = isDraftInvoice(invoice) && !isReplacement && issueMode(invoice) == .blocked
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                    if status == .void {
+                        let parts = [
+                            invoice.voidedAt.flatMap(parseInstant).map { String(localized: "fees.void.bannerAt \(formatTime($0, timeZone)) \(invoiceDayMonthYear(dayString($0, timeZone)))") },
+                            invoice.voidReason.flatMap { $0.isEmpty ? nil : String(localized: "fees.void.bannerReason \($0)") },
+                            invoice.replacementInvoiceId == nil ? String(localized: "fees.void.noReplacement") : nil,
+                        ].compactMap { $0 }
+                        DhInfoBanner(title: "fees.void.bannerTitle", description: parts.joined(separator: "\n"), warning: true)
+                        if let id = invoice.replacementInvoiceId {
+                            DhListGroup {
+                                DhListRow(title: "fees.replacement", subtitle: String(localized: "fees.replacement.linkSub \(invoicePeriod(invoice.periodMonth))"),
+                                          onTap: { onOpenInvoice(id) }) { DhChevron() }
+                                    .accessibilityIdentifier("invoice.replacement")
+                            }
+                        }
+                    }
+                    DhCard {
+                        Text("fees.invoice.total").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                        Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
+                            .accessibilityIdentifier("invoice.total")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: TeachHubTokens.Dimens.spacingControl) { chips(status) }
+                            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { chips(status) }
+                        }
+                        ForEach(moneyRows(invoice).filter { $0.row != .total }, id: \.row) { line in
+                            HStack {
+                                Text(moneyLabel(line.row)).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
+                                Spacer()
+                                Text(verbatim: formatVnd(line.amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                            }
+                        }
+                        Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .id(Self.top)
+                    if typeSize.isAccessibilitySize, showIssue(invoice) { IssueNotes(invoice: invoice, model: model) }
+                    if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
+                    if status == .pendingConfirmation { PendingClaimEntry(onOpen: onOpenClaim) }
+                    if let id = debtStudentId(invoice) {
                         DhListGroup {
-                            DhListRow(title: "fees.replacement", subtitle: String(localized: "fees.replacement.linkSub \(invoicePeriod(invoice.periodMonth))"),
-                                      onTap: { onOpenInvoice(id) }) { DhChevron() }
-                                .accessibilityIdentifier("invoice.replacement")
+                            DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }
+                                .accessibilityIdentifier("invoice.debt")
                         }
                     }
-                }
-                DhCard {
-                    Text("fees.invoice.total").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
-                        .accessibilityIdentifier("invoice.total")
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: TeachHubTokens.Dimens.spacingControl) { chips(status) }
-                        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { chips(status) }
+                    // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
+                    if isReplacement {
+                        CompareSection(invoice: invoice, model: model, onOpenInvoice: onOpenInvoice)
+                        if isDraftInvoice(invoice), !model.missing.isEmpty { MissingBanner(missing: model.missing) }
+                        adjustSection(groups.adjustments)
                     }
-                    ForEach(moneyRows(invoice).filter { $0.row != .total }, id: \.row) { line in
-                        HStack {
-                            Text(moneyLabel(line.row)).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
-                            Spacer()
-                            Text(verbatim: formatVnd(line.amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                    if !groups.sessions.isEmpty {
+                        SectionLabel(key: "fees.section.sessions")
+                        DhListGroup {
+                            ForEach(visibleSessions(groups.sessions, expanded: model.sessionsExpanded)) { SessionRow(line: $0) }
                         }
+                        let hidden = hiddenSessions(groups.sessions, expanded: model.sessionsExpanded)
+                        if hidden > 0 { DhTextButton(title: "fees.sessions.more \(hidden)") { model.sessionsExpanded = true } }
                     }
-                    Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                }
-                if let id = debtStudentId(invoice) {
-                    DhListGroup {
-                        DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }
-                            .accessibilityIdentifier("invoice.debt")
+                    if !groups.other.isEmpty {
+                        SectionLabel(key: "fees.section.other")
+                        DhListGroup { ForEach(groups.other) { LineRow(line: $0, invoice: invoice) } }
                     }
+                    if !isReplacement { adjustSection(groups.adjustments) }
                 }
-                // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
-                if isReplacement {
-                    CompareSection(invoice: invoice, model: model, onOpenInvoice: onOpenInvoice)
-                    if isDraftInvoice(invoice), !model.missing.isEmpty { MissingBanner(missing: model.missing) }
-                    adjustSection(groups.adjustments)
-                }
-                if !groups.sessions.isEmpty {
-                    SectionLabel(key: "fees.section.sessions")
-                    DhListGroup {
-                        ForEach(visibleSessions(groups.sessions, expanded: model.sessionsExpanded)) { SessionRow(line: $0) }
-                    }
-                    let hidden = hiddenSessions(groups.sessions, expanded: model.sessionsExpanded)
-                    if hidden > 0 { DhTextButton(title: "fees.sessions.more \(hidden)") { model.sessionsExpanded = true } }
-                }
-                if !groups.other.isEmpty {
-                    SectionLabel(key: "fees.section.other")
-                    DhListGroup { ForEach(groups.other) { LineRow(line: $0, invoice: invoice) } }
-                }
-                if !isReplacement { adjustSection(groups.adjustments) }
+                .padding(TeachHubTokens.Dimens.spacingPage)
             }
-            .padding(TeachHubTokens.Dimens.spacingPage)
+            // Nút chốt vừa biến mất, hoặc banner số mới nằm trong phần cuộn (cỡ chữ trợ năng): đưa vào tầm nhìn.
+            .onChange(of: (explainZero || typeSize.isAccessibilitySize) && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
         }
     }
 
@@ -273,7 +321,7 @@ private struct TeacherInvoiceBody: View {
                     DhSecondaryButton(title: "fees.adjust.discount", icon: "plus", identifier: "invoice.discount") { model.openAdjust(.discount) }
                     DhSecondaryButton(title: "fees.adjust.surcharge", icon: "plus", identifier: "invoice.surcharge") { model.openAdjust(.surcharge) }
                 }
-                .disabled(!canAdjust(invoice))
+                .disabled(!canAdjust(invoice) || model.issuing)
                 if adjustLimitReached(invoice) {
                     Text("fees.adjust.limit \(maxAdjustments)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
@@ -357,24 +405,31 @@ private struct MissingBanner: View {
     }
 }
 
-/// Nút chốt riêng hóa đơn thay thế; 0 đ thì có câu giải thích ngay trên nút.
+/// Nháp thường không có phát sinh (Figma 329:2954). `changed`: vừa đổi thành 0 đ, VoiceOver tự đọc.
+private struct ZeroBanner: View {
+    let changed: Bool
+
+    var body: some View {
+        let body = String(localized: "fees.one.zeroBody")
+        let banner = DhInfoBanner(title: changed ? "fees.one.zeroChangedTitle" : "fees.one.zeroTitle", description: body)
+        if changed { banner.announced("\(String(localized: "fees.one.zeroChangedTitle")). \(body)") } else { banner }
+    }
+}
+
+/// Nút chốt riêng, ngay trên nút là `IssueNotes`; cỡ chữ trợ năng thì phần đó nằm trong phần cuộn, thanh chỉ còn nút.
 private struct IssueBar: View {
     let invoice: TeacherInvoiceDTO
     let model: TeacherInvoiceModel
 
-    @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let mode = issueMode(invoice)
         let label: LocalizedStringKey = mode == .settle ? "fees.replacement.settle" : "fees.replacement.send"
         // VoiceOver đọc lý do nút bị khóa.
-        let locked = mode == .blocked ? explain : model.originalPending ? String(localized: "fees.compare.loading") : nil
+        let locked = mode == .blocked ? notSentReason(invoice) : model.originalPending ? String(localized: "fees.compare.loading") : offlineReason(invoice, model)
         DhBottomActionBar {
-            if let explain {
-                Text(verbatim: explain).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
-            }
+            if !typeSize.isAccessibilitySize { IssueNotes(invoice: invoice, model: model) }
             DhPrimaryButton(
                 title: label,
                 loadingTitle: !model.issuing ? label : mode == .settle ? "fees.replacement.settling" : "fees.issue.sending",
@@ -384,20 +439,59 @@ private struct IssueBar: View {
             .disabled(!model.canIssue)
             .accessibilityValue(Text(verbatim: locked ?? ""))
         }
-    }
-
-    private var explain: String? {
-        let sum = incurred(invoice)
-        return switch issueMode(invoice) {
-        case .blocked: String(localized: "fees.replacement.blocked")
-        case .send: nil
-        case .settle where sum > 0: String(localized: "fees.replacement.covered \(formatVnd(sum))")
-        case .settle: String(localized: "fees.replacement.negative \(formatVnd(-sum))")
-        }
+        // Cỡ chữ lớn: phần cuộn nhường chỗ, không cắt câu nêu số tiền hay nhãn nút.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Xác nhận chốt riêng: còn phải thu (kèm cảnh báo hạn đã qua) hoặc 0 đ do số dư trả đủ.
+/// Số vừa đổi (Figma 329:2827): banner số cũ, số mới; câu giải thích hóa đơn 0 đ và mất mạng.
+private struct IssueNotes: View {
+    let invoice: TeacherInvoiceDTO
+    let model: TeacherInvoiceModel
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if model.totalChanged, model.newTotalFailed || issueMode(invoice) != .blocked { changedBanner }
+        ForEach([notSentReason(invoice), offlineReason(invoice, model)].compactMap { $0 }, id: \.self) {
+            Text(verbatim: $0).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
+        }
+    }
+
+    private var changedBanner: some View {
+        let failed = model.newTotalFailed
+        let text = failed ? String(localized: "fees.one.changedFailed")
+            : String(localized: "fees.one.changedBody \(formatVnd(model.changedFrom ?? 0)) \(formatVnd(invoice.totalAmount))")
+        return DhInfoBanner(
+            title: "fees.one.changedTitle", description: text, actionTitle: failed ? "retry" : nil,
+            onAction: { Task { await model.loadNewTotal() } }, warning: true, actionEnabled: !model.checkingIssue
+        )
+        .padding(.bottom, TeachHubTokens.Dimens.spacingContent)
+        .announced("\(String(localized: "fees.one.changedTitle")). \(text)")
+        // Chữ đổi thì đọc lại.
+        .id(text)
+    }
+}
+
+@MainActor private func offlineReason(_ invoice: TeacherInvoiceDTO, _ model: TeacherInvoiceModel) -> String? {
+    model.offline && issueMode(invoice) != .blocked ? String(localized: "fees.one.offline") : nil
+}
+
+/// Vì sao hóa đơn không gửi cho phụ huynh; `nil` = gửi bình thường.
+private func notSentReason(_ invoice: TeacherInvoiceDTO) -> String? {
+    let sum = incurred(invoice)
+    return switch issueMode(invoice) {
+    case .blocked: String(localized: "fees.replacement.blocked")
+    case .send: nil
+    case .settle where sum > 0: String(localized: "fees.replacement.covered \(formatVnd(sum))")
+    case .settle where sum < 0: String(localized: "fees.replacement.negative \(formatVnd(-sum))")
+    case .settle: String(localized: "fees.replacement.settleAdjusted")
+    }
+}
+
+/// Xác nhận chốt riêng: còn phải thu (kèm cảnh báo hạn đã qua) hoặc 0 đ, không hủy được sau khi chốt.
 private struct IssueDialog: View {
     let invoice: TeacherInvoiceDTO
     let model: TeacherInvoiceModel
@@ -422,6 +516,7 @@ private struct IssueDialog: View {
                 if settle {
                     Text("fees.replacement.settleBody \(invoice.studentName)")
                     if incurred(invoice) < 0 { Text("fees.replacement.settleNegative \(formatVnd(-incurred(invoice)))") }
+                    if incurred(invoice) == 0 { Text("fees.replacement.settleAdjusted") }
                     Text("fees.replacement.settleFinal")
                 } else {
                     Text("fees.replacement.sendBody \(invoice.studentName) \(formatVnd(invoice.totalAmount))")
@@ -441,7 +536,7 @@ private struct SessionRow: View {
 
     var body: some View {
         let title = [line.sessionDate.map(invoiceDayMonth), line.className].compactMap { $0 }.joined(separator: " · ")
-        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText)) {
+        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText), stacksTrailing: true) {
             LineAmount(amount: line.amount)
         }
     }
@@ -468,7 +563,7 @@ private struct LineRow: View {
         case nil: line.description
         }
         let parts = lineSubtitleParts(line, invoice)
-        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · ")) { LineAmount(amount: line.amount) }
+        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · "), stacksTrailing: true) { LineAmount(amount: line.amount) }
     }
 }
 
@@ -501,15 +596,14 @@ private struct AdjustSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSheetHeader(title: type == .discount ? "fees.adjust.titleDiscount" : "fees.adjust.titleSurcharge", onClose: model.dismissAdjust)
-                DhTextField(
+                DhMoneyField(
                     label: "fees.adjust.amount",
-                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount($0) }),
+                    digits: { model.amount },
                     prompt: "fees.adjust.amountHint",
                     error: problemKey(model.problems[.amount], .amount, 0),
                     identifier: "adjust.amount",
-                    suffix: "đ"
+                    onInput: model.setAmount
                 )
-                .keyboardType(.numberPad)
                 DhTextField(
                     label: "fees.adjust.description",
                     text: Binding(get: { model.description }, set: { model.setDescription($0) }),
@@ -683,15 +777,17 @@ struct ErrorText: View {
     }
 }
 
-/// Chữ toast cho kết quả điều chỉnh / hủy.
-func teacherInvoiceNoticeText(_ n: TeacherInvoiceNotice) -> String {
-    switch n {
+/// Chữ toast cho kết quả điều chỉnh, hủy, chốt; `nil` = báo bằng `PayoutMissingDialog`.
+func teacherInvoiceNoticeText(_ n: TeacherInvoiceNotice, _ invoice: TeacherInvoiceDTO? = nil) -> String? {
+    let name = invoice?.studentName ?? ""
+    let replacement = invoice?.replacesInvoiceId != nil
+    return switch n {
     case .adjusted: String(localized: "fees.adjust.saved")
     case .voided: String(localized: "fees.void.done")
     case .failed(let e): writeErrorText(e)
     case .replaced: String(localized: "fees.void.doneReplaced")
-    case .replacementSent: String(localized: "fees.replacement.sent")
-    case .replacementSettled: String(localized: "fees.replacement.settled")
+    case .issueSent: replacement ? String(localized: "fees.replacement.sent") : String(localized: "fees.one.sent \(name)")
+    case .issueSettled: replacement ? String(localized: "fees.replacement.settled") : String(localized: "fees.one.settled \(name)")
     case .issueZeroAmount: String(localized: "fees.replacement.zero")
     case .issueNotDraft: String(localized: "fees.replacement.notDraft")
     case .issueUnknown(let settle): settle ? String(localized: "fees.replacement.settleUnknown") : String(localized: "fees.replacement.sendUnknown")

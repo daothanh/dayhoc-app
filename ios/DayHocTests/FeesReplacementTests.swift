@@ -134,6 +134,18 @@ struct FeesReplacementModelTests {
         #expect(m.replacement == nil)
     }
 
+    @Test func issuableFromListDecidesWithoutReadingInvoices() async {
+        oldPeriodPending()
+        var an = draft("an", "Học viên An", 0), chi = draft("chi", "Học viên Chi", 0)
+        (an.issuable, chi.issuable) = (false, true)
+        source.drafts["p0"] = [an, chi]
+        let m = await loaded()
+        await named(m, "Học viên Chi")
+        #expect(await m.openReplacement() == "chi")
+        #expect(source.invoiceCalls == 0)
+        #expect(source.otherCalls.isEmpty)
+    }
+
     @Test func openTwiceSearchesOnceLeavingScreenStops() async {
         oldPeriodPending()
         let m = await loaded()

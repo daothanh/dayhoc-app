@@ -75,9 +75,7 @@ final class LoginModel {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    var isEmailValid: Bool {
-        normalizedEmail.wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]+/#) != nil
-    }
+    var isEmailValid: Bool { isValidEmail(email) }
 
     func sendCode() async {
         guard !isSubmitting else { return }

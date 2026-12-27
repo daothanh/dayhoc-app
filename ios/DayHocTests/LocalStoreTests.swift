@@ -131,6 +131,89 @@ struct LocalStoreTests {
     }
 }
 
+func makeAttempt(_ invoice: String = "i1", key: String = "k1", student: String = "s1", body: String = #"{"amount":500000}"#, at: Int64 = 1) -> PaymentAttempt {
+    PaymentAttempt(invoiceId: invoice, studentId: student, invoiceCode: "TH-1", idempotencyKey: key, bodyJson: body, createdAt: at)
+}
+
+/// Dấu ghi thu chưa rõ (AC 31–34) trên SQLCipher thật: bền qua lần mở sau, tách theo người và tenant, không ghi đè.
+final class PaymentAttemptStoreTests: Sendable {
+    private let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-attempts-\(UUID().uuidString)")
+    private let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
+    private var path: String { dir.appending(path: "dayhoc_local.db").path }
+    private let a = OutboxOwner(userId: "A", tenantId: "t1")
+
+    deinit {
+        key.delete()
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func store() -> LocalStore {
+        LocalStore(directory: dir, key: key, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    }
+
+    @Test func survivesReopenAndIsScopedToOwnerTenantAndStudent() async throws {
+        let mark = makeAttempt(body: #"{"amount":500000,"note":"giữ nguyên \u{1F600}"}"#)
+        try await store().addPaymentAttempt(owner: a, mark)
+        let s = store()
+        #expect(try await s.paymentAttempts(owner: a, studentId: "s1") == [mark])
+        #expect(try await s.paymentAttempts(owner: a, studentId: "s2").isEmpty)
+        #expect(try await s.paymentAttempts(owner: OutboxOwner(userId: "A", tenantId: "t2"), studentId: "s1").isEmpty)
+        #expect(try await s.paymentAttempts(owner: OutboxOwner(userId: "B", tenantId: "t1"), studentId: "s1").isEmpty)
+        #expect(!(try Data(contentsOf: URL(fileURLWithPath: path))).contains(Data("500000".utf8)))
+        #expect("\(mark)" == "PaymentAttempt")
+        try await s.removePaymentAttempt("k1")
+        #expect(try await store().paymentAttempts(owner: a, studentId: "s1").isEmpty)
+    }
+
+    @Test func secondMarkOfSameInvoiceIsRefusedAndKeepsTheFirst() async throws {
+        let s = store()
+        try await s.addPaymentAttempt(owner: a, makeAttempt(key: "k1"))
+        await #expect(throws: SQLiteError.self) { try await s.addPaymentAttempt(owner: self.a, makeAttempt(key: "k2")) }
+        #expect(try await s.paymentAttempts(owner: a, studentId: "s1").map(\.idempotencyKey) == ["k1"])
+        try await s.addPaymentAttempt(owner: a, makeAttempt("i0", key: "k0", at: 2))
+        #expect(try await s.paymentAttempts(owner: a, studentId: "s1").map(\.idempotencyKey) == ["k1", "k0"]) // cũ trước
+    }
+
+    @Test func countsEveryTenantOfTheUserWithoutCreatingADatabase() async throws {
+        let s = store()
+        #expect(try await s.paymentAttemptCount(userId: "A") == 0)
+        #expect(!FileManager.default.fileExists(atPath: path))
+        try await s.addPaymentAttempt(owner: a, makeAttempt())
+        try await s.addPaymentAttempt(owner: OutboxOwner(userId: "A", tenantId: "t2"), makeAttempt(key: "k2"))
+        try await s.addPaymentAttempt(owner: OutboxOwner(userId: "B", tenantId: "t1"), makeAttempt(key: "k3"))
+        #expect(try await s.paymentAttemptCount(userId: "A") == 2)
+    }
+
+    /// Tệp do bản đang phát hành tạo (chỉ có hai bảng): nâng cấp giữ nguyên điểm danh chưa gửi.
+    @Test func upgradeFromTwoTableFileKeepsUnsentAttendance() async throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = try SQLiteDB(path: path, key: key.create())
+        try old.run("""
+            CREATE TABLE outbox_batches(
+              idempotencyKey TEXT PRIMARY KEY, sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL,
+              deviceId TEXT NOT NULL, deviceTime TEXT NOT NULL, mutationsJson TEXT NOT NULL, markSessionTaught INTEGER NOT NULL,
+              createdAt INTEGER NOT NULL, attempts INTEGER NOT NULL, state TEXT NOT NULL, errorCode TEXT)
+            """)
+        try old.run("""
+            CREATE TABLE roster_cache(
+              sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
+              cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
+            """)
+        try old.run("INSERT INTO outbox_batches VALUES('cũ','buổi-1','A','t1','d','2026-11-09T17:45:00.000+07:00','[]',1,7,2,'pending',NULL)")
+        try old.run("INSERT INTO roster_cache VALUES('buổi-1','A','t1','{}',1)")
+        old.close()
+
+        let s = store()
+        let batches = try await s.all()
+        #expect(batches.map(\.idempotencyKey) == ["cũ"])
+        #expect(batches.first?.attempts == 2 && batches.first?.createdAt == 7 && batches.first?.state == .pending)
+        #expect(await s.get(sessionId: "buổi-1", owner: a) == "{}")
+        try await s.addPaymentAttempt(owner: a, makeAttempt())
+        #expect(try await store().paymentAttempts(owner: a, studentId: "s1").count == 1)
+        #expect(try await store().all().count == 1)
+    }
+}
+
 /// D1-24: dọn lỗi không được làm mất điểm danh của người khác, và phải dọn bù trước lần dùng sau.
 /// Cùng ca kiểm thử với `LocalDbTest`, `LocalDaoWipeTest`, `LocalStoreCorruptFileTest` bên Android, trên SQLCipher thật.
 final class LocalStoreWipeTests: Sendable {
@@ -210,6 +293,30 @@ final class LocalStoreWipeTests: Sendable {
         #expect(try await keysOnDevice(s) == ["a1"])
         #expect(await s.get(sessionId: "s1", owner: owner("A")) != nil)
         #expect(await s.get(sessionId: "s1", owner: owner("B")) == nil)
+    }
+
+    @Test func wipeRemovesOnlyThatUsersPaymentMarksAndOthersMarksKeepTheFile() async throws {
+        let s = store()
+        for (user, tenant) in [("A", "t1"), ("B", "t1"), ("B", "t2")] {
+            try await s.addPaymentAttempt(owner: owner(user, tenant), makeAttempt(key: "k-\(user)-\(tenant)"))
+        }
+        await s.wipe(userId: "B")
+        #expect(try await s.paymentAttemptCount(userId: "B") == 0)
+        #expect(try await s.paymentAttempts(owner: owner("A"), studentId: "s1").count == 1)
+        #expect(fileExists)
+        await s.wipe(userId: "A")
+        #expect(!fileExists)
+    }
+
+    @Test func failedWipeAlsoRemovesPaymentMarksBeforeNextUse() async throws {
+        let first = store()
+        for user in ["A", "B"] { try await first.addPaymentAttempt(owner: owner(user), makeAttempt(key: "k-\(user)")) }
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        await store().wipe(userId: "B")
+        disk.withLock { $0.openError = nil }
+        let s = store()
+        #expect(try await s.paymentAttempts(owner: owner("B"), studentId: "s1").isEmpty)
+        #expect(try await s.paymentAttempts(owner: owner("A"), studentId: "s1").count == 1)
     }
 
     @Test func busyKeychainKeepsFileAndCleansBeforeNextUse() async throws {
@@ -383,8 +490,14 @@ final class AttendanceServicesTests: Sendable {
         #expect(try await s.unsyncedSessions() == OutboxSessions())
         s.rememberUser("u1")
         #expect(try await s.unsyncedSessions().pending == ["a", "b"])
+        #expect(try await s.unsurePayments() == 0)
+        try await s.store.addPaymentAttempt(owner: testOwner, makeAttempt())
+        try await s.store.addPaymentAttempt(owner: OutboxOwner(userId: "u2", tenantId: "t1"), makeAttempt(key: "k2"))
+        #expect(try await s.unsurePayments() == 1)
         await s.wipe(userId: "u1")
         #expect(try await s.store.all().map(\.idempotencyKey) == ["theirs"])
+        #expect(try await s.store.paymentAttemptCount(userId: "u1") == 0)
+        #expect(try await s.store.paymentAttemptCount(userId: "u2") == 1)
         #expect(s.userId == nil)
     }
 }

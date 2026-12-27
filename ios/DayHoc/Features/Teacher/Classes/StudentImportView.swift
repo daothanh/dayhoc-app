@@ -60,6 +60,7 @@ struct StudentImportView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .safeAreaInset(edge: .bottom) { bottomBar }
+        .reportUnsaved(!model.rows.isEmpty && model.done == nil, saving: model.saving)
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
