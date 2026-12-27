@@ -83,6 +83,8 @@ final class AppModel {
     /// Vai trò và tenant mà `today` đang tính cho (múi giờ, chuông, dữ liệu).
     @ObservationIgnored private var todayMembership: String?
     @ObservationIgnored private var todayTenant: String?
+    /// Lịch lưu trên máy của vai trò đang mở, dùng chung cho Hôm nay và Lịch.
+    let savedSchedule: OfflineSchedule
 
     /// Vòng nghe hết phiên do model giữ: nếu để `.task` của view giữ, view dựng lại sẽ hủy task
     /// và `AsyncStream` kết thúc, từ đó không còn nhận sự kiện nào.
@@ -97,9 +99,14 @@ final class AppModel {
     init(env: AppEnvironment, push: PushController = .shared) {
         self.env = env
         self.push = push
-        let memberships = MembershipStore(api: env.api)
+        let memberships = MembershipStore(api: env.api, cache: env.attendance.store)
         self.memberships = memberships
-        today = Self.makeToday(env, memberships: memberships)
+        savedSchedule = OfflineSchedule(
+            api: ScheduleAPI(api: env.api), attendance: env.attendance.service, cache: env.attendance.store, roster: env.attendance.store,
+            owner: { [attendance = env.attendance] in attendance.currentOwner },
+            alreadyWaited: { [weak memberships] in memberships?.stale == true }
+        )
+        today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule)
         memberships.onRemoved = { [weak self] _ in Task { await self?.handleRemovedRole() } }
         expiryListener = Task { [weak self, stream = env.api.sessionExpired] in
             for await _ in stream { self?.sessionEnded() }
@@ -132,6 +139,8 @@ final class AppModel {
     func logout() async {
         // Hết phiên giữa chừng thì quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
         let userId = env.attendance.userId
+        // Ghi dấu trước mọi việc phải chờ: app bị tắt giữa chừng thì lần mở sau vẫn dọn.
+        env.attendance.recordWipe(userId: userId)
         // Trước khi thu hồi phiên (cần token); không bao giờ chặn đăng xuất.
         await unregisterPush()
         await env.auth.logout()
@@ -154,6 +163,7 @@ final class AppModel {
     /// Tài khoản đã xóa trên server (server cũng đã gỡ thiết bị nhận push): dọn mọi dữ liệu của người này trên máy.
     /// Không gọi server vì phiên đã chết.
     private func cleanUpDeletedAccount(_ userId: String?) async {
+        env.attendance.recordWipe(userId: userId)
         env.auth.tokenStore.clear()
         await env.attendance.wipe(userId: userId)
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
@@ -308,11 +318,12 @@ final class AppModel {
         guard env.auth.hasSession else { return showLogin() }
         route = .launching
         do {
-            try await memberships.load()
+            try await memberships.open()
         } catch {
-            // shortcut: chưa cache vai trò nên mất mạng lúc mở app thì báo lỗi; làm cache ở NA-07 (ngoại tuyến).
             return fail(error)
         }
+        // Đăng xuất, hết phiên trong lúc chờ: đừng mở lại không gian.
+        guard env.auth.hasSession, memberships.loaded else { return showLogin() }
         Task { await loadAccountEmail() }
         if let active = memberships.active {
             await open(active.role)
@@ -343,7 +354,7 @@ final class AppModel {
             // Hôm nay tính theo vai trò và múi giờ tenant; đổi vai trò hay tenant thì dữ liệu cũ không dùng lại được.
             let active = memberships.active
             if active?.id != todayMembership || active?.tenantId != todayTenant {
-                today = Self.makeToday(env, memberships: memberships, membership: active)
+                today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule, membership: active)
                 todayMembership = active?.id
                 todayTenant = active?.tenantId
             }
@@ -375,14 +386,17 @@ final class AppModel {
         return env.attendance.currentOwner
     }
 
-    private static func makeToday(_ env: AppEnvironment, memberships: MembershipStore, membership: MembershipDTO? = nil) -> TodayModel {
+    private static func makeToday(
+        _ env: AppEnvironment, memberships: MembershipStore, savedSchedule: OfflineSchedule, membership: MembershipDTO? = nil
+    ) -> TodayModel {
         TodayModel(
             source: TodayAPI(api: env.api),
             timeZone: tenantTimeZone(membership),
             outbox: env.attendance.store.batches(),
             owner: env.attendance.ownerStream(),
             membershipId: membership?.id,
-            onNotificationsError: { [weak memberships] in memberships?.onRoleError($0) }
+            onNotificationsError: { [weak memberships] in memberships?.onRoleError($0) },
+            savedSchedule: savedSchedule
         )
     }
 
@@ -433,7 +447,7 @@ final class AppModel {
         }
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
-        today = Self.makeToday(env, memberships: memberships)
+        today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule)
         todayMembership = nil
         todayTenant = nil
         if case .login = route { return }

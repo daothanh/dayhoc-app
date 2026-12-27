@@ -2,9 +2,9 @@ import Foundation
 import os
 
 /// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh, bản chụp danh sách
-/// học sinh và dấu của lần ghi thu chưa rõ kết quả. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
+/// học sinh, dấu của lần ghi thu chưa rõ kết quả và bản lưu để mở khi mất mạng. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
 /// `wipe` dọn dữ liệu của một người khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
-actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore, FollowUpCache {
+actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore, FollowUpCache, JsonCache {
     private static let log = Logger(subsystem: "vn.dayhoc.app", category: "localdb")
     private let directory: URL
     private let key: DatabaseKey
@@ -49,8 +49,15 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
         }
     }
 
+    /// Đã `recordWipe`, `wipe` chưa xong: mở CSDL trong lúc đó vẫn dọn nhưng giữ dấu, vì còn có thể ghi muộn.
+    private let wiping = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
     /// Ghi bền là phải dọn dữ liệu của `userId`, không đợi CSDL: app bị tắt trước khi `wipe` chạy xong cũng không sót.
-    nonisolated func recordWipe(userId: String?) { updatePendingWipes { $0.insert(userId ?? "") } }
+    /// Sau đó phải gọi `wipe`.
+    nonisolated func recordWipe(userId: String?) {
+        wiping.withLock { _ = $0.insert(userId ?? "") }
+        updatePendingWipes { $0.insert(userId ?? "") }
+    }
 
     private var exists: Bool { db != nil || FileManager.default.fileExists(atPath: path) }
 
@@ -75,8 +82,10 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
                 try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM payment_attempts WHERE ownerUserId = ?", [.text(user)])
                 try ready.run("DELETE FROM attendance_follow_ups WHERE ownerUserId = ?", [.text(user)])
+                try ready.run("DELETE FROM json_cache WHERE ownerUserId IN (?, '')", [.text(user)])
             }
-            updatePendingWipes { $0.subtract(left) }
+            let waiting = wiping.withLock { $0 }
+            updatePendingWipes { $0.subtract(left.subtracting(waiting)) }
         }
         return ready
     }
@@ -90,6 +99,11 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
               PRIMARY KEY(ownerUserId, tenantId, invoiceId))
             """)
         try opened.run("CREATE TABLE IF NOT EXISTS attendance_follow_ups(ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(ownerUserId, tenantId))")
+        try opened.run("""
+            CREATE TABLE IF NOT EXISTS json_cache(
+              kind TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
+              cachedAt INTEGER NOT NULL, PRIMARY KEY(kind, ownerUserId, tenantId))
+            """)
         return opened
     }
 
@@ -167,10 +181,14 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     /// Gọi sau khi đã hủy việc đồng bộ nền.
     func wipe(userId: String?) {
         recordWipe(userId: userId)
+        defer { wiping.withLock { _ = $0.remove(userId ?? "") } }
         if exists {
             do {
                 let left = try open().query("SELECT (SELECT count(*) FROM outbox_batches) + (SELECT count(*) FROM payment_attempts)") { $0.int(0) }.first ?? 0
-                if left > 0 { return publishCurrent() }
+                if left > 0 {
+                    updatePendingWipes { $0.remove(userId ?? "") }
+                    return publishCurrent()
+                }
             } catch {
                 Self.log.error("Chưa dọn được CSDL cục bộ, giữ tệp để dọn bù: \(error.localizedDescription, privacy: .public)")
                 return
@@ -274,7 +292,8 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
 
     func put(sessionId: String, owner: OutboxOwner, json: String) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        guard let db = try? open() else { return }
+        // Tải trước chạy nền: đã đăng xuất hoặc đổi tenant thì bỏ. `wipe` không chen được vào giữa hàm của actor.
+        guard AttendanceServices.owner(defaults) == owner, let db = try? open() else { return }
         try? db.run("INSERT OR REPLACE INTO roster_cache VALUES(?,?,?,?,?)",
                     [.text(sessionId), .text(owner.userId), .text(owner.tenantId), .text(json), .int(now)])
         try? db.run("DELETE FROM roster_cache WHERE cachedAt < ?", [.int(now - Self.rosterTTL)])
@@ -282,6 +301,38 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
 
     func remove(sessionId: String) {
         try? open().run("DELETE FROM roster_cache WHERE sessionId = ?", [.text(sessionId)])
+    }
+
+    // MARK: Bản lưu khi mất mạng
+
+    /// Người đang đăng nhập; `nil` thì không đọc, không ghi bản lưu.
+    nonisolated func userId() -> String? { AttendanceServices.userId(defaults) }
+
+    func cached(kind: String, userId: String, tenantId: String) -> CachedJson? {
+        guard exists, let db = try? open() else { return nil }
+        return try? db.query(
+            "SELECT json, cachedAt FROM json_cache WHERE kind = ? AND ownerUserId = ? AND tenantId = ?",
+            [.text(kind), .text(userId), .text(tenantId)]
+        ) { CachedJson(json: $0.text(0) ?? "", cachedAt: $0.int(1)) }.first ?? nil
+    }
+
+    func cache(kind: String, userId: String, tenantId: String, json: String) {
+        // Tải trước chạy nền: đã đăng xuất hoặc đổi tenant thì bỏ; xóa luôn bản lưu của người khác.
+        guard self.userId() == userId,
+              tenantId.isEmpty || AttendanceServices.owner(defaults) == OutboxOwner(userId: userId, tenantId: tenantId),
+              let db = try? open() else { return }
+        try? db.run("DELETE FROM json_cache WHERE ownerUserId != ?", [.text(userId)])
+        try? db.run("INSERT OR REPLACE INTO json_cache VALUES(?,?,?,?,?)",
+                    [.text(kind), .text(userId), .text(tenantId), .text(json), .int(Int64(Date().timeIntervalSince1970 * 1000))])
+    }
+
+    func keepTenants(userId: String, tenantIds: Set<String>) {
+        guard self.userId() == userId, exists, let db = try? open() else { return }
+        let placeholders = Array(repeating: "?", count: tenantIds.count).joined(separator: ",")
+        try? db.run(
+            "DELETE FROM json_cache WHERE ownerUserId = ? AND tenantId != '' AND tenantId NOT IN (\(placeholders))",
+            [.text(userId)] + tenantIds.sorted().map { .text($0) }
+        )
     }
 
     // MARK: Dấu ghi thu chưa rõ kết quả

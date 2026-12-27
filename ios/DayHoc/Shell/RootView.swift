@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     let model: AppModel
     private var api: APIClient { model.api }
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
@@ -40,6 +41,11 @@ struct RootView: View {
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
             .task { await model.start() }
+            // Đã vào bằng vai trò lưu trên máy: tải lại tới khi có bản mới.
+            .task(id: model.memberships.stale && scenePhase == .active) {
+                guard model.memberships.stale, scenePhase == .active else { return }
+                await model.memberships.keepFresh(online: model.connectivity.updates())
+            }
     }
 
     @ViewBuilder

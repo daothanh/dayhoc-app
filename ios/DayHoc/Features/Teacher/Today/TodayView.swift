@@ -19,9 +19,7 @@ struct TodayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.offline {
-                DhOfflineBanner(title: "today.offline.title", description: "today.offline.body")
-            }
+            SavedDataBanner(offline: model.offline, stale: model.stale)
             if let data = model.data {
                 // Giờ trôi qua thì thẻ buổi tự chuyển trạng thái; sang ngày mới thì tải lại.
                 TimelineView(.everyMinute) { context in
@@ -32,8 +30,12 @@ struct TodayView: View {
                 }
             } else if model.failed {
                 ScrollView {
-                    DhEmptyState(title: "today.loadFailed", description: nil, actionTitle: "today.retry") {
-                        Task { await model.refresh() }
+                    if model.nothingSaved {
+                        NothingSaved { Task { await model.refresh() } }
+                    } else {
+                        DhEmptyState(title: "today.loadFailed", description: nil, actionTitle: "today.retry") {
+                            Task { await model.refresh() }
+                        }
                     }
                 }
             } else {
@@ -47,14 +49,17 @@ struct TodayView: View {
                                    upgradeIds: model.awaitingUpgradeSessions)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                Text(formatDateLine(data.date, model.timeZone))
+                let dateLine = formatDateLine(data.date, model.timeZone)
+                Text(model.usingSaved
+                    ? String(localized: "saved.dateUpdated \(dateLine) \(formatUpdatedAt(data.updatedAt, now: now, model.timeZone))")
+                    : dateLine)
                     .dhText(TeachHubTokens.Typo.caption)
                     .foregroundStyle(colors.onSurfaceVariant)
                 ForEach(followUps, id: \.sessionId) { f in
                     FollowUpCard(followUp: f, onRead: { onFollowUpRead(f) }, onOpenDebts: { onFollowUpDebts(f) })
                 }
                 if sessions.isEmpty {
-                    empty(data.next)
+                    empty(data.next, canCreate: !model.usingSaved)
                 } else {
                     section(String(localized: "today.section.sessions \(sessions.count)"))
                     ForEach(sessions) { sessionCard($0) }
@@ -70,6 +75,11 @@ struct TodayView: View {
                     ) { DhChip(text: "\(overdue.studentCount)", style: .counter) }
                         .accessibilityLabel(Text("today.overdue.a11y \(overdue.studentCount) \(thousands(String(overdue.totalAmount)))"))
                         .accessibilityIdentifier("today.overdue")
+                }
+                if model.usingSaved {
+                    Text("today.saved.footer")
+                        .dhText(TeachHubTokens.Typo.caption)
+                        .foregroundStyle(colors.onSurfaceVariant)
                 }
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
@@ -95,6 +105,8 @@ struct TodayView: View {
     @ViewBuilder
     private func sessionCard(_ s: TodaySession) -> some View {
         switch s.kind {
+        case .teaching where s.showsNeedsNetwork, .missed where s.showsNeedsNetwork:
+            DhCard(style: .default, onTap: { onSession(s) }) { header(s) }
         case .teaching, .missed:
             // Nút "Điểm danh" nằm trong thẻ: vùng bấm của thẻ là phần tiêu đề (Button riêng), không lồng Button trong Button.
             DhCard(style: .emphasis) {
@@ -122,12 +134,17 @@ struct TodayView: View {
 
     private func header(_ s: TodaySession) -> some View {
         let parts = [formatTimeRange(s.start, s.end, model.timeZone)]
-            + (s.enrolled.map { [String(localized: "today.students \($0)")] } ?? [])
-            + (s.location.map { [$0] } ?? [])
+            + (s.showsNeedsNetwork
+                ? [String(localized: "session.noRoster")]
+                : (s.enrolled.map { [String(localized: "today.students \($0)")] } ?? []) + (s.location.map { [$0] } ?? []))
         let lines = typeSize >= .xxxLarge ? nil : 1
         return DhTextWithChips {
             if s.isMakeup { DhChip(text: String(localized: "today.chip.makeup")) }
-            if let chip = chip(s) { chip }
+            if s.showsNeedsNetwork {
+                DhChip(text: String(localized: "session.chip.needsNetwork"))
+            } else if let chip = chip(s) {
+                chip
+            }
         } text: {
             Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(lines)
             Text(parts.joined(separator: " · "))
@@ -170,7 +187,7 @@ struct TodayView: View {
     }
 
     @ViewBuilder
-    private func empty(_ next: NextSession?) -> some View {
+    private func empty(_ next: NextSession?, canCreate: Bool) -> some View {
         switch todayEmptyVariant(next: next) {
         case .nextSession:
             let description = next.map {
@@ -180,11 +197,34 @@ struct TodayView: View {
         case .noSchedule:
             DhEmptyState(
                 title: "today.empty.title",
-                description: String(localized: "today.empty.none"),
-                actionTitle: "today.empty.create",
+                description: canCreate ? String(localized: "today.empty.none") : nil,
+                actionTitle: canCreate ? "today.empty.create" : nil,
                 illustration: .calendarPlus,
                 action: { onContinueSetup(.setSchedule) }
             )
         }
+    }
+}
+
+/// Banner khi đang hiện dữ liệu lưu (Figma M22): mất mạng, hoặc có mạng mà server lỗi hay chậm.
+struct SavedDataBanner: View {
+    let offline: Bool
+    let stale: Bool
+
+    var body: some View {
+        if offline {
+            DhOfflineBanner(title: "today.offline.title", description: "today.offline.body")
+        } else if stale {
+            DhOfflineBanner(title: "saved.stale.title", description: "saved.stale.body")
+        }
+    }
+}
+
+/// Mất mạng mà máy chưa lưu lịch.
+struct NothingSaved: View {
+    let onRetry: () -> Void
+
+    var body: some View {
+        DhEmptyState(title: "saved.none.title", description: String(localized: "saved.none.body"), actionTitle: "retry", action: onRetry)
     }
 }

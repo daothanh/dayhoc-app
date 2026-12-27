@@ -13,12 +13,33 @@ struct AppModelRoutingTests {
     private static let memberships = #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"#
     private static let onboardingPending = #"{"steps":[{"step":"create_class","status":"pending"},{"step":"add_students","status":"pending"},{"step":"set_schedule","status":"pending"}],"currentStep":"create_class"}"#
 
+    private final class Device {
+        let suite = UUID().uuidString
+        let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-start-\(UUID().uuidString)")
+        let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
+        var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
+        deinit {
+            key.delete()
+            try? FileManager.default.removeItem(at: dir)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+    }
+
+    private let device = Device()
+
     private func makeModel(_ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
         // `AppModel` dùng `UserDefaults.standard`: bỏ vai trò mà lần chạy trước đã chọn.
         UserDefaults.standard.removeObject(forKey: "active_membership_id")
         let server = MockServer(handler: handler)
-        let api = server.makeClient(tokenStore: store)
-        return AppModel(env: AppEnvironment(api: api, tokenStore: store))
+        return AppModel(env: environment(server.makeClient(tokenStore: store), store, device))
+    }
+
+    /// CSDL và cờ riêng của mỗi test: bản lưu vai trò của test khác không lẫn vào.
+    private func environment(_ api: APIClient, _ tokens: InMemoryTokenStore, _ device: Device) -> AppEnvironment {
+        let local = LocalStore(directory: device.dir, key: device.key, defaults: UserDefaults(suiteName: device.suite)!)
+        return AppEnvironment(api: api, tokenStore: tokens, attendance: AttendanceServices(
+            api: api, tokenStore: tokens, store: local, defaults: UserDefaults(suiteName: device.suite)!
+        ))
     }
 
     private func name(_ route: AppModel.Route) -> String {
@@ -71,6 +92,89 @@ struct AppModelRoutingTests {
             return
         }
         #expect(picker.roles.contains(Roles.student))
+    }
+
+    // MARK: Mở app khi mất mạng (`SplashViewModelTest` bên Android)
+
+    /// Mở app trên `device` đã có `u1` đăng nhập; `reply` trả lời `GET me/memberships` và `auth/refresh`.
+    private func launch(_ device: Device, tokens: InMemoryTokenStore, onLogout: @escaping @Sendable () -> Void = {}, _ reply: @escaping @Sendable () -> Stub) -> AppModel {
+        UserDefaults.standard.removeObject(forKey: "active_membership_id")
+        let server = MockServer { request in
+            switch request.url?.path {
+            case "/v1/me/memberships", "/v1/auth/refresh": return reply()
+            case "/v1/auth/logout":
+                onLogout()
+                return .noContent
+            default: return Stub(failure: URLError(.notConnectedToInternet))
+            }
+        }
+        return AppModel(env: environment(server.makeClient(tokenStore: tokens), tokens, device))
+    }
+
+    @Test func chuaDangNhapThiVeDangNhap() async {
+        let model = launch(device, tokens: InMemoryTokenStore()) { Stub(json: "{}") }
+        await model.start()
+        #expect(name(model.route) == "login")
+    }
+
+    @Test func matMangDaCoBanLuuThiVaoKhongGianChuaCoThiBaoLoiThuLaiVaoDuoc() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let online = OSAllocatedUnfairLock(initialState: false)
+        let json = Self.memberships
+        let reply: @Sendable () -> Stub = { online.withLock { $0 } ? Stub(json: json) : Stub(failure: URLError(.notConnectedToInternet)) }
+
+        let first = launch(device, tokens: store, reply)
+        await first.start()
+        #expect(name(first.route) == "failed")
+        online.withLock { $0 = true }
+        await first.retry()
+        #expect(name(first.route) == "teacher")
+        #expect(!first.memberships.stale)
+
+        online.withLock { $0 = false }
+        let next = launch(device, tokens: store, reply)
+        await next.start()
+        #expect(name(next.route) == "teacher")
+        #expect(next.memberships.stale)
+        #expect(next.memberships.active?.id == "m1")
+    }
+
+    /// 401, kể cả khi làm mới token cũng bị từ chối: về Đăng nhập dù có bản lưu.
+    @Test func bi401ThiVeDangNhapDuCoBanLuu() async throws {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        await launch(device, tokens: store) { Stub(json: json) }.start()
+        let rejected = launch(device, tokens: store) { .error(401, "UNAUTHENTICATED") }
+        await rejected.start()
+        await eventually { name(rejected.route) == "login" }
+        #expect(name(rejected.route) == "login")
+        #expect(!rejected.memberships.loaded)
+        #expect(store.load() == nil)
+    }
+
+    /// Đăng xuất: dấu cần dọn có trước khi chờ server, xong thì người sau mở app lúc mất mạng không vào bằng bản của người trước.
+    @Test func dangXuatGhiDauNgayVaNguoiSauKhongThayBanCu() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        let suite = device.suite
+        let marked = OSAllocatedUnfairLock<[String]?>(initialState: nil)
+        let model = launch(device, tokens: store, onLogout: {
+            let pending = UserDefaults(suiteName: suite)?.stringArray(forKey: "localdb.pendingWipes")
+            marked.withLock { $0 = pending }
+        }) { Stub(json: json) }
+        await model.start()
+        #expect(await model.attendance.store.cached(kind: "memberships", userId: "u1", tenantId: "") != nil)
+        await model.logout()
+        #expect(marked.withLock { $0 } == ["u1"], "dấu phải có trước khi gọi server")
+        #expect(name(model.route) == "login")
+        #expect(device.defaults.stringArray(forKey: "localdb.pendingWipes") == nil)
+
+        device.defaults.set("u2", forKey: "attendance.userId")
+        store.save(Tokens(accessToken: "a", refreshToken: "r"))
+        let next = launch(device, tokens: store) { Stub(failure: URLError(.notConnectedToInternet)) }
+        await next.start()
+        #expect(name(next.route) == "failed")
+        #expect(await next.attendance.store.cached(kind: "memberships", userId: "u1", tenantId: "") == nil)
     }
 
     /// #24: vào không gian giáo viên thì Hôm nay dùng múi giờ tenant của vai trò.

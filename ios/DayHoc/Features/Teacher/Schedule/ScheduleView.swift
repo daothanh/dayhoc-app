@@ -18,21 +18,33 @@ struct ScheduleView: View {
         let sessions = model.sessions.map { mergePending($0, pendingIds: pending, failedIds: failed, upgradeIds: awaitingUpgrade) }
         let day = sessions?.filter { dayString($0.start, tz) == dayString(model.selected, tz) }
         VStack(spacing: 0) {
-            if model.offline { DhOfflineBanner(title: "today.offline.title", description: "today.offline.body") }
+            SavedDataBanner(offline: model.offline, stale: model.stale)
             weekRow
             dayStrip(sessions.map { dotsByDay($0, tz) } ?? [:])
+            if model.usingSaved, let updatedAt = model.updatedAt {
+                Text("saved.updated \(formatUpdatedAt(updatedAt, now: .now, tz))")
+                    .dhText(TeachHubTokens.Typo.caption)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+                    .padding(.top, 8)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                     Text(formatSheetDay(model.selected, tz).uppercased())
                         .dhText(TeachHubTokens.Typo.section)
                         .foregroundStyle(colors.onSurfaceVariant)
                     if let day {
-                        if day.isEmpty {
+                        if model.usingSaved, model.savedDays?.contains(dayString(model.selected, tz)) == false {
+                            DhEmptyState(title: "saved.dayMissing", description: nil, actionTitle: "retry") { Task { await model.refresh() } }
+                        } else if day.isEmpty {
                             DhEmptyState(title: "schedule.empty.title", description: String(localized: "schedule.empty.body"))
                         } else {
                             let clash = conflicts(day)
                             ForEach(day) { row($0, clashWith: clash[$0.id]) }
                         }
+                    } else if model.nothingSaved {
+                        NothingSaved { Task { await model.refresh() } }
                     } else if model.failed {
                         DhEmptyState(title: "today.loadFailed", actionTitle: "today.retry") { Task { await model.refresh() } }
                     } else {
@@ -98,6 +110,8 @@ struct ScheduleView: View {
         var parts = [formatTimeRange(s.start, s.end, tz)]
         if cancelled {
             parts.append(String(localized: "schedule.notCharged"))
+        } else if s.showsNeedsNetwork {
+            parts.append(String(localized: "session.noRoster"))
         } else {
             if let n = s.enrolled { parts.append(String(localized: "today.students \(n)")) }
             if let l = s.location { parts.append(l) }
@@ -137,6 +151,8 @@ struct ScheduleView: View {
     private func chip(_ s: TodaySession, clashWith: String?) -> some View {
         if s.kind == .cancelled {
             DhChip(text: String(localized: "today.chip.cancelled"), style: .dangerFilled)
+        } else if s.showsNeedsNetwork {
+            DhChip(text: String(localized: "session.chip.needsNetwork"))
         } else if let clashWith {
             DhChip(text: String(localized: "schedule.conflict \(clashWith)"), style: .warning)
         } else {

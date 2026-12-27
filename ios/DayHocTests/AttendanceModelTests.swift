@@ -692,6 +692,68 @@ struct AttendanceModelTests {
         #expect(!m.canSave)
     }
 
+    /// Buổi ngày 09/11 đã tải lúc `savedAt`, server trả `canEdit = false`; mở khi mất mạng lúc `at`.
+    private func openSaved(_ savedAt: String?, at: String, status: String = "planned") async throws -> AttendanceModel {
+        var dto = attendanceDto(students, status: status, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00")
+        dto.serverTime = savedAt
+        await roster.put(dto, owner: testOwner)
+        box.clock = try #require(ISO8601DateFormatter().date(from: at))
+        let m = await model(load: false)
+        service.setGet { throw APIError(kind: .offline) }
+        await m.load()
+        return m
+    }
+
+    @Test func d1_28DanhSachTaiTruocNgayHocThiDenNgaySuaDuocTinhTheoNgayTenant() async throws {
+        let before = "2026-11-08T20:00:00+07:00"
+        let open = try await openSaved(before, at: "2026-11-08T17:00:00Z") // 00:00 ngày 09 giờ tenant
+        #expect(open.readOnly == nil && open.canSave)
+        #expect(try await openSaved(before, at: "2026-11-16T16:59:59Z").readOnly == nil)
+        #expect(try await openSaved(before, at: "2026-11-08T16:59:59Z").readOnly == .notYet)
+        #expect(try await openSaved(before, at: "2026-11-16T17:00:00Z").readOnly == .expired)
+        #expect(try await openSaved(before, at: "2026-11-09T10:00:00Z", status: "cancelled").readOnly == .cancelled)
+        // Bản chụp của bản app cũ chưa có giờ server.
+        #expect(try await openSaved(nil, at: "2026-11-09T10:00:00Z").readOnly == nil)
+    }
+
+    @Test func lucLuuDaTrongHanMaServerKhongChoSuaThiVanKhoaViGoi() async throws {
+        #expect(try await openSaved("2026-11-09T00:00:00+07:00", at: "2026-11-10T10:00:00Z").readOnly == .planLimit)
+    }
+
+    @Test func coMangMoBuoiChuaToiNgayThiKhongMoiNangCap() async throws {
+        box.clock = try #require(ISO8601DateFormatter().date(from: "2026-11-08T10:00:00Z"))
+        let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        #expect(m.readOnly == .notYet)
+    }
+
+    /// Server im lặng: `OfflineServer` treo ở cổng, chỉ chờ `cacheWait`.
+    @Test func serverLoiHoacImLangThiMoBangBanChupBiTuChoiThiKhong() async {
+        _ = await model()
+        func open(_ service: any AttendanceService) async -> AttendanceModel {
+            let clock = box.clock
+            let m = AttendanceModel(
+                sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
+                engine: makeEngine(self.service, outbox, roster), connectivity: net, ownerProvider: { testOwner },
+                notify: { _ in }, onEnqueued: {}, now: { clock }, timeZone: vn, cacheWait: .milliseconds(100)
+            )
+            await m.load()
+            return m
+        }
+        for error in [httpError(500, "INTERNAL_ERROR"), APIError(kind: .timeout)] {
+            service.setGet { throw error }
+            let m = await open(service)
+            #expect(m.rows.count == 3 && !m.loadFailed)
+        }
+        let (silent, gate) = (OfflineServer(), AsyncGate())
+        await silent.setGate(gate)
+        #expect(await open(silent).rows.count == 3)
+        await gate.open()
+        for error in [httpError(404, "NOT_FOUND"), httpError(401, "UNAUTHENTICATED"), httpError(403, "FORBIDDEN")] {
+            service.setGet { throw error }
+            #expect(await open(service).loadFailed)
+        }
+    }
+
     // MARK: Ghi chú từng học sinh (#18, Figma A28)
 
     private func noteBatch(_ key: String, _ note: String?, state: OutboxState) -> OutboxBatch {
@@ -865,7 +927,7 @@ extension AttendanceModelTests {
 
     @Test func undoWithFailedLoadKeepsBatchQueued() async throws {
         let key = try await saveOfflineForUndo()
-        service.setGet { throw httpError(500, "INTERNAL_ERROR") }
+        service.setGet { throw httpError(403, "FORBIDDEN") }
         let m = AttendanceModel(
             sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
             engine: makeEngine(service, outbox, roster), connectivity: net, ownerProvider: { testOwner },

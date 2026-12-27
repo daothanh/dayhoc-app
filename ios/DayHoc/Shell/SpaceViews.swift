@@ -194,7 +194,7 @@ struct TeacherSpaceView: View {
         self.app = app
         _online = State(initialValue: app.connectivity.isOnline)
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
-        _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
+        _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone, savedSchedule: app.savedSchedule))
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
         _more = State(initialValue: MoreModel(
             timeZone: app.today.timeZone, loadPayouts: PayoutAPI(api: app.api).list, loadBanks: app.banks.get,
@@ -269,6 +269,8 @@ struct TeacherSpaceView: View {
                 app.attendance.requestSync()
                 if tab == 0 { Task { await today.refresh() } }
             }
+            .onChange(of: online) { reload() }
+            .onChange(of: app.memberships.refreshes) { reload() }
             .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
     }
 
@@ -363,8 +365,8 @@ struct TeacherSpaceView: View {
                         feesSection = .debts
                         tab = 3
                     },
-                    onSession: { sheet = $0 },
-                    onAttendance: { attendance = AttendanceRoute(sessionId: $0.id, endsAt: $0.end) },
+                    onSession: { s in if !missingRoster(s) { sheet = s } },
+                    onAttendance: { s in if !missingRoster(s) { attendance = AttendanceRoute(sessionId: s.id, endsAt: s.end) } },
                     onOpenSchedule: { tab = 1 },
                     onContinueSetup: { app.openOnboarding(startingAt: $0) }
                 )
@@ -471,6 +473,7 @@ struct TeacherSpaceView: View {
                     cancelling = session
                 },
                 online: online,
+                usingSaved: tab == 1 ? schedule.usingSaved : today.usingSaved,
                 onHistory: {
                     sheet = nil
                     let day = formatShortDay(session.start, today.timeZone)
@@ -513,6 +516,18 @@ struct TeacherSpaceView: View {
                 )
             }
         }
+    }
+
+    /// Mạng hoặc vai trò vừa đổi: bỏ lần tải đang chạy, tải lại Hôm nay (tab nào cũng đọc) và Lịch nếu đang mở.
+    private func reload() {
+        Task { await today.refresh() }
+        if tab == 1 { Task { await schedule.refresh() } }
+    }
+
+    /// Máy chưa có danh sách học sinh của buổi: báo thay cho mở.
+    private func missingRoster(_ s: TodaySession) -> Bool {
+        if s.needsNetwork { app.toast = String(localized: "session.needsNetwork") }
+        return s.needsNetwork
     }
 
     /// Màn Thông báo đang mở thì nó tự nhận push. Đang ở màn đẩy khác thì phủ lên, không đóng việc đang làm.
