@@ -99,7 +99,8 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
         }
     }
 
-    val openContacts = rememberContactPicker(viewModel::pick, viewModel.adder::contactsUnavailable)
+    val launchContacts = rememberContactPicker(viewModel::pick, viewModel.adder::contactsUnavailable)
+    val openContacts: () -> Unit = { if (viewModel.canPickMore()) launchContacts() }
     // Chỉ lần vào đầu: quay lại từ nền, xoay màn hay app được dựng lại không mở lại.
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -167,7 +168,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     ) { padding ->
         val scroll = rememberScrollState()
         // Lưu dừng ở một em: em đó nằm trong form ở đầu màn.
-        LaunchedEffect(s.savingAll) { if (!s.savingAll && s.formSource != null) scroll.animateScrollTo(0) }
+        LaunchedEffect(s.saveStops) { if (s.saveStops > 0 && s.hasFormStudent) scroll.animateScrollTo(0) }
         Column(Modifier.fillMaxSize().padding(padding)) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(Dimens.spacingPage),

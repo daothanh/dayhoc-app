@@ -3,8 +3,11 @@ package vn.dayhoc.app.teacher.classes
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsPickerSessionContract
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -13,28 +16,37 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
+import vn.dayhoc.app.teacher.onboarding.readPickedPhone
 
 /** [T06a] Chọn từ danh bạ. Bộ chọn là app của máy: test thay nó bằng [FakePicker] ở tầng ActivityResult, liên hệ là dữ liệu giả. */
 class ContactPickFlowTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private class FakePicker(private val missing: Set<String> = emptySet()) : ActivityResultRegistry(), ActivityResultRegistryOwner {
+    private class FakePicker(
+        private val missing: Set<String> = emptySet(),
+        private val denied: Set<String> = emptySet(),
+    ) : ActivityResultRegistry(), ActivityResultRegistryOwner {
         val opened = mutableListOf<Intent>()
         private var code = 0
         override val activityResultRegistry get() = this
@@ -42,6 +54,7 @@ class ContactPickFlowTest {
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             opened += input as Intent
             if (input.action in missing) throw ActivityNotFoundException()
+            if (input.action in denied) throw SecurityException()
             code = requestCode
         }
 
@@ -104,6 +117,86 @@ class ContactPickFlowTest {
         show({ vm }, picker)
         compose.runOnIdle { picker.finish(Activity.RESULT_OK, Intent().setData(Uri.parse("content://vn.dayhoc.khong.co/1"))) }
         compose.waitForText("Chưa lấy được liên hệ. Chọn lại hoặc gõ tay.")
+    }
+
+    @Test
+    fun huy_chon_so_ke_ca_co_uri_thi_khong_doc_va_khong_bao_loi() {
+        val picker = FakePicker()
+        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        show({ vm }, picker, fromContacts = false)
+        val phone = "+12025550100"
+        compose.runOnIdle { vm.adder.update(phone = phone) }
+        val choose = compose.onNodeWithContentDescription("Chọn số từ danh bạ")
+        choose.performScrollTo().performClick()
+        val data = Intent().setData(Uri.parse("content://vn.dayhoc.khong.co/1"))
+        compose.runOnIdle { picker.finish(Activity.RESULT_CANCELED, data) }
+        compose.onAllNodesWithText("Chưa có số điện thoại").assertCountEquals(0)
+        compose.onNodeWithText(phone).assertIsDisplayed()
+
+        choose.performClick()
+        compose.runOnIdle { picker.finish(Activity.RESULT_OK, data) }
+        compose.waitForText("Chưa có số điện thoại")
+        compose.onNodeWithText(phone).assertIsDisplayed()
+    }
+
+    @Test
+    fun mo_bo_chon_so_bi_tu_choi_thi_bao_khong_mo_duoc_danh_ba() {
+        val picker = FakePicker(denied = setOf(Intent.ACTION_PICK))
+        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        show({ vm }, picker, fromContacts = false)
+
+        compose.onNodeWithContentDescription("Chọn số từ danh bạ").performScrollTo().performClick()
+        compose.waitForText("Máy này không có ứng dụng danh bạ. Bạn vẫn có thể gõ tay.")
+        compose.runOnIdle { assertEquals(listOf(Intent.ACTION_PICK), picker.opened.map { it.action }) }
+    }
+
+    @Test
+    fun doc_so_dien_thoai_ngoai_luong_chinh_va_theo_ten_cot() = runBlocking(Dispatchers.Main) {
+        val phone = "+12025550100"
+        val number = readPickedPhone {
+            assertFalse(Looper.myLooper() == Looper.getMainLooper())
+            MatrixCursor(arrayOf(Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER)).apply { addRow(arrayOf("Tên mẫu", phone)) }
+        }
+        assertEquals(phone, number)
+    }
+
+    @Test
+    fun doc_nhieu_lien_he_khi_cot_doi_thu_tu_hoac_thieu() {
+        MatrixCursor(arrayOf(Phone.NUMBER, "cot_phu", Phone.LOOKUP_KEY, Phone.DISPLAY_NAME_PRIMARY)).use { cursor ->
+            cursor.addRow(arrayOf("1", "thừa", "k", "Tên mẫu"))
+            cursor.addRow(arrayOf("2", "thừa", "k", "Tên mẫu"))
+            assertEquals(listOf(PickedContact("Tên mẫu", listOf("1", "2"))), cursor.readPickedContacts())
+        }
+        MatrixCursor(arrayOf(Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER)).use { cursor ->
+            cursor.addRow(arrayOf("Tên mẫu", "1"))
+            cursor.addRow(arrayOf("Tên mẫu", "2"))
+            val expected = listOf(PickedContact("Tên mẫu", listOf("1")), PickedContact("Tên mẫu", listOf("2")))
+            assertEquals(expected, cursor.readPickedContacts())
+        }
+        for (column in listOf(Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER)) {
+            MatrixCursor(arrayOf(column)).use { cursor ->
+                cursor.addRow(arrayOf("1"))
+                assertTrue(cursor.readPickedContacts().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun bam_luu_tu_cuoi_danh_sach_thi_cuon_len_loi_kiem_tra_tuc_thi() {
+        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        show({ vm }, FakePicker(), fromContacts = false)
+        compose.runOnIdle {
+            vm.addDrafts(listOf(PickedContact("Sai số", listOf("123"))) + List(11) { PickedContact("Nháp $it", emptyList()) })
+        }
+
+        val name = compose.onNodeWithText("Họ tên học sinh *")
+        repeat(2) {
+            compose.onNodeWithText("Nháp 10").performScrollTo().assertIsDisplayed()
+            name.assertIsNotDisplayed()
+            compose.onNodeWithText("Lưu 12 học sinh").performClick()
+            compose.onNodeWithText("Số điện thoại chưa đúng.").assertIsDisplayed()
+            name.assertIsDisplayed()
+        }
     }
 
     @Test

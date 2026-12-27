@@ -39,6 +39,9 @@ data class ClassForm(
 @Serializable
 data class AddedStudent(val name: String, val phone: String?)
 
+@Serializable
+data class StudentCreation(val id: String, val created: Boolean = false)
+
 data class StudentsForm(
     val name: String = "",
     val phone: String = "",
@@ -51,6 +54,8 @@ data class StudentsForm(
     val duplicates: List<StudentCandidate>? = null,
     /** Server không nhận ngày vào lớp: hộp thoại hỏi hoặc báo lý do. */
     val blocked: EnrollBlock? = null,
+    /** ID dùng lại cho tên và số đang nhập; [StudentCreation.created] cho phép tiếp tục ghi danh. */
+    val creation: StudentCreation? = null,
 ) {
     val normalizedPhone get() = normalizePhone(phone)
     val nameError get() = showErrors && name.isBlank()

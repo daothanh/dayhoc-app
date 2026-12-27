@@ -29,8 +29,7 @@ class StudentAdder(
 ) {
     private val keys = IdempotencyKeys()
 
-    /** Học viên đang tạo (id do app sinh) và học viên đã tạo chờ ghi danh. */
-    private var draftStudentId: String? = null
+    /** Học viên đang chờ ghi danh trong phiên này. */
     private var pendingStudent: AddedStudent? = null
     private var pendingStudentId: String? = null
 
@@ -42,12 +41,18 @@ class StudentAdder(
     val idle get() = !form().busy && pendingStudentId == null
 
     fun update(name: String? = null, phone: String? = null) = setForm {
-        it.copy(name = name ?: it.name, phone = phone ?: it.phone)
+        val nextName = name ?: it.name
+        val nextPhone = phone ?: it.phone
+        if (it.busy || it.enrollFailed || (nextName == it.name && nextPhone == it.phone)) it
+        else it.copy(name = nextName, phone = nextPhone, creation = null)
     }
 
     /** Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được. */
-    fun pickedPhone(raw: String?) {
-        val phone = normalizePhone(raw)
+    suspend fun pickedPhone(read: suspend () -> String?) {
+        val before = form()
+        if (before.busy || before.enrollFailed) return
+        val phone = normalizePhone(read())
+        if (form() != before) return
         if (phone == null) snack(Snack(R.string.contacts_no_phone)) else update(phone = phone)
     }
 
@@ -67,35 +72,38 @@ class StudentAdder(
             return null
         }
         guardianName = guardian
-        val retry = draftStudentId != null
-        val id = draftStudentId ?: UUID.randomUUID().toString().also { draftStudentId = it }
+        val creation = f.creation ?: StudentCreation(UUID.randomUUID().toString())
+        val id = creation.id
         val body = CreateStudentRequest(
             id = id,
             fullName = f.name.trim(),
             guardians = phone?.let { listOf(GuardianInput(guardian, "guardian", it)) },
             confirmNew = if (confirmNew) true else null,
         )
-        setForm { it.copy(busy = true, showErrors = false, duplicates = null) }
+        setForm { it.copy(busy = true, showErrors = false, duplicates = null, creation = creation) }
         return scope.launch {
-            val created = try {
+            val created = if (creation.created) StudentDto(id, body.fullName) else try {
                 keys.run("student", body) { apiCall { api.createStudent(it, body) } }
             } catch (e: ApiError) {
+                val duplicates = (e as? ApiError.Http)?.takeIf { it.code == ApiError.STUDENT_POSSIBLE_DUPLICATE }?.let(::candidates)
+                val own = duplicates?.firstOrNull { it.id == id }
                 when {
+                    // Server kiểm trùng tên trước khi chèn: nếu thấy đúng ID đang gửi thì hồ sơ đã được tạo.
+                    own != null -> StudentDto(own.id, own.fullName)
                     // Lần trước lỗi mạng nhưng server đã tạo học viên với id này: ghi danh tiếp, không tạo thêm.
-                    retry && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> StudentDto(id, body.fullName)
-                    e is ApiError.Http && e.code == ApiError.STUDENT_POSSIBLE_DUPLICATE -> {
-                        setForm { it.copy(busy = false, duplicates = candidates(e)) }
+                    f.creation != null && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> StudentDto(id, body.fullName)
+                    duplicates != null -> {
+                        setForm { it.copy(busy = false, duplicates = duplicates) }
                         return@launch
                     }
                     else -> {
-                        if (!e.retryable) draftStudentId = null
-                        setForm { it.copy(busy = false) }
+                        setForm { it.copy(busy = false, creation = it.creation.takeIf { e.retryable }) }
                         snack(studentError(e))
                         return@launch
                     }
                 }
             }
-            draftStudentId = null
+            if (!creation.created) setForm { it.copy(creation = StudentCreation(created.id, created = true)) }
             pendingStudentId = created.id
             pendingStudent = AddedStudent(created.fullName, phone)
             enroll()
@@ -105,10 +113,9 @@ class StudentAdder(
     /** "Đúng, là em này": ghi danh hồ sơ có sẵn, không tạo mới. */
     fun pickExisting(candidate: StudentCandidate) {
         if (form().busy || pendingStudentId != null) return
-        draftStudentId = null
         pendingStudentId = candidate.id
         pendingStudent = AddedStudent(candidate.fullName, form().normalizedPhone)
-        setForm { it.copy(duplicates = null, busy = true) }
+        setForm { it.copy(duplicates = null, busy = true, creation = null) }
         scope.launch { enroll() }
     }
 

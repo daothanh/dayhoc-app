@@ -1,7 +1,9 @@
 package vn.dayhoc.app.teacher.onboarding
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.Cursor
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.session.LocalTenantZone
@@ -338,17 +345,19 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
 @Composable
 internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
     val pickPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val uri = res.data?.data ?: return@rememberLauncherForActivityResult
-        val number = runCatching {
-            context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
+        scope.launch {
+            adder.pickedPhone {
+                readPickedPhone { context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null) }
             }
-        }.getOrNull()
-        adder.pickedPhone(number)
+        }
     }
     val guardian = stringResource(R.string.onboarding_guardian_default_name, form.name.trim())
+    val editable = !form.busy && !form.enrollFailed
 
     DhTextField(
         value = form.name,
@@ -357,7 +366,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         placeholder = stringResource(R.string.onboarding_student_name_hint),
         isError = form.nameError,
         supportingText = if (form.nameError) stringResource(R.string.students_full_name_required) else null,
-        enabled = !form.busy,
+        enabled = editable,
         modifier = Modifier.fillMaxWidth(),
     )
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -368,7 +377,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
             placeholder = "09xx xxx xxx",
             isError = form.phoneError,
             supportingText = if (form.phoneError) stringResource(R.string.students_phone_invalid) else null,
-            enabled = !form.busy,
+            enabled = editable,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.weight(1f),
         )
@@ -378,9 +387,11 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
                     pickPhone.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI))
                 } catch (e: ActivityNotFoundException) {
                     adder.contactsUnavailable()
+                } catch (e: SecurityException) {
+                    adder.contactsUnavailable()
                 }
             },
-            enabled = !form.busy,
+            enabled = editable,
             shape = RoundedCornerShape(Dimens.fieldRadius),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
             // Vuông bằng đúng ô nhập bên cạnh (Figma B08); OutlinedTextField có nhãn chừa 8dp phía trên.
@@ -408,6 +419,19 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
             icon = painterResource(R.drawable.ic_add),
             modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
         )
+    }
+}
+
+internal suspend fun readPickedPhone(query: () -> Cursor?): String? = withContext(Dispatchers.IO) {
+    try {
+        query()?.use { cursor ->
+            val phone = cursor.getColumnIndex(Phone.NUMBER)
+            if (phone >= 0 && cursor.moveToFirst()) cursor.getString(phone) else null
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }
 

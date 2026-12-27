@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -24,17 +25,27 @@ internal data class ContactRow(val lookupKey: String?, val name: String, val pho
 
 /** Mỗi người một mục; dòng không có khóa thì không đoán là cùng người. */
 internal fun groupContacts(rows: List<ContactRow>): List<PickedContact> =
-    rows.withIndex().groupBy { (i, r) -> r.lookupKey ?: i }.values
+    rows.withIndex().groupBy { (i, r) -> r.lookupKey?.takeIf { it.isNotBlank() } ?: i }.values
         .map { same -> PickedContact(same.first().value.name, same.mapNotNull { it.value.phone }) }
 
 /** Quyền đọc [uri] chỉ là tạm: đọc ngay, một lần. Bộ chọn của Android 17 không nhận điều kiện lọc hay sắp xếp. */
 private suspend fun readContacts(resolver: ContentResolver, uri: Uri): List<PickedContact> = withContext(Dispatchers.IO) {
     val projection = arrayOf(Phone.LOOKUP_KEY, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER)
     val cursor = resolver.query(uri, projection, null, null, null) ?: throw IOException("no cursor")
-    cursor.use { c ->
-        val rows = buildList { while (c.moveToNext()) add(ContactRow(c.getString(0), c.getString(1).orEmpty(), c.getString(2))) }
-        groupContacts(rows)
+    cursor.use { it.readPickedContacts() }
+}
+
+internal fun Cursor.readPickedContacts(): List<PickedContact> {
+    val lookup = getColumnIndex(Phone.LOOKUP_KEY).takeIf { it >= 0 }
+    val name = getColumnIndex(Phone.DISPLAY_NAME_PRIMARY)
+    val phone = getColumnIndex(Phone.NUMBER)
+    if (name < 0 || phone < 0) return emptyList()
+    val rows = buildList {
+        while (moveToNext()) {
+            add(ContactRow(lookup?.let { getString(it) }, getString(name).orEmpty(), getString(phone)))
+        }
     }
+    return groupContacts(rows)
 }
 
 /**

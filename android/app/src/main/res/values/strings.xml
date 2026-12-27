@@ -289,6 +289,7 @@
     <string name="contacts_many_phones">Liên hệ có %1$d số, đang dùng %2$s</string>
     <string name="contacts_already_one">%1$s đã có trong danh sách.</string>
     <string name="contacts_already_many">%1$d em đã có trong danh sách.</string>
+    <string name="contacts_pending_limit">Lưu bớt học sinh trước khi chọn thêm.</string>
     <string name="contacts_no_app">Máy này không có ứng dụng danh bạ. Bạn vẫn có thể gõ tay.</string>
     <string name="contacts_read_failed">Chưa lấy được liên hệ. Chọn lại hoặc gõ tay.</string>
     <string name="contacts_no_phone">Chưa có số điện thoại</string>
