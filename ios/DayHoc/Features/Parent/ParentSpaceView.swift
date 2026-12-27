@@ -126,10 +126,10 @@ struct ParentSpaceView: View {
                 if canLoadNotifications, tab == parentFeesTab { await invoices.refresh() }
             }
             // Chạm vào push (kể cả lúc app khởi động nguội) → tab Thông báo, tiêu thụ một lần.
-            .onChange(of: app.push.openNotificationsRequested, initial: true) {
-                let waiting = app.push.openNotificationsRequested
+            .onChange(of: app.push.openRequested(for: Roles.parent), initial: true) {
+                let waiting = app.push.openRequested(for: Roles.parent)
                 tab = parentTab(afterPush: app.push, current: tab)
-                guard waiting, !app.push.openNotificationsRequested else { return }
+                guard waiting, !app.push.openRequested(for: Roles.parent) else { return }
                 // Chưa qua P01a thì chỉ ghi nhớ để mở sau khi qua.
                 notifications.expectPushed(app.push.takeNotificationId() ?? "")
                 if canLoadNotifications { Task { await notifications.refresh() } }
@@ -196,7 +196,7 @@ let parentNotificationsTab = 3
 /// Push của vai trò giáo viên thì để nguyên cho không gian giáo viên mở khi người dùng chuyển vai trò.
 @MainActor
 func parentTab(afterPush push: PushController, current: Int) -> Int {
-    guard push.openNotificationsRequested, notificationRole(push.openNotificationsType) != Roles.teacher else { return current }
+    guard push.openRequested(for: Roles.parent) else { return current }
     return push.consumeOpenRequest() ? parentNotificationsTab : current
 }
 

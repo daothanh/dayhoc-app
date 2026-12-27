@@ -71,6 +71,7 @@ final class StudentImportModel {
 
     /// Sửa một dòng lỗi rồi kiểm tra lại cả danh sách.
     func edit(_ updated: ImportRow) async {
+        guard !saving else { return }
         gate.edited()
         rows = rows.map { $0.row == updated.row ? updated : $0 }
         await refreshPreview()

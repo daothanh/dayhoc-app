@@ -271,7 +271,8 @@ struct StudentEntryFields: View {
             error: adder.nameError ? "students.fullNameRequired" : nil,
             identifier: "onboarding.studentName"
         )
-        .disabled(adder.busy)
+        // Em đã tạo hồ sơ mà chưa ghi danh: sửa chữ lúc này sẽ gắn tên khác vào hồ sơ đó.
+        .disabled(adder.busy || adder.enrollFailed)
         HStack(alignment: .bottom, spacing: 8) {
             DhTextField(
                 label: "onboarding.guardianPhone",
@@ -299,7 +300,8 @@ struct StudentEntryFields: View {
             .accessibilityLabel(Text("contacts.pickPhone"))
             .padding(.bottom, adder.phoneError ? 22 : 0)
         }
-        .disabled(adder.busy)
+        // Em đã tạo hồ sơ mà chưa ghi danh: sửa chữ lúc này sẽ gắn tên khác vào hồ sơ đó.
+        .disabled(adder.busy || adder.enrollFailed)
         PlanNoteLine(note: note, subject: .student, button: String(localized: "onboarding.addStudent"))
         // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
         let ready = !adder.name.trimmingCharacters(in: .whitespaces).isEmpty && !adder.busy && !adder.enrollFailed

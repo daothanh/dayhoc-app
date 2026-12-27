@@ -30,6 +30,12 @@ private func afterFee(_ e: StudentProfileEnrollmentDTO, _ d: [FeeDiscountDTO], a
 }
 
 struct FeeOverrideRulesTests {
+    @Test func boHetMucRiengThiRongVaThieuGiamTruLaMot() {
+        #expect(sameOverride(FeeOverrideDTO(), FeeOverrideDTO(discounts: [])))
+        #expect(!sameOverride(FeeOverrideDTO(), FeeOverrideDTO(feeAmount: 0, discounts: [])))
+        #expect(!sameOverride(FeeOverrideDTO(), FeeOverrideDTO(discounts: [FeeDiscountDTO(kind: "percent", percent: 10)])))
+    }
+
     @Test func dongLopOT07HienGiaRiengGiamTruQuyTacVangKhacLop() {
         #expect(feeText(enrolled()) == "200.000 đ/buổi")
         let own = enrolled(override: FeeOverrideDTO(feeAmount: 150_000, chargeExcused: false, chargeUnexcused: true, discounts: [percent(20)]))
