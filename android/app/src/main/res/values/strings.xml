@@ -286,6 +286,12 @@
     <string name="student_join_blocked_later">Để sau</string>
     <string name="student_joins_from">%1$s vào lớp từ %2$s.</string>
     <string name="contacts_pick_phone">Chọn số từ danh bạ</string>
+    <string name="contacts_many_phones">Liên hệ có %1$d số, đang dùng %2$s</string>
+    <string name="contacts_already_one">%1$s đã có trong danh sách.</string>
+    <string name="contacts_already_many">%1$d em đã có trong danh sách.</string>
+    <string name="contacts_pending_limit">Lưu bớt học sinh trước khi chọn thêm.</string>
+    <string name="contacts_no_app">Máy này không có ứng dụng danh bạ. Bạn vẫn có thể gõ tay.</string>
+    <string name="contacts_read_failed">Chưa lấy được liên hệ. Chọn lại hoặc gõ tay.</string>
     <string name="contacts_no_phone">Chưa có số điện thoại</string>
 
     <string name="onboarding_schedule_title">Lịch học hằng tuần</string>
@@ -606,6 +612,8 @@
     <string name="add_student_done_count">Xong (%1$d học sinh)</string>
     <string name="add_student_save_all">Lưu %1$d học sinh</string>
     <string name="add_student_drafts">TỪ DANH BẠ (%1$d)</string>
+    <string name="add_student_drafts_hint">Tên lấy từ danh bạ. Sửa lại thành tên học sinh nếu cần.</string>
+    <string name="add_student_contacts_more">Chọn thêm từ danh bạ</string>
     <string name="add_student_remove_draft">Bỏ %1$s</string>
     <string name="import_title">Nhập từ Excel</string>
     <string name="import_subtitle">%1$s · %2$d dòng</string>
@@ -642,12 +650,6 @@
     <string name="import_field_dob">Ngày sinh</string>
     <string name="import_error_archived">Lớp đã lưu trữ, không nhập thêm được.</string>
     <string name="import_error_changed">Danh sách vừa thay đổi, đã kiểm tra lại. Xem rồi nhập lại.</string>
-    <string name="contacts_search">Tìm tên hoặc số</string>
-    <string name="contacts_empty">Danh bạ chưa có liên hệ nào có số điện thoại.</string>
-    <string name="contacts_add_selected">Thêm %1$d liên hệ</string>
-    <string name="contacts_denied">Bạn vẫn có thể gõ tay</string>
-    <string name="contacts_denied_forever">DayHoc cần quyền Danh bạ để chọn học sinh và số phụ huynh. Bật trong Cài đặt, hoặc gõ tay.</string>
-    <string name="contacts_open_settings">Mở Cài đặt</string>
     <string name="class_detail_all_activated">Phụ huynh đều đã kích hoạt</string>
     <string name="classes_no_active_title">Chưa có lớp đang mở</string>
     <string name="classes_no_active_body">Lớp đã lưu trữ vẫn xem được ở tab Đã lưu trữ.</string>

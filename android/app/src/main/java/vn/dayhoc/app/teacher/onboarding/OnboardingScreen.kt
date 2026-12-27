@@ -1,7 +1,9 @@
 package vn.dayhoc.app.teacher.onboarding
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.Cursor
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.session.LocalTenantZone
@@ -320,6 +328,7 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
     ScrollBody {
         Heading(stringResource(R.string.onboarding_students_title), stringResource(R.string.onboarding_students_caption))
         StudentEntryFields(form, vm.adder)
+        AddedStudents(form.added)
     }
     if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), vm.adder::retryEnroll)
     RecordNotice(state, vm)
@@ -333,21 +342,24 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
     form.blocked?.let { JoinBlockedDialog(it, vm.adder) }
 }
 
-/** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a]. */
+/** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh". Dùng ở B08 và [T06a]. */
 @Composable
 internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
     val context = LocalContext.current
-    // Chọn 1 số từ danh bạ hệ thống: không cần quyền READ_CONTACTS, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
+    val scope = rememberCoroutineScope()
+    // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
     val pickPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val uri = res.data?.data ?: return@rememberLauncherForActivityResult
-        val number = runCatching {
-            context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            adder.pickedPhone {
+                readPickedPhone { context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null) }
             }
-        }.getOrNull()
-        adder.pickedPhone(number)
+        }
     }
-    val guardian = stringResource(R.string.onboarding_guardian_default_name, form.name.trim())
+    val guardian = stringResource(R.string.onboarding_guardian_default_name, form.normalizedName)
+    val editable = !form.busy && !form.enrollFailed
+    val canAdd = editable && !form.readingPhone
 
     DhTextField(
         value = form.name,
@@ -356,7 +368,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         placeholder = stringResource(R.string.onboarding_student_name_hint),
         isError = form.nameError,
         supportingText = if (form.nameError) stringResource(R.string.students_full_name_required) else null,
-        enabled = !form.busy,
+        enabled = editable,
         modifier = Modifier.fillMaxWidth(),
     )
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -367,7 +379,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
             placeholder = "09xx xxx xxx",
             isError = form.phoneError,
             supportingText = if (form.phoneError) stringResource(R.string.students_phone_invalid) else null,
-            enabled = !form.busy,
+            enabled = editable,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.weight(1f),
         )
@@ -376,10 +388,12 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
                 try {
                     pickPhone.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI))
                 } catch (e: ActivityNotFoundException) {
-                    adder.pickedPhone(null)
+                    adder.contactsUnavailable()
+                } catch (e: SecurityException) {
+                    adder.contactsUnavailable()
                 }
             },
-            enabled = !form.busy,
+            enabled = canAdd,
             shape = RoundedCornerShape(Dimens.fieldRadius),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
             // Vuông bằng đúng ô nhập bên cạnh (Figma B08); OutlinedTextField có nhãn chừa 8dp phía trên.
@@ -389,7 +403,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         }
     }
     // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
-    val ready = form.name.isNotBlank() && !form.busy && !form.enrollFailed
+    val ready = form.name.isNotBlank() && canAdd
     val addBorder by animateColorAsState(
         if (ready) MaterialTheme.colorScheme.onSurface else LocalButtonBorderColor.current,
         label = "addStudentBorder",
@@ -403,20 +417,37 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         DhSecondaryButton(
             text = stringResource(if (form.busy) R.string.onboarding_saving else R.string.onboarding_add_student),
             onClick = { adder.add(guardian) },
-            enabled = !form.busy && !form.enrollFailed,
+            enabled = canAdd,
             icon = painterResource(R.drawable.ic_add),
             modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
         )
     }
-    if (form.added.isNotEmpty()) {
-        Text(
-            stringResource(R.string.onboarding_added_count, form.added.size),
-            style = TeachHubText.section,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        form.added.forEach { s -> AddedRow(s) }
+}
+
+internal suspend fun readPickedPhone(query: () -> Cursor?): String? = withContext(Dispatchers.IO) {
+    try {
+        query()?.use { cursor ->
+            val phone = cursor.getColumnIndex(Phone.NUMBER)
+            if (phone >= 0 && cursor.moveToFirst()) cursor.getString(phone) else null
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
+}
+
+/** "ĐÃ THÊM (n)": các em đã vào lớp ở màn này. */
+@Composable
+internal fun AddedStudents(added: List<AddedStudent>) {
+    if (added.isEmpty()) return
+    Text(
+        stringResource(R.string.onboarding_added_count, added.size),
+        style = TeachHubText.section,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    added.forEach { s -> AddedRow(s) }
 }
 
 @Composable
