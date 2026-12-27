@@ -139,6 +139,24 @@ struct AppModelRoutingTests {
         #expect(next.memberships.active?.id == "m1")
     }
 
+    /// Vào bằng vai trò đã lưu thì không đổi sang bước thiết lập dở: giáo viên có thể đang điểm danh.
+    @Test func vaoBangBanLuuThiKhongNhaySangThietLap() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        await launch(device, tokens: store) { Stub(json: json) }.start()
+        let pending = Self.onboardingPending
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/me/memberships": Stub(failure: URLError(.notConnectedToInternet))
+            case "/v1/onboarding": Stub(json: pending)
+            default: Stub(json: "{}")
+            }
+        }
+        await model.start()
+        #expect(model.memberships.stale)
+        #expect(name(model.route) == "teacher", "route thực tế: \(name(model.route))")
+    }
+
     /// 401, kể cả khi làm mới token cũng bị từ chối: về Đăng nhập dù có bản lưu.
     @Test func bi401ThiVeDangNhapDuCoBanLuu() async throws {
         device.defaults.set("u1", forKey: "attendance.userId")

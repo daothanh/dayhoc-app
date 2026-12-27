@@ -210,14 +210,17 @@ final class AttendanceModel {
         restore = []
         editMode = dto.sessionStatus == "taught" || batches.contains { $0.state == .pending }
             || (fromCache && dto.items.contains { $0.status != nil })
+        // Bản lưu có thể cũ hơn lần server từ chối vì vượt gói: lô còn chờ nâng cấp thì vẫn chỉ xem.
+        let planLimited = batches.contains { $0.errorCode == readOnlyPlanLimit }
         readOnly = readOnlyOf(dto, now: now(), fromCache: fromCache)
+            ?? (fromCache && (planLimited || readOnly == .planLimit) ? .planLimit : nil)
         lastEditedAt = lastEdit(dto.items)?.at
         lastEditedBy = lastEdit(dto.items)?.by
-        failedCode = batches.first { $0.state == .failed }?.errorCode
+        failedCode = planLimited ? readOnlyPlanLimit : batches.first { $0.state == .failed }?.errorCode
         if let undoError { error = undoError }
         loading = false
         // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
-        if !fromCache && failedCode == readOnlyPlanLimit && readOnly == nil { await resend() }
+        if !fromCache && planLimited && readOnly == nil { await resend() }
     }
 
     func toggle(_ studentId: String) {
