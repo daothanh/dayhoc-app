@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -92,6 +93,18 @@ class StudentProfileRulesTest {
         val vn = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
         assertEquals("20/12/2026", formatDay("2026-12-19T18:30:00.000Z", vn))
         assertEquals("19/12/2026", formatDay("2026-12-19", vn))
+    }
+
+    @Test
+    fun `chi khoa moi khi moi lop dang hoc cua em deu chi xem`() {
+        val one = sampleProfile(enrollments = listOf(enrollment("e1", "Toán 9A")))
+        val two = sampleProfile(enrollments = listOf(enrollment("e1", "Toán 9A"), enrollment("e2", "Lý 9")))
+        val withPast = sampleProfile(enrollments = listOf(enrollment("e1", "Toán 9A"), enrollment("e0", "Cũ", leftOn = "2026-11-01")))
+        assertTrue(allClassesReadOnly(one, setOf("c-e1")))
+        assertTrue(allClassesReadOnly(two, setOf("c-e1", "c-e2")))
+        assertFalse(allClassesReadOnly(two, setOf("c-e1")))
+        assertTrue(allClassesReadOnly(withPast, setOf("c-e1")))
+        assertFalse(allClassesReadOnly(sampleProfile(), setOf("c-e1")))
     }
 }
 
@@ -225,5 +238,34 @@ class StudentProfileViewModelTest {
         advanceUntilIdle()
         assertEquals(R.string.today_refresh_failed, vm.state.value.snack!!.res)
         assertEquals("Lê Chi", vm.state.value.profile!!.fullName)
+    }
+
+    @Test
+    fun `moi lop deu chi xem thi khoa moi va khong goi api, con lop mo hoac loi tai lop thi de nhu cu`() = runTest {
+        fun cls(id: String, ro: Boolean) = ClassDto(id, "Lớp $id", "Toán", 9, "offline", readOnly = ro)
+        val api = api().apply {
+            profile = sampleProfile(
+                guardians = listOf(sampleGuardian("g1", "not_invited")),
+                enrollments = listOf(enrollment("e1", "Toán 9A"), enrollment("e2", "Lý 9")),
+            )
+            page = { ClassPageDto(listOf(cls("c-e1", true), cls("c-e2", true)), 2) }
+        }
+        val vm = StudentProfileViewModel(api, "s1") { NOW }
+        advanceUntilIdle()
+        assertTrue(vm.state.value.inviteLocked)
+        vm.invite(vm.state.value.profile!!.guardians[0])
+        advanceUntilIdle()
+        assertTrue(api.calls.none { it.startsWith("invite:") })
+
+        api.page = { ClassPageDto(listOf(cls("c-e1", true), cls("c-e2", false)), 2) }
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.inviteLocked)
+
+        api.page = { ClassPageDto(listOf(cls("c-e1", true), cls("c-e2", true)), 2) }
+        api.fail = { if (it == "list:active") ApiError.Network else null }
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.inviteLocked)
     }
 }

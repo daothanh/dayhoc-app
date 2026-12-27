@@ -126,8 +126,9 @@ private fun ColumnScope.FormBody(form: RecordForm, debt: StudentReceivableHistor
 
     // Sang "Một phần" thì bàn phím số tự mở.
     LaunchedEffect(form.full) { if (!form.full) amountFocus.requestFocus() }
-    LaunchedEffect(form.stale, form.reload, form.rejected) {
+    LaunchedEffect(form.stale, form.reload, form.rejected, form.claimPending) {
         when {
+            form.claimPending -> bannerView.bringIntoView()
             note?.blocks == true -> amountView.bringIntoView()
             RecordField.PaidOn in form.rejected -> dateView.bringIntoView()
             RecordField.Note in form.rejected -> noteView.bringIntoView()
@@ -163,6 +164,7 @@ private fun ColumnScope.FormBody(form: RecordForm, debt: StudentReceivableHistor
                     val f = now.record
                     if (f != null && !f.busy && !f.full && now.debt?.let { amountNote(f, it)?.blocks } == true) amountFocus.requestFocus()
                 },
+                enabled = !form.claimPending,
                 loading = form.busy,
                 loadingText = if (form.sending) stringResource(R.string.record_sending) else submit,
             )
@@ -258,6 +260,7 @@ internal fun RecordBannerView(b: RecordBanner, hasClass: Boolean, modifier: Modi
             warning = true,
         )
         RecordBanner.ReloadFailed -> DhInfoBanner(stringResource(R.string.record_stale_title), stringResource(R.string.record_stale_failed), live, warning = true)
+        RecordBanner.ClaimPending -> DhInfoBanner(stringResource(R.string.record_blocked_claim), null, live, warning = true)
     }
 }
 

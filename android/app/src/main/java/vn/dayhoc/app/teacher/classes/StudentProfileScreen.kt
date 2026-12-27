@@ -161,7 +161,7 @@ fun StudentProfileScreen(
                                 )
                             }
                         }
-                        item { GuardiansCard(p.guardians, s.invitingGuardianId, enabled = !s.busy, now, viewModel::invite) }
+                        item { GuardiansCard(p.guardians, s.invitingGuardianId, enabled = !s.busy, inviteLocked = s.inviteLocked, now, viewModel::invite) }
                         item { FeeCard(p, s, hasNetwork, viewModel) { onOpenDebt(p.fullName) } }
                         if (p.status == "left" && p.changes != null) {
                             if (p.pastEnrollments.isNotEmpty()) item { PastClassesCard(p.pastEnrollments) }
@@ -239,7 +239,14 @@ private fun statusChipStyle(status: String) = when (status) {
 }
 
 @Composable
-private fun GuardiansCard(guardians: List<GuardianDto>, invitingId: String?, enabled: Boolean, now: Instant, onInvite: (GuardianDto) -> Unit) {
+private fun GuardiansCard(
+    guardians: List<GuardianDto>,
+    invitingId: String?,
+    enabled: Boolean,
+    inviteLocked: Boolean,
+    now: Instant,
+    onInvite: (GuardianDto) -> Unit,
+) {
     CardBox {
         DhSectionLabel(stringResource(R.string.student_section_guardians))
         if (guardians.isEmpty()) {
@@ -247,14 +254,14 @@ private fun GuardiansCard(guardians: List<GuardianDto>, invitingId: String?, ena
         } else {
             guardians.forEachIndexed { i, g ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                GuardianRow(g, inviting = g.id == invitingId, enabled = enabled, now = now, onInvite = { onInvite(g) })
+                GuardianRow(g, inviting = g.id == invitingId, enabled = enabled && !inviteLocked, inviteLocked = inviteLocked, now = now, onInvite = { onInvite(g) })
             }
         }
     }
 }
 
 @Composable
-private fun GuardianRow(g: GuardianDto, inviting: Boolean, enabled: Boolean, now: Instant, onInvite: () -> Unit) {
+private fun GuardianRow(g: GuardianDto, inviting: Boolean, enabled: Boolean, inviteLocked: Boolean, now: Instant, onInvite: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
         Row(
@@ -272,13 +279,13 @@ private fun GuardianRow(g: GuardianDto, inviting: Boolean, enabled: Boolean, now
         }
         if (inviting) {
             DhSpinner(small = true)
-        } else {
+        } else if (g.inviteStatus != "activated") {
             when (g.inviteStatus) {
-                "activated" -> Unit
                 "not_invited" -> DhPrimaryButton(stringResource(R.string.student_invite_action), onInvite, enabled = enabled, fullWidth = false, small = true)
                 "expired" -> DhSecondaryButton(stringResource(R.string.student_resend_action), onInvite, enabled = enabled, small = true)
                 else -> DhTextButton(stringResource(R.string.student_resend_action), onInvite, enabled = enabled)
             }
+            if (inviteLocked) Text(stringResource(R.string.invite_all_read_only), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
     }
 }

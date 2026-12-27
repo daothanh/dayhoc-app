@@ -96,4 +96,17 @@ class AttendanceHistoryFlowTest {
         wait("Cần có mạng để xem lịch sử sửa.")
         compose.onNode(hasText("Lịch sử sửa")).assertIsNotEnabled()
     }
+
+    @Test
+    fun lop_chi_xem_thi_khoa_doi_huy_buoi_bu_va_hien_ly_do() {
+        val planned = session.copy(kind = SessionKind.Upcoming, status = "planned", pending = false, readOnly = true)
+        compose.setContent {
+            TeachHubTheme {
+                SessionSheet(planned, ZoneId.of("Asia/Ho_Chi_Minh"), { null }, {}, {}, usingSaved = false, {}, {}, {}, online = true, onHistory = {})
+            }
+        }
+        wait("Lớp này chỉ xem nên chưa sửa được.")
+        compose.onNode(hasText("Dời buổi")).assertIsNotEnabled()
+        compose.onNode(hasText("Hủy buổi")).assertIsNotEnabled()
+    }
 }
