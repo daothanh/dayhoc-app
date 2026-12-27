@@ -244,7 +244,7 @@ private inline fun <reified T> unused(): T =
 private class FlowNotifications : NotificationsApi {
     val read = mutableListOf<String>()
 
-    override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+    override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
         val at = Instant.now().toString()
         val payload = JsonObject(mapOf("claimId" to JsonPrimitive("c1"), "invoiceId" to JsonPrimitive("i1")))
         return NotificationPageDto(listOf(NotificationDto("n1", "payment_claim_created", payload = payload, readAt = at.takeIf { "n1" in read }, createdAt = at)))
