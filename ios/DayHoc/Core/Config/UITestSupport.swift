@@ -175,6 +175,12 @@ enum UITestSignals {
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in UITestSignals.openLink("https://dayhoc.app/i/#t=UITEST-ma-gia-khong-dung-duoc") }
         }, "vn.dayhoc.uitest.link" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            UITestBackend.shared.releaseHeld()
+        }, "vn.dayhoc.uitest.release" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            UITestBackend.shared.expireSession()
+        }, "vn.dayhoc.uitest.expire" as CFString, nil, .deliverImmediately)
     }
 }
 
@@ -192,6 +198,7 @@ final class UITestMockURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     @objc private func deliver() {
+        if stub.held, !UITestBackend.shared.released { return perform(#selector(deliver), with: nil, afterDelay: 0.1) }
         if stub.status == UITestStub.offline.status {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
@@ -216,6 +223,8 @@ struct UITestStub: Sendable {
     var data: Data?
     /// Giây chờ trước khi trả lời, không chặn request khác.
     var delay: TimeInterval = 0
+    /// Chưa trả lời tới khi có tín hiệu `release` (`UITestSignals`).
+    var held = false
 
     static let noContent = UITestStub(status: 204)
     /// Mất mạng: request lỗi `URLError.notConnectedToInternet`, không có phản hồi.
@@ -286,6 +295,13 @@ final class UITestBackend: @unchecked Sendable {
     private var deleteKeys: [String] = []
     private var accountSyncs = 0
 
+    /// Theo tín hiệu của `UITestSignals`.
+    private var heldReleased = false
+    private var expired = false
+    var released: Bool { lock.withLock { heldReleased } }
+    func releaseHeld() { lock.withLock { heldReleased = true } }
+    func expireSession() { lock.withLock { expired = true } }
+
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
         lock.withLock {
@@ -344,6 +360,9 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
+        if request.value(forHTTPHeaderField: "Authorization") != nil || path == "/v1/auth/refresh", lock.withLock({ expired }) {
+            return .error(401, "UNAUTHENTICATED")
+        }
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
         if mode == .invite, let stub = lock.withLock({ invites.respond(method, path, request) }) { return stub }

@@ -148,7 +148,8 @@ final class InviteLinkUITests: XCTestCase {
         see(app, "Cô Minh Hạnh")
         XCTAssertTrue(contains(app, "Chờ lưu xong…"))
         XCTAssertFalse(app.buttons["invite.connect"].isEnabled)
-        XCTAssertTrue(enabled(app.buttons["invite.connect"], timeout: 30))
+        signal("release")
+        XCTAssertTrue(enabled(app.buttons["invite.connect"]))
         app.buttons["invite.connect"].tap()
         see(app, "Nguyễn Nam ▾")
     }
@@ -167,6 +168,24 @@ final class InviteLinkUITests: XCTestCase {
         app.buttons["Quay lại"].firstMatch.tap()
         gone(app.staticTexts["Thông báo"])
         XCTAssertEqual(className(app).value as? String, "Hóa 10 nâng cao")
+    }
+
+    /// Chỉ có ở iOS: Thông báo là cửa sổ riêng, hết phiên phải đóng nó và trả bàn phím cho màn Đăng nhập.
+    func testExpiredSessionClosesNotificationsAndLoginAcceptsTyping() {
+        let app = launch()
+        waitTeacher(app)
+        tapPush()
+        see(app, "Thông báo")
+        signal("expire")
+        // Lần tải tiếp theo của màn Thông báo nhận 401.
+        tapPush()
+        let email = app.textFields["login.email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 15))
+        gone(app.staticTexts["Thông báo"])
+        tap(app, email)
+        email.typeText("ph@example.com")
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "ph@example.com"), object: email)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 10), .completed)
     }
 
     /// Chỉ có ở iOS: trước đây chạm push làm SwiftUI đóng sheet Ghi khoản thu, mất số đã gõ.
