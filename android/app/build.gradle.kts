@@ -149,6 +149,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation(libs.firebase.crashlytics)
     implementation(libs.zxing.core)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
@@ -168,10 +169,12 @@ dependencies {
     androidTestImplementation(libs.okhttp.mockwebserver)
 }
 
-// CI không có google-services.json (file bí mật theo môi trường): thiếu cả ba thì không áp plugin, push tự tắt lúc chạy.
+// CI không có google-services.json (file bí mật theo môi trường): thiếu cả ba thì không áp plugin, push và Crashlytics tự tắt lúc chạy.
 // shortcut: có một số flavor có file, flavor thiếu file sẽ lỗi build ở plugin; đủ file khi build bản phát hành.
 if (listOf("development", "staging", "production").any { file("src/$it/google-services.json").exists() }) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
+    // Kèm việc tải mapping R8 của bản release lên Firebase khi assemble hoặc bundle.
+    apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
 }
 
 ksp {
