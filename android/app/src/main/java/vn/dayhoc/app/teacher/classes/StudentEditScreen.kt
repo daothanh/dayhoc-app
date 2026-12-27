@@ -393,11 +393,7 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
                 )
             },
         )
-        EditText(
-            s, EditField("email", g.key), stringResource(R.string.student_edit_email), g.email,
-            { v -> vm.updateGuardian(g.key, "email") { it.copy(email = v) } }, EMAIL_MAX, focus,
-            placeholder = stringResource(R.string.student_edit_optional), keyboard = KeyboardOptions(keyboardType = KeyboardType.Email),
-        )
+        // Trên ô Email, kẻo bàn phím che mất khi đang gõ SĐT.
         if (losesInvite(g)) {
             val text = when {
                 phoneChanged(g) && emailChanged(g) -> R.string.student_edit_contact_both
@@ -411,6 +407,11 @@ private fun GuardianCard(s: StudentEditUiState, index: Int, g: GuardianEdit, now
                 warning = true,
             )
         }
+        EditText(
+            s, EditField("email", g.key), stringResource(R.string.student_edit_email), g.email,
+            { v -> vm.updateGuardian(g.key, "email") { it.copy(email = v) } }, EMAIL_MAX, focus,
+            placeholder = stringResource(R.string.student_edit_optional), keyboard = KeyboardOptions(keyboardType = KeyboardType.Email),
+        )
         if (g.original == null) {
             DhTextButton(stringResource(R.string.student_edit_drop), { vm.removeGuardian(g.key) }, enabled = !s.locked)
         } else {

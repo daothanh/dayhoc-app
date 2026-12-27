@@ -301,19 +301,19 @@ private fun FeeCard(p: StudentProfileDto, s: StudentProfileUiState, online: Bool
     CardBox {
         DhSectionLabel(stringResource(R.string.student_section_fee))
         StudentDunningRow(r, s.dunning, online, vm::setDunning, vm::refresh, locked = s.busy, reloading = s.refreshing, lockedUntil = transferDate(p))
-        DebtLine(r.outstandingAmount, onOpenDebt)
+        DebtLine(r.outstandingAmount, enabled = !s.opening, onOpenDebt)
     }
 }
 
 /** Mở T11d, kể cả khi số nợ là 0 (để xem lại khoản đã thu). */
 @Composable
-private fun DebtLine(amount: Long, onOpen: () -> Unit) {
+private fun DebtLine(amount: Long, enabled: Boolean, onOpen: () -> Unit) {
     val spoken = stringResource(R.string.student_outstanding_a11y, formatVnd(amount).removeSuffix(" đ"))
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onOpen)
+            .clickable(enabled, role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = spoken },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl),

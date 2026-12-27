@@ -22,12 +22,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.DhTextButton
@@ -106,6 +108,10 @@ class StudentEditFlowTest {
         type("0900000004", "0900 000 014")
         compose.waitForText("Link đã gửi sẽ hết hiệu lực khi lưu")
         compose.onNode(hasText("Bạn đổi số điện thoại nên cần mời lại Trần Văn Mẫu.")).assertExists()
+        // Ngay dưới ô vừa gõ, trên ô Email: bàn phím không che, vẫn trong màn.
+        val top = { m: SemanticsMatcher -> compose.onAllNodes(m).fetchSemanticsNodes().last().positionInRoot.y }
+        assertTrue(top(hasText("Link đã gửi sẽ hết hiệu lực khi lưu")) in top(hasSetTextAction() and hasText("0900 000 014"))..top(hasText("Email")))
+        compose.onNode(hasText("Link đã gửi sẽ hết hiệu lực khi lưu")).assertIsDisplayed()
         type("0900 000 014", "0900 000 004")
         compose.waitGone("Link đã gửi sẽ hết hiệu lực khi lưu")
         type("0900 000 004", "0900 000 014")
@@ -189,6 +195,20 @@ class StudentEditFlowTest {
         compose.waitForText("PHỤ HUYNH (1/2)")
         compose.onNode(hasSetTextAction() and hasText("Lớp 10")).assertExists()
         compose.onNode(hasSetTextAction() and hasText("Trần Thị Mẫu")).assertExists()
+    }
+
+    @Test
+    fun dang_mo_form_sua_thi_khoa_dong_cong_no() {
+        open()
+        val debt = hasContentDescription("Công nợ hiện tại", substring = true)
+        compose.onNode(debt).assertIsEnabled()
+        val gate = CompletableDeferred<Unit>()
+        api.profileGate = { gate.await() }
+        press(hasText("Sửa"))
+        compose.waitForIdle()
+        compose.onNode(debt).assertIsNotEnabled()
+        gate.complete(Unit)
+        compose.waitForText("Sửa hồ sơ học sinh")
     }
 
     @Test
