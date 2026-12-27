@@ -3,6 +3,7 @@ package vn.dayhoc.app.teacher.classes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,9 @@ import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.StudentAdder
 import vn.dayhoc.app.teacher.onboarding.StudentsForm
 import vn.dayhoc.app.teacher.onboarding.normalizePhone
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanGate
+import vn.dayhoc.app.teacher.plan.SaveNote
 
 /** Học sinh nháp lấy từ một liên hệ: tên sửa được trước khi lưu (US-1.4 AC2). */
 data class StudentDraft(val key: Int, val name: String, val phone: String?)
@@ -23,7 +27,12 @@ data class AddStudentUiState(
     /** Đang lưu lần lượt danh sách nháp. */
     val savingAll: Boolean = false,
     val snack: Snack? = null,
+    /** Số em đã thêm trước lượt "Lưu n học sinh" này. */
+    val addedBefore: Int = 0,
 ) {
+    /** Số em đã lưu trong lượt này. */
+    val savedCount get() = form.added.size - addedBefore
+
     /** Số em sẽ lưu khi bấm "Lưu": các nháp + em đang nằm trong form (nháp bị dừng giữa chừng hoặc gõ tay). */
     val pendingCount get() = drafts.size + if (form.name.isNotBlank()) 1 else 0
 
@@ -32,11 +41,16 @@ data class AddStudentUiState(
 }
 
 /** [T06a] Nhập thủ công / chọn từ danh bạ: thêm học sinh vào lớp [classId], cùng luồng với onboarding bước 2. */
-class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> LocalDate = LocalDate::now) : ViewModel() {
+class AddStudentViewModel(api: OnboardingApi, plan: PlanClient, classId: String, today: () -> LocalDate = LocalDate::now) : ViewModel() {
     private val _state = MutableStateFlow(AddStudentUiState())
     val state: StateFlow<AddStudentUiState> = _state.asStateFlow()
 
     private var nextKey = 0
+
+    val gate = PlanGate(plan, viewModelScope)
+
+    /** Tên phụ huynh mặc định của lượt "Lưu n học sinh" chưa xong; `null` = không có lượt nào. */
+    private var batch: ((String) -> String)? = null
 
     val adder = StudentAdder(
         api,
@@ -45,7 +59,10 @@ class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> Loca
         form = { _state.value.form },
         setForm = { change -> _state.update { it.copy(form = change(it.form)) } },
         snack = { s -> _state.update { it.copy(snack = s) } },
+        gate = gate,
         today = today,
+        waiting = { if (batch == null) 0 else _state.value.drafts.size },
+        resume = { again -> batch?.let { saveRest(it, again) } ?: again() },
     )
 
     fun snackShown() = _state.update { it.copy(snack = null) }
@@ -53,7 +70,7 @@ class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> Loca
     fun notify(snack: Snack) = _state.update { it.copy(snack = snack) }
 
     /** Liên hệ đã chọn (tên, số thô) thành nháp; số chuẩn hóa về 0xxx, số không đọc được thì bỏ. */
-    fun addDrafts(contacts: List<Pair<String, String?>>) = _state.update { s ->
+    fun addDrafts(contacts: List<Pair<String, String?>>) = edit { s ->
         val known = s.drafts.map { it.name to it.phone }.toSet()
         val fresh = contacts
             .map { (name, raw) -> name.trim().take(120) to normalizePhone(raw) }
@@ -63,11 +80,16 @@ class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> Loca
         s.copy(drafts = s.drafts + fresh)
     }
 
-    fun renameDraft(key: Int, name: String) = _state.update { s ->
+    fun renameDraft(key: Int, name: String) = edit { s ->
         s.copy(drafts = s.drafts.map { if (it.key == key) it.copy(name = name.take(120)) else it })
     }
 
-    fun removeDraft(key: Int) = _state.update { s -> s.copy(drafts = s.drafts.filterNot { it.key == key }) }
+    fun removeDraft(key: Int) = edit { s -> s.copy(drafts = s.drafts.filterNot { it.key == key }) }
+
+    private fun edit(change: (AddStudentUiState) -> AddStudentUiState) {
+        gate.edited()
+        _state.update(change)
+    }
 
     /**
      * Lưu lần lượt: em đang trong form trước, rồi từng nháp. Dừng ở em trùng tên, lỗi hoặc sai số (em đó nằm lại
@@ -75,22 +97,35 @@ class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> Loca
      */
     fun saveAll(guardian: (String) -> String) {
         if (_state.value.savingAll) return
+        if (batch == null) _state.update { it.copy(addedBefore = it.form.added.size) }
+        batch = guardian
+        saveRest(guardian)
+    }
+
+    /** [first]: lệnh của em đang dở, chạy trước. */
+    private fun saveRest(guardian: (String) -> String, first: (() -> Job?)? = null) {
         _state.update { it.copy(savingAll = true) }
         viewModelScope.launch {
             try {
+                var again = first
                 while (true) {
                     val s = _state.value
-                    if (s.form.name.isBlank()) {
+                    if (again == null && s.form.name.isBlank()) {
                         val next = s.drafts.firstOrNull() ?: break
                         _state.update {
                             it.copy(drafts = it.drafts.drop(1), form = it.form.copy(name = next.name, phone = next.phone.orEmpty()))
                         }
                     }
                     val before = _state.value.form.added.size
-                    adder.add(guardian(_state.value.form.name.trim()))?.join() ?: break
+                    val job = if (again != null) again() else adder.add(guardian(_state.value.form.name.trim()))
+                    again = null
+                    job?.join() ?: break
                     if (_state.value.form.added.size == before) break
                 }
             } finally {
+                val left = _state.value.pendingCount > 0
+                if (!left) batch = null
+                gate.paused(SaveNote.Partly.takeIf { left })
                 _state.update { it.copy(savingAll = false) }
             }
         }

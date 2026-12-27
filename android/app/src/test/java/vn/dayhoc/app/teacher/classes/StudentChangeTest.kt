@@ -18,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,6 +28,11 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.resourceStr
 import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.onboarding.Snack
+import vn.dayhoc.app.teacher.plan.FakePlanApi
+import vn.dayhoc.app.teacher.plan.LimitKind
+import vn.dayhoc.app.teacher.plan.limit402
+import vn.dayhoc.app.teacher.plan.plan
 
 private val STR: Str = resourceStr
 private val VN: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -276,12 +282,13 @@ class StudentChangeViewModelTest {
         changeResult = { impact(it.effectiveOn ?: "2026-12-27") }
     }
     private val pending = FakePending()
+    private val planApi = FakePlanApi()
 
     @Before fun before() = Dispatchers.setMain(dispatcher)
     @After fun after() = Dispatchers.resetMain()
 
     private fun TestScope.vm(kind: String = ChangeKind.LEAVE, enrollmentId: String? = null) =
-        StudentChangeViewModel(api, pending, "s1", kind, enrollmentId) { STR(it, emptyList()) }.also { advanceUntilIdle() }
+        StudentChangeViewModel(api, pending, plan(planApi), "s1", kind, enrollmentId) { STR(it, emptyList()) }.also { advanceUntilIdle() }
 
     private val sent get() = api.changeBodies.filter { !it.dryRun }
     private val sentKeys get() = api.changeBodies.zip(api.changeKeys).filter { !it.first.dryRun }.map { it.second }
@@ -605,11 +612,57 @@ class StudentChangeViewModelTest {
     fun `hoc lai vuot goi`() = runTest(dispatcher) {
         api.profile = student("paused")
         val vm = vm(ChangeKind.RETURN)
-        api.fail = { if (it == "change") ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402) else null }
+        api.fail = { if (it == "change" && planApi.granted == 0) limit402(20, 20) else null }
         vm.submit()
         advanceUntilIdle()
-        assertEquals(ChangeProblem.PlanLimit, vm.state.value.problem)
-        assertFalse(vm.state.value.canSubmit)
+        assertEquals(LimitKind.Return, vm.gate.state.value.dialog?.limit?.kind)
+        vm.gate.dismiss()
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        // Bật thử xong tự gửi lại đúng ngày đã chọn.
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertEquals(3, sent.size)
+        assertEquals(1, sent.distinct().size)
+        assertEquals(EditResult.Done(Snack(R.string.plan_saved_return)), vm.state.value.result)
+    }
+
+    @Test
+    fun `hoc lai vuot goi ngay luc xem truoc thi khong tu mo hop thoai va khong tu luu`() = runTest(dispatcher) {
+        api.profile = student("paused")
+        api.fail = { if (it == "change:dry" && planApi.granted == 0) limit402(20, 20) else null }
+        val vm = vm(ChangeKind.RETURN)
+        assertTrue(vm.state.value.overLimit)
+        assertNull(vm.state.value.date)
+        assertNull(vm.gate.state.value.dialog)
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(LimitKind.ReturnPreview, vm.gate.state.value.dialog?.limit?.kind)
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.overLimit)
+        assertNull(vm.state.value.problem)
+        assertEquals(LocalDate.parse("2026-12-27"), vm.state.value.date)
+        assertTrue(sent.isEmpty())
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `hoc lai vuot goi luc xem truoc, da co cho thi bam lai hien ngay`() = runTest(dispatcher) {
+        api.profile = student("paused")
+        api.fail = { if (it == "change:dry") limit402(20, 20) else null }
+        val vm = vm(ChangeKind.RETURN)
+        api.fail = { null }
+        vm.submit()
+        advanceUntilIdle()
+        assertNull(vm.gate.state.value.dialog)
+        assertNotNull(vm.state.value.impact)
+        assertNull(vm.state.value.problem)
+        assertTrue(sent.isEmpty())
     }
 
     @Test

@@ -18,6 +18,8 @@ import vn.dayhoc.app.teacher.classes.WarningAnswer
 import vn.dayhoc.app.teacher.classes.WarningAsk
 import vn.dayhoc.app.teacher.classes.WarningPrompt
 import vn.dayhoc.app.teacher.classes.needsAcknowledge
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanGate
 
 /** Thông báo một lần (snackbar): chuỗi của app, hoặc lời server trả theo trường. */
 data class Snack(@param:StringRes val res: Int? = null, val text: String? = null, val args: List<Any> = emptyList())
@@ -106,6 +108,7 @@ private fun initialRules(cls: ClassDto) = cls.scheduleRules.ifEmpty { listOf(Rul
  */
 class OnboardingViewModel(
     private val api: OnboardingApi,
+    plan: PlanClient,
     private val pendingFee: PendingFeeStore,
     /** Mở thẳng một bước đã bỏ qua (banner ở T03); chỉ áp cho lần tải đầu, sau đó theo server. */
     private val startStep: OnboardingStep? = null,
@@ -125,6 +128,7 @@ class OnboardingViewModel(
     private var warned = false
 
     /** Bước 2: thêm từng học viên vào lớp đang làm. */
+    val gate = PlanGate(plan, viewModelScope)
     val adder = StudentAdder(
         api,
         viewModelScope,
@@ -132,6 +136,7 @@ class OnboardingViewModel(
         form = { _state.value.students },
         setForm = ::setStudents,
         snack = { s -> _state.update { it.copy(snack = s) } },
+        gate = gate,
         today = today,
     )
 

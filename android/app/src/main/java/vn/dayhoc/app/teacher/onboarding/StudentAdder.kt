@@ -11,6 +11,12 @@ import kotlinx.serialization.json.JsonArray
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.teacher.plan.LimitKind
+import vn.dayhoc.app.teacher.plan.PlanGate
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.isPlanLimit
+import vn.dayhoc.app.teacher.plan.planLimit
+import vn.dayhoc.app.teacher.plan.waitInProgress
 
 /**
  * Thêm từng học viên vào một lớp: `POST /students` (id do app sinh, hỏi lại khi trùng họ tên) rồi
@@ -24,8 +30,13 @@ class StudentAdder(
     private val form: () -> StudentsForm,
     private val setForm: ((StudentsForm) -> StudentsForm) -> Unit,
     private val snack: (Snack) -> Unit,
+    private val gate: PlanGate,
     /** Hôm nay theo múi giờ tenant. */
     private val today: () -> LocalDate,
+    /** Số em khác còn chờ lưu trong cùng lượt. */
+    private val waiting: () -> Int = { 0 },
+    /** Vừa có Pro: chạy lại lệnh của em đang dở, rồi lưu nốt các em còn chờ. */
+    private val resume: (again: () -> Job?) -> Unit = { it() },
 ) {
     private val keys = IdempotencyKeys()
 
@@ -41,8 +52,9 @@ class StudentAdder(
     /** Không còn học viên đang tạo dở hay chờ ghi danh. */
     val idle get() = !form().busy && pendingStudentId == null
 
-    fun update(name: String? = null, phone: String? = null) = setForm {
-        it.copy(name = name ?: it.name, phone = phone ?: it.phone)
+    fun update(name: String? = null, phone: String? = null) {
+        gate.edited()
+        setForm { it.copy(name = name ?: it.name, phone = phone ?: it.phone) }
     }
 
     /** Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được. */
@@ -73,22 +85,29 @@ class StudentAdder(
             guardians = phone?.let { listOf(GuardianInput(guardian, "guardian", it)) },
             confirmNew = if (confirmNew) true else null,
         )
+        gate.edited()
         setForm { it.copy(busy = true, showErrors = false, duplicates = null) }
         return scope.launch {
             val created = try {
-                keys.run("student", body) { apiCall { api.createStudent(it, body) } }
+                keys.run("student", body) { key -> waitInProgress { apiCall { api.createStudent(key, body) } } }
             } catch (e: ApiError) {
                 when {
                     // Lần trước lỗi mạng nhưng server đã tạo học viên với id này: ghi danh tiếp, không tạo thêm.
                     retry && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE -> StudentDto(id, body.fullName)
                     e is ApiError.Http && e.code == ApiError.STUDENT_POSSIBLE_DUPLICATE -> {
+                        pause()
                         setForm { it.copy(busy = false, duplicates = candidates(e)) }
+                        return@launch
+                    }
+                    isPlanLimit(e) -> {
+                        draftStudentId = null
+                        overLimit(e) { add(guardian, confirmNew) }
                         return@launch
                     }
                     else -> {
                         if (!e.retryable) draftStudentId = null
                         setForm { it.copy(busy = false) }
-                        snack(studentError(e))
+                        failed(e)
                         return@launch
                     }
                 }
@@ -136,6 +155,20 @@ class StudentAdder(
         setForm { it.copy(blocked = null) }
     }
 
+    private suspend fun overLimit(e: ApiError, again: () -> Job?) {
+        val saveNow = gate.open(planLimit(e, LimitKind.Student, unsaved = waiting() + 1)) { resume(again) }
+        setForm { it.copy(busy = false) }
+        if (saveNow) again()?.join()
+    }
+
+    private fun failed(e: ApiError) {
+        val reason = studentError(e)
+        if (!gate.failed(e, reason)) snack(reason)
+    }
+
+    /** Dừng lại hỏi giáo viên giữa lúc tự lưu. */
+    private fun pause() = gate.paused(SaveNote.Partly.takeIf { waiting() > 0 })
+
     private fun forgetPending() {
         pendingStudentId = null
         pendingStudent = null
@@ -151,20 +184,33 @@ class StudentAdder(
         }
         val body = EnrollRequest(studentId, pendingJoinedOn?.toString())
         val enrolled = try {
-            keys.run("enroll", classId to body) { apiCall { api.enroll(classId, it, body) } }
+            keys.run("enroll", classId to body) { key -> waitInProgress { apiCall { api.enroll(classId, key, body) } } }
         } catch (e: ApiError) {
             val dateError = (e as? ApiError.Http)?.takeIf { "joinedOn" in it.errors }?.firstFieldError()
             if (e.retryable) {
+                pause()
                 setForm { it.copy(busy = false, enrollFailed = true) }
             } else if (dateError != null) {
                 // Đã gửi lại với ngày đề nghị mà vẫn bị chặn: chỉ báo, không đề nghị nữa.
+                pause()
                 val from = if (pendingJoinedOn == null) earliestJoin(dateError, today()) else null
                 setForm { it.copy(busy = false, enrollFailed = false, blocked = EnrollBlock(dateError, from)) }
+            } else if (isPlanLimit(e)) {
+                val student = pendingStudent
+                val joinedOn = pendingJoinedOn
+                forgetPending()
+                overLimit(e) {
+                    pendingStudentId = studentId
+                    pendingStudent = student
+                    pendingJoinedOn = joinedOn
+                    setForm { it.copy(busy = true) }
+                    scope.launch { enroll() }
+                }
             } else {
-                // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
+                // Server từ chối hẳn (lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
                 forgetPending()
                 setForm { it.copy(busy = false, enrollFailed = false) }
-                snack(studentError(e))
+                failed(e)
             }
             return
         }
@@ -177,6 +223,7 @@ class StudentAdder(
         if (added != null && joinedOn != null && joinedOn > today()) {
             snack(Snack(R.string.student_joins_from, args = listOf(added.name, DAY_MONTH.format(joinedOn))))
         }
+        if (waiting() == 0 && gate.saved()) snack(Snack(R.string.plan_saved_student))
     }
 
     private fun candidates(e: ApiError.Http): List<StudentCandidate> = try {
@@ -188,7 +235,6 @@ class StudentAdder(
     }
 
     private fun studentError(e: ApiError): Snack = when {
-        e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.students_error_limit)
         e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> Snack(R.string.class_settings_read_only)
         e is ApiError.Http && e.httpStatus == 422 -> e.firstFieldError()?.let { Snack(text = it) }
             ?: Snack(R.string.onboarding_error_validation)

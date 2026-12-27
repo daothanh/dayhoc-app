@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -28,6 +29,7 @@ import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.StudentCandidate
 import vn.dayhoc.app.teacher.onboarding.earliestJoin
+import vn.dayhoc.app.teacher.plan.plan
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AddStudentViewModelTest {
@@ -41,7 +43,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `them hai hoc sinh lien tiep vao dung lop`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
@@ -57,7 +59,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `lien he thanh nhap, so duoc chuan hoa, bo trung`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.addDrafts(listOf("Lê Chi" to "+84 912 345 678", "Lê Chi" to "0912345678", "  " to "0900000000", "Trần Bình" to null))
 
@@ -66,7 +68,7 @@ class AddStudentViewModelTest {
 
     @Test
     fun `luu lan luot, dung o em trung ten roi chay tiep`() = runTest {
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
         vm.addDrafts(listOf("Lê Chi" to null, "Trần Bình" to "0912345678", "Phạm Dũng" to null))
         api.createStudentError = ApiError.Http(ApiError.STUDENT_POSSIBLE_DUPLICATE, 422)
 
@@ -90,15 +92,16 @@ class AddStudentViewModelTest {
     }
 
     @Test
-    fun `het han muc goi bao loi va mo khoa form`() = runTest {
+    fun `het han muc goi mo hop thoai va mo khoa form`() = runTest {
         api.enrollError = ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402)
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
         advanceUntilIdle()
 
-        assertEquals(R.string.students_error_limit, vm.state.value.snack?.res)
+        assertNotNull(vm.gate.state.value.dialog)
+        assertNull(vm.state.value.snack)
         assertFalse(vm.state.value.form.busy)
         assertFalse(vm.state.value.form.enrollFailed)
     }
@@ -106,7 +109,7 @@ class AddStudentViewModelTest {
     @Test
     fun `lop chi xem thi server tu choi ghi danh, bao che do chi xem`() = runTest {
         api.enrollError = ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402)
-        val vm = AddStudentViewModel(api, "c7")
+        val vm = AddStudentViewModel(api, plan(), "c7")
 
         vm.adder.update(name = "Lê Chi")
         vm.adder.add("Phụ huynh của Lê Chi")
@@ -124,7 +127,7 @@ class AddStudentViewModelTest {
 
     /** Ngày 27/12/2026, em có sẵn vừa bị server chặn vì tháng 12 đã gửi hóa đơn. */
     private fun TestScope.blockedVm(): AddStudentViewModel {
-        val vm = AddStudentViewModel(api, "c7") { LocalDate.of(2026, 12, 27) }
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
         api.enrollError = joinedOnError()
         vm.adder.update(name = "Lê Chi", phone = "0912345678")
         vm.adder.pickExisting(StudentCandidate("s9", "Lê Chi"))

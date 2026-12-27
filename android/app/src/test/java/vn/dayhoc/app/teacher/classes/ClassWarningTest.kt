@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
+import vn.dayhoc.app.teacher.plan.plan
 
 /** Thông tư 29: hỏi sau khi tạo lớp (V16) và khi mở lớp (W21). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -31,7 +32,7 @@ class ClassWarningTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.create(): ClassFormViewModel {
-        val vm = ClassFormViewModel(api, null)
+        val vm = ClassFormViewModel(api, plan(), null)
         advanceUntilIdle()
         vm.update { f -> f.copy(name = "Toán 4", subject = "Toán", grade = 4, feeType = FeeTypes.PER_SESSION, amount = "150000", rows = f.rows.map { it.copy(weekday = 1) }) }
         vm.save()

@@ -24,6 +24,7 @@ import vn.dayhoc.app.teacher.onboarding.FeeTypes
 import vn.dayhoc.app.teacher.onboarding.RuleDto
 import vn.dayhoc.app.teacher.onboarding.RulesRequest
 import vn.dayhoc.app.teacher.onboarding.ScheduleRow
+import vn.dayhoc.app.teacher.plan.plan
 
 private val START = LocalDate.of(2026, 12, 1)
 
@@ -141,7 +142,7 @@ class ClassFormViewModelTest {
     @Test
     fun `form loi thi khong goi API`() = runTest {
         val api = FakeClassesApi()
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         advanceUntilIdle()
         assertFalse(vm.save())
         advanceUntilIdle()
@@ -152,7 +153,7 @@ class ClassFormViewModelTest {
     @Test
     fun `tao lop goi tao, lich, hoc phi theo thu tu`() = runTest {
         val api = FakeClassesApi()
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         advanceUntilIdle()
         fill(vm) { it.copy(feeType = FeeTypes.PER_SESSION, amount = "150000") }
         assertTrue(vm.save())
@@ -167,7 +168,7 @@ class ClassFormViewModelTest {
         val api = FakeClassesApi()
         var rulesFail = true
         api.fail = { if (it == "rules" && rulesFail) ApiError.Network else null }
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         advanceUntilIdle()
         fill(vm)
         vm.save()
@@ -190,7 +191,7 @@ class ClassFormViewModelTest {
             feeType = FeeTypes.PER_SESSION, feeAmount = 150000,
             scheduleRules = listOf(ClassRuleDto(1, "17:30", 90)),
         )
-        val vm = ClassFormViewModel(api, "c1") { START }
+        val vm = ClassFormViewModel(api, plan(), "c1") { START }
         advanceUntilIdle()
         assertEquals("Toán 9A", vm.state.value.fields.name)
 
@@ -207,7 +208,7 @@ class ClassFormViewModelTest {
             "c1", "Toán 9A", "Toán", 9, "online", startDate = "2026-12-01",
             scheduleRules = listOf(ClassRuleDto(1, "17:30", 90)),
         )
-        val vm = ClassFormViewModel(api, "c1") { START }
+        val vm = ClassFormViewModel(api, plan(), "c1") { START }
         advanceUntilIdle()
         vm.update { it.copy(feeType = FeeTypes.MONTHLY, amount = "800000") }
         vm.save()
@@ -220,7 +221,7 @@ class ClassFormViewModelTest {
     @Test
     fun `o hoc phi nhan so dan vao, qua tran thi khong nhan, so 0 van bao loi`() = runTest {
         val api = FakeClassesApi().also(::perSessionClass)
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         fun amount() = vm.state.value.fields.amount
         vm.setAmount("500.000,00")
@@ -250,7 +251,7 @@ class ClassFormViewModelTest {
     @Test
     fun `man Thong tin lop chi gui PATCH thong tin`() = runTest {
         val api = FakeClassesApi().also(::perSessionClass)
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         vm.update { it.copy(name = "Toán 9B", capacity = "20") }
         assertTrue(vm.save())
@@ -263,7 +264,7 @@ class ClassFormViewModelTest {
     @Test
     fun `man Lich hoc chi gui PUT lich`() = runTest {
         val api = FakeClassesApi().also(::perSessionClass)
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Schedule) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Schedule) { START }
         advanceUntilIdle()
         vm.addRow()
         vm.updateRow(1) { it.copy(weekday = 3, start = "18:00") }
@@ -276,7 +277,7 @@ class ClassFormViewModelTest {
     @Test
     fun `man Hoc phi gui quy tac buoi vang qua PATCH hoc phi`() = runTest {
         val api = FakeClassesApi().also(::perSessionClass)
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(chargeExcused = false) }
         vm.save()
@@ -293,7 +294,7 @@ class ClassFormViewModelTest {
         val api = FakeClassesApi()
         // Dữ liệu cũ có sức chứa sai: màn Học phí vẫn lưu được.
         api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "offline", capacity = 0, startDate = "2026-12-01")
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(feeType = FeeTypes.MONTHLY, amount = "800000") }
         assertTrue(vm.save())
@@ -301,7 +302,7 @@ class ClassFormViewModelTest {
         assertEquals(listOf("fee"), api.calls.filter { it in writes })
         assertTrue(vm.state.value.errors.isEmpty())
 
-        val info = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        val info = ClassFormViewModel(api, plan(), "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         assertFalse(info.save())
         assertEquals(listOf(FormError.Capacity), info.state.value.errors)
@@ -333,7 +334,7 @@ class ClassFormViewModelTest {
         api.detail = ClassDetailDto(
             "x", "Toán 9A", "Toán", 9, "online", capacity = 30, startDate = "2026-12-01", endDate = "2027-02-01",
         )
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         staleRetry(api, vm)
 
         assertEquals(ClassFormDone.Created, vm.state.value.done)
@@ -349,7 +350,7 @@ class ClassFormViewModelTest {
     fun `CONFLICT_STALE ma khong tai duoc lop thi gui lai du thong tin`() = runTest {
         val api = FakeClassesApi()
         api.fail = { if (it == "get") ApiError.Network else null }
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         staleRetry(api, vm)
 
         assertEquals(ClassFormDone.Created, vm.state.value.done)
@@ -363,7 +364,7 @@ class ClassFormViewModelTest {
     fun `ngay server tra sai dinh dang thi bao tai loi, khong crash`() = runTest {
         val api = FakeClassesApi()
         api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "online", startDate = "01/12/2026")
-        val vm = ClassFormViewModel(api, "c1") { START }
+        val vm = ClassFormViewModel(api, plan(), "c1") { START }
         advanceUntilIdle()
         assertTrue(vm.state.value.loadFailed)
         assertFalse(vm.state.value.loading)
@@ -373,8 +374,8 @@ class ClassFormViewModelTest {
     fun `form co thay doi chua luu thi hoi truoc khi dong`() = runTest {
         val api = FakeClassesApi()
         api.detail = ClassDetailDto("c1", "Toán 9A", "Toán", 9, "online", startDate = "2026-12-01")
-        val create = ClassFormViewModel(api, null) { START }
-        val edit = ClassFormViewModel(api, "c1") { START }
+        val create = ClassFormViewModel(api, plan(), null) { START }
+        val edit = ClassFormViewModel(api, plan(), "c1") { START }
         advanceUntilIdle()
         assertFalse(create.hasUnsavedChanges())
         assertFalse(edit.hasUnsavedChanges())

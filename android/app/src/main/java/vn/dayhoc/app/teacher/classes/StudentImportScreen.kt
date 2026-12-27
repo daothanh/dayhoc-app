@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.dayhoc.app.core.DiscardPrompt
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -53,6 +54,10 @@ import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.Snack
+import vn.dayhoc.app.teacher.plan.PlanLimitDialog
+import vn.dayhoc.app.teacher.plan.PlanNoteLine
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.SaveSubject
 
 private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 private const val TEMPLATE_ASSET = "mau-nhap-hoc-sinh.xlsx"
@@ -67,6 +72,7 @@ private const val MAX_FILE_BYTES = 5_000_000
 @Composable
 fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val plan by viewModel.gate.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
@@ -96,7 +102,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val openFile = { pick.launch(arrayOf(XLSX, "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain")) }
 
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    UnsavedChanges.Report(s.rows.isNotEmpty() && s.done == null, saving = s.saving)
+    UnsavedChanges.Report(s.rows.isNotEmpty() && s.done == null, saving = s.saving, if (plan.lost) DiscardPrompt.Sent else DiscardPrompt.Form)
     BackHandler(enabled = s.saving) {}
     val preview = s.preview
     val fileName = s.fileName
@@ -122,7 +128,10 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         s.enrolled.isNotEmpty() -> stringResource(R.string.import_enrolled_note, s.enrolled.size)
                         else -> null
                     }
-                    if (note != null) {
+                    val commit = stringResource(R.string.import_commit, n)
+                    if (plan.note != null) {
+                        PlanNoteLine(plan.note, SaveSubject.Import, commit, Modifier.padding(bottom = Dimens.spacingContent))
+                    } else if (note != null) {
                         Text(
                             note,
                             style = TeachHubText.caption,
@@ -132,9 +141,9 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         )
                     }
                     DhPrimaryButton(
-                        text = if (s.saving) stringResource(R.string.onboarding_saving) else stringResource(R.string.import_commit, n),
+                        text = if (s.saving) stringResource(R.string.onboarding_saving) else if (plan.note == SaveNote.Unsure) stringResource(R.string.retry) else commit,
                         onClick = viewModel::commit,
-                        enabled = n > 0 && !s.saving && !s.loading && !preview.plan.exceeds,
+                        enabled = n > 0 && !s.saving && !s.loading,
                     )
                 }
             }
@@ -226,6 +235,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
         }
     }
 
+    PlanLimitDialog(viewModel.gate)
     editing?.let { n ->
         s.row(n)?.let { row ->
             EditRowDialog(row, onDismiss = { editing = null }) {

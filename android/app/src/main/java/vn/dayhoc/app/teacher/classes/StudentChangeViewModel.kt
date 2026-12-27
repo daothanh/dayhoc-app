@@ -17,6 +17,12 @@ import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
 import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 import vn.dayhoc.app.teacher.onboarding.Snack
+import vn.dayhoc.app.teacher.plan.LimitKind
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanGate
+import vn.dayhoc.app.teacher.plan.isPlanLimit
+import vn.dayhoc.app.teacher.plan.planLimit
+import vn.dayhoc.app.teacher.plan.waitInProgress
 
 sealed interface ChangeProblem {
     data object SaveFailed : ChangeProblem
@@ -28,7 +34,7 @@ sealed interface ChangeProblem {
     /** Máy khác vừa đổi hồ sơ; form đã tải lại, lệnh vẫn còn hợp. */
     data object Conflict : ChangeProblem
 
-    /** Học lại vượt số học sinh của gói. */
+    /** Học lại vượt số học sinh của gói, biết ngay lúc xem trước. */
     data object PlanLimit : ChangeProblem
 
     /** Lớp định học lại vừa thành chỉ đọc. */
@@ -89,7 +95,10 @@ data class StudentChangeUiState(
 
     /** Số xem trước đúng với ngày đang chọn và không còn điểm danh chặn. */
     val ready get() = impact != null && !previewing && waiting.isEmpty() && dateBlock == null
-    val canSubmit get() = !locked && lockedClass == null && ready && problem != ChangeProblem.PlanLimit && problem != ChangeProblem.ReadOnlyClass
+
+    /** Vượt gói nên server chưa trả ngày và học phí: nút vẫn bấm được để xem trước lại (P25). */
+    val overLimit get() = problem == ChangeProblem.PlanLimit && impact == null && !previewing
+    val canSubmit get() = !locked && lockedClass == null && (ready || overLimit) && problem != ChangeProblem.ReadOnlyClass
 }
 
 /**
@@ -99,6 +108,7 @@ data class StudentChangeUiState(
 class StudentChangeViewModel(
     private val api: ClassesApi,
     private val attendance: PendingAttendance,
+    plan: PlanClient,
     private val studentId: String,
     private val kind: String,
     enrollmentId: String? = null,
@@ -109,6 +119,10 @@ class StudentChangeViewModel(
     val state: StateFlow<StudentChangeUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
+    val gate = PlanGate(plan, viewModelScope)
+
+    /** 402 của lần xem trước gần nhất, để lấy số cho hộp thoại. */
+    private var overLimit: ApiError? = null
 
     /** Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi"). */
     private var lost: StudentChangeRequest? = null
@@ -241,6 +255,7 @@ class StudentChangeViewModel(
             val earliest = impact.earliestOn
             _state.update {
                 it.copy(
+                    problem = it.problem.takeIf { p -> p != ChangeProblem.PlanLimit },
                     previewing = false, impact = impact, earliestOn = earliest, latestOn = impact.latestOn,
                     waiting = waiting.filter { w -> w.blocks(on) },
                     missing = waiting.filter { w -> !w.blocks(on) }.mapNotNull { w -> w.date },
@@ -260,7 +275,7 @@ class StudentChangeViewModel(
 
     private suspend fun dryRun(date: LocalDate?) = apiCall { api.changeStudent(studentId, null, request(_state.value, date, dryRun = true)) }.impact
 
-    private fun startPreview(date: LocalDate?, fallback: Boolean = false, then: () -> Unit = {}) {
+    private fun startPreview(date: LocalDate?, fallback: Boolean = false, then: suspend () -> Unit = {}) {
         job?.cancel()
         job = viewModelScope.launch {
             preview(date, fallback)
@@ -276,6 +291,7 @@ class StudentChangeViewModel(
     fun setDate(date: LocalDate) {
         val s = _state.value
         if (s.locked || s.confirming || date == s.date) return
+        gate.edited()
         _state.update { it.copy(date = date, datePicked = true, problem = null) }
         startPreview(date)
     }
@@ -283,6 +299,7 @@ class StudentChangeViewModel(
     fun pickClass(classId: String) {
         val s = _state.value
         if (s.locked || s.classId == classId || s.classes?.any { it.classId == classId && !it.readOnly } != true) return
+        gate.edited()
         _state.update { it.copy(classId = classId, problem = null) }
         startPreview(s.date, fallback = true)
     }
@@ -320,7 +337,11 @@ class StudentChangeViewModel(
     /** Nút chính. Nghỉ hẳn, rời lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn. */
     fun submit() {
         val s = _state.value
-        if (!s.canSubmit) return
+        if (!s.canSubmit || gate.state.value.opening) return
+        if (s.overLimit) {
+            gate.edited()
+            return startPreview(s.date, fallback = true) { if (_state.value.overLimit) askPlan() }
+        }
         if (s.reasonMissing) {
             _state.update { it.copy(showErrors = true) }
             return
@@ -328,6 +349,12 @@ class StudentChangeViewModel(
         val body = request(s, s.date, dryRun = false)
         if (body == lost || (kind != ChangeKind.LEAVE && kind != ChangeKind.LEAVE_CLASS)) return send(body)
         startPreview(s.date) { _state.update { if (it.ready && !it.locked) it.copy(confirming = true) else it } }
+    }
+
+    /** Có Pro rồi chỉ xem trước lại: giáo viên chưa thấy ngày và học phí nên không tự lưu. */
+    private suspend fun askPlan() {
+        val e = overLimit ?: return
+        if (gate.open(planLimit(e, LimitKind.ReturnPreview), ::retryPreview)) retryPreview()
     }
 
     /** "Xem lại". */
@@ -340,22 +367,34 @@ class StudentChangeViewModel(
 
     private fun send(body: StudentChangeRequest) {
         val s = _state.value
+        gate.edited()
         _state.update { it.copy(saving = true, problem = null) }
         viewModelScope.launch {
             try {
                 // Lô vừa lưu trên máy sau lần xem trước vẫn phải gửi trước.
                 val waiting = if (body == lost) emptyList() else attendance.of(studentId).filter { it.blocks(LocalDate.parse(body.effectiveOn)) }
                 if (waiting.isNotEmpty()) {
+                    gate.paused()
                     _state.update { it.copy(saving = false, confirming = false, waiting = waiting) }
                     return@launch
                 }
-                val r = keys.run("change", body) { key -> apiCall { api.changeStudent(studentId, key, body) } }
-                _state.update { it.copy(saving = false, confirming = false, result = EditResult.Done(doneSnack(kind, s.name, s.leavingName, r.impact))) }
+                val r = keys.run("change", body) { key -> waitInProgress { apiCall { api.changeStudent(studentId, key, body) } } }
+                val done = if (gate.saved()) Snack(R.string.plan_saved_return) else doneSnack(kind, s.name, s.leavingName, r.impact)
+                _state.update { it.copy(saving = false, confirming = false, result = EditResult.Done(done)) }
             } catch (e: ApiError) {
+                if (isPlanLimit(e)) {
+                    lost = null
+                    val saveNow = gate.open(planLimit(e, LimitKind.Return)) { send(body) }
+                    _state.update { it.copy(saving = false, confirming = false, unsure = false) }
+                    if (saveNow) send(body)
+                    return@launch
+                }
                 failed(e, saving = true, sent = body)
+                gate.paused()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                gate.paused()
                 _state.update { it.copy(saving = false, confirming = false, problem = ChangeProblem.SaveFailed) }
             }
         }
@@ -377,15 +416,19 @@ class StudentChangeViewModel(
         // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
         if (saving && !unsure && !blocked) lost = null
         val block = dateBlockOf(e)
+        if (isPlanLimit(e)) overLimit = e
         val problem = when {
             block != null -> null
-            http?.code == ApiError.PLAN_LIMIT_EXCEEDED -> ChangeProblem.PlanLimit
+            isPlanLimit(e) -> ChangeProblem.PlanLimit
             http?.code == ApiError.READONLY_PLAN_LIMIT -> ChangeProblem.ReadOnlyClass
             http?.httpStatus == 429 -> ChangeProblem.RateLimited
             !saving -> null
             unsure -> ChangeProblem.Unsure
             else -> http?.takeIf { it.httpStatus == 422 }?.firstFieldError()?.let(ChangeProblem::Rejected) ?: ChangeProblem.SaveFailed
         }
+        val reason = (problem as? ChangeProblem.Rejected)?.let { Snack(text = it.message) } ?: Snack(R.string.fee_override_save_failed)
+        // Vừa bật Pro rồi tự lưu mà hỏng: dòng báo của gói nói cả hai việc.
+        val noted = saving && block == null && problem != ChangeProblem.ReadOnlyClass && gate.failed(e, reason)
         _state.update {
             it.copy(
                 saving = false,
@@ -393,7 +436,7 @@ class StudentChangeViewModel(
                 // Hộp xác nhận không có chỗ nêu lỗi: đóng lại, lỗi nằm ngay trên nút.
                 confirming = false,
                 unsure = lost != null,
-                problem = problem,
+                problem = problem.takeIf { !noted },
                 previewFailed = !saving && block == null && problem != ChangeProblem.PlanLimit && problem != ChangeProblem.ReadOnlyClass,
                 impact = it.impact.takeIf { block == null },
                 dateBlock = block,

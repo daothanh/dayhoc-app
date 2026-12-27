@@ -50,8 +50,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.DiscardPrompt
 import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.designsystem.DhDialog
+import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -78,6 +81,10 @@ import vn.dayhoc.app.teacher.onboarding.hhmm
 import vn.dayhoc.app.teacher.onboarding.minutesOf
 import vn.dayhoc.app.teacher.onboarding.parseVnd
 import vn.dayhoc.app.core.format.formatVnd
+import vn.dayhoc.app.teacher.plan.PlanLimitDialog
+import vn.dayhoc.app.teacher.plan.PlanNoteLine
+import vn.dayhoc.app.teacher.plan.SaveNote
+import vn.dayhoc.app.teacher.plan.SaveSubject
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 private const val MAX_INSTALLMENTS = 12
@@ -90,14 +97,13 @@ private const val SCROLL_MARGIN_PX = 120
  * Sửa lớp mở từng khối thành một màn riêng (Figma J02 Thông tin, J03 Lịch học, J05 Học phí; [ClassFormViewModel.section]).
  * Nhãn đặt trên ô, lỗi kèm icon dưới ô (I07). Lưu trữ lớp nằm ở tab Cài đặt.
  * J03/J05: nút lưu là "Xem thay đổi", có tác động thì mở sheet J04 ([ScheduleImpactSheet]) / J06 ([FeeImpactSheet]).
- * shortcut: chưa có màn T14 khi chạm hạn mức gói (chỉ báo snackbar); làm khi có màn đó.
  */
 @Composable
 fun ClassFormScreen(
     viewModel: ClassFormViewModel,
     onClose: () -> Unit,
     /** Vừa tạo lớp bị Thông tư 29 hạn chế và đã trả lời hộp hỏi. */
-    onOpenCreated: (classId: String, edit: Boolean) -> Unit = { _, _ -> },
+    onOpenCreated: (CreatedClass) -> Unit = {},
     onDone: (ClassFormDone) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
@@ -112,8 +118,10 @@ fun ClassFormScreen(
     val anchor: Modifier.(FormError) -> Modifier = { e -> onGloballyPositioned { anchors[e] = it.positionInParent().y.toInt() } }
 
     LaunchedEffect(s.done) { s.done?.let(onDone) }
-    LaunchedEffect(s.created) { s.created?.let { onOpenCreated(it.id, it.edit) } }
+    LaunchedEffect(s.created) { s.created?.let(onOpenCreated) }
     WarningDialog(viewModel.warning)
+    PlanLimitDialog(viewModel.gate)
+    val plan by viewModel.gate.state.collectAsStateWithLifecycle()
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
     LaunchedEffect(s.snack) {
         if (snackText != null) {
@@ -129,10 +137,11 @@ fun ClassFormScreen(
     val close: () -> Unit = {
         if (dirty && !s.saving) confirmDiscard = true else if (!s.saving) onClose()
     }
-    UnsavedChanges.Report(dirty, saving = s.saving)
+    val prompt = if (plan.lost) DiscardPrompt.Sent else DiscardPrompt.Form
+    UnsavedChanges.Report(dirty, saving = s.saving, prompt)
     BackHandler(enabled = s.saving || dirty) { close() }
     if (confirmDiscard) {
-        DiscardDialog(onKeep = { confirmDiscard = false }) {
+        DiscardDialog(onKeep = { confirmDiscard = false }, prompt) {
             confirmDiscard = false
             onClose()
         }
@@ -157,15 +166,18 @@ fun ClassFormScreen(
         bottomBar = {
             if (!s.loading && !s.loadFailed) {
                 DhBottomActionBar {
+                    PlanNoteLine(plan.note, SaveSubject.Class, stringResource(R.string.class_form_create), Modifier.padding(bottom = Dimens.spacingContent))
                     DhPrimaryButton(
                         text = stringResource(
                             when {
+                                plan.note == SaveNote.Unsure -> R.string.retry
                                 !editing -> R.string.class_form_create
                                 section == ClassSection.Schedule || section == ClassSection.Fee -> R.string.class_form_review
                                 else -> R.string.class_form_save
                             },
                         ),
                         loading = s.saving,
+                        loadingText = if (plan.note == SaveNote.Saving) stringResource(R.string.onboarding_saving) else stringResource(if (editing) R.string.class_form_save else R.string.class_form_create),
                         onClick = {
                             if (!viewModel.save()) {
                                 // Khối, Ngày kết thúc nằm cùng hàng với Môn, Ngày bắt đầu: cuộn tới hàng đó.
@@ -565,23 +577,24 @@ internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, enable
 
 // ───────────────────────────── Dialog lưu trữ (I13, mở từ tab Cài đặt) và bỏ thay đổi (J07) ─────────────────────────────
 
+/** [reopens]: đang có lớp chỉ xem và lớp này không phải lớp chỉ xem (P17). */
 @Composable
-internal fun ArchiveDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = DhConfirmDialog(
-    stringResource(R.string.class_archive_title, name),
-    stringResource(R.string.class_archive_body),
-    stringResource(R.string.class_archive_later),
-    onDismiss,
-    stringResource(R.string.class_archive_confirm),
-    onConfirm,
-)
+internal fun ArchiveDialog(name: String, reopens: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) = DhDialog(onDismiss, buttons = {
+    DhDialogButtons(stringResource(R.string.class_archive_later), onDismiss, stringResource(R.string.class_archive_confirm), onConfirm)
+}) {
+    Text(stringResource(R.string.class_archive_title, name), style = TeachHubText.h3)
+    Text(stringResource(R.string.class_archive_body), style = TeachHubText.body)
+    if (reopens) Text(stringResource(R.string.class_archive_reopens), style = TeachHubText.body)
+    Text(stringResource(R.string.class_archive_final), style = TeachHubText.body)
+}
 
 /** Figma J07 "Bỏ thay đổi chưa lưu?": dùng chung cho form lớp và Thêm học sinh. */
 @Composable
-internal fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) = DhConfirmDialog(
-    stringResource(R.string.discard_changes_title),
-    stringResource(R.string.discard_changes_body),
-    stringResource(R.string.discard_changes_keep),
+internal fun DiscardDialog(onKeep: () -> Unit, prompt: DiscardPrompt = DiscardPrompt.Form, onDiscard: () -> Unit) = DhConfirmDialog(
+    stringResource(prompt.title),
+    stringResource(prompt.body),
+    stringResource(prompt.stay),
     onKeep,
-    stringResource(R.string.discard_changes_confirm),
+    stringResource(prompt.discard),
     onDiscard,
 )
