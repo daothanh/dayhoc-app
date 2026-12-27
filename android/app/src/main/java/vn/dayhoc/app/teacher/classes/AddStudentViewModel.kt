@@ -189,7 +189,8 @@ class AddStudentViewModel(
      * trong form để sửa); bấm "Lưu" lần nữa thì chạy tiếp. [guardian] = "Phụ huynh của <tên>".
      */
     fun saveAll(guardian: (String) -> String) {
-        if (_state.value.savingAll) return
+        val current = _state.value
+        if (current.savingAll || current.form.readingPhone) return
         _state.update { it.copy(savingAll = true) }
         viewModelScope.launch {
             var stopped = false
@@ -203,7 +204,7 @@ class AddStudentViewModel(
                         }
                     }
                     val before = _state.value.form.added.size
-                    adder.add(guardian(_state.value.form.name.trim()))?.join()
+                    adder.add(guardian(_state.value.form.normalizedName))?.join()
                     if (_state.value.form.added.size == before) {
                         stopped = true
                         break

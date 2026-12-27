@@ -2,10 +2,12 @@ package vn.dayhoc.app.teacher.classes
 
 import androidx.lifecycle.SavedStateHandle
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -275,6 +277,34 @@ class AddStudentViewModelTest {
         }
 
         assertEquals("+12025550100", vm.state.value.form.phone)
+        assertFalse(vm.state.value.form.readingPhone)
+    }
+
+    @Test
+    fun `cho doc so tu danh ba thi khong them hoac luu som`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Nháp mẫu")))
+        vm.adder.update(name = "Học sinh mẫu")
+        val result = CompletableDeferred<String?>()
+        val reading = launch { vm.adder.pickedPhone { result.await() } }
+        runCurrent()
+
+        val before = vm.state.value
+        assertTrue(before.form.readingPhone)
+        assertNull(vm.adder.add("Phụ huynh"))
+        vm.saveAll { it }
+        runCurrent()
+        assertTrue(api.studentCalls.isEmpty())
+        assertEquals(before, vm.state.value)
+
+        result.complete("+1 (202) 555-0100")
+        reading.join()
+        assertFalse(vm.state.value.form.readingPhone)
+        vm.saveAll { it }
+        advanceUntilIdle()
+
+        assertEquals(listOf("Học sinh mẫu", "Nháp mẫu"), api.studentCalls.map { it.fullName })
+        assertEquals("+12025550100", api.studentCalls.first().guardians?.single()?.phone)
     }
 
     /** Hệ thống dừng app rồi dựng lại: chỉ còn những gì nằm trong [SavedStateHandle]. */
@@ -365,6 +395,38 @@ class AddStudentViewModelTest {
         assertEquals(listOf(sent, sent), api.studentCalls)
         assertEquals(listOf("c7" to sent.id), api.enrollCalls)
         assertNull(again.state.value.form.duplicates)
+    }
+
+    @Test
+    fun `timeout roi sua cach viet va xac nhan them moi van dung cung id`() = runTest {
+        val saved = SavedStateHandle()
+        val vm = AddStudentViewModel(api, "c7", saved)
+        vm.adder.update(name = "Học sinh mẫu", phone = "+12025550100")
+        api.createStudentError = ApiError.Timeout
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        val sent = api.studentCalls.single()
+
+        vm.adder.update(name = "  Học sinh mẫu ", phone = "001 (202) 555-0100")
+        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        assertEquals(sent.id, again.state.value.form.creation?.id)
+        val candidate = buildJsonObject {
+            put("id", "ho-so-khac")
+            put("fullName", sent.fullName)
+        }
+        api.createStudentError = ApiError.Http(
+            ApiError.STUDENT_POSSIBLE_DUPLICATE, 409, details = JsonObject(mapOf("candidates" to JsonArray(listOf(candidate)))),
+        )
+        again.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        assertEquals(listOf("ho-so-khac"), again.state.value.form.duplicates?.map { it.id })
+
+        api.createStudentError = ApiError.Http(ApiError.CONFLICT_STALE, 409)
+        again.adder.confirmNew()
+        advanceUntilIdle()
+
+        assertEquals(listOf(sent, sent, sent.copy(confirmNew = true)), api.studentCalls)
+        assertEquals(listOf("c7" to sent.id), api.enrollCalls)
     }
 
     @Test

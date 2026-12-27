@@ -16,8 +16,12 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,7 +31,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,6 +144,32 @@ class ContactPickFlowTest {
         compose.runOnIdle { picker.finish(Activity.RESULT_OK, data) }
         compose.waitForText("Chưa có số điện thoại")
         compose.onNodeWithText(phone).assertIsDisplayed()
+    }
+
+    @Test
+    fun cho_doc_so_thi_khoa_them_va_luu_doc_loi_thi_mo_lai() {
+        val vm = AddStudentViewModel(FakeOnboardingApi(), CLASS_ID)
+        show({ vm }, FakePicker(), fromContacts = false)
+        val result = CompletableDeferred<String?>()
+        val reading = compose.runOnIdle {
+            vm.addDrafts(listOf(PickedContact("Nháp mẫu", emptyList())))
+            vm.adder.update(name = "Học sinh mẫu")
+            vm.viewModelScope.launch { vm.adder.pickedPhone { result.await() } }
+        }
+
+        try {
+            val add = compose.onNode(hasText("Thêm học sinh") and hasClickAction())
+            val save = compose.onNodeWithText("Lưu 2 học sinh")
+            add.assertIsNotEnabled()
+            save.assertIsNotEnabled()
+
+            compose.runOnIdle { result.complete(null) }
+            compose.waitForText("Chưa có số điện thoại")
+            add.assertIsEnabled()
+            save.assertIsEnabled()
+        } finally {
+            reading.cancel()
+        }
     }
 
     @Test

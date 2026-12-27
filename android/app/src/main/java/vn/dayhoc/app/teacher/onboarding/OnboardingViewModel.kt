@@ -56,7 +56,10 @@ data class StudentsForm(
     val blocked: EnrollBlock? = null,
     /** ID dùng lại cho tên và số đang nhập; [StudentCreation.created] cho phép tiếp tục ghi danh. */
     val creation: StudentCreation? = null,
+    /** Đang đọc số vừa chọn từ danh bạ. */
+    val readingPhone: Boolean = false,
 ) {
+    val normalizedName get() = name.trim()
     val normalizedPhone get() = normalizePhone(phone)
     val nameError get() = showErrors && name.isBlank()
     val phoneError get() = showErrors && phone.isNotBlank() && normalizedPhone?.let(::isValidPhone) != true

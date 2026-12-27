@@ -150,7 +150,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
                     DhPrimaryButton(
                         text = stringResource(if (s.savingAll) R.string.onboarding_saving else R.string.add_student_save_all, s.pendingCount),
                         onClick = { viewModel.saveAll(guardianOf) },
-                        enabled = !locked,
+                        enabled = !locked && !form.readingPhone,
                     )
                 } else {
                     DhPrimaryButton(

@@ -40,20 +40,27 @@ class StudentAdder(
     /** Không còn học viên đang tạo dở hay chờ ghi danh. */
     val idle get() = !form().busy && pendingStudentId == null
 
-    fun update(name: String? = null, phone: String? = null) = setForm {
-        val nextName = name ?: it.name
-        val nextPhone = phone ?: it.phone
-        if (it.busy || it.enrollFailed || (nextName == it.name && nextPhone == it.phone)) it
-        else it.copy(name = nextName, phone = nextPhone, creation = null)
+    fun update(name: String? = null, phone: String? = null) = setForm { current ->
+        val next = current.copy(name = name ?: current.name, phone = phone ?: current.phone)
+        if (current.busy || current.enrollFailed || next == current) current
+        else next.copy(creation = current.creation?.takeIf {
+            next.normalizedName == current.normalizedName && next.normalizedPhone == current.normalizedPhone
+        })
     }
 
     /** Số chọn từ danh bạ; liên hệ không có số dùng được thì báo, vẫn gõ tay được. */
     suspend fun pickedPhone(read: suspend () -> String?) {
         val before = form()
-        if (before.busy || before.enrollFailed) return
-        val phone = normalizePhone(read())
-        if (form() != before) return
-        if (phone == null) snack(Snack(R.string.contacts_no_phone)) else update(phone = phone)
+        if (before.busy || before.enrollFailed || before.readingPhone) return
+        val reading = before.copy(readingPhone = true)
+        setForm { reading }
+        try {
+            val phone = normalizePhone(read())
+            if (form() != reading) return
+            if (phone == null) snack(Snack(R.string.contacts_no_phone)) else update(phone = phone)
+        } finally {
+            setForm { it.copy(readingPhone = false) }
+        }
     }
 
     fun contactsUnavailable() = snack(Snack(R.string.contacts_no_app))
@@ -64,9 +71,9 @@ class StudentAdder(
      */
     fun add(guardian: String, confirmNew: Boolean = false): Job? {
         val f = form()
-        // Còn học viên đã tạo mà chưa ghi danh: xử lý xong (Thử lại) rồi mới thêm em khác.
-        if (f.busy || classId() == null || pendingStudentId != null) return null
-        val phone = f.phone.takeIf { it.isNotBlank() }?.let(::normalizePhone)
+        // Chờ đọc số hoặc ghi danh xong rồi mới gửi hồ sơ.
+        if (f.busy || f.readingPhone || classId() == null || pendingStudentId != null) return null
+        val phone = f.normalizedPhone
         if (f.name.isBlank() || (f.phone.isNotBlank() && phone?.let(::isValidPhone) != true)) {
             setForm { it.copy(showErrors = true) }
             return null
@@ -76,7 +83,7 @@ class StudentAdder(
         val id = creation.id
         val body = CreateStudentRequest(
             id = id,
-            fullName = f.name.trim(),
+            fullName = f.normalizedName,
             guardians = phone?.let { listOf(GuardianInput(guardian, "guardian", it)) },
             confirmNew = if (confirmNew) true else null,
         )

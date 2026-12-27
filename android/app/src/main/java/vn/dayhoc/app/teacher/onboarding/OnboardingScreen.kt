@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -350,14 +351,15 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
     val pickPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val uri = res.data?.data ?: return@rememberLauncherForActivityResult
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             adder.pickedPhone {
                 readPickedPhone { context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null) }
             }
         }
     }
-    val guardian = stringResource(R.string.onboarding_guardian_default_name, form.name.trim())
+    val guardian = stringResource(R.string.onboarding_guardian_default_name, form.normalizedName)
     val editable = !form.busy && !form.enrollFailed
+    val canAdd = editable && !form.readingPhone
 
     DhTextField(
         value = form.name,
@@ -391,7 +393,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
                     adder.contactsUnavailable()
                 }
             },
-            enabled = editable,
+            enabled = canAdd,
             shape = RoundedCornerShape(Dimens.fieldRadius),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
             // Vuông bằng đúng ô nhập bên cạnh (Figma B08); OutlinedTextField có nhãn chừa 8dp phía trên.
@@ -401,7 +403,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         }
     }
     // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
-    val ready = form.name.isNotBlank() && !form.busy && !form.enrollFailed
+    val ready = form.name.isNotBlank() && canAdd
     val addBorder by animateColorAsState(
         if (ready) MaterialTheme.colorScheme.onSurface else LocalButtonBorderColor.current,
         label = "addStudentBorder",
@@ -415,7 +417,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
         DhSecondaryButton(
             text = stringResource(if (form.busy) R.string.onboarding_saving else R.string.onboarding_add_student),
             onClick = { adder.add(guardian) },
-            enabled = !form.busy && !form.enrollFailed,
+            enabled = canAdd,
             icon = painterResource(R.drawable.ic_add),
             modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
         )
