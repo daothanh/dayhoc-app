@@ -27,7 +27,11 @@ open class FakeClassesApi : ClassesApi {
         return page(status)
     }
 
+    /** Giữ lần tải chi tiết lớp đang chờ. */
+    var onGet: suspend () -> Unit = {}
+
     override suspend fun get(id: String): ClassDetailDto {
+        onGet()
         hit("get")
         return detail!!
     }
