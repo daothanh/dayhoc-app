@@ -109,7 +109,8 @@ struct NotificationsHost: View {
     }
 
     private func takePush() {
-        guard !over, app.push.openRequested(for: Roles.teacher) else { return }
+        // Không gian giáo viên đã nhận lần chạm trước khi mở màn này: vẫn còn mã tin để lấy. Chỉ chừa push của vai trò khác.
+        guard !over, !app.push.openNotificationsRequested || app.push.openRequested(for: Roles.teacher) else { return }
         if claim != nil || plan || tax != nil || attendance != nil {
             over = app.push.consumeOpenRequest()
         } else {
