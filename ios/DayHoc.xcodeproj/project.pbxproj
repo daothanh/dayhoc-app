@@ -11,6 +11,7 @@
 		AA0000000000000000000095 /* SQLCipher in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000094 /* SQLCipher */; };
 		AA0000000000000000000097 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000096 /* FirebaseCore */; };
 		AA0000000000000000000099 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000098 /* FirebaseMessaging */; };
+		AA00000000000000000000B1 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = AA00000000000000000000B0 /* FirebaseCrashlytics */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 				AA0000000000000000000095 /* SQLCipher in Frameworks */,
 				AA0000000000000000000097 /* FirebaseCore in Frameworks */,
 				AA0000000000000000000099 /* FirebaseMessaging in Frameworks */,
+				AA00000000000000000000B1 /* FirebaseCrashlytics in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -152,6 +154,7 @@
 				AA0000000000000000000094 /* SQLCipher */,
 				AA0000000000000000000096 /* FirebaseCore */,
 				AA0000000000000000000098 /* FirebaseMessaging */,
+				AA00000000000000000000B0 /* FirebaseCrashlytics */,
 			);
 			productName = DayHoc;
 			productReference = AA0000000000000000000011 /* DayHoc.app */;
@@ -300,7 +303,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Tên cấu hình (Debug, Staging, Release) trùng tên thư mục Config/Firebase/<cấu hình>.\n# Thiếu file (CI) thì chỉ cảnh báo: app chạy không có push.\nSRC=\"${SRCROOT}/Config/Firebase/${CONFIGURATION}/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp \"$SRC\" \"$DST\"\nelse\n  echo \"warning: thiếu $SRC, bản build này không có push (FCM)\"\n  rm -f \"$DST\"\nfi\n";
+			shellScript = "# Tên cấu hình (Debug, Staging, Release) trùng tên thư mục Config/Firebase/<cấu hình>.\n# Thiếu file (CI) thì chỉ cảnh báo: app chạy không có push và Crashlytics.\nSRC=\"${SRCROOT}/Config/Firebase/${CONFIGURATION}/GoogleService-Info.plist\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nif [ -f \"$SRC\" ]; then\n  cp \"$SRC\" \"$DST\"\nelse\n  echo \"warning: thiếu $SRC, bản build này không có push (FCM) và Crashlytics\"\n  rm -f \"$DST\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -432,6 +435,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "DayHoc/Core/Crash/DayHoc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -460,6 +464,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "DayHoc/Core/Crash/DayHoc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Staging;
@@ -488,6 +493,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "DayHoc/Core/Crash/DayHoc-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -677,6 +683,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		AA00000000000000000000B0 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA000000000000000000009A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

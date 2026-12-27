@@ -185,7 +185,7 @@ final class DeleteAccountUITests: XCTestCase {
 
 extension XCUIElement {
     /// Nút bật theo ô vừa gõ: máy CI chậm nên phải chờ, không kiểm ngay.
-    func waitUntilEnabled(timeout: TimeInterval = 5) -> Bool {
+    func waitUntilEnabled(timeout: TimeInterval = 15) -> Bool {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
         return XCTWaiter.wait(for: [enabled], timeout: timeout) == .completed
     }

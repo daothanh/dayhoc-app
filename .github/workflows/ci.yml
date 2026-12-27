@@ -129,3 +129,11 @@ jobs:
             xcrun xcresulttool get test-results test-details --test-id "$id" --path "$result" --compact |
               jq -r '[.. | objects | .sourceLocation? // empty | "  \(.filePath | split("/") | last):\(.lineNumber)"] | unique[]'
           done
+      # Ảnh màn hình và cây giao diện lúc hỏng; UI test chỉ dùng dữ liệu giả.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-test-xcresult
+          path: ${{ runner.temp }}/test.xcresult
+          retention-days: 5
+          if-no-files-found: ignore

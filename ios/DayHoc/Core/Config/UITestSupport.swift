@@ -1098,10 +1098,11 @@ final class UITestBackend: @unchecked Sendable {
 
     private static func seedIssue() -> [String: [String: Any]] {
         let has = UITestLaunch.variants
-        var all = Dictionary(uniqueKeysWithValues: (0..<30).map { n in
+        var all: [String: [String: Any]] = [:]
+        for n in 0..<30 {
             let student: [String: Any] = ["studentName": String(format: "Học viên %02d", n), "studentId": "s\(n)"]
-            return ("i\(n)", replacementInvoice("i\(n)", "draft", [("session", "Buổi 1", 1_000_000)]).merging(student) { $1 })
-        })
+            all["i\(n)"] = replacementInvoice("i\(n)", "draft", [("session", "Buổi 1", 1_000_000)]).merging(student) { $1 }
+        }
         if has.contains("covered") { setLines(&all, [("session", "Buổi 1", 700_000), ("carry_over", "Trả thừa kỳ trước", -700_000)]) }
         if has.contains("adjusted") {
             setLines(&all, [("session", "Buổi 1", 400_000), ("prev_adjustment", "Điều chỉnh kỳ trước", -400_000)])
