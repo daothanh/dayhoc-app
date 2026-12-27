@@ -15,11 +15,15 @@ struct FeesContext {
     /// Toast đang hiện của app.
     let toast: Binding<String?>
     let connectivity: any ConnectivityMonitor
+    /// Ngày của lịch chuyển lớp đang chờ của em.
+    let transferOn: @MainActor (_ studentId: String) async throws -> String?
 
     @MainActor
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
+        let classes = ClassesAPI(api: app.api)
+        transferOn = { transferDate(try await classes.studentProfile($0)) }
         claims = TransferClaimAPI(api: app.api)
         images = SignedImages(api: app.api)
         timeZone = app.today.timeZone
@@ -65,7 +69,7 @@ struct StudentDebtHost: View {
         let connectivity = context.connectivity
         _model = State(initialValue: StudentDebtModel(
             source: context.receivables, studentId: route.studentId, store: context.attempts, owner: context.owner, timeZone: context.timeZone,
-            online: { connectivity.isOnline }
+            online: { connectivity.isOnline }, transferOn: { try await context.transferOn(route.studentId) }
         ))
         _online = State(initialValue: connectivity.isOnline)
     }
@@ -327,7 +331,7 @@ private struct NetCard: View {
             if let due = dueNote(debt) { DebtCaption(text: dueNoteText(due)) }
             if ledger < 0 { note }
             if debt.tenantDunningEnabled != nil {
-                StudentDunningRow(debt: debt, dunning: model.dunning, online: online) { on in
+                StudentDunningRow(debt: debt, dunning: model.dunning, online: online, lockedUntil: model.transferOn) { on in
                     Task { await model.setDunning(on) }
                 } onReload: {
                     Task { await model.refresh() }

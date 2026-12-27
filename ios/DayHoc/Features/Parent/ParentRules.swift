@@ -68,9 +68,21 @@ private func formatNext(_ p: DateComponents) -> String {
     return String(format: "%@ %02d/%02d · %02d:%02d", weekdayShort(w), p.day!, p.month!, p.hour!, p.minute!)
 }
 
-/// "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ".
+/// "Toán 9A · Cô Lan", nhiều lớp nối bằng ", "; em đã nghỉ thì chỉ còn tên giáo viên.
 func classLine(_ student: FamilyStudentDTO) -> String {
-    student.classes.map { "\($0.name) · \($0.teacherName)" }.joined(separator: ", ")
+    if student.status == "left" { return student.teacherName ?? "" }
+    return student.classes.map { "\($0.name) · \($0.teacherName)" }.joined(separator: ", ")
+}
+
+extension FamilyStudentDTO {
+    /// Đang nghỉ thì không có buổi học để xem. Trạng thái lạ coi như đang học.
+    var away: Bool { status == "paused" || status == "left" }
+}
+
+/// `dd/MM` của ngày bắt đầu nghỉ; `nil` = server không gửi, hoặc sai định dạng.
+func awayDay(_ c: FamilyStudentDTO) -> String? {
+    let p = (c.statusEffectiveOn ?? "").split(separator: "-")
+    return p.count == 3 && p[1].count == 2 && p[2].count == 2 ? "\(p[2])/\(p[1])" : nil
 }
 
 /// Ngày giờ ISO có offset (`Z`, `+07:00`, có hoặc không phần lẻ giây như `toISOString()` của backend) → `Date`; sai thì `nil`.

@@ -17,6 +17,8 @@ struct StudentProfileHost: View {
     @State private var debt: StudentDebtRoute?
     /// [T07f]
     @State private var editing: StudentEditRoute?
+    /// [T07h], [T07i]
+    @State private var change: StudentChangeRoute?
     @State private var online: Bool
 
     init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onInvoiceChanged: @escaping (TeacherInvoiceDTO) -> Void,
@@ -35,6 +37,7 @@ struct StudentProfileHost: View {
             online: online,
             onBack: onBack,
             onOpenDebt: { if debt == nil { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) } },
+            onChangeStatus: { kind, id in if change == nil { change = StudentChangeRoute(kind: kind, enrollmentId: id) } },
             onMessage: onMessage
         )
         .trackOnline(app.connectivity, $online)
@@ -50,6 +53,12 @@ struct StudentProfileHost: View {
                 Task { await model.edited(result) }
             }, onMessage: onMessage)
         }
+        .navigationDestination(item: $change) { route in
+            StudentChangeHost(app: app, studentId: model.studentId, route: route, onClose: { change = nil }, onDone: { result in
+                change = nil
+                Task { await model.edited(result) }
+            })
+        }
         .navigationDestination(item: $debt) { route in
             StudentDebtHost(context: FeesContext(app: app, onChanged: onInvoiceChanged, onToast: onMessage), route: route, onClose: { debt = nil })
         }
@@ -58,7 +67,8 @@ struct StudentProfileHost: View {
 
 /// [T07] Hồ sơ học sinh (Figma D14, US-1.4, US-1.7): header, phụ huynh (trạng thái mời + Mời/Gửi lại),
 /// học phí, công tắc nhắc nợ và công nợ, lớp đang học, lịch sử trạng thái. "Sửa" mở form [T07f].
-/// shortcut: [T07a] đổi trạng thái học và card Chuyên cần chờ backend bổ sung API.
+/// Đổi trạng thái học ở sheet [T07a], rời một lớp ở [T07g]; có lịch chờ thì hủy ở banner.
+/// shortcut: card Chuyên cần chờ backend bổ sung API.
 struct StudentProfileView: View {
     @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: StudentProfileModel
@@ -66,11 +76,18 @@ struct StudentProfileView: View {
     let onBack: () -> Void
     /// Công nợ của học sinh (T11d); nhận tên học sinh.
     let onOpenDebt: (String) -> Void
+    /// Form [T07h], [T07i]; `enrollmentId` khi rời một lớp.
+    let onChangeStatus: (ChangeKind, _ enrollmentId: String?) -> Void
     let onMessage: (String) -> Void
 
     /// Chiều cao thật của sheet chia sẻ: chữ lớn (Dynamic Type) thì sheet cao theo, không cắt nội dung.
     @State private var shareHeight: CGFloat = 250
+    @State private var openClass: StudentProfileEnrollmentDTO?
+    @State private var choosing = false
+    @State private var askingCancel = false
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.tenantTimeZone) private var zone
 
     var body: some View {
         VStack(spacing: 0) {
@@ -103,6 +120,17 @@ struct StudentProfileView: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(colors.surface)
         }
+        .sheet(item: $openClass) { e in if let p = model.profile { classSheet(p, e) } }
+        .sheet(isPresented: $choosing) { if let p = model.profile { statusSheet(p) } }
+        .overlay {
+            if askingCancel, let p = model.profile, let pending = p.pendingChange {
+                let text = cancelText(p, pending)
+                TextDialog(title: text.title, text: text.body, stay: "change.review", onStay: { askingCancel = false }, confirm: "change.cancel") {
+                    askingCancel = false
+                    Task { await model.cancelChange() }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var editButton: some View {
@@ -120,10 +148,17 @@ struct StudentProfileView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 header(p)
+                if let b = statusBanner(p) { banner(b) }
                 card("studentProfile.sectionGuardians") { guardians(p.guardians, now: now) }
                 card("studentProfile.sectionFee") { fee(p) }
-                card("studentProfile.sectionClasses") { classes(p.enrollments) }
-                card("studentProfile.sectionHistory") { history(p.statusHistory) }
+                if p.status == "left", p.changes != nil {
+                    let past = (p.pastEnrollments ?? []).map(\.className)
+                    if !past.isEmpty { card("studentProfile.sectionPastClasses") { pastClasses(past) } }
+                } else {
+                    card("studentProfile.sectionClasses") { classes(p) }
+                }
+                if canChangeStatus(p), p.status != "left" { card("status.section") { statusRow(p) } }
+                card("studentProfile.sectionHistory") { history(p) }
             }
             .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
             .padding(.bottom, TeachHubTokens.Dimens.spacingPage)
@@ -132,19 +167,35 @@ struct StudentProfileView: View {
     }
 
     private func header(_ p: StudentProfileDTO) -> some View {
-        HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+        beside {
             DhAvatar(name: p.fullName, size: 56)
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
-                Text(verbatim: p.fullName).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface).lineLimit(1)
+                Text(verbatim: p.fullName).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
                 let school = [p.schoolClass, p.school].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 if !school.isEmpty {
-                    Text(verbatim: school.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
+                    Text(verbatim: school.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            DhChip(text: studentStatusText(p.status), style: p.status == "paused" ? .dashed : p.status == "left" ? .outline : .success)
+            DhChip(text: studentStatusText(p.status), style: p.status == "paused" || p.status == "left" ? .dashed : .success)
         }
         .padding(.vertical, TeachHubTokens.Dimens.spacingPage)
+    }
+
+    /// Tên và nhãn cạnh nhau; chữ lớn thì xếp dọc để không cắt tên, số điện thoại.
+    private func beside(@ViewBuilder _ content: () -> some View) -> some View {
+        let layout = typeSize >= .xxxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl))
+            : AnyLayout(HStackLayout(spacing: TeachHubTokens.Dimens.spacingContent))
+        return layout(content)
+    }
+
+    private func banner(_ b: StatusBanner) -> some View {
+        DhInfoBanner(
+            title: "\(b.title)", description: b.body, actionTitle: b.action.map { $0 == .cancel ? "change.cancel" : "status.return" },
+            onAction: { if b.action == .cancel { askingCancel = true } else { onChangeStatus(.return, nil) } },
+            warning: b.warning, actionEnabled: !model.busy && online
+        )
     }
 
     private func card(_ title: LocalizedStringKey, @ViewBuilder _ body: () -> some View) -> some View {
@@ -175,11 +226,11 @@ struct StudentProfileView: View {
 
     private func guardianRow(_ g: GuardianDTO, now: Date) -> some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
-            HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            beside {
                 VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) {
-                    Text(verbatim: g.fullName).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(1)
+                    Text(verbatim: g.fullName).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
                     let sub = [guardianRelationText(g.relation), g.phone].compactMap { $0 }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                    Text(verbatim: sub.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
+                    Text(verbatim: sub.joined(separator: " · ")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 inviteChip(g, now: now)
@@ -227,7 +278,7 @@ struct StudentProfileView: View {
             }
         }
         divider
-        StudentDunningRow(debt: p.receivables, dunning: model.dunning, online: online, locked: model.busy, reloading: model.refreshing) { on in
+        StudentDunningRow(debt: p.receivables, dunning: model.dunning, online: online, locked: model.busy, reloading: model.refreshing, lockedUntil: transferDate(p)) { on in
             Task { await model.setDunning(on) }
         } onReload: {
             Task { await model.refresh() }
@@ -255,29 +306,116 @@ struct StudentProfileView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("studentProfile.outstandingA11y \(thousands(String(amount)))"))
         .accessibilityIdentifier("studentProfile.debt")
+        // Form sửa sắp mở: không để nó đè lên màn Công nợ.
+        .disabled(model.opening)
     }
 
     @ViewBuilder
-    private func classes(_ enrollments: [StudentProfileEnrollmentDTO]) -> some View {
-        let current = enrollments.filter { $0.leftOn == nil }
+    private func classes(_ p: StudentProfileDTO) -> some View {
+        let current = currentEnrollments(p)
         if current.isEmpty {
             caption("studentProfile.noClasses")
         } else {
-            ForEach(current, id: \.enrollmentId) { e in
-                Text("studentProfile.classLine \(e.className) \(e.subject)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            ForEach(Array(current.enumerated()), id: \.element.enrollmentId) { i, e in
+                if i > 0 { divider }
+                let line = String(localized: "studentProfile.classLine \(e.className) \(e.subject)")
+                if canChangeStatus(p) {
+                    openRow(line, sub: classRowNote(p, e), identifier: "studentProfile.class.\(e.enrollmentId)") { openClass = e }
+                } else {
+                    rowText(line, sub: classRowNote(p, e)).accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private func pastClasses(_ names: [String]) -> some View {
+        let distinct = names.enumerated().filter { i, n in names.firstIndex(of: n) == i }.map(\.element)
+        return ForEach(distinct, id: \.self) { Text(verbatim: $0).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface) }
+    }
+
+    /// Mở [T07a]. Có lịch chờ hoặc đã nghỉ hẳn thì banner lo việc này.
+    private func statusRow(_ p: StudentProfileDTO) -> some View {
+        openRow(studentStatusText(p.status), sub: p.status == "paused" ? String(localized: "status.pausedSub") : String(localized: "status.activeSub"),
+                identifier: "studentProfile.status") { choosing = true }
+    }
+
+    private func rowText(_ title: String, sub: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: title).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            if let sub, !sub.isEmpty { DebtCaption(text: sub) }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func openRow(_ title: String, sub: String?, identifier: String, onTap: @escaping () -> Void) -> some View {
+        Button(action: onTap) {
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                rowText(title, sub: sub)
+                DhChevron()
+            }
+            .frame(minHeight: TeachHubTokens.Dimens.touchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .disabled(model.busy)
+    }
+
+    /// [T07a] (W06).
+    private func statusSheet(_ p: StudentProfileDTO) -> some View {
+        func row(_ title: LocalizedStringKey, _ sub: String?, _ kind: ChangeKind) -> some View {
+            DhListRow(title: title, subtitle: sub, onTap: {
+                choosing = false
+                onChangeStatus(kind, nil)
+            }) { DhChevron() }
+                .accessibilityIdentifier("status.\(kind.rawValue)")
+        }
+        return ActionSheet(title: String(localized: "status.sheetTitle \(p.fullName)"), onClose: { choosing = false }) {
+            DhListGroup {
+                if p.status == "paused" {
+                    let names = currentEnrollments(p).map(\.className)
+                    row("status.return", names.isEmpty ? nil : String(localized: "status.returnSub \(names.joined(separator: ", "))"), .return)
+                } else {
+                    row("status.pause", String(localized: "status.pauseSub"), .pause)
+                }
+                row("status.leave", String(localized: "status.leaveSub"), .leave)
+            }
+            caption("status.sheetNote")
+        }
+    }
+
+    /// [T07g] Việc của em ở một lớp (W02).
+    /// shortcut: mới có rời lớp; thêm học phí riêng (phần B) và chuyển lớp (phần D) khi các phần đó lên iOS.
+    private func classSheet(_ p: StudentProfileDTO, _ e: StudentProfileEnrollmentDTO) -> some View {
+        let others = currentEnrollments(p).filter { $0.enrollmentId != e.enrollmentId }.map(\.className)
+        return ActionSheet(title: e.className, onClose: { openClass = nil }) {
+            if let joined = e.joinedOn { caption("class.actionsSince \(p.fullName) \(formatDay(joined))") }
+            DhListGroup {
+                DhListRow(
+                    title: others.isEmpty ? "status.leave" : "class.leave",
+                    subtitle: others.isEmpty ? String(localized: "class.leaveOnly") : String(localized: "class.leaveSub \(others.joined(separator: ", "))"),
+                    onTap: {
+                        openClass = nil
+                        if others.isEmpty { onChangeStatus(.leave, nil) } else { onChangeStatus(.leaveClass, e.enrollmentId) }
+                    }
+                ) { DhChevron() }
+                    .accessibilityIdentifier("class.leave")
             }
         }
     }
 
     @ViewBuilder
-    private func history(_ list: [StudentStatusChangeDTO]) -> some View {
-        if list.isEmpty {
+    private func history(_ p: StudentProfileDTO) -> some View {
+        // Server cũ chỉ có lần đổi trạng thái đã xảy ra.
+        let lines = p.changes?.map { historyLine($0, pendingId: p.pendingChange?.id, zone: zone) } ?? p.statusHistory.map {
+            (String(localized: "studentProfile.historyLine \(studentStatusText($0.fromStatus)) \(studentStatusText($0.toStatus)) \(formatDay($0.changedAt))"), "")
+        }
+        if lines.isEmpty {
             caption("studentProfile.noHistory")
         } else {
-            ForEach(Array(list.enumerated()), id: \.offset) { _, h in
-                Text("studentProfile.historyLine \(studentStatusText(h.fromStatus)) \(studentStatusText(h.toStatus)) \(formatDay(h.changedAt))")
-                    .dhText(TeachHubTokens.Typo.body)
-                    .foregroundStyle(colors.onSurface)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                rowText(line.title, sub: line.sub).accessibilityElement(children: .combine)
             }
         }
     }
@@ -289,6 +427,10 @@ struct StudentProfileView: View {
             Text(verbatim: value).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
         }
     }
+}
+
+extension StudentProfileEnrollmentDTO: Identifiable {
+    var id: String { enrollmentId }
 }
 
 /// Trạng thái mời của một phụ huynh (T07, T07f).

@@ -126,7 +126,8 @@ final class ParentModel {
     /// Chạy riêng (song song với tuần) và hủy lần trước; kết quả chỉ ghi khi chưa bị hủy và vẫn đúng con.
     @discardableResult
     private func startAbsences() -> Task<Void, Never>? {
-        guard phase == .ready, let id = selectedId else { return nil }
+        guard phase == .ready, let child = selected, !child.away else { return nil }
+        let id = child.id
         absencesTask?.cancel()
         let task = Task { [self] in
             do {
@@ -227,6 +228,13 @@ final class ParentModel {
     }
 
     private func loadWeek(_ id: String) async {
+        // Đang nghỉ: không có lịch, không có báo vắng để hỏi.
+        if selected?.away == true {
+            weekTask?.cancel()
+            absencesTask?.cancel()
+            (week, weekLoading, weekFailed, absences) = (nil, false, false, [])
+            return
+        }
         // Báo vắng chạy song song; không chờ gì trước khi thay `weekTask`, để lần tải của con cũ không hủy được tuần của con mới.
         let absencesLoad = startAbsences()
         weekTask?.cancel()

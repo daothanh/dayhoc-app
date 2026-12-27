@@ -19,16 +19,20 @@ final class StudentProfileModel {
     /// Đã có bản mới nhất: màn mở form rồi xóa.
     var editReady = false
     private(set) var dunning = DunningSwitch()
+    /// Đang hủy lịch chờ.
+    private(set) var cancelling = false
     var share: ShareInvite?
     /// Thông báo một lần (toast); màn nhận rồi xóa.
     var message: String?
 
     /// Mỗi lúc một việc: link vừa tạo mà sửa SĐT ngay thì chết trước khi kịp gửi.
-    var busy: Bool { invitingGuardianId != nil || opening || dunning.busy }
+    var busy: Bool { invitingGuardianId != nil || opening || dunning.busy || cancelling }
 
     let studentId: String
     private let source: any ClassesDataSource
     @ObservationIgnored private var keys = IdempotencyKeys()
+    /// Riêng với khóa mời vì phải còn sau khi tải lại.
+    @ObservationIgnored private let cancelKeys = IdempotencyKeys()
     /// Lần tải, hoặc lần đổi nhắc nợ, đang chạy.
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Lần đổi nhắc nợ chờ dữ liệu mới để kết luận.
@@ -90,6 +94,7 @@ final class StudentProfileModel {
         editReady = false
         dunning = DunningSwitch()
         dunningChange = nil
+        cancelling = false
         share = nil
         message = nil
     }
@@ -127,8 +132,11 @@ final class StudentProfileModel {
         task?.cancel()
         task = nil
         reset()
-        if case .saved(let names) = result {
+        switch result {
+        case .saved(let names):
             message = names.isEmpty ? String(localized: "studentEdit.done") : String(localized: "studentEdit.doneReinvite \(names.joined(separator: ", "))")
+        case .done(let text): message = text
+        case .unknown: break
         }
         await refresh()
     }
@@ -136,7 +144,7 @@ final class StudentProfileModel {
     /// Bật/tắt nhắc nợ cho mọi lớp chưa đúng. Có lỗi nào cũng tải lại rồi mới kết luận: lệnh mất phản hồi có thể đã vào, em có thể vừa rời lớp.
     func setDunning(_ on: Bool) async {
         let targets = dunning.targets(on, profile?.receivables)
-        guard !busy, !targets.isEmpty else { return }
+        guard !busy, !targets.isEmpty, profile.flatMap(transferDate) == nil else { return }
         dunning = dunning.started(on)
         refreshing = false
         await replace { [self] in
@@ -157,6 +165,53 @@ final class StudentProfileModel {
             } catch {
                 if !Task.isCancelled, !gone(error) { dunning = DunningSwitch(unknown: true) }
             }
+        }
+    }
+
+    /// "Hủy lịch" đã xác nhận. Có lỗi nào cũng tải lại: lịch có thể vừa có hiệu lực, hoặc máy khác vừa hủy.
+    func cancelChange() async {
+        guard !busy, let change = profile?.pendingChange else { return }
+        cancelling = true
+        refreshing = false
+        await replace { [self] in
+            var text = String(localized: "change.cancelDone")
+            do {
+                let source = source
+                try await cancelKeys.run("cancel", change.id) { try await source.cancelStudentChange(change.id, key: $0) }
+            } catch {
+                text = cancelError(error as? APIError, change)
+            }
+            if Task.isCancelled { return }
+            do {
+                let p = try await source.studentProfile(studentId)
+                if Task.isCancelled { return }
+                loaded(p)
+                cancelling = false
+            } catch {
+                if Task.isCancelled || gone(error) { return }
+                // Không rõ hồ sơ giờ ra sao: bỏ bản cũ, kẻo vẫn hiện lịch đã hủy.
+                reset()
+                loading = false
+                failed = true
+            }
+            message = text
+        }
+    }
+
+    private func cancelError(_ e: APIError?, _ c: StudentChangeDTO) -> String {
+        let name = c.kind == ChangeKind.transfer.rawValue ? c.toClassName : c.fromClassName
+        return if e?.status == 429 {
+            String(localized: "invite.rateLimited")
+        } else if e?.status == 404 {
+            String(localized: "change.cancelFailed")
+        } else if e?.retryable != false, e?.status != 401 {
+            String(localized: "change.cancelUnsure")
+        } else if e?.reason == "already_applied" {
+            String(localized: "change.cancelApplied")
+        } else if e?.reason == "class_archived" {
+            name.map { String(localized: "change.cancelArchived \($0)") } ?? String(localized: "change.cancelArchivedAny")
+        } else {
+            String(localized: "change.cancelFailed")
         }
     }
 

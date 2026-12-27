@@ -13,7 +13,18 @@ struct SessionAttendanceDTO: Codable, Equatable, Sendable {
     let sessionStatus: String
     let canEdit: Bool
     var editableUntil: String?
-    let items: [AttendanceItemDTO]
+    var items: [AttendanceItemDTO]
+}
+
+extension SessionAttendanceDTO {
+    /// Ghi giá trị đã lưu của từng em (theo `studentId`) vào bản chụp.
+    func withMarks(_ marks: [String: CurrentDTO]) -> SessionAttendanceDTO {
+        var out = self
+        for i in out.items.indices {
+            if let m = marks[out.items[i].studentId] { (out.items[i].status, out.items[i].note) = (m.status, m.note) }
+        }
+        return out
+    }
 }
 
 /// `status == nil`: chưa điểm danh, app hiểu là "Có mặt".
@@ -48,8 +59,10 @@ struct SyncResultDTO: Decodable, Equatable, Sendable {
     let sessionStatus: String
     let results: [MutationResultDTO]
     var parentsToNotify = 0
+    /// Học phí lệch của em đã nghỉ khi buổi thuộc tháng đã gửi hóa đơn; trống ở server cũ.
+    var adjustments: [AttendanceAdjustmentDTO] = []
 
-    enum CodingKeys: String, CodingKey { case sessionId, sessionStatus, results, parentsToNotify }
+    enum CodingKeys: String, CodingKey { case sessionId, sessionStatus, results, parentsToNotify, adjustments }
 
     init(sessionId: String, sessionStatus: String, results: [MutationResultDTO], parentsToNotify: Int = 0) {
         self.sessionId = sessionId
@@ -64,7 +77,15 @@ struct SyncResultDTO: Decodable, Equatable, Sendable {
         sessionStatus = try c.decode(String.self, forKey: .sessionStatus)
         results = try c.decode([MutationResultDTO].self, forKey: .results)
         parentsToNotify = try c.decodeIfPresent(Int.self, forKey: .parentsToNotify) ?? 0
+        adjustments = try c.decodeIfPresent([AttendanceAdjustmentDTO].self, forKey: .adjustments) ?? []
     }
+}
+
+/// `amount` âm = trừ, dương = thu thêm; `appliesToMonth` `YYYY-MM`, `nil` = em không còn kỳ sau.
+struct AttendanceAdjustmentDTO: Decodable, Equatable, Sendable {
+    let studentId: String
+    let amount: Int
+    var appliesToMonth: String?
 }
 
 /// `result`: applied | duplicate | stale | rejected.

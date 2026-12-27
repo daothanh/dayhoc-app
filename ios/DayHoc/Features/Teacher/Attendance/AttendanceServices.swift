@@ -16,6 +16,10 @@ final class AttendanceServices: Sendable {
     let store: LocalStore
     let service: any AttendanceService
     let engine: AttendanceSyncEngine
+    /// Việc cần báo sau khi điểm danh của em đã nghỉ lên server.
+    let followUps: FollowUpStore
+    /// Điểm danh của một em còn trên máy, cho màn nghỉ, học lại, rời lớp.
+    let pending: any PendingAttendance
     let connectivity: any ConnectivityMonitor
     private let tokenStore: any TokenStore
     nonisolated(unsafe) private let defaults: UserDefaults // UserDefaults an toàn đa luồng; SDK chưa khai Sendable
@@ -28,7 +32,11 @@ final class AttendanceServices: Sendable {
         self.defaults = defaults
         let service = AttendanceAPI(api: api)
         let box = Unchecked(value: defaults)
-        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store) { Self.owner(box.value) }
+        let owner: @Sendable () -> OutboxOwner? = { Self.owner(box.value) }
+        let followUps = FollowUpStore(store, owner: owner)
+        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store, record: { try await followUps.add($0, key: $1, $2) }, owner: owner)
+        self.followUps = followUps
+        pending = OutboxPendingAttendance(outbox: store, roster: store, engine: engine, owner: owner)
         self.store = store
         self.service = service
         self.engine = engine
@@ -60,6 +68,7 @@ final class AttendanceServices: Sendable {
     func adopt(_ owner: OutboxOwner) async {
         defaults.set(try? JSONEncoder().encode(owner), forKey: Self.ownerKey)
         ownerChanges.send(owner)
+        followUps.ownerChanged()
         try? await store.purgeForeignRosters(owner: owner)
         requestSync()
     }
@@ -69,6 +78,7 @@ final class AttendanceServices: Sendable {
         defaults.removeObject(forKey: Self.ownerKey)
         defaults.removeObject(forKey: Self.userKey)
         ownerChanges.send(nil)
+        followUps.ownerChanged()
     }
 
     /// Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết.

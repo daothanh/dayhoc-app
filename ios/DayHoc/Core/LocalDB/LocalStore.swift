@@ -4,7 +4,7 @@ import os
 /// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh, bản chụp danh sách
 /// học sinh và dấu của lần ghi thu chưa rõ kết quả. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
 /// `wipe` dọn dữ liệu của một người khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
-actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore {
+actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore, FollowUpCache {
     private static let log = Logger(subsystem: "vn.dayhoc.app", category: "localdb")
     private let directory: URL
     private let key: DatabaseKey
@@ -66,7 +66,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     }
 
     private func prepare() throws -> SQLiteDB {
-        let ready = try db ?? withPaymentAttempts(openChecked())
+        let ready = try db ?? withLaterTables(openChecked())
         db = ready
         let left = pendingWipes
         if !left.isEmpty {
@@ -74,20 +74,22 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
                 try ready.run("DELETE FROM outbox_batches WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM payment_attempts WHERE ownerUserId = ?", [.text(user)])
+                try ready.run("DELETE FROM attendance_follow_ups WHERE ownerUserId = ?", [.text(user)])
             }
             updatePendingWipes { $0.subtract(left) }
         }
         return ready
     }
 
-    /// Máy cài bản cũ chỉ có hai bảng đầu: thêm bảng này, dữ liệu cũ giữ nguyên.
-    private func withPaymentAttempts(_ opened: SQLiteDB) throws -> SQLiteDB {
+    /// Máy cài bản cũ chỉ có hai bảng đầu: thêm các bảng này, dữ liệu cũ giữ nguyên.
+    private func withLaterTables(_ opened: SQLiteDB) throws -> SQLiteDB {
         try opened.run("""
             CREATE TABLE IF NOT EXISTS payment_attempts(
               ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, invoiceId TEXT NOT NULL, studentId TEXT NOT NULL,
               invoiceCode TEXT, idempotencyKey TEXT NOT NULL, bodyJson TEXT NOT NULL, createdAt INTEGER NOT NULL,
               PRIMARY KEY(ownerUserId, tenantId, invoiceId))
             """)
+        try opened.run("CREATE TABLE IF NOT EXISTS attendance_follow_ups(ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(ownerUserId, tenantId))")
         return opened
     }
 
@@ -276,6 +278,23 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     func paymentAttemptCount(userId: String) throws -> Int {
         guard exists else { return 0 }
         return try open().query("SELECT count(*) FROM payment_attempts WHERE ownerUserId = ?", [.text(userId)]) { Int($0.int(0)) }.first ?? 0
+    }
+
+    // MARK: Việc cần báo sau điểm danh
+
+    /// Chưa có CSDL thì trống, không tạo tệp.
+    func followUps(owner: OutboxOwner) throws -> String? {
+        guard exists else { return nil }
+        return try open().query("SELECT json FROM attendance_follow_ups WHERE ownerUserId = ? AND tenantId = ?",
+                                [.text(owner.userId), .text(owner.tenantId)]) { $0.text(0) }.first ?? nil
+    }
+
+    func updateFollowUps<T: Sendable>(owner: OutboxOwner, _ change: @Sendable (String?) -> (json: String?, result: T)) throws -> T {
+        let out = change(try followUps(owner: owner))
+        if let json = out.json {
+            try open().run("INSERT OR REPLACE INTO attendance_follow_ups VALUES(?,?,?)", [.text(owner.userId), .text(owner.tenantId), .text(json)])
+        }
+        return out.result
     }
 
     // MARK: Mã thiết bị

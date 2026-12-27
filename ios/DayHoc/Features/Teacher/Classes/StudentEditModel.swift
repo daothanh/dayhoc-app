@@ -7,6 +7,8 @@ enum SaveProblem: Equatable { case unsure, rateLimited, guardiansStale, generic 
 enum EditResult: Equatable {
     /// `reinvite`: người có link vừa hết hiệu lực vì đổi SĐT hoặc email.
     case saved(reinvite: [String])
+    /// Lệnh đã vào, hoặc không còn hợp với hồ sơ mới: câu báo ở T07.
+    case done(String)
     /// Chưa rõ đã lưu chưa, hoặc hồ sơ không còn: chỉ tải lại, để T07 cho biết.
     case unknown
 }

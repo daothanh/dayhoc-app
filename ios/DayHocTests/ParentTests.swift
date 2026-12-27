@@ -162,6 +162,33 @@ struct ParentModelTests {
         #expect(source.calls == ["students"])
     }
 
+    @Test func awayChildAsksNoWeekAndSwitchingToActiveChildDoes() async {
+        let source = FakeParentSource()
+        source.students = {
+            var paused = child("a"), left = child("c")
+            paused.status = "paused"
+            paused.statusEffectiveOn = "2026-12-27"
+            left.classes = []
+            left.status = "left"
+            left.teacherName = "Cô Lan"
+            return [paused, child("b"), left]
+        }
+        let m = model(source, remembered: .init(initialState: "a"))
+        await m.load()
+        #expect(m.selectedId == "a")
+        #expect(!m.weekLoading && !m.weekFailed && m.week == nil)
+        #expect(source.calls == ["students"])
+        #expect(source.absenceCalls.isEmpty)
+        #expect(awayDay(m.children[0]) == "27/12")
+        #expect(awayDay(m.children[1]) == nil)
+        #expect(classLine(m.children[2]) == "Cô Lan")
+        await m.select("b")
+        #expect(source.calls == ["students", "attendance:b"])
+        // Đổi lại em đang nghỉ: không hiện nhầm tuần của em kia.
+        await m.select("c")
+        #expect(m.week == nil)
+    }
+
     @Test func oneChildIsSelectedAndWeekLoads() async throws {
         let source = FakeParentSource()
         source.students = { [child("a")] }

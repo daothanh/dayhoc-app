@@ -35,6 +35,22 @@ struct StudentDebtDunningTests {
         #expect(m.debt?.dunningEnabled == false)
     }
 
+    @Test func pendingTransferLocksTheSwitchAndUnknownKeepsTheLock() async {
+        final class Answer { var on: () throws -> String? = { "2026-12-28" } }
+        let answer = Answer()
+        let m = StudentDebtModel(source: api, studentId: "s1", store: MemoryAttempts(), owner: { testOwner }, timeZone: vnZone, transferOn: { try answer.on() })
+        await m.refresh()
+        #expect(m.transferOn == "2026-12-28")
+        await m.setDunning(false)
+        #expect(api.dunningCalls.isEmpty)
+        answer.on = { throw APIError(kind: .offline) }
+        await m.refresh()
+        #expect(m.transferOn == "2026-12-28")
+        answer.on = { nil }
+        await m.refresh()
+        #expect(m.transferOn == nil)
+    }
+
     @Test func oneClassFailsNamesItAndRetriesOnlyIt() async {
         let m = await loaded()
         api.dunningErrors["e-Lý 9"] = APIError(kind: .http, status: 500, code: "INTERNAL")

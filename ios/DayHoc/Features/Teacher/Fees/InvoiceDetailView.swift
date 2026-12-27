@@ -235,6 +235,15 @@ private struct TeacherInvoiceBody: View {
                     }
                     Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
+                if isDraftInvoice(invoice) {
+                    ForEach(Array((invoice.unresolvedAdjustments ?? []).enumerated()), id: \.offset) { _, u in
+                        DhInfoBanner(
+                            title: "fees.unresolvedTitle \(String(u.month.suffix(2)))",
+                            description: String(localized: "fees.unresolvedBody \(u.className) \((u.sessionDates ?? []).map { dayMonth($0) }.joined(separator: ", "))"),
+                            warning: true
+                        )
+                    }
+                }
                 if status == .pendingConfirmation { PendingClaimEntry(onOpen: onOpenClaim) }
                 if let id = debtStudentId(invoice) {
                     DhListGroup {

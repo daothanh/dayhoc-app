@@ -26,6 +26,10 @@ struct FamilyStudentDTO: Decodable, Equatable, Sendable, Identifiable {
     let id: String
     let fullName: String
     var classes: [FamilyClassDTO] = []
+    /// `active` | `paused` | `left`; server cũ không trả (và không trả em đã nghỉ). Em `left` có `classes` rỗng.
+    var status: String?
+    var statusEffectiveOn: String?
+    var teacherName: String?
 }
 
 struct FamilyStudentListDTO: Decodable, Sendable {

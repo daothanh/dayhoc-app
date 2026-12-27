@@ -59,6 +59,21 @@ actor InMemoryRoster: RosterCache {
     func clear() { map = [:] }
 }
 
+final class MemoryFollowUps: FollowUpCache, @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: String] = [:]
+    private static func id(_ o: OutboxOwner) -> String { "\(o.userId)/\(o.tenantId)" }
+    func set(_ owner: OutboxOwner, _ json: String) { lock.withLock { map[Self.id(owner)] = json } }
+    func followUps(owner: OutboxOwner) async throws -> String? { lock.withLock { map[Self.id(owner)] } }
+    func updateFollowUps<T: Sendable>(owner: OutboxOwner, _ change: @Sendable (String?) -> (json: String?, result: T)) async throws -> T {
+        lock.withLock {
+            let out = change(map[Self.id(owner)])
+            if let json = out.json { map[Self.id(owner)] = json }
+            return out.result
+        }
+    }
+}
+
 struct FixedDevice: DeviceIdProvider {
     func deviceId() -> String { "device-1" }
 }
@@ -149,6 +164,7 @@ func makeBatch(_ key: String, session: String = "sess-1", attempts: Int = 0, own
     )
 }
 
-func makeEngine(_ service: FakeService, _ outbox: InMemoryOutbox, _ roster: InMemoryRoster = InMemoryRoster(), owner: OutboxOwner? = testOwner) -> AttendanceSyncEngine {
-    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster) { owner }
+func makeEngine(_ service: FakeService, _ outbox: InMemoryOutbox, _ roster: InMemoryRoster = InMemoryRoster(), owner: OutboxOwner? = testOwner,
+                store: FollowUpStore? = nil) -> AttendanceSyncEngine {
+    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster, record: { if let store { try await store.add($0, key: $1, $2) } else { $2 } }) { owner }
 }

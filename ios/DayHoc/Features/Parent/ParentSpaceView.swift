@@ -91,7 +91,7 @@ struct ParentSpaceView: View {
                                 AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:
-                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive) { child in
+                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive, onOpenFees: openFees) { child in
                                 absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
                             }
                         }
@@ -153,6 +153,12 @@ struct ParentSpaceView: View {
                 model.addedShown()
             }
         }
+    }
+
+    /// Chỉ lọc khi có chip để bỏ lọc.
+    private func openFees(_ studentId: String) {
+        tab = parentFeesTab
+        Task { await invoices.select(model.children.count > 1 ? studentId : nil) }
     }
 
     private func deleteAccount() { app.deletingAccount = true }
@@ -315,6 +321,8 @@ private struct ChildTab: View {
     let onDelete: () -> Void
     /// Dán link ở P05a: mở thẻ lời mời với mã trong link.
     let onInviteLink: (String) -> Void
+    /// Tab Học phí của em đang nghỉ.
+    let onOpenFees: (_ studentId: String) -> Void
     let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
@@ -334,7 +342,7 @@ private struct ChildTab: View {
                     ForEach(model.absences) { a in
                         ReportedAbsence(absence: a, timeZone: model.timeZone, cancelling: model.cancelling == a.id) { confirmCancel = a }
                     }
-                    WeekCard(model: model) { onReportAbsence(child) }
+                    if child.away { AwayCard(child: child) { onOpenFees(child.id) } } else { WeekCard(model: model) { onReportAbsence(child) } }
                 } else {
                     // P05 (Figma B16): ẩn quét QR và nhắn giáo viên, chỉ còn nhập mã/dán link.
                     DhEmptyState(
@@ -420,6 +428,7 @@ private struct ChildHeader: View {
     let onPick: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let row = HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -428,8 +437,10 @@ private struct ChildHeader: View {
                 Text(canPick ? "\(child.fullName) ▾" : child.fullName).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
                 let line = classLine(child)
                 if !line.isEmpty { Text(line).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant) }
+                if child.away, typeSize >= .xxxLarge { AwayChip(child: child) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if child.away, typeSize < .xxxLarge { AwayChip(child: child) }
         }
         .contentShape(Rectangle())
         if canPick {
@@ -439,6 +450,34 @@ private struct ChildHeader: View {
                 .accessibilityIdentifier("parent.child.header")
         } else {
             row
+        }
+    }
+}
+
+private struct AwayChip: View {
+    let child: FamilyStudentDTO
+
+    var body: some View { DhChip(text: awayText(child), style: .dashed) }
+}
+
+private func awayText(_ c: FamilyStudentDTO) -> String {
+    c.status == "paused" ? String(localized: "studentProfile.statusPaused") : String(localized: "studentProfile.statusLeft")
+}
+
+/// Em tạm nghỉ hoặc đã nghỉ (W15, W16): thay thẻ tuần.
+private struct AwayCard: View {
+    let child: FamilyStudentDTO
+    let onOpenFees: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let paused = child.status == "paused"
+        let title = awayDay(child).map { paused ? String(localized: "status.pausedTitle \($0)") : String(localized: "status.leftTitle \($0)") }
+        DhCard {
+            Text(verbatim: title ?? awayText(child)).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+            Text(paused ? "parent.pausedBody" : "parent.leftBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
+            DhSecondaryButton(title: "parent.openFees", fullWidth: false, small: true, identifier: "parent.openFees", action: onOpenFees)
         }
     }
 }
@@ -541,6 +580,7 @@ private struct ChildPicker: View {
     let onClose: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -553,7 +593,8 @@ private struct ChildPicker: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+        let stacked = typeSize >= .xxxLarge
+        return VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             ForEach(model.children) { c in
                 let current = c.id == model.selectedId
                 let line = classLine(c)
@@ -562,8 +603,11 @@ private struct ChildPicker: View {
                     subtitle: line.isEmpty ? nil : line,
                     onTap: { current ? onClose() : onSelect(c.id) },
                     highlighted: current,
+                    // Chữ to: hai nhãn cạnh nhau ép tên thành cột một chữ.
+                    below: c.away && stacked ? AnyView(AwayChip(child: c)) : nil,
                     leading: { DhAvatar(name: c.fullName) },
                     trailing: {
+                        if c.away, !stacked { AwayChip(child: c) }
                         if current { DhChip(text: String(localized: "parent.viewing"), style: .filled) } else { DhChevron() }
                     }
                 )

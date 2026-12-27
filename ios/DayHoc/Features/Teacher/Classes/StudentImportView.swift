@@ -110,13 +110,22 @@ struct StudentImportView: View {
                         }
                     }
                     section("import.sectionValid \(model.valid.count)", model.valid) { r in
-                        DhListRow(title: title(r), subtitle: schoolLine(model.row(r.row))) {
-                            if r.status == "existing" {
+                        DhListRow(title: title(r), subtitle: validLine(r)) {
+                            if r.returning != nil {
+                                DhChip(text: String(localized: "status.return"), style: .dashed)
+                            } else if r.status == "existing" {
                                 DhChip(text: String(localized: "import.tagExisting"), style: .outline)
                             } else {
                                 DhChip(text: String(localized: "import.tagValid"), style: .success)
                             }
                         }
+                    }
+                    if model.valid.contains(where: { $0.returning != nil }) {
+                        Text("studentImport.returningNote")
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                            .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+                            .padding(.vertical, TeachHubTokens.Dimens.spacingControl)
                     }
                 }
                 .padding(.bottom, TeachHubTokens.Dimens.spacingPage)
@@ -168,6 +177,11 @@ struct StudentImportView: View {
                 .disabled(n == 0 || model.saving || model.loading || preview.plan.exceeds)
             }
         }
+    }
+
+    private func validLine(_ r: ImportRowResultDTO) -> String? {
+        guard let back = r.returning else { return schoolLine(model.row(r.row)) }
+        return back.leftOn.map { String(localized: "studentImport.returningSub \(formatDay($0))") } ?? String(localized: "studentImport.returningSubNoDate")
     }
 
     private var note: String? {

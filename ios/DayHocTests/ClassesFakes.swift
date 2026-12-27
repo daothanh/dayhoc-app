@@ -93,6 +93,27 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         return profile
     }
 
+    private(set) var changeBodies: [StudentChangeRequest] = []
+    private(set) var changeKeys: [String?] = []
+    private(set) var cancelKeys: [String] = []
+    var changeResult: @Sendable (StudentChangeRequest) async throws -> StudentChangeImpactDTO = { _ in throw URLError(.badServerResponse) }
+
+    func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO {
+        changeBodies.append(body)
+        changeKeys.append(key)
+        let name = body.dryRun ? "change:dry" : "change"
+        try hit(name)
+        let impact = try await changeResult(body)
+        if let e = failAfter(name) { throw e }
+        return StudentChangeResultDTO(impact: impact)
+    }
+
+    func cancelStudentChange(_ changeId: String, key: String) async throws {
+        cancelKeys.append(key)
+        try hit("cancel:\(changeId)")
+        profile?.pendingChange = nil
+    }
+
     /// Lệnh đã vào server rồi mới mất phản hồi.
     var failAfter: (String) -> (any Error)? = { _ in nil }
     private(set) var studentKeys: [String] = []

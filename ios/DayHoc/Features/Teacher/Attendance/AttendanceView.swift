@@ -6,6 +6,8 @@ struct AttendanceView: View {
     let endsAt: Date
     let timeZone: TimeZone
     let onClose: () -> Void
+    /// Mở Công nợ của các em phải tự xử lý tiền, sau khi đọc hộp.
+    let onOpenDebts: (AttendanceFollowUp) -> Void
 
     @Environment(\.dhColors) private var colors
     @State private var confirmDiscardKept = false
@@ -59,6 +61,16 @@ struct AttendanceView: View {
             Button("attendance.discardKept", role: .destructive) { Task { await model.discardFailed() } }
         } message: {
             Text("attendance.discardKept.body")
+        }
+        .overlay {
+            if let f = model.followUp {
+                FollowUpDialog(followUp: f, onClose: { Task { await model.followUpRead() } }) {
+                    Task {
+                        await model.followUpRead()
+                        onOpenDebts(f)
+                    }
+                }
+            }
         }
     }
 

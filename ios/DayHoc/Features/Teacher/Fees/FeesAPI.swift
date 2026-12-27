@@ -140,6 +140,15 @@ struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
     var studentId: String?
     /// Giờ phát hành ISO; `nil` = server cũ không trả.
     var issuedAt: String?
+    /// Lớp có điểm danh sửa sau khi hóa đơn cũ đã gửi mà server không tính được chênh lệch; chỉ ở bản nháp. `nil` = server cũ.
+    var unresolvedAdjustments: [UnresolvedAdjustmentDTO]?
+}
+
+/// `month` `YYYY-MM`; `sessionDates` `YYYY-MM-DD`.
+struct UnresolvedAdjustmentDTO: Decodable, Equatable, Sendable {
+    let month: String
+    let className: String
+    var sessionDates: [String]?
 }
 
 /// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).

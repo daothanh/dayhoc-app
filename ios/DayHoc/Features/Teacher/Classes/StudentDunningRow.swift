@@ -9,6 +9,8 @@ struct StudentDunningRow: View {
     /// Màn đang bận việc khác.
     var locked = false
     var reloading = false
+    /// `yyyy-MM-dd`: đang chờ chuyển lớp (C10).
+    var lockedUntil: String?
     let onChange: (Bool) -> Void
     let onReload: () -> Void
 
@@ -32,11 +34,12 @@ struct StudentDunningRow: View {
     }
 
     private var toggle: some View {
-        let enabled = online && !locked && !dunning.busy && !dunning.unknown
+        let enabled = online && !locked && lockedUntil == nil && !dunning.busy && !dunning.unknown
+        let lock = lockedUntil.map { String(localized: "class.lockedTransfer \(dayMonth($0))") }
         return Toggle(isOn: Binding(get: { on }, set: { onChange($0) })) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("debt.autoDunning").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-                Text("studentDunning.sub \(debt.studentName)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                Text(verbatim: lock ?? String(localized: "studentDunning.sub \(debt.studentName)")).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             }
             .multilineTextAlignment(.leading)
             .frame(minHeight: TeachHubTokens.Dimens.touchTarget)
@@ -44,7 +47,7 @@ struct StudentDunningRow: View {
         .toggleStyle(DhSwitchStyle(colors: colors, busy: dunning.busy))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("studentDunning.a11y \(debt.studentName)"))
-        .accessibilityValue(on ? Text("studentDunning.stateOn") : Text("studentDunning.stateOff"))
+        .accessibilityValue(Text(verbatim: [on ? String(localized: "studentDunning.stateOn") : String(localized: "studentDunning.stateOff"), lock].compactMap { $0 }.joined(separator: ". ")))
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction { if enabled { onChange(!on) } }
         .accessibilityIdentifier("studentDunning.switch")
@@ -58,7 +61,7 @@ struct StudentDunningRow: View {
             dunning.on
                 ? String(localized: "studentDunning.partialOnBody \(classes)")
                 : String(localized: "studentDunning.partialOffBody \(classes) \(debt.studentName)"),
-            action: "retry", enabled: online && !locked
+            action: "retry", enabled: online && !locked && lockedUntil == nil
         ) { onChange(dunning.on) }
     }
 

@@ -14,14 +14,17 @@ struct AttendanceHost: View {
     let route: AttendanceRoute
     let timeZone: TimeZone
     let onClose: () -> Void
+    let onOpenDebts: (AttendanceFollowUp) -> Void
 
     @State private var model: AttendanceModel
 
     /// `onUndo`: bấm "Hoàn tác" trên toast: mở lại T04 với khóa lô (T04 tự bỏ lô nếu vẫn chưa gửi).
-    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndo: @escaping (AttendanceRoute) -> Void) {
+    init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndo: @escaping (AttendanceRoute) -> Void,
+         onOpenDebts: @escaping (AttendanceFollowUp) -> Void) {
         self.route = route
         self.timeZone = timeZone
         self.onClose = onClose
+        self.onOpenDebts = onOpenDebts
         let services = app.attendance
         _model = State(initialValue: AttendanceModel(
             sessionId: route.sessionId,
@@ -34,8 +37,7 @@ struct AttendanceHost: View {
             ownerProvider: { await app.currentOwner() },
             notify: { notice in
                 let text = switch notice {
-                case .saved(_, let names) where !names.isEmpty:
-                    String(localized: "attendance.saved.rejected \(names.joined(separator: ", "))")
+                case .saved(_, let followUp?): followUpTexts(followUp).first?.title ?? String(localized: "attendance.saved")
                 case .saved(let n, _) where n > 0: String(localized: "attendance.saved.notified \(n)")
                 case .saved: String(localized: "attendance.saved")
                 case .savedLocal: String(localized: "attendance.saved.local")
@@ -52,11 +54,12 @@ struct AttendanceHost: View {
             onEnqueued: { services.onEnqueued() },
             // `deviceTime` mang offset của máy (như SyncEngine); múi giờ tenant chỉ để hiển thị.
             timeZone: .autoupdatingCurrent,
-            undoKey: route.undoKey
+            undoKey: route.undoKey,
+            onFollowUpRead: { try? await services.followUps.done($0) }
         ))
     }
 
     var body: some View {
-        AttendanceView(model: model, endsAt: route.endsAt, timeZone: timeZone, onClose: onClose)
+        AttendanceView(model: model, endsAt: route.endsAt, timeZone: timeZone, onClose: onClose, onOpenDebts: onOpenDebts)
     }
 }

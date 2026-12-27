@@ -54,6 +54,8 @@ final class StudentDebtModel {
     private(set) var discarding: UnsureAttempt?
     /// Công tắc nhắc nợ của em (V23).
     private(set) var dunning = DunningSwitch()
+    /// Ngày của lịch chuyển lớp đang chờ: khóa công tắc nhắc nợ.
+    private(set) var transferOn: String?
 
     /// "Đã thấy khoản này" và "Không có, bỏ lần ghi này" bấm được.
     var canReconcile: Bool { fresh && resending == nil }
@@ -67,6 +69,8 @@ final class StudentDebtModel {
     private let timeZone: TimeZone
     private let now: () -> Date
     private let online: @MainActor () -> Bool
+    /// Ngày chuyển lớp đang chờ của em, từ hồ sơ (công nợ không trả).
+    private let askTransfer: @MainActor () async throws -> String?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var invoiceTask: Task<Void, Never>?
     /// Thử lại cùng nội dung sau khi mất phản hồi thì dùng lại khóa: không hủy, không nhắc hai lần.
@@ -83,7 +87,7 @@ final class StudentDebtModel {
     init(
         source: any ReceivablesDataSource, studentId: String, store: any PaymentAttemptStore,
         owner: @escaping @MainActor () async -> OutboxOwner?, timeZone: TimeZone, now: @escaping () -> Date = { .now },
-        online: @escaping @MainActor () -> Bool = { true }
+        online: @escaping @MainActor () -> Bool = { true }, transferOn: @escaping @MainActor () async throws -> String? = { nil }
     ) {
         self.source = source
         self.studentId = studentId
@@ -92,6 +96,7 @@ final class StudentDebtModel {
         self.timeZone = timeZone
         self.now = now
         self.online = online
+        askTransfer = transferOn
     }
 
     func attemptFor(_ invoiceId: String) -> UnsureAttempt? { attempts.first { $0.mark.invoiceId == invoiceId } }
@@ -116,6 +121,20 @@ final class StudentDebtModel {
         // Dấu trước, số sau: không lúc nào hiện nút ghi thu mà chưa biết hóa đơn có lần ghi treo không.
         await loadAttempts()
         if Task.isCancelled { return }
+        async let transfer: Void = loadTransfer()
+        await loadDebt()
+        await transfer
+    }
+
+    /// Lỗi thì giữ như cũ: server vẫn từ chối khi đang chờ chuyển lớp.
+    private func loadTransfer() async {
+        do {
+            let on = try await askTransfer()
+            if !Task.isCancelled { transferOn = on }
+        } catch {}
+    }
+
+    private func loadDebt() async {
         do {
             let fresh = try await source.studentDebt(studentId: studentId)
             if Task.isCancelled { return }
@@ -200,7 +219,7 @@ final class StudentDebtModel {
     /// Bật hoặc tắt nhắc nợ của em: gọi lần lượt từng ghi danh chưa đúng, rồi luôn tải lại mới kết luận.
     func setDunning(_ on: Bool) async {
         let targets = dunning.targets(on, debt)
-        guard !targets.isEmpty, online() else { return }
+        guard !targets.isEmpty, online(), transferOn == nil else { return }
         // Lượt tải đang bay mang trạng thái trước khi đổi.
         task?.cancel()
         loading = false

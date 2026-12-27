@@ -141,6 +141,8 @@ struct TeacherSpaceView: View {
     /// Buổi đang mở ở sheet T05a, và buổi đang mở ở T04 (màn đẩy, không bottom nav).
     @State private var sheet: TodaySession?
     @State private var attendance: AttendanceRoute?
+    /// Việc cần báo sau khi điểm danh của em đã nghỉ gửi nền xong.
+    @State private var followUps: [AttendanceFollowUp] = []
     /// T03b Thông báo (màn đẩy).
     @State private var notifications = false
     /// Như trên, phủ lên màn đẩy đang mở khi chạm push.
@@ -218,6 +220,9 @@ struct TeacherSpaceView: View {
                     if tab == 0 {
                         TodayView(
                             model: today,
+                            followUps: followUps,
+                            onFollowUpRead: { f in Task { try? await app.attendance.followUps.done(f) } },
+                            onFollowUpDebts: openDebts,
                             onOverdue: {
                                 debts.preselect(.overdue)
                                 feesSection = .debts
@@ -282,6 +287,12 @@ struct TeacherSpaceView: View {
                         }
                     }
                 }
+                .task {
+                    let store = app.attendance.followUps
+                    let changes = store.changes()
+                    followUps = await store.items()
+                    for await _ in changes { followUps = await store.items() }
+                }
                 .sheet(item: $sheet) { session in
                     SessionSheet(
                         session: session,
@@ -311,7 +322,7 @@ struct TeacherSpaceView: View {
                     .presentationBackground(colors.surface)
                 }
                 .navigationDestination(item: $attendance) { route in
-                    AttendanceHost(app: app, route: route, timeZone: today.timeZone, onClose: { attendance = nil }, onUndo: { attendance = $0 })
+                    AttendanceHost(app: app, route: route, timeZone: today.timeZone, onClose: { attendance = nil }, onUndo: { attendance = $0 }, onOpenDebts: openDebts)
                 }
                 .navigationDestination(item: $change) { route in
                     SessionChangeView(
@@ -412,6 +423,19 @@ struct TeacherSpaceView: View {
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
         if pushed { notificationsOver = true } else { notifications = true }
+    }
+
+    /// Một em phải tự xử lý tiền: thẳng Công nợ của em đó; nhiều em: mục Công nợ. Mở từ T04 hay từ Hôm nay đều về đúng chỗ.
+    private func openDebts(_ f: AttendanceFollowUp) {
+        attendance = nil
+        notifications = false
+        notificationsOver = false
+        if f.byHand.count == 1, let one = f.byHand.first {
+            debtRoute = StudentDebtRoute(studentId: one.studentId, studentName: one.name)
+        } else {
+            feesSection = .debts
+            tab = 3
+        }
     }
 
     private func isFailed(_ n: ScheduleNotice) -> Bool {

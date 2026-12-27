@@ -4,6 +4,10 @@ import SwiftUI
 /// `onAttendance` (T04). `onOverdue`: dòng "Học sinh quá hạn" → Công nợ, chip Quá hạn (T11).
 struct TodayView: View {
     let model: TodayModel
+    /// Việc cần báo của các buổi đã gửi nền.
+    let followUps: [AttendanceFollowUp]
+    let onFollowUpRead: (AttendanceFollowUp) -> Void
+    let onFollowUpDebts: (AttendanceFollowUp) -> Void
     let onOverdue: () -> Void
     let onSession: (TodaySession) -> Void
     let onAttendance: (TodaySession) -> Void
@@ -45,6 +49,9 @@ struct TodayView: View {
                 Text(formatDateLine(data.date, model.timeZone))
                     .dhText(TeachHubTokens.Typo.caption)
                     .foregroundStyle(colors.onSurfaceVariant)
+                ForEach(followUps, id: \.sessionId) { f in
+                    FollowUpCard(followUp: f, onRead: { onFollowUpRead(f) }, onOpenDebts: { onFollowUpDebts(f) })
+                }
                 if sessions.isEmpty {
                     empty(data.next)
                 } else {

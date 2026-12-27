@@ -3,8 +3,8 @@ import Observation
 
 /// Thông báo hiện ở T03 (toast) sau khi T04 đóng, hoặc ngay trên T04 khi ở lại.
 enum AttendanceNotice: Equatable, Sendable {
-    /// `rejectedNames`: học sinh server không ghi được (từng phần tử bị từ chối).
-    case saved(parentsToNotify: Int, rejectedNames: [String] = [])
+    /// `followUp`: học phí của một em đã nghỉ sẽ tự điều chỉnh ở kỳ sau.
+    case saved(parentsToNotify: Int, followUp: AttendanceFollowUp? = nil)
     /// Lô mới nằm trong outbox. `undoKey`: khóa lô khi lô chưa từng gửi, toast có "Hoàn tác" (A08); `nil` = lô có thể
     /// đã tới server, không hoàn tác.
     case savedLocal(sessionId: String, undoKey: String?)
@@ -55,6 +55,8 @@ final class AttendanceModel {
     private(set) var error: SaveError?
     /// Mã lỗi của lô đã bị server từ chối vĩnh viễn (đang nằm trong outbox với trạng thái `failed`).
     private(set) var failedCode: String?
+    /// Đã lưu, nhưng có em không ghi được hoặc lệch học phí: hộp phải đọc trước khi rời màn.
+    private(set) var followUp: AttendanceFollowUp?
     /// T04 xong việc: màn đóng lại về T03.
     private(set) var done = false
 
@@ -62,9 +64,9 @@ final class AttendanceModel {
     var dirty: Bool { rows.contains(where: \.changed) }
     var label: SaveLabel { saveLabel(rows, editMode: editMode, offline: offline) }
     /// Lần đầu luôn lưu được (kể cả đủ mặt); chế độ sửa cần có thay đổi; lớp không có học sinh thì không lưu.
-    var canSave: Bool { readOnly == nil && !saving && !rows.isEmpty && (!editMode || dirty || failedCode != nil) }
+    var canSave: Bool { readOnly == nil && !saving && followUp == nil && !rows.isEmpty && (!editMode || dirty || failedCode != nil) }
     /// Back / vuốt back: không đi khi đang lưu; có thay đổi chưa lưu thì phải hỏi trước.
-    var canLeaveFreely: Bool { (!dirty || readOnly != nil) && !saving }
+    var canLeaveFreely: Bool { (!dirty || readOnly != nil) && !saving && followUp == nil }
 
     private let sessionId: String
     private let service: any AttendanceService
@@ -77,6 +79,8 @@ final class AttendanceModel {
     private let ownerProvider: @Sendable () async -> OutboxOwner?
     private let notify: (AttendanceNotice) -> Void
     private let onEnqueued: () -> Void
+    /// Bỏ thẻ ở Hôm nay của việc vừa đọc ở hộp.
+    private let onFollowUpRead: (AttendanceFollowUp) async -> Void
     private let now: () -> Date
     private let tz: TimeZone
     private let newId: () -> String
@@ -87,6 +91,10 @@ final class AttendanceModel {
     private var enqueued: OutboxBatch?
     /// Lô đã lập nhưng giáo viên đổi trạng thái sau đó: xóa khi lưu lại.
     private var superseded: [String] = []
+    /// Buổi vừa tải kèm phần còn chờ gửi: lưu lại khi lần gửi nền đã bỏ bản chụp trong lúc màn này mở.
+    private var loaded: SessionAttendanceDTO?
+    /// Đóng màn sau khi đọc hộp `followUp`; `nil` = ở lại xem bản mới hơn của server.
+    private var savedNotice: AttendanceNotice?
     private var collapseTask: Task<Void, Never>?
     /// "Hoàn tác" (A08): khóa lô cần bỏ khi tải xong lần đầu; bỏ được thì giá trị của lô thành thay đổi chưa lưu.
     private var undoKey: String?
@@ -109,8 +117,10 @@ final class AttendanceModel {
         newId: @escaping () -> String = { UUID().uuidString.lowercased() },
         collapseDelay: Duration = .milliseconds(300),
         sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        undoKey: String? = nil
+        undoKey: String? = nil,
+        onFollowUpRead: @escaping (AttendanceFollowUp) async -> Void = { _ in }
     ) {
+        self.onFollowUpRead = onFollowUpRead
         self.undoKey = undoKey
         self.sessionId = sessionId
         self.service = service
@@ -143,16 +153,13 @@ final class AttendanceModel {
         var fromCache = false
         do {
             dto = try await service.get(sessionId: sessionId)
-            if let owner, let data = try? JSONEncoder().encode(dto) {
-                await roster.put(sessionId: sessionId, owner: owner, json: String(decoding: data, as: UTF8.self))
-            }
+            if let owner { await roster.put(dto, owner: owner) }
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // Mất mạng: mở bằng bản chụp lần mở trước (nếu có) để vẫn điểm danh được.
             let kind = (error as? APIError)?.kind
             guard kind == .offline || kind == .timeout, let owner,
-                  let json = await roster.get(sessionId: sessionId, owner: owner),
-                  let cached = try? JSONDecoder().decode(SessionAttendanceDTO.self, from: Data(json.utf8))
+                  let cached = await roster.snapshot(sessionId: sessionId, owner: owner)
             else {
                 loading = false
                 loadFailed = true
@@ -185,6 +192,8 @@ final class AttendanceModel {
             loadFailed = true
             return
         }
+        let marks = batches.filter { $0.state == .pending }.flatMap(\.mutations).map { ($0.studentId, CurrentDTO(status: $0.status, note: $0.note)) }
+        loaded = dto.withMarks(Dictionary(marks) { _, last in last })
         // Bản chụp có thể đã cũ: tính lại hạn sửa theo giờ hiện tại.
         let until = dto.editableUntil.flatMap(parseInstant)
         let expired = fromCache && (until.map { now() > $0 } ?? false)
@@ -256,7 +265,7 @@ final class AttendanceModel {
                 batch = existing
             } else {
                 try await discardSuperseded(owner)
-                batch = buildBatch(owner)
+                batch = await buildBatch(owner)
             }
             if offline {
                 do {
@@ -310,20 +319,26 @@ final class AttendanceModel {
         }
         enqueued = batch
         switch report.outcomes[key] {
-        case .synced(let result):
+        case .synced(let result, let followUp):
             let applied = applyResults(rows, mutations: batch.mutations, results: result.results)
             enqueued = nil
             if applied.staleCount == 0 {
-                let rejected = Set(rejectedStudentIds(result.results))
-                let names = rows.filter { rejected.contains($0.studentId) }.map(\.name)
-                notify(.saved(parentsToNotify: result.parentsToNotify, rejectedNames: names))
-                saving = false
-                done = true
+                if let followUp, !followUp.brief {
+                    savedNotice = .saved(parentsToNotify: result.parentsToNotify)
+                    self.followUp = followUp
+                    saving = false
+                } else {
+                    if let followUp { await onFollowUpRead(followUp) }
+                    notify(.saved(parentsToNotify: result.parentsToNotify, followUp: followUp))
+                    saving = false
+                    done = true
+                }
             } else {
                 // Server có bản mới hơn cho một số học sinh: hiện bản của server, ở lại để giáo viên xem.
                 rows = applied.rows
                 editMode = true
                 saving = false
+                self.followUp = followUp
                 notify(.stale)
             }
         case .kept(network: true): await finishLocal(batch)
@@ -385,7 +400,22 @@ final class AttendanceModel {
         done = true
     }
 
-    private func buildBatch(_ owner: OutboxOwner) -> OutboxBatch {
+    /// Đã đọc hộp: lưu xong hẳn thì đóng màn. Bỏ thẻ trước khi về Hôm nay.
+    func followUpRead() async {
+        guard let read = followUp else { return }
+        let notice = savedNotice
+        savedNotice = nil
+        followUp = nil
+        saving = notice != nil
+        await onFollowUpRead(read)
+        guard let notice else { return }
+        notify(notice)
+        saving = false
+        done = true
+    }
+
+    private func buildBatch(_ owner: OutboxOwner) async -> OutboxBatch {
+        if let loaded, await roster.snapshot(sessionId: sessionId, owner: owner) == nil { await roster.put(loaded, owner: owner) }
         let stamp = formatIso(now(), tz)
         return OutboxBatch(
             idempotencyKey: newId(), sessionId: sessionId, owner: owner,
