@@ -101,9 +101,9 @@ class InvoiceDetailFlowTest {
         compose.waitForText("1.100.000 đ")
     }
 
-    /** D2-46: server không tính được chênh lệch của tháng trước thì nêu lớp và buổi để giáo viên tự thêm. */
+    /** Server không tính được chênh lệch của tháng trước thì nêu lớp và buổi để giáo viên tự thêm. */
     @Test
-    fun D2_46_ban_nhap_co_chenh_lech_chua_tinh_duoc() {
+    fun ban_nhap_co_chenh_lech_chua_tinh_duoc() {
         val api = DetailFlowApi()
         api.invoices["i0"] = api.invoices.getValue("i0").copy(unresolvedAdjustments = listOf(UnresolvedAdjustmentDto("2026-10", "Toán 9A", listOf("2026-10-05", "2026-10-07"))))
         show(api)

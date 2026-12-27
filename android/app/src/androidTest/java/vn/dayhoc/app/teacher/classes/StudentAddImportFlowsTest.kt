@@ -104,7 +104,7 @@ class StudentAddImportFlowsTest {
     }
 
     @Test
-    fun D2_41_em_da_nghi_trong_file_thi_ghi_hoc_lai() {
+    fun em_da_nghi_trong_file_thi_ghi_hoc_lai() {
         val api = FakeClassesApi().apply {
             val plain = importResult
             importResult = { req -> plain(req).let { r -> r.copy(rows = r.rows.mapIndexed { i, x -> if (i == 0) x.copy(returning = ImportReturningDto("2026-11-15", "2026-12-27")) else x }) } }

@@ -38,7 +38,7 @@ class AttendanceFollowUpFlowTest {
     }
 
     @Test
-    fun D2_36_het_ky_sau_thi_hien_hop_mo_cong_no() {
+    fun D2_51_het_ky_sau_thi_hien_hop_mo_cong_no() {
         save(AttendanceAdjustmentDto("s1", -200_000))
         compose.waitForText("Đã lưu. Học phí Nguyễn Văn An lệch 200.000 đ")
         compose.onNode(hasText("Em không còn kỳ sau để trừ. Hãy tự xử lý với phụ huynh.", substring = true)).assertIsDisplayed()
@@ -48,14 +48,14 @@ class AttendanceFollowUpFlowTest {
     }
 
     @Test
-    fun D2_35_con_ky_sau_thi_chi_bao_thoang_qua() {
+    fun D2_51_con_ky_sau_thi_chi_bao_thoang_qua() {
         save(AttendanceAdjustmentDto("s1", -200_000, "2026-12"))
         compose.waitForText("Đã lưu. Nguyễn Văn An: sẽ trừ vào hóa đơn tháng 12.")
         compose.waitForText(CLASS_NAME)
     }
 
     @Test
-    fun D2_14_em_khong_con_trong_lop_thi_neu_ten_cac_em_khac_da_luu() {
+    fun em_khong_con_trong_lop_thi_neu_ten_cac_em_khac_da_luu() {
         save(rejected = "s2")
         compose.waitForText("Chưa lưu điểm danh của Trần Thị Bình buổi", substring = true)
         press("Đóng")

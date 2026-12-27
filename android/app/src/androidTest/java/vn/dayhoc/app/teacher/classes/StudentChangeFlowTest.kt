@@ -106,7 +106,7 @@ class StudentChangeFlowTest {
     private fun confirmLeave() = press(hasText("Nghỉ hẳn") and hasAnyAncestor(isDialog()))
 
     @Test
-    fun D2_12_nghi_han_xem_so_lieu_xac_nhan_roi_ho_so_la_da_nghi() {
+    fun D2_46_nghi_han_xem_so_lieu_xac_nhan_roi_ho_so_la_da_nghi() {
         open()
         press(hasText("Đang học"))
         press(hasText("Rời mọi lớp. Hóa đơn còn nợ vẫn thu được."))
@@ -177,7 +177,7 @@ class StudentChangeFlowTest {
     }
 
     @Test
-    fun D2_13_roi_mot_lop_gui_dung_ghi_danh() {
+    fun D2_43_roi_mot_lop_gui_dung_ghi_danh() {
         open()
         press(hasText("Lý 9"))
         press(hasText("Rời lớp này"))
@@ -190,7 +190,7 @@ class StudentChangeFlowTest {
     }
 
     @Test
-    fun D2_28_tam_nghi_khong_hoi_lai_roi_hoc_lai() {
+    fun tam_nghi_khong_hoi_lai_roi_hoc_lai() {
         open()
         press(hasText("Đang học"))
         press(hasText("Giữ chỗ ở mọi lớp. Không có trong điểm danh, không thu theo buổi."))
@@ -206,7 +206,7 @@ class StudentChangeFlowTest {
     }
 
     @Test
-    fun D2_30_da_nghi_thi_chon_lop_de_hoc_lai() {
+    fun da_nghi_thi_chon_lop_de_hoc_lai() {
         api.profile = changeStudentProfile().copy(
             status = "left", statusEffectiveOn = "2026-12-20", leftReason = "Bận lịch", enrollments = emptyList(),
             changes = listOf(LEAVE_SOON.copy(effectiveOn = "2026-12-20")),
@@ -224,7 +224,7 @@ class StudentChangeFlowTest {
     }
 
     @Test
-    fun D2_43_con_diem_danh_chua_gui_thi_gui_truoc() {
+    fun D2_35_con_diem_danh_chua_gui_thi_gui_truoc() {
         val pending = WaitingAttendance(listOf(WaitingSession("x", "Toán 9A", LocalDate.parse("2026-12-27"))))
         open(pending)
         press(hasText("Đang học"))

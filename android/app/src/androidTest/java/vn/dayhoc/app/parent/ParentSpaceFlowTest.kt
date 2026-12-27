@@ -221,7 +221,7 @@ class ParentSpaceFlowTest {
 
     /** W15, W16: em đang nghỉ có nhãn, không có tuần học, xem được học phí. */
     @Test
-    fun con_da_nghi_van_xem_hoc_phi() {
+    fun D2_36_con_nghi_van_xem_hoc_phi() {
         val api = FlowParentApi(consented = true, children = 2).apply {
             child = { if (it.id == "s1") it.copy(classes = emptyList(), status = "left", statusEffectiveOn = "2026-12-27", teacherName = "Cô Minh Hạnh") else it.copy(status = "paused", statusEffectiveOn = "2026-12-20") }
         }
