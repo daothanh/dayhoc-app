@@ -247,6 +247,44 @@ final class IssueInvoiceUITests: XCTestCase {
         see("Đã chốt 30 hóa đơn")
     }
 
+    /// Chạm push lúc đang nhập tài khoản mở từ hóa đơn: Thông báo phủ lên, đóng thì form còn nguyên.
+    func testPushWhileAddingAccountKeepsForm() {
+        launch("no-payout")
+        openInvoice()
+        issueBlocked(send)
+        openForm()
+        type("payout.number", "0123456789")
+        postSignal("push")
+        see("Thông báo")
+        tap("Quay lại")
+        let number = app.textFields["payout.number"]
+        XCTAssertTrue(number.waitUntil("value == %@ AND isHittable == true", "0123456789"), "Không được mất số đang nhập")
+        see("Thêm tài khoản nhận tiền")
+        // Lùi hỏi trước khi bỏ, rồi về đúng hóa đơn.
+        tap("Quay lại")
+        see("Bỏ nội dung đang nhập?")
+        tap("Bỏ")
+        see("Hóa đơn · Học viên 00")
+    }
+
+    /// Cỡ chữ lớn nhất: banner số vừa đổi nằm trong phần cuộn và tự vào tầm nhìn, thanh đáy chỉ còn nút.
+    func testLargestTextShowsNewTotalInScroll() {
+        launch("changed", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        openInvoice()
+        tap("invoice.issue")
+        tap("invoice.issue.confirm")
+        let banner = app.staticTexts["Chưa gửi vì số tiền vừa đổi"].firstMatch
+        XCTAssertTrue(banner.waitUntil("isHittable == true"))
+        let (window, button) = (app.windows.firstMatch.frame, app.buttons["invoice.issue"].frame)
+        XCTAssertLessThan(button.height, window.height / 3)
+        XCTAssertLessThan(banner.frame.minY, button.minY)
+        XCTAssertTrue(app.staticTexts["Hóa đơn · Học viên 00"].firstMatch.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "ax5-so-vua-doi"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testReplacementBlockedAddAccountReturnsToInvoice() {
         launch("no-payout+replacement")
         openInvoice()

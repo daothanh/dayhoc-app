@@ -60,6 +60,7 @@ struct PayoutView: View {
         .navigationBarBackButtonHidden()
         .dhScreen()
         .overlay { if let dialog = model.dialog { self.dialog(dialog) } }
+        .reportUnsaved(model.hasUnsavedChanges, saving: model.sending, model.resultUnknown ? .sent : .payout)
         .sheet(isPresented: $picking) {
             BankSheet(model: model) { picking = false }
                 .presentationDetents([.large])

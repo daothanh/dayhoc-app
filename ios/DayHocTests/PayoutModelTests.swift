@@ -155,6 +155,76 @@ final class PayoutModelTests {
         .update(id: "a1", UpdatePayoutRequest(bankBin: bin, accountNo: "123456", accountName: "NGUYEN THI LAN", otpCode: "123456"))
     }
 
+    // MARK: Nội dung chưa lưu, để nhận lời mời hỏi trước khi thay màn
+
+    @Test func unsavedOnlyAfterTypingAndClearedOnceSaved() async {
+        let m = await launch()
+        #expect(!m.hasUnsavedChanges)
+        m.openAdd()
+        #expect(!m.hasUnsavedChanges, "mở form chưa nhập gì")
+        m.setNumber("012")
+        #expect(m.hasUnsavedChanges)
+        _ = m.back()
+        m.confirmDiscard()
+        #expect(!m.hasUnsavedChanges)
+        await fillAdd(m)
+        #expect(m.hasUnsavedChanges, "đang nhập mã")
+        #expect(!m.resultUnknown)
+        api.replies = [nil]
+        await code(m)
+        #expect(m.step == .list)
+        #expect(!m.hasUnsavedChanges)
+        await end(m)
+    }
+
+    @Test func unknownResultStaysUnsavedEvenBackAtTheList() async {
+        let m = await atCode(lostReply, nil)
+        await code(m)
+        #expect(m.resultUnknown)
+        _ = m.back()
+        await runPending()
+        #expect(m.step == .list)
+        #expect(m.resultUnknown && m.hasUnsavedChanges)
+        m.openAdd()
+        await submitCode(m)
+        #expect(!m.resultUnknown && !m.hasUnsavedChanges)
+        await end(m)
+    }
+
+    @Test func addingDirectlyIsUnsavedUntilAdded() async {
+        api.items = { [] }
+        api.replies = [lostReply, nil]
+        let m = await launch(adding: true)
+        #expect(!m.hasUnsavedChanges)
+        await fillAdd(m)
+        #expect(m.hasUnsavedChanges && !m.resultUnknown)
+        let gate = AsyncGate()
+        api.gate = gate
+        await code(m)
+        #expect(m.sending)
+        await gate.open()
+        await runPending()
+        #expect(!m.sending && m.resultUnknown)
+        await submitCode(m)
+        #expect(m.closed == true)
+        #expect(!m.hasUnsavedChanges)
+        #expect(!m.sending, "đã lưu xong, chỉ chờ đóng màn")
+        await end(m)
+    }
+
+    @Test func lostRenameIsUnsavedUntilSaved() async {
+        let m = await launch()
+        m.openAccount(payout1)
+        m.setName("Tên Mới")
+        #expect(!m.resultUnknown)
+        api.replies = [lostReply, nil]
+        await submitForm(m)
+        #expect(m.resultUnknown)
+        await submitForm(m)
+        #expect(!m.resultUnknown && !m.hasUnsavedChanges)
+        await end(m)
+    }
+
     // MARK: Danh sách
 
     @Test func listLoadsEmptyFailsAndRetries() async {

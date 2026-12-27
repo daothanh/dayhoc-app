@@ -221,6 +221,7 @@ private struct TeacherInvoiceBody: View {
     let onOpenClaim: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let isReplacement = invoice.replacesInvoiceId != nil
@@ -264,6 +265,7 @@ private struct TeacherInvoiceBody: View {
                         Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                     }
                     .id(Self.top)
+                    if typeSize.isAccessibilitySize, showIssue(invoice) { IssueNotes(invoice: invoice, model: model) }
                     if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
                     if status == .pendingConfirmation { PendingClaimEntry(onOpen: onOpenClaim) }
                     if let id = debtStudentId(invoice) {
@@ -294,8 +296,8 @@ private struct TeacherInvoiceBody: View {
                 }
                 .padding(TeachHubTokens.Dimens.spacingPage)
             }
-            // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
-            .onChange(of: explainZero && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
+            // Nút chốt vừa biến mất, hoặc banner số mới nằm trong phần cuộn (cỡ chữ trợ năng): đưa vào tầm nhìn.
+            .onChange(of: (explainZero || typeSize.isAccessibilitySize) && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
         }
     }
 
@@ -414,26 +416,20 @@ private struct ZeroBanner: View {
     }
 }
 
-/// Nút chốt riêng; hóa đơn 0 đ thì có câu giải thích ngay trên nút. Số vừa đổi (Figma 329:2827): banner số cũ, số mới.
+/// Nút chốt riêng, ngay trên nút là `IssueNotes`; cỡ chữ trợ năng thì phần đó nằm trong phần cuộn, thanh chỉ còn nút.
 private struct IssueBar: View {
     let invoice: TeacherInvoiceDTO
     let model: TeacherInvoiceModel
 
-    @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let mode = issueMode(invoice)
         let label: LocalizedStringKey = mode == .settle ? "fees.replacement.settle" : "fees.replacement.send"
         // VoiceOver đọc lý do nút bị khóa.
-        let offline = model.offline && mode != .blocked ? String(localized: "fees.one.offline") : nil
-        let locked = mode == .blocked ? explain : model.originalPending ? String(localized: "fees.compare.loading") : offline
+        let locked = mode == .blocked ? notSentReason(invoice) : model.originalPending ? String(localized: "fees.compare.loading") : offlineReason(invoice, model)
         DhBottomActionBar {
-            if model.totalChanged, model.newTotalFailed || mode != .blocked { changedBanner }
-            ForEach([explain, offline].compactMap { $0 }, id: \.self) {
-                Text(verbatim: $0).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
-            }
+            if !typeSize.isAccessibilitySize { IssueNotes(invoice: invoice, model: model) }
             DhPrimaryButton(
                 title: label,
                 loadingTitle: !model.issuing ? label : mode == .settle ? "fees.replacement.settling" : "fees.issue.sending",
@@ -445,6 +441,23 @@ private struct IssueBar: View {
         }
         // Cỡ chữ lớn: phần cuộn nhường chỗ, không cắt câu nêu số tiền hay nhãn nút.
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Số vừa đổi (Figma 329:2827): banner số cũ, số mới; câu giải thích hóa đơn 0 đ và mất mạng.
+private struct IssueNotes: View {
+    let invoice: TeacherInvoiceDTO
+    let model: TeacherInvoiceModel
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if model.totalChanged, model.newTotalFailed || issueMode(invoice) != .blocked { changedBanner }
+        ForEach([notSentReason(invoice), offlineReason(invoice, model)].compactMap { $0 }, id: \.self) {
+            Text(verbatim: $0).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
+        }
     }
 
     private var changedBanner: some View {
@@ -460,17 +473,21 @@ private struct IssueBar: View {
         // Chữ đổi thì đọc lại.
         .id(text)
     }
+}
 
-    /// Vì sao hóa đơn không gửi cho phụ huynh; `nil` = gửi bình thường.
-    private var explain: String? {
-        let sum = incurred(invoice)
-        return switch issueMode(invoice) {
-        case .blocked: String(localized: "fees.replacement.blocked")
-        case .send: nil
-        case .settle where sum > 0: String(localized: "fees.replacement.covered \(formatVnd(sum))")
-        case .settle where sum < 0: String(localized: "fees.replacement.negative \(formatVnd(-sum))")
-        case .settle: String(localized: "fees.replacement.settleAdjusted")
-        }
+@MainActor private func offlineReason(_ invoice: TeacherInvoiceDTO, _ model: TeacherInvoiceModel) -> String? {
+    model.offline && issueMode(invoice) != .blocked ? String(localized: "fees.one.offline") : nil
+}
+
+/// Vì sao hóa đơn không gửi cho phụ huynh; `nil` = gửi bình thường.
+private func notSentReason(_ invoice: TeacherInvoiceDTO) -> String? {
+    let sum = incurred(invoice)
+    return switch issueMode(invoice) {
+    case .blocked: String(localized: "fees.replacement.blocked")
+    case .send: nil
+    case .settle where sum > 0: String(localized: "fees.replacement.covered \(formatVnd(sum))")
+    case .settle where sum < 0: String(localized: "fees.replacement.negative \(formatVnd(-sum))")
+    case .settle: String(localized: "fees.replacement.settleAdjusted")
     }
 }
 
@@ -519,7 +536,7 @@ private struct SessionRow: View {
 
     var body: some View {
         let title = [line.sessionDate.map(invoiceDayMonth), line.className].compactMap { $0 }.joined(separator: " · ")
-        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText)) {
+        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText), stacksTrailing: true) {
             LineAmount(amount: line.amount)
         }
     }
@@ -546,7 +563,7 @@ private struct LineRow: View {
         case nil: line.description
         }
         let parts = lineSubtitleParts(line, invoice)
-        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · ")) { LineAmount(amount: line.amount) }
+        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · "), stacksTrailing: true) { LineAmount(amount: line.amount) }
     }
 }
 

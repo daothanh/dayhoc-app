@@ -64,9 +64,9 @@ final class PayoutModel {
     private let adding: Bool
 
     /// Lệnh có mã chưa rõ kết quả. Còn nó thì không mở việc mới: gửi lại đúng yêu cầu cũ trước.
-    @ObservationIgnored private var pending: PayoutCommand?
+    private var pending: PayoutCommand?
     /// Lệnh chỉ đổi tên chưa rõ kết quả: lưu lại y nguyên thì dùng lại khóa.
-    @ObservationIgnored private var pendingName: PayoutCommand?
+    private var pendingName: PayoutCommand?
     /// Một id cho cả lần nhập, giữ qua mọi mã.
     @ObservationIgnored private var draftId = ""
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -327,6 +327,21 @@ final class PayoutModel {
             guard let current = items.first(where: { $0.id == account.id }) else { return toList(.gone) }
             next(items, current)
         }
+    }
+
+    // MARK: Nội dung chưa lưu
+
+    /// Rời màn lúc này sẽ bỏ nội dung đang nhập, bước nhập mã, hoặc yêu cầu chưa rõ kết quả mà chỉ màn này gửi lại được.
+    var hasUnsavedChanges: Bool {
+        closed == nil && (resultUnknown || step == .code || step != .list && isDirty(form, editing))
+    }
+
+    /// Đang gửi lệnh. Thêm xong mà chờ đóng màn thì nút vẫn khóa (`submitting`) nhưng không còn gì đang gửi.
+    var sending: Bool { submitting && closed == nil }
+
+    /// Có lệnh đã gửi mà chưa rõ đã lưu chưa, kể cả khi đã lùi về danh sách.
+    var resultUnknown: Bool {
+        pending != nil || step == .form && pendingName?.maybeSent == true && pendingName?.op == editing.map(PayoutOp.edit)
     }
 
     private static func form(of account: PayoutAccountDTO) -> PayoutForm {

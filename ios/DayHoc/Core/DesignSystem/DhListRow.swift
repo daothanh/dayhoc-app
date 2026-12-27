@@ -7,22 +7,24 @@ struct DhListRow<Leading: View, Trailing: View>: View {
     var subtitle: String?
     var onTap: (() -> Void)?
     var highlighted = false
+    /// Cỡ chữ trợ năng: phần cuối (số tiền) xuống dưới để tên không bị ép.
+    var stacksTrailing = false
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         if let onTap {
-            Button(action: onTap) { DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, leading: leading, trailing: trailing) }
+            Button(action: onTap) { DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, stacksTrailing: stacksTrailing, leading: leading, trailing: trailing) }
                 .buttonStyle(DhPressableStyle())
         } else {
-            DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, leading: leading, trailing: trailing)
+            DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, stacksTrailing: stacksTrailing, leading: leading, trailing: trailing)
         }
     }
 }
 
 extension DhListRow where Leading == EmptyView {
-    init(title: LocalizedStringKey, subtitle: String? = nil, onTap: (() -> Void)? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
-        self.init(title: title, subtitle: subtitle, onTap: onTap, leading: { EmptyView() }, trailing: trailing)
+    init(title: LocalizedStringKey, subtitle: String? = nil, onTap: (() -> Void)? = nil, stacksTrailing: Bool = false, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.init(title: title, subtitle: subtitle, onTap: onTap, stacksTrailing: stacksTrailing, leading: { EmptyView() }, trailing: trailing)
     }
 }
 
@@ -30,14 +32,19 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
     let title: LocalizedStringKey
     let subtitle: String?
     let highlighted: Bool
+    let stacksTrailing: Bool
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     @Environment(\.dhColors) private var colors
     @Environment(\.isPressedByParentButton) private var pressed
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+        let layout = stacksTrailing && typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline))
+            : AnyLayout(HStackLayout(spacing: TeachHubTokens.Dimens.spacingContent))
+        layout {
             leading()
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)

@@ -50,8 +50,11 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
     }
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Tên riêng ở cỡ chữ trợ năng: xuống dòng, không cắt "…". `Root` còn chip vai trò nên giữ một dòng.
+        let lines = onBack != nil && typeSize.isAccessibilitySize ? 2 : 1
         HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
             if let onBack { DhBackButton(icon: backIcon, label: backLabel, action: onBack) }
             leading.fixedSize()
@@ -59,14 +62,14 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     title
                         .dhText(TeachHubTokens.Typo.h2)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
                             .dhText(TeachHubTokens.Typo.caption)
                             .foregroundStyle(colors.onSurfaceVariant)
-                            .lineLimit(1)
+                            .lineLimit(lines)
                     }
                 }
                 .layoutPriority(-1)

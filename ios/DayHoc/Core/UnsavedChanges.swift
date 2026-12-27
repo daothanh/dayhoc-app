@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Chữ của hộp thoại bỏ thay đổi có sẵn ở từng màn.
 enum DiscardPrompt {
-    case form, attendance, absence
+    case form, attendance, absence, payout
     /// Lệnh đã gửi mà chưa biết kết quả: không nói là sẽ không được lưu.
     case sent
     /// Link mời đã tạo mà chưa chia sẻ: server không trả lại lần hai.
@@ -14,13 +14,14 @@ enum DiscardPrompt {
         case .form, .sent: "discardChanges.title"
         case .attendance: "attendance.discard.title"
         case .absence: "absence.discard.title"
+        case .payout: "payout.discardTitle"
         case .links: "inviteAll.promptTitle"
         }
     }
 
     var body: LocalizedStringKey {
         switch self {
-        case .form: "discardChanges.body"
+        case .form, .payout: "discardChanges.body"
         case .attendance: "attendance.discard.body"
         case .absence: "absence.discard.body"
         case .sent: "discardChanges.sentBody"
@@ -31,7 +32,7 @@ enum DiscardPrompt {
     var stay: LocalizedStringKey {
         switch self {
         case .form, .sent: "discardChanges.keep"
-        case .attendance: "attendance.discard.stay"
+        case .attendance, .payout: "attendance.discard.stay"
         case .absence: "absence.discard.stay"
         case .links: "studentEdit.leaveStay"
         }
@@ -42,6 +43,7 @@ enum DiscardPrompt {
         case .form, .sent: "discardChanges.confirm"
         case .attendance: "attendance.discard.confirm"
         case .absence: "absence.discard.confirm"
+        case .payout: "payout.discardConfirm"
         case .links: "studentEdit.leaveConfirm"
         }
     }
