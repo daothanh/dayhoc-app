@@ -228,6 +228,10 @@ struct ClassDetailModelTests {
         #expect(m.message == String(localized: "classDetail.inviteStale"))
         #expect(m.share == nil)
         #expect(api.calls.filter { $0 == "roster" }.count == 2)
+
+        api.fail = { $0 == "invite:s1" ? api.conflict("family_access_ended") : nil }
+        await m.invite(m.rows[0])
+        #expect(m.message == String(localized: "invite.familyEnded \(m.rows[0].name)"))
     }
 
     @Test func noticeToggleSendsOnlyChangedKeyAndRevertsOnError() async {

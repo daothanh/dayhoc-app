@@ -88,6 +88,26 @@ struct ParentNotificationKindsTests {
         #expect(notificationRole("homework_due") == nil)
         #expect(notificationRole(nil) == nil)
     }
+
+    @Test func childTargetsAndScheduleDateUseServerOffset() throws {
+        let session: [String: PayloadValue] = ["className": s("Toán"), "sessionId": s("x"), "sessionStartsAt": s("2026-11-16T17:30:00+07:00")]
+        #expect(item("student_absent", session.merging(["studentId": s("s"), "studentName": s("An")]) { $1 })?.child == ChildTarget(studentIds: ["s"], name: "An"))
+        #expect(item("student_absent_correction", session.merging(["studentId": s("s"), "studentName": s("An")]) { $1 })?.child == ChildTarget(studentIds: ["s"], name: "An"))
+        // Đổi, hủy buổi mở đúng tuần có buổi: ngày theo độ lệch server gửi, không theo múi giờ máy; thiếu hoặc hỏng giờ thì tuần này.
+        #expect(item("schedule_changed", ["className": s("Toán"), "change": s("rescheduled"), "sessionStartsAt": s("2026-11-16T23:30:00-05:00")])?.child
+            == ChildTarget(studentIds: [], name: nil, day: "2026-11-16"))
+        #expect(item("schedule_changed", ["className": s("Toán"), "change": s("cancelled")])?.child == ChildTarget(studentIds: [], name: nil))
+        #expect(item("schedule_changed", ["className": s("Toán"), "change": s("cancelled"), "sessionStartsAt": s("hong")])?.child == ChildTarget(studentIds: [], name: nil))
+        // Server cũ chưa nói em nào; bản sau có studentId hoặc studentIds.
+        #expect(item("schedule_changed", session.merging(["change": s("cancelled")]) { $1 })?.child == ChildTarget(studentIds: [], name: nil, day: "2026-11-16"))
+        #expect(item("schedule_changed", session.merging(["studentId": s("s"), "studentIds": .array([s("a")])]) { $1 })?.child
+            == ChildTarget(studentIds: ["s"], name: nil, day: "2026-11-16"))
+        let mixedJSON = #"{"id":"n1","type":"schedule_changed","createdAt":"2026-11-09T08:05:00+07:00","payload":{"className":"Toán","sessionStartsAt":"2026-11-16T17:30:00+07:00","studentIds":["a",3,null,"b",{}]}}"#
+        let mixedDTO = try JSONDecoder().decode(NotificationDTO.self, from: Data(mixedJSON.utf8))
+        #expect(notificationItem(mixedDTO, timeZone: vn)?.child == ChildTarget(studentIds: ["a", "b"], name: nil, day: "2026-11-16"))
+        #expect(item("schedule_rules_changed", ["className": s("Toán"), "firstAffectedOn": s("2026-12-01"), "studentIds": s("a")])?.child
+            == ChildTarget(studentIds: [], name: nil))
+    }
 }
 
 @MainActor
@@ -198,12 +218,12 @@ private final class ParentFakeNotifications: NotificationsDataSource, @unchecked
     var unreadAfterRead = 0
     var marked: [[String]] = []
 
-    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
         if let error { throw error }
         return page
     }
 
-    func markRead(ids: [String]) async throws -> Int {
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
         marked.append(ids)
         return unreadAfterRead
     }

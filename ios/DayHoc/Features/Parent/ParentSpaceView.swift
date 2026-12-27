@@ -23,8 +23,12 @@ struct ParentSpaceView: View {
             remember: { [weak app] in app?.parentSelectedChild = $0 }
         )
         _model = State(initialValue: parent)
-        let n = NotificationsModel(source: NotificationsAPI(api: app.api), ready: app.memberships.awaitReported)
-        n.onError = { [weak parent] in await parent?.handleAPIError($0) }
+        let memberships = app.memberships
+        let n = NotificationsModel(source: NotificationsAPI(api: app.api), membershipId: memberships.active?.id)
+        n.onError = { [weak parent, weak memberships] error in
+            await parent?.handleAPIError(error)
+            memberships?.onRoleError(error)
+        }
         _notifications = State(initialValue: n)
         let fees = InvoicesModel(source: ParentAPI(api: app.api))
         fees.onError = { [weak parent] in await parent?.handleAPIError($0) }
@@ -63,7 +67,14 @@ struct ParentSpaceView: View {
                         NotificationsList(
                             model: notifications,
                             emptyBody: "notifications.parentEmpty.body",
-                            onOpen: { item in if let id = item.invoiceId { invoice = InvoiceRoute(id: id) } }
+                            onOpen: { item in
+                                if let id = item.invoiceId {
+                                    invoice = InvoiceRoute(id: id)
+                                } else if let target = item.child {
+                                    tab = 0
+                                    Task { await model.openChild(target) }
+                                }
+                            }
                         ) {
                             app.toast = String(localized: "notifications.refreshFailed")
                         }
@@ -107,6 +118,9 @@ struct ParentSpaceView: View {
                 guard canLoadNotifications, tab == parentNotificationsTab || notLoaded else { return }
                 await notifications.refresh()
             }
+            .task(id: tab) {
+                if tab == 0 { await model.refreshChildren() }
+            }
             // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
             .task(id: "fees-\(canLoadNotifications)-\(tab)") {
                 if canLoadNotifications, tab == parentFeesTab { await invoices.refresh() }
@@ -116,21 +130,21 @@ struct ParentSpaceView: View {
                 let waiting = app.push.openNotificationsRequested
                 tab = parentTab(afterPush: app.push, current: tab)
                 guard waiting, !app.push.openNotificationsRequested else { return }
-                // Chưa qua P01a thì chỉ ghi nhớ, lần tải sau tự báo lại vai trò cho server.
+                // Chưa qua P01a thì chỉ ghi nhớ để mở sau khi qua.
                 notifications.expectPushed(app.push.takeNotificationId() ?? "")
                 if canLoadNotifications { Task { await notifications.refresh() } }
             }
             // Push đến lúc app đang mở, hoặc quay lại từ nền: tải lại cho huy hiệu.
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await model.refreshOnForeground() } }
+                if phase == .active { Task { await model.refreshChildren() } }
                 if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
                 if phase == .active, canLoadNotifications, tab == parentFeesTab { Task { await invoices.refresh() } }
             }
-            .onChange(of: model.children.map(\.id)) { _, ids in
-                if let filter = invoices.studentId, !ids.contains(filter) {
-                    Task { await invoices.select(nil) }
-                }
+            // Em đang lọc ở tab Học phí vừa bị gỡ (hoặc không còn chip để bỏ lọc): bỏ lọc kẻo kẹt.
+            .onChange(of: model.phase == .ready ? model.children.map(\.id) : nil) { _, _ in
+                guard model.phase == .ready else { return }
+                Task { await invoices.select(invoiceFilter(invoices.studentId, model.children)) }
             }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }
@@ -158,13 +172,18 @@ struct ParentSpaceView: View {
                 app.toast = String(localized: "parent.invite.added \(name)")
                 model.addedShown()
             }
+            .onChange(of: model.goneChild) { _, gone in
+                guard let gone else { return }
+                app.toast = gone.name.map { String(localized: "parent.child.gone \($0)") } ?? String(localized: "parent.child.goneUnknown")
+                model.goneShown()
+            }
         }
     }
 
     /// Chỉ lọc khi có chip để bỏ lọc.
     private func openFees(_ studentId: String) {
         tab = parentFeesTab
-        Task { await invoices.select(model.children.count > 1 ? studentId : nil) }
+        Task { await invoices.select(invoiceFilter(studentId, model.children)) }
     }
 
     private func deleteAccount() { app.deletingAccount = true }
@@ -498,7 +517,9 @@ private struct WeekCard: View {
     var body: some View {
         DhCard {
             HStack {
-                Text("parent.week.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                let title = model.weekDay.map { String(localized: "parent.week.other \(weekRange($0))") }
+                    ?? String(localized: "parent.week.title")
+                Text(verbatim: title).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let week = model.week, week.recorded > 0 {
                     DhChip(
@@ -522,11 +543,15 @@ private struct WeekCard: View {
                 DhSkeletonBar(height: 48, radius: 10)
                 DhSkeletonBar(width: 200, height: 9)
             }
+            if model.weekDay != nil {
+                DhTextButton(title: "parent.week.back") { Task { await model.showThisWeek() } }
+            }
             DhSecondaryButton(title: "absence.report", fullWidth: false, small: true, identifier: "parent.absence.report", action: onReportAbsence)
         }
     }
 
     private func isToday(_ d: WeekDay) -> Bool {
+        guard model.weekDay == nil else { return false }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = model.timeZone
         let c = cal.dateComponents([.day, .month], from: Date())

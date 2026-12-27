@@ -92,6 +92,8 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     /// Hơn 100 học viên quá hạn: số của cả danh sách, không cộng từ một trang. `nil` = server cũ.
     var overdue: OverdueDebtDTO? = OverdueDebtDTO(studentCount: 120, totalAmount: 64_000_000)
     var notificationsFails = false
+    var notificationsError: APIError?
+    var notificationRoles: [String?] = []
     var onboardingFails = false
     var today: [SessionDTO] = [
         SessionDTO(id: "s4", classId: "c4", className: "Sử 6", startsAt: "2026-11-09T20:00:00+07:00", endsAt: "2026-11-09T21:00:00+07:00", status: "cancelled"),
@@ -128,7 +130,9 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
         return ReceivablesDTO(items: [], total: 0, summary: ReceivablesSummaryDTO(totalAmount: 64_000_000, buckets: [], overdue: overdue))
     }
 
-    func unreadCount() async throws -> Int {
+    func unreadCount(membershipId: String?) async throws -> Int {
+        notificationRoles.append(membershipId)
+        if let notificationsError { throw notificationsError }
         if notificationsFails { throw APIError(kind: .offline) }
         return 3
     }
@@ -176,6 +180,21 @@ struct TodayModelTests {
         #expect(d.setupSteps == [.setSchedule])
         #expect(d.next == nil)
         #expect(source.sessionCalls.first?.0 == "2026-11-09" && source.sessionCalls.first?.1 == "2026-11-09")
+    }
+
+    /// Máy khác mở vai trò khác: chuông vẫn đếm của vai trò đang mở ở đây; lỗi lấy số mới thì giữ số cũ.
+    @Test func bellAsksCountForActiveRoleReportsRevokedAndKeepsPreviousUnreadOnError() async {
+        var errors: [APIError] = []
+        let m = TodayModel(source: source, now: { t0.addingTimeInterval(900) }, timeZone: vn, membershipId: "m1") { errors.append($0) }
+        await m.refresh()
+        #expect(source.notificationRoles == ["m1"])
+        #expect(m.data?.unread == 3)
+        let revoked = APIError(kind: .http, status: 404, code: "NOT_FOUND")
+        source.notificationsError = revoked
+        await m.refresh()
+        #expect(errors == [revoked])
+        #expect(m.data?.unread == 3, "lỗi thì giữ số cũ")
+        #expect(!m.offline, "phần còn lại vẫn tải")
     }
 
     /// Chip ghi số em có mặt, không phải số em đã điểm danh.

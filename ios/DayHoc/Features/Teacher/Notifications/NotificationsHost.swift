@@ -18,8 +18,10 @@ struct NotificationsHost: View {
         self.context = context
         self.onClose = onClose
         let today = app.today
-        let m = NotificationsModel(source: NotificationsAPI(api: app.api), timeZone: today.timeZone, ready: app.memberships.awaitReported)
+        let memberships = app.memberships
+        let m = NotificationsModel(source: NotificationsAPI(api: app.api), timeZone: today.timeZone, membershipId: memberships.active?.id)
         m.onUnreadChange = { [weak today] in today?.setUnread($0) }
+        m.onError = { [weak memberships] in memberships?.onRoleError($0) }
         _model = State(initialValue: m)
     }
 

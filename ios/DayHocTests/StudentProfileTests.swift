@@ -143,6 +143,10 @@ struct StudentProfileModelTests {
         #expect(m.message == String(localized: "classDetail.inviteStale"))
         #expect(m.share == nil)
         #expect(api.calls.filter { $0 == "profile:s1" }.count == 2)
+
+        api.fail = { $0 == "invite:s1" ? api.conflict("family_access_ended") : nil }
+        await m.invite(m.profile!.guardians[0])
+        #expect(m.message == String(localized: "invite.familyEnded \(m.profile!.fullName)"))
     }
 
     @Test func networkErrorOnInviteWarnsWithoutSharing() async {

@@ -80,7 +80,8 @@ final class AppModel {
     var connectivity: any ConnectivityMonitor { env.connectivity }
     /// [T03] của phiên hiện tại: tạo một lần cho mỗi phiên (đăng nhập lại thì tạo mới, không giữ dữ liệu của người cũ).
     private(set) var today: TodayModel
-    /// Tenant mà `today` đang tính cho (múi giờ, dữ liệu).
+    /// Vai trò và tenant mà `today` đang tính cho (múi giờ, chuông, dữ liệu).
+    @ObservationIgnored private var todayMembership: String?
     @ObservationIgnored private var todayTenant: String?
 
     /// Vòng nghe hết phiên do model giữ: nếu để `.task` của view giữ, view dựng lại sẽ hủy task
@@ -96,8 +97,10 @@ final class AppModel {
     init(env: AppEnvironment, push: PushController = .shared) {
         self.env = env
         self.push = push
-        memberships = MembershipStore(api: env.api)
-        today = Self.makeToday(env)
+        let memberships = MembershipStore(api: env.api)
+        self.memberships = memberships
+        today = Self.makeToday(env, memberships: memberships)
+        memberships.onRemoved = { [weak self] _ in Task { await self?.handleRemovedRole() } }
         expiryListener = Task { [weak self, stream = env.api.sessionExpired] in
             for await _ in stream { self?.sessionEnded() }
         }
@@ -314,16 +317,31 @@ final class AppModel {
         }
     }
 
+    /// Vai trò đang mở vừa bị thu hồi: báo rồi rời sang vai trò còn lại (hoặc T01c).
+    func handleRemovedRole() async {
+        guard env.auth.hasSession, let removed = memberships.removed else { return }
+        memberships.removed = nil
+        addingRole = nil
+        toastAction = nil
+        toast = String(localized: "role.removed \(String(localized: Roles.name(removed.role)))")
+        if let active = memberships.active {
+            await open(active.role)
+        } else {
+            route = .rolePicker(RolePickerModel(store: memberships) { [weak self] m in await self?.open(m.role) })
+        }
+    }
+
     private func open(_ role: String) async {
         switch role {
         case Roles.teacher:
             // Gắn chủ dữ liệu trước khi vào không gian giáo viên (và mỗi khi đổi tenant).
             await bindAttendanceOwner(tenantId: memberships.active?.tenantId)
-            // Hôm nay tính theo múi giờ tenant; đổi tenant thì dữ liệu cũ không dùng lại được.
-            let tenant = memberships.active?.tenantId
-            if tenant != todayTenant {
-                today = Self.makeToday(env, timeZone: tenantTimeZone(memberships.active))
-                todayTenant = tenant
+            // Hôm nay tính theo vai trò và múi giờ tenant; đổi vai trò hay tenant thì dữ liệu cũ không dùng lại được.
+            let active = memberships.active
+            if active?.id != todayMembership || active?.tenantId != todayTenant {
+                today = Self.makeToday(env, memberships: memberships, membership: active)
+                todayMembership = active?.id
+                todayTenant = active?.tenantId
             }
             route = .teacher
             await openOnboardingIfPending()
@@ -353,8 +371,15 @@ final class AppModel {
         return env.attendance.currentOwner
     }
 
-    private static func makeToday(_ env: AppEnvironment, timeZone: TimeZone = .autoupdatingCurrent) -> TodayModel {
-        TodayModel(source: TodayAPI(api: env.api), timeZone: timeZone, outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
+    private static func makeToday(_ env: AppEnvironment, memberships: MembershipStore, membership: MembershipDTO? = nil) -> TodayModel {
+        TodayModel(
+            source: TodayAPI(api: env.api),
+            timeZone: tenantTimeZone(membership),
+            outbox: env.attendance.store.batches(),
+            owner: env.attendance.ownerStream(),
+            membershipId: membership?.id,
+            onNotificationsError: { [weak memberships] in memberships?.onRoleError($0) }
+        )
     }
 
     /// Giáo viên mới hoặc còn bước onboarding dở: vào onboarding, tiếp đúng bước dở (US-0.2 AC1, AC3).
@@ -401,7 +426,8 @@ final class AppModel {
         }
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
-        today = Self.makeToday(env)
+        today = Self.makeToday(env, memberships: memberships)
+        todayMembership = nil
         todayTenant = nil
         if case .login = route { return }
         route = .login(LoginModel(auth: env.auth, google: env.google) { [weak self] user in

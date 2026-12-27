@@ -3026,6 +3026,17 @@
         }
       }
     },
+    "role.removed %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn không còn vai trò %@."
+          }
+        }
+      }
+    },
     "role.selected": {
       "extractionState": "manual",
       "localizations": {
@@ -7041,6 +7052,50 @@
         }
       }
     },
+    "parent.week.other %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần %@"
+          }
+        }
+      }
+    },
+    "parent.week.back": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Về tuần này"
+          }
+        }
+      }
+    },
+    "parent.child.gone %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn xem được thông tin của %@"
+          }
+        }
+      }
+    },
+    "parent.child.goneUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn xem được thông tin của con này"
+          }
+        }
+      }
+    },
     "parent.week.attended %lld %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -7718,7 +7773,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã 8 ký tự trong tin nhắn giáo viên gửi."
+            "value": "Mã 8 hoặc 10 ký tự trong tin nhắn giáo viên gửi."
           }
         }
       }
@@ -7762,7 +7817,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhập mã 8 ký tự hoặc dán nguyên link giáo viên gửi."
+            "value": "Nhập mã 8 hoặc 10 ký tự, hoặc dán nguyên link giáo viên gửi."
           }
         }
       }
@@ -15067,6 +15122,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn thao tác quá nhanh, thử lại sau."
+          }
+        }
+      }
+    },
+    "invite.familyEnded %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ đã nghỉ và gia đình không còn quyền xem. Cho em học lại rồi mời."
           }
         }
       }

@@ -216,7 +216,7 @@ protocol ParentDataSource: Sendable {
     func reportAbsence(_ body: AbsenceBody, key: String) async throws -> AbsenceDTO
     /// 204, gọi lại trên báo vắng đã hủy vẫn 204.
     func cancelAbsence(id: String) async throws
-    /// Nhận lời mời bằng mã ngắn. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
+    /// Nhận lời mời bằng mã ngắn 8 hoặc 10 ký tự. `key` giữ khi thử lại cùng mã sau lỗi mạng/5xx.
     func redeemCode(_ code: String, key: String) async throws -> InviteAcceptedDTO
     func previewInvite(token: String) async throws -> InvitePreviewDTO
     /// Nhận lời mời bằng token của link. Không tự gửi lại: phải phân biệt được chưa gửi với mất phản hồi.

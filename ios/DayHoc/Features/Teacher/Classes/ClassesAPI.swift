@@ -592,7 +592,7 @@ protocol ClassesDataSource: Sendable {
     func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO
     /// Hủy lịch chưa tới ngày.
     func cancelStudentChange(_ changeId: String, key: String) async throws
-    /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
+    /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi). 409 `CONFLICT_STALE`: đã kích hoạt, hoặc `familyAccessEnded`.
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO

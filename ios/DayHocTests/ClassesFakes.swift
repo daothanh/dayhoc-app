@@ -158,6 +158,11 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
 
     func clearCalls() { lock.withLock { _calls = [] } }
 
+    /// 409 khi tạo hoặc gửi lại lời mời.
+    func conflict(_ reason: String) -> APIError {
+        APIError(status: 409, body: Data(#"{"code":"CONFLICT_STALE","details":{"reason":"\#(reason)"}}"#.utf8), retryAfterHeader: nil)
+    }
+
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         invites.append((studentId, guardianId))
         inviteKeys.append(key)

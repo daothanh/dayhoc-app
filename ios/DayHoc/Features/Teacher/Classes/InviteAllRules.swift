@@ -64,12 +64,19 @@ enum LinkState: Equatable {
     /// Mất phản hồi cả hai lần gửi: link có thể đã có trên server mà giáo viên chưa cầm.
     case unsure
     case activated, readOnly
+    /// Em đã nghỉ, gia đình hết quyền xem: mời lại cũng vậy tới khi em học lại.
+    case familyEnded
 }
 
 struct LinkRow: Equatable, Identifiable {
     var who: Invitee
     var state: LinkState
     var id: String { who.guardianId }
+}
+
+/// Tạo hoặc gửi lại lời mời bị từ chối vì em đã nghỉ và gia đình hết quyền xem.
+func familyAccessEnded(_ error: APIError?) -> Bool {
+    error?.kind == .http && error?.code == "CONFLICT_STALE" && error?.reason == "family_access_ended"
 }
 
 /// Có nút tạo lại.

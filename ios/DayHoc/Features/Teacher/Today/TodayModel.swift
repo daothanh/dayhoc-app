@@ -51,6 +51,10 @@ final class TodayModel {
     private let source: any TodayDataSource
     private let now: () -> Date
     private let tz: TimeZone
+    /// Vai trò đang mở: chuông đếm tin của đúng vai trò này.
+    private let membershipId: String?
+    /// Lỗi khi lấy số chưa đọc (`MembershipStore.onRoleError`).
+    private let onNotificationsError: (APIError) -> Void
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var outboxTask: Task<Void, Never>?
     @ObservationIgnored private var ownerTask: Task<Void, Never>?
@@ -60,11 +64,15 @@ final class TodayModel {
         now: @escaping () -> Date = { .now },
         timeZone: TimeZone = .autoupdatingCurrent,
         outbox: AsyncStream<[OutboxBatch]>? = nil,
-        owner: AsyncStream<OutboxOwner?>? = nil
+        owner: AsyncStream<OutboxOwner?>? = nil,
+        membershipId: String? = nil,
+        onNotificationsError: @escaping (APIError) -> Void = { _ in }
     ) {
         self.source = source
         self.now = now
         tz = timeZone
+        self.membershipId = membershipId
+        self.onNotificationsError = onNotificationsError
         if let outbox {
             outboxTask = Task { [weak self] in
                 for await list in outbox {
@@ -131,13 +139,14 @@ final class TodayModel {
 
     private func fetch() async throws -> TodayData {
         let source = source
+        let membershipId = membershipId
         let current = now()
         let day = dayString(current, tz)
         async let sessionsTask = source.sessions(from: day, to: day)
         async let classesTask = source.classes()
         async let onboardingTask = Self.soft { try await source.onboarding() }
         async let receivablesTask = Self.soft { try await source.receivables() }
-        async let unreadTask = Self.soft { try await source.unreadCount() }
+        async let unreadTask = Self.capture { try await source.unreadCount(membershipId: membershipId) }
 
         let dtos = try await sessionsTask
         let byClass = Dictionary(try await classesTask.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -171,14 +180,21 @@ final class TodayModel {
         let next = list.isEmpty ? try await nextSession(after: current) : nil
         let onboarding = try await onboardingTask
         let receivables = try await receivablesTask
-        let unread = try await unreadTask
+        let unread: Int?
+        switch try await unreadTask {
+        case .success(let count):
+            unread = count
+        case .failure(let error):
+            if let api = error as? APIError { onNotificationsError(api) }
+            unread = nil
+        }
         return TodayData(
             date: current,
             sessions: sortSessions(list),
             next: next,
             setupSteps: onboarding.map(skippedSetupSteps) ?? [],
             overdue: receivables?.summary.overdue,
-            unread: unread ?? 0
+            unread: unread ?? data?.unread ?? 0
         )
     }
 
@@ -196,12 +212,19 @@ final class TodayModel {
 
     /// Lỗi API của phần không bắt buộc: bỏ qua, trả `nil`. Hủy tác vụ thì ném lại để không ghi dữ liệu thiếu.
     private nonisolated static func soft<T: Sendable>(_ block: @Sendable () async throws -> T) async throws -> T? {
+        switch try await capture(block) {
+        case .success(let value): value
+        case .failure: nil
+        }
+    }
+
+    private nonisolated static func capture<T: Sendable>(_ block: @Sendable () async throws -> T) async throws -> Result<T, any Error> {
         do {
-            return try await block()
+            return .success(try await block())
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            return nil
+            return .failure(error)
         }
     }
 }

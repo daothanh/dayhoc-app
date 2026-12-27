@@ -130,6 +130,8 @@ final class ClassDetailModel {
             let stale = e?.code == "CONFLICT_STALE"
             message = if e?.kind == .offline || e?.kind == .timeout {
                 String(localized: "error.offline")
+            } else if familyAccessEnded(e) {
+                String(localized: "invite.familyEnded \(row.name)")
             } else if stale {
                 String(localized: "classDetail.inviteStale")
             } else if e?.code == "READONLY_PLAN_LIMIT" {

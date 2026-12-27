@@ -59,8 +59,8 @@ struct RootView: View {
             case .rolePicker(let picker):
                 RolePickerView(model: picker, api: api, onLogout: model.requestLogout, onDeleteAccount: { model.deletingAccount = true })
             case .teacher:
-                // Đổi sang tenant khác: dựng lại không gian (Lịch, sheet) theo múi giờ và dữ liệu của tenant mới.
-                TeacherSpaceView(app: model).id(model.memberships.active?.tenantId)
+                // Đổi sang vai trò hoặc tenant khác: dựng lại không gian (Lịch, sheet) theo vai trò, múi giờ và dữ liệu mới.
+                TeacherSpaceView(app: model).id(model.memberships.active?.id ?? model.memberships.active?.tenantId)
             case .onboarding(let onboarding):
                 OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
             case .parent:

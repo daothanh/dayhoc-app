@@ -143,20 +143,64 @@ struct NotificationsModelTests {
         #expect(reported.last == 0)
     }
 
-    @Test func serverLearnsNewRoleBeforeLoading() async {
-        let source = FakeNotifications(pages: [nil: pageDTO(["a"], next: nil, unread: 1)])
-        var asked: [Bool] = []
-        var reportFails = true
-        let model = NotificationsModel(source: source, timeZone: vn) { pushed in
-            asked.append(pushed)
-            if reportFails { throw APIError(kind: .timeout) }
-        }
+    @Test func twoDevicesTwoRolesEachSeesItsOwnItemsAndCount() async {
+        let server = TwoRoles()
+        let teacher = NotificationsModel(source: server, timeZone: vn, membershipId: "gv")
+        let parent = NotificationsModel(source: server, timeZone: vn, membershipId: "ph")
+        await teacher.refresh()
+        await parent.refresh()
+        #expect(teacher.items.map(\.id) == ["gv1"])
+        #expect(parent.items.map(\.id) == ["ph1"])
+        await teacher.loadMoreIfLast("gv1")
+        await parent.loadMoreIfLast("ph1")
+        #expect(teacher.items.map(\.id) == ["gv1", "gv2"])
+        #expect(parent.items.map(\.id) == ["ph1", "ph2"])
+        await teacher.markRead("gv1")
+        await parent.markAllRead()
+        #expect(teacher.unreadCount == 1)
+        #expect(parent.unreadCount == 0)
+        #expect(server.read == ["gv1", "ph1", "ph2"])
+        // Chạm push cũng tìm trong đúng vai trò.
+        await teacher.openPushed("gv2")
+        #expect(teacher.unreadCount == 0)
+        #expect(server.asked == ["gv", "ph"])
+    }
+
+    @Test func revokedRoleReports404ToOnError() async {
+        var errors: [APIError] = []
+        let source = FakeNotifications(pages: [:])
+        let err = APIError(kind: .http, status: 404, code: "NOT_FOUND")
+        source.error = err
+        let model = NotificationsModel(source: source, timeZone: vn, membershipId: "ph")
+        model.onError = { errors.append($0) }
         await model.refresh()
-        #expect(model.failed && model.items.isEmpty, "chưa báo được vai trò thì không tải nhầm hộp")
-        reportFails = false
-        await model.openPushed("a")
-        #expect(model.items.map(\.id) == ["a"])
-        #expect(asked == [false, true])
+        #expect(errors == [err])
+    }
+
+    @Test func notificationsAPISendsMembershipIdInQueryAndReadBody() async throws {
+        struct ReadPayload: Decodable {
+            let ids: [String]
+            let membershipId: String?
+        }
+        let store = InMemoryTokenStore(Tokens(accessToken: "a", refreshToken: "r"))
+        let server = MockServer { request in
+            if request.url?.path == "/v1/notifications/read" {
+                return Stub(json: #"{"updated":1,"unreadCount":0}"#)
+            }
+            return Stub(json: #"{"items":[],"nextCursor":null,"unreadCount":2}"#)
+        }
+        let api = NotificationsAPI(api: server.makeClient(tokenStore: store))
+        _ = try await api.page(membershipId: "m2", cursor: "c1", limit: 30)
+        _ = try await api.markRead(ids: ["n1"], membershipId: "m2")
+
+        let pageURL = try #require(server.requests(to: "notifications").first?.url)
+        let items = URLComponents(url: pageURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(items.first { $0.name == "membershipId" }?.value == "m2")
+        #expect(items.first { $0.name == "cursor" }?.value == "c1")
+        let readData = try #require(server.requests(to: "notifications/read").first?.bodyData)
+        let readBody = try JSONDecoder().decode(ReadPayload.self, from: readData)
+        #expect(readBody.membershipId == "m2")
+        #expect(readBody.ids == ["n1"])
     }
 
     @Test func readAllAlsoSendsHiddenUnreadItems() async {
@@ -248,8 +292,35 @@ struct NotificationsModelTests {
     }
 }
 
+/// Mỗi vai trò hai tin ở hai trang. Không gửi vai trò thì trả của `gv` (vai trò server lưu).
+private final class TwoRoles: NotificationsDataSource, @unchecked Sendable {
+    var read: Set<String> = []
+    var asked: Set<String?> = []
+
+    private func unread(_ m: String) -> Int { ["\(m)1", "\(m)2"].filter { !read.contains($0) }.count }
+
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+        asked.insert(membershipId)
+        let m = membershipId ?? "gv"
+        let id = cursor == nil ? "\(m)1" : "\(m)2"
+        let item = m == "gv"
+            ? dto("payment_claim_created", claimPayload, read: read.contains(id), id: id)
+            : dto("schedule_changed", ["className": s("Toán")], read: read.contains(id), id: id)
+        return NotificationsPageDTO(items: [item], nextCursor: cursor == nil ? "c2" : nil, unreadCount: unread(m))
+    }
+
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
+        asked.insert(membershipId)
+        let m = membershipId ?? "gv"
+        let mine = ids.filter { $0.hasPrefix(m) }
+        read.formUnion(mine)
+        return unread(m)
+    }
+}
+
 private final class FakeNotifications: NotificationsDataSource, @unchecked Sendable {
     var pages: [String?: NotificationsPageDTO]
+    var error: APIError?
     var marked: [[String]] = []
     var markFails = false
     private var unread = 0
@@ -259,12 +330,13 @@ private final class FakeNotifications: NotificationsDataSource, @unchecked Senda
         unread = pages[nil]?.unreadCount ?? 0
     }
 
-    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+        if let error { throw error }
         guard let page = pages[cursor] else { throw APIError(kind: .timeout) }
         return page
     }
 
-    func markRead(ids: [String]) async throws -> Int {
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
         if markFails { throw APIError(kind: .timeout) }
         marked.append(ids)
         unread = max(0, unread - ids.count)

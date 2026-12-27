@@ -78,7 +78,7 @@ protocol TodayDataSource: Sendable {
     func classes() async throws -> [ClassInfoDTO]
     /// Chỉ dùng `summary.overdue`: cùng luật và đơn vị đếm với chip Quá hạn của T11.
     func receivables() async throws -> ReceivablesDTO
-    func unreadCount() async throws -> Int
+    func unreadCount(membershipId: String?) async throws -> Int
     func attendance(sessionId: String) async throws -> AttendanceDTO
 }
 
@@ -107,10 +107,10 @@ struct TodayAPI: TodayDataSource {
         try await api.request("GET", "receivables", query: [URLQueryItem(name: "pageSize", value: "1")])
     }
 
-    func unreadCount() async throws -> Int {
-        let info: NotificationInfo = try await api.request(
-            "GET", "notifications", query: [URLQueryItem(name: "limit", value: "1")]
-        )
+    func unreadCount(membershipId: String?) async throws -> Int {
+        var query = [URLQueryItem(name: "limit", value: "1")]
+        if let membershipId { query.append(URLQueryItem(name: "membershipId", value: membershipId)) }
+        let info: NotificationInfo = try await api.request("GET", "notifications", query: query)
         return info.unreadCount
     }
 

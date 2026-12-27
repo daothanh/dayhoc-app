@@ -264,4 +264,22 @@ struct AppModelRoutingTests {
         #expect(model.accountEmail == "ph@example.com")
         #expect(!model.accountEmailFailed)
     }
+
+    /// Vai trò đang mở bị thu hồi (404 từ lời gọi theo vai trò): rời vai trò đó về vai trò còn lại và báo toast.
+    @Test func revokedRoleLeavesRevokedSpaceToRemainingRole() async throws {
+        let roles = OSAllocatedUnfairLock(initialState: #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh"}],"lastMembershipId":"m2"}"#)
+        let model = makeModel { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: roles.withLock { $0 }) : Stub(status: 200, json: "{}")
+        }
+        await model.start()
+        #expect(name(model.route) == "parent")
+
+        roles.withLock { $0 = #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"# }
+        model.memberships.onRoleError(APIError(kind: .http, status: 404, code: "NOT_FOUND"))
+        for _ in 0..<40 where name(model.route) != "teacher" { try await Task.sleep(for: .milliseconds(25)) }
+
+        #expect(name(model.route) == "teacher")
+        #expect(model.memberships.active?.id == "m1")
+        #expect(model.toast == "Bạn không còn vai trò Phụ huynh.")
+    }
 }

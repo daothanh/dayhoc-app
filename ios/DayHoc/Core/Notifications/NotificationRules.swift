@@ -13,6 +13,8 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var invoiceId: String?
     /// Chỉ `payment_claim_created`: giáo viên chạm dòng thì mở T11c.
     var claim: ClaimTarget?
+    /// Thông báo về con hoặc lịch lớp (phụ huynh): chạm dòng mở tab Con đúng em, đúng tuần.
+    var child: ChildTarget?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -24,10 +26,23 @@ struct ClaimTarget: Equatable, Sendable {
     let invoiceId: String
 }
 
+/// `studentIds` rỗng = server không nói em nào: giữ em đang chọn. `name` chỉ để báo khi không còn xem được.
+/// `day` (`YYYY-MM-DD`) = ngày của buổi đổi lịch: mở tuần có ngày này; `nil` = tuần này.
+struct ChildTarget: Equatable, Sendable {
+    let studentIds: [String]
+    let name: String?
+    var day: String?
+}
+
 private extension Dictionary where Key == String, Value == PayloadValue {
     func string(_ key: String) -> String? {
         if case .string(let s) = self[key] { return s.isEmpty ? nil : s }
         return nil
+    }
+
+    func strings(_ key: String) -> [String] {
+        guard case .array(let list) = self[key] else { return [] }
+        return list.compactMap { if case .string(let s) = $0, !s.isEmpty { s } else { nil } }
     }
 
     func int(_ key: String) -> Int? {
@@ -55,6 +70,18 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var subtitle = time
     var student: String?
     var claim: ClaimTarget?
+    var child: ChildTarget?
+
+    func childTarget(day: String? = nil) -> ChildTarget {
+        ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
+    }
+
+    /// Ngày theo giờ của lớp (độ lệch server gửi), như server chia tuần; không theo múi giờ máy.
+    func sessionDate() -> String? {
+        guard let raw = p.string("sessionStartsAt"), parseInstant(raw) != nil,
+              let match = raw.prefixMatch(of: /^(\d{4}-\d{2}-\d{2})[Tt ]/) else { return nil }
+        return String(match.1)
+    }
 
     switch dto.type {
     case "student_absence_reported":
@@ -86,13 +113,16 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     case "student_absent":
         guard let name = p.string("studentName"), let cls = p.string("className") else { return nil }
         student = name
+        child = childTarget()
         title = String(localized: "notifications.studentAbsent \(name) \(cls)")
     case "student_absent_correction":
         guard let name = p.string("studentName") else { return nil }
         student = name
+        child = childTarget()
         title = String(localized: "notifications.absentCorrection \(name)")
     case "schedule_changed":
         guard let cls = p.string("className") else { return nil }
+        child = childTarget(day: sessionDate())
         title = String(localized: "notifications.scheduleChanged \(cls)")
         // Loại đổi lạ hoặc thiếu giờ buổi: chỉ hiện tiêu đề chung.
         if let at = p.string("sessionStartsAt").flatMap(parseInstant) {
@@ -106,6 +136,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         }
     case "schedule_rules_changed":
         guard let cls = p.string("className"), let from = p.string("firstAffectedOn").flatMap(dayMonth) else { return nil }
+        child = childTarget()
         title = String(localized: "notifications.scheduleRulesChanged \(cls) \(from)")
     case "invoice_issued":
         guard p.string("invoiceId") != nil, let name = p.string("studentName"), let month = p.string("periodMonth").flatMap(monthOf),
@@ -145,7 +176,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child
     )
 }
 

@@ -67,6 +67,10 @@ func isVersionBelow(_ current: String, _ minimum: String) -> Bool {
 final class MembershipStore {
     private(set) var items: [MembershipDTO] = []
     private(set) var active: MembershipDTO?
+    /// Vai trò đang mở vừa biến mất khỏi danh sách của người dùng (bị thu hồi): shell báo rồi rời vai trò đó.
+    var removed: MembershipDTO?
+    /// Shell đăng ký để rời vai trò ngay khi `load()` thấy vai trò đang mở đã bị thu hồi.
+    @ObservationIgnored var onRemoved: ((MembershipDTO) -> Void)?
 
     private let api: APIClient
     private let defaults: UserDefaults
@@ -76,10 +80,8 @@ final class MembershipStore {
     /// Như `workspaceKey` cho `POST /me/roles`, theo vai trò.
     @ObservationIgnored private var roleKeys: [String: String] = [:]
 
-    /// Vai trò server đang giữ, theo lần tải hoặc lần báo gần nhất; `nil` = chưa biết hoặc lần báo gần nhất hỏng.
-    @ObservationIgnored private var serverId: String?
     /// Lần báo vai trò gần nhất; lần sau chờ nó xong rồi mới gửi.
-    @ObservationIgnored private var reporting: Task<Void, any Error>?
+    @ObservationIgnored private var reporting: Task<Void, Never>?
 
     /// Thứ tự các lần tải: kết quả về muộn không ghi đè lần tải sau hay phiên mới.
     @ObservationIgnored private var turns = 0
@@ -102,41 +104,36 @@ final class MembershipStore {
         guard turn > publishedTurn else { return }
         publishedTurn = turn
         func byId(_ id: String?) -> MembershipDTO? { res.items.first { $0.id == id } }
+        let old = active
         items = res.items
-        serverId = res.lastMembershipId
         active = byId(active?.id) ?? byId(defaults.string(forKey: Self.activeKey)) ?? byId(res.lastMembershipId)
             ?? (res.items.count == 1 ? res.items.first : nil)
+        if let old, !res.items.contains(where: { $0.id == old.id }) {
+            removed = old
+            onRemoved?(old)
+        }
+    }
+
+    /// Lời gọi theo vai trò trả 404: vai trò đã bị thu hồi. Tải lại danh sách để rời nó (`removed`).
+    func onRoleError(_ error: APIError) {
+        guard error.kind == .http, error.status == 404 else { return }
+        Task { _ = try? await load() }
     }
 
     func select(_ membership: MembershipDTO) {
         active = membership
         defaults.set(membership.id, forKey: Self.activeKey)
-        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, `awaitReported` báo lại.
-        report(again: true)
-    }
-
-    /// `GET /notifications` lọc theo vai trò server giữ: chờ lần báo đang chạy, lần đó hỏng thì báo lại.
-    /// `again`: báo lại dù đã báo, vì máy khác có thể vừa đổi. Chưa rõ server nhận chưa thì ném lỗi, kẻo tải tin của vai trò kia.
-    func awaitReported(again: Bool = false) async throws {
-        do {
-            try await report(again: again).value
-        } catch let error as APIError where !error.retryable {
-            // Server từ chối hẳn: gửi lại cũng vậy, vẫn cho tải.
-        }
-    }
-
-    @discardableResult
-    private func report(again: Bool) -> Task<Void, any Error> {
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, server chỉ dùng nó để mở app trên máy mới.
         let previous = reporting
-        let task = Task {
-            _ = await previous?.result
-            guard let id = active?.id, again || serverId != id else { return }
-            serverId = nil
-            try await api.send("PUT", "me/active-membership", body: ActiveMembershipRequest(membershipId: id))
-            serverId = id
+        reporting = Task {
+            _ = await previous?.value
+            guard let id = active?.id else { return }
+            do {
+                try await api.send("PUT", "me/active-membership", body: ActiveMembershipRequest(membershipId: id))
+            } catch let error as APIError {
+                onRoleError(error)
+            } catch {}
         }
-        reporting = task
-        return task
     }
 
     /// Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`.
@@ -192,7 +189,9 @@ final class MembershipStore {
         publishedTurn = turns
         items = []
         active = nil
-        serverId = nil
+        removed = nil
+        reporting?.cancel()
+        reporting = nil
         defaults.removeObject(forKey: Self.activeKey)
     }
 }

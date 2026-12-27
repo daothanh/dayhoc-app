@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+/// Không còn xem được em vừa chọn (bị gỡ liên kết ở máy khác, hoặc chạm thông báo của em đã gỡ).
+struct GoneChild: Equatable, Sendable {
+    let name: String?
+}
+
 /// Không gian phụ huynh (NA-11a): tab Con (P02 rút gọn) và P01a. Gọi thẳng các API `family`; 403 `CONSENT_REQUIRED`
 /// ở bất kỳ lời gọi nào thì chuyển sang P01a, đồng ý xong thì tải lại. Cùng ca kiểm thử với `ParentViewModelTest` bên Android.
 @Observable @MainActor
@@ -15,6 +20,8 @@ final class ParentModel {
     private(set) var children: [FamilyStudentDTO] = []
     private(set) var selectedId: String?
     private(set) var week: WeekView?
+    /// Một ngày (`YYYY-MM-DD`) trong tuần đang xem khi mở từ tin đổi lịch; `nil` = tuần này.
+    private(set) var weekDay: String?
     private(set) var weekLoading = false
     private(set) var weekFailed = false
     /// Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng).
@@ -32,6 +39,8 @@ final class ParentModel {
     private(set) var lockedUntil: Date?
     /// Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi `addedShown()`.
     private(set) var added: String?
+    /// Em không còn xem được: màn báo một lần rồi gọi `goneShown()`.
+    private(set) var goneChild: GoneChild?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -46,9 +55,12 @@ final class ParentModel {
     /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server.
     private var inviteKey: String?
     private var lastInvite: String?
+    /// Em muốn mở sau lần tải danh sách con đang chờ (chạm thông báo).
+    private var opening: ChildTarget?
     /// Cần tải lại danh sách con sau lần đang chạy.
     private var reloadPending = false
     private var loadingChildren = false
+    private var childrenTask: Task<Void, Never>?
     private var weekTask: Task<Void, Never>?
     /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
     private var absencesTask: Task<Void, Never>?
@@ -70,31 +82,86 @@ final class ParentModel {
 
     /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời.
     /// Đang tải mà có `reloadPending` (vừa thêm con) thì lần đang chạy tải lại thêm một lượt khi xong.
-    func load() async { await load(keepingContent: false) }
-
-    /// Trạng thái học và hạn còn xem của các con có thể đã đổi khi app ở nền.
-    func refreshOnForeground() async {
-        guard phase == .ready else { return }
-        reloadPending = true
-        await load(keepingContent: true)
-    }
-
-    private func load(keepingContent: Bool) async {
+    func load() async {
+        childrenTask?.cancel()
+        childrenTask = nil
         guard !loadingChildren else { return }
         loadingChildren = true
         defer { loadingChildren = false }
         repeat {
             reloadPending = false
-            await loadOnce(keepingContent: keepingContent && phase == .ready)
+            await loadOnce()
         } while reloadPending && !Task.isCancelled
     }
 
-    private func loadOnce(keepingContent: Bool) async {
-        if !keepingContent { phase = .loading }
+    /// Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ.
+    func openChild(_ target: ChildTarget) async {
+        opening = target
+        // `loadingChildren` gồm cả lúc tải tuần: lần đang chạy có thể đã qua bước chọn em, nên bỏ tuần dở và tải thêm một lượt.
+        if loadingChildren {
+            reloadPending = true
+            weekTask?.cancel()
+            absencesTask?.cancel()
+        }
+        await load()
+    }
+
+    /// Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác.
+    func refreshChildren() async {
+        guard phase == .ready, childrenTask == nil, !loadingChildren else { return }
+        let task = Task { [self] in
+            do {
+                let list = try await source.students()
+                let chosen = childToOpen(ids: [], children: list, selected: remembered() ?? selectedId)
+                if Task.isCancelled { return }
+                remember(chosen)
+                let before = selected
+                let after = list.first { $0.id == chosen }
+                children = list
+                offline = false
+                if after?.id == before?.id && after?.away == before?.away { return }
+                weekTask?.cancel()
+                absencesTask?.cancel()
+                let gone = before.flatMap { b in list.contains { $0.id == b.id } ? nil : GoneChild(name: b.fullName) }
+                selectedId = chosen
+                week = nil
+                weekDay = nil
+                absences = []
+                weekLoading = false
+                weekFailed = false
+                if let gone { goneChild = gone }
+                if let chosen { await loadWeek(chosen) }
+            } catch {
+                if Task.isCancelled || error is CancellationError { return }
+                let api = error as? APIError
+                if await toConsent(api) { return }
+                if api?.isOffline == true { offline = true }
+            }
+        }
+        childrenTask = task
+        await task.value
+        if childrenTask == task { childrenTask = nil }
+    }
+
+    /// Rời tuần của tin đổi lịch.
+    func showThisWeek() async {
+        week = nil
+        weekDay = nil
+        await retryWeek()
+    }
+
+    func goneShown() { goneChild = nil }
+
+    private func loadOnce() async {
+        phase = .loading
         do {
             let list = try await source.students()
-            let keep = (remembered() ?? selectedId).flatMap { id in list.contains { $0.id == id } ? id : nil }
-            let chosen = keep ?? list.first?.id
+            let target = opening
+            opening = nil
+            let current = remembered() ?? selectedId
+            let wanted = target.flatMap { childToOpen(ids: $0.studentIds, children: list, selected: current) }
+            let chosen = wanted ?? childToOpen(ids: [], children: list, selected: current)
+            let day = wanted != nil ? target?.day : nil
             // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
             if Task.isCancelled { return }
             remember(chosen)
@@ -103,18 +170,20 @@ final class ParentModel {
             children = list
             selectedId = chosen
             week = nil
+            weekDay = otherWeek(day, today: dayString(now(), timeZone))
             absences = []
             weekLoading = false
             weekFailed = false
             offline = false
             phase = .ready
+            if let target, wanted == nil, !target.studentIds.isEmpty { goneChild = GoneChild(name: target.name) }
             if let chosen { await loadWeek(chosen) }
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             let api = error as? APIError
             if await toConsent(api) { return }
             offline = api?.isOffline ?? false
-            if !keepingContent { phase = .failed }
+            phase = .failed
         }
     }
 
@@ -124,6 +193,7 @@ final class ParentModel {
         remember(id)
         selectedId = id
         week = nil
+        weekDay = nil
         absences = []
         await loadWeek(id)
     }
@@ -254,9 +324,10 @@ final class ParentModel {
         weekTask?.cancel()
         weekLoading = true
         weekFailed = false
+        let day = weekDay
         let task = Task { [self] in
             do {
-                let w = weekView(try await source.attendance(studentId: id, week: nil), now: now(), timeZone: timeZone)
+                let w = weekView(try await source.attendance(studentId: id, week: day), now: now(), timeZone: timeZone)
                 guard !Task.isCancelled, selectedId == id else { return }
                 week = w
                 weekLoading = false
