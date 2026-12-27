@@ -320,6 +320,7 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
     ScrollBody {
         Heading(stringResource(R.string.onboarding_students_title), stringResource(R.string.onboarding_students_caption))
         StudentEntryFields(form, vm.adder)
+        AddedStudents(form.added)
     }
     if (form.enrollFailed) Notice(stringResource(R.string.onboarding_student_not_enrolled), vm.adder::retryEnroll)
     RecordNotice(state, vm)
@@ -333,11 +334,11 @@ private fun ColumnScope.AddStudentsStep(state: OnboardingUiState, vm: Onboarding
     form.blocked?.let { JoinBlockedDialog(it, vm.adder) }
 }
 
-/** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a]. */
+/** Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh". Dùng ở B08 và [T06a]. */
 @Composable
 internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
     val context = LocalContext.current
-    // Chọn 1 số từ danh bạ hệ thống: không cần quyền READ_CONTACTS, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
+    // Chọn 1 số từ danh bạ hệ thống: không cần quyền danh bạ, máy chỉ cho đọc đúng số đã chọn (US-0.2 AC5).
     val pickPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data ?: return@rememberLauncherForActivityResult
         val number = runCatching {
@@ -376,7 +377,7 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
                 try {
                     pickPhone.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI))
                 } catch (e: ActivityNotFoundException) {
-                    adder.pickedPhone(null)
+                    adder.contactsUnavailable()
                 }
             },
             enabled = !form.busy,
@@ -408,15 +409,19 @@ internal fun StudentEntryFields(form: StudentsForm, adder: StudentAdder) {
             modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale },
         )
     }
-    if (form.added.isNotEmpty()) {
-        Text(
-            stringResource(R.string.onboarding_added_count, form.added.size),
-            style = TeachHubText.section,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        form.added.forEach { s -> AddedRow(s) }
-    }
+}
+
+/** "ĐÃ THÊM (n)": các em đã vào lớp ở màn này. */
+@Composable
+internal fun AddedStudents(added: List<AddedStudent>) {
+    if (added.isEmpty()) return
+    Text(
+        stringResource(R.string.onboarding_added_count, added.size),
+        style = TeachHubText.section,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    added.forEach { s -> AddedRow(s) }
 }
 
 @Composable

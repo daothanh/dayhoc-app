@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
@@ -35,6 +36,7 @@ data class ClassForm(
             (parseVnd(amount) ?: 0) in 1..CLASS_FEE_MAX && (feeType != FeeTypes.COURSE || endDate != null)
 }
 
+@Serializable
 data class AddedStudent(val name: String, val phone: String?)
 
 data class StudentsForm(

@@ -51,6 +51,8 @@ class StudentAdder(
         if (phone == null) snack(Snack(R.string.contacts_no_phone)) else update(phone = phone)
     }
 
+    fun contactsUnavailable() = snack(Snack(R.string.contacts_no_app))
+
     /**
      * [guardian] = "Phụ huynh của <tên>": form chỉ hỏi SĐT (Figma B08). Trả về việc đang gửi để chờ xong
      * (lưu lần lượt danh sách nháp); `null` khi không gửi (đang bận, còn em chờ ghi danh, form sai).

@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.classes
 
+import androidx.lifecycle.SavedStateHandle
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,19 +56,228 @@ class AddStudentViewModelTest {
         assertFalse(vm.state.value.form.busy)
     }
 
+    private fun contact(name: String, vararg phones: String) = PickedContact(name, phones.toList())
+
+    private fun AddStudentViewModel.names() = state.value.drafts.map { it.name }
+
     @Test
-    fun `lien he thanh nhap, so duoc chuan hoa, bo trung`() = runTest {
+    fun `lien he thanh nhap, so duoc chuan hoa, so nuoc ngoai giu nguyen`() = runTest {
         val vm = AddStudentViewModel(api, "c7")
 
-        vm.addDrafts(listOf("Lê Chi" to "+84 912 345 678", "Lê Chi" to "0912345678", "  " to "0900000000", "Trần Bình" to null))
+        vm.addDrafts(listOf(contact("Lê Chi", "+84 912 345 678"), contact("Trần Bình"), contact("Phạm Dũng", "gọi sau"), contact("Vũ An", "+65 9123 4567")))
 
-        assertEquals(listOf("Lê Chi" to "0912345678", "Trần Bình" to null), vm.state.value.drafts.map { it.name to it.phone })
+        assertEquals(
+            listOf("Lê Chi" to "0912345678", "Trần Bình" to null, "Phạm Dũng" to null, "Vũ An" to "+6591234567"),
+            vm.state.value.drafts.map { it.name to it.phone },
+        )
+        assertNull(vm.state.value.snack)
+    }
+
+    @Test
+    fun `lan chon sau nam tren cung, nhap cu con nguyen`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678")))
+        vm.renameDraft(vm.state.value.drafts.single().key, "Chi (em)")
+
+        vm.addDrafts(listOf(contact("Trần Bình", "0987654321"), contact("Phạm Dũng", "0900000001")))
+
+        assertEquals(listOf("Trần Bình", "Phạm Dũng", "Chi (em)"), vm.names())
+        assertEquals(3, vm.state.value.drafts.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `chon lai lien he cu thi bao, so theo ten va so goc du da sua ten`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Mẹ Chi", "0912345678"), contact("Trần Bình")))
+        vm.renameDraft(vm.state.value.drafts.first().key, "Lê Chi")
+
+        vm.addDrafts(listOf(contact("Mẹ Chi", "+84912345678")))
+        assertEquals(Snack(R.string.contacts_already_one, args = listOf("Mẹ Chi")), vm.state.value.snack)
+
+        vm.addDrafts(listOf(contact("Mẹ Chi", "0912345678"), contact("Trần Bình"), contact("Vũ An")))
+        assertEquals(Snack(R.string.contacts_already_many, args = listOf(2)), vm.state.value.snack)
+        assertEquals(listOf("Vũ An", "Lê Chi", "Trần Bình"), vm.names())
+    }
+
+    @Test
+    fun `trung so khac ten thi giu ca hai`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Lê An", "0912345678")))
+        assertEquals(listOf("Lê Chi", "Lê An"), vm.names())
+        assertNull(vm.state.value.snack)
+    }
+
+    @Test
+    fun `nhan ra em da them va em dang o form, bo nhap roi thi chon lai duoc`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Trần Bình", "123")))
+        vm.saveAll { it }
+        advanceUntilIdle()
+        // Lê Chi đã vào lớp, Trần Bình nằm lại form vì số sai.
+        assertEquals("Trần Bình", vm.state.value.form.name)
+
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Trần Bình", "123")))
+        assertEquals(Snack(R.string.contacts_already_many, args = listOf(2)), vm.state.value.snack)
+        assertTrue(vm.state.value.drafts.isEmpty())
+
+        // Xóa hết ô trong form = bỏ em đó.
+        vm.adder.update(name = "", phone = "")
+        vm.addDrafts(listOf(contact("Trần Bình", "123")))
+        assertEquals(listOf("Trần Bình"), vm.names())
+        vm.removeDraft(vm.state.value.drafts.single().key)
+        vm.addDrafts(listOf(contact("Trần Bình", "123")))
+        assertEquals(listOf("Trần Bình"), vm.names())
+    }
+
+    @Test
+    fun `em tu danh ba dung o form thi van la luu, sua xong luu tiep`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Lê Chi", "123")))
+        vm.saveAll { it }
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.drafts.isEmpty())
+        assertTrue(vm.state.value.fromContacts)
+        assertEquals(1, vm.state.value.pendingCount)
+        assertTrue(vm.state.value.form.phoneError)
+
+        // Xóa tên để gõ lại: chưa có tên thì báo lỗi, không mất số.
+        vm.adder.update(name = "")
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertTrue(vm.state.value.form.nameError)
+        assertEquals("123", vm.state.value.form.phone)
+
+        vm.adder.update(name = "Lê Chi", phone = "0912345678")
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertEquals(listOf(AddedStudent("Lê Chi", "0912345678")), vm.state.value.form.added)
+        assertFalse(vm.state.value.fromContacts)
+    }
+
+    @Test
+    fun `chi go so ma chua go ten thi luu nhap khong de len so do`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.adder.update(phone = "0987654321")
+        vm.addDrafts(listOf(contact("Lê Chi")))
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertEquals("0987654321", vm.state.value.form.phone)
+        assertTrue(vm.state.value.form.nameError)
+        assertEquals(listOf("Lê Chi"), vm.names())
+    }
+
+    @Test
+    fun `mot nguoi nhieu so thi mot nhap, lay so dau va dem so khac nhau`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678", "+84 912 345 678", "0987654321")))
+        val d = vm.state.value.drafts.single()
+        assertEquals("0912345678" to 2, d.phone to d.phoneCount)
+    }
+
+    @Test
+    fun `gop dong cua bo chon theo lien he, giu thu tu`() {
+        assertEquals(
+            listOf(contact("Lê Chi", "1", "3"), contact("Trần Bình", "2"), contact("Không khóa", "4"), contact("Không khóa", "5")),
+            groupContacts(
+                listOf(
+                    ContactRow("k1", "Lê Chi", "1"), ContactRow("k2", "Trần Bình", "2"), ContactRow("k1", "Lê Chi", "3"),
+                    ContactRow(null, "Không khóa", "4"), ContactRow(null, "Không khóa", "5"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `doc loi hoac rong thi bao, nhap cu con nguyen`() = runTest {
+        val vm = AddStudentViewModel(api, "c7")
+        vm.pick { listOf(contact("Lê Chi")) }
+        advanceUntilIdle()
+        val reads = listOf<suspend () -> List<PickedContact>>({ throw SecurityException("hết quyền") }, { emptyList() }, { listOf(contact("  ", "0912345678")) })
+        reads.forEach { read ->
+            vm.snackShown()
+            vm.pick(read)
+            advanceUntilIdle()
+            assertEquals(Snack(R.string.contacts_read_failed), vm.state.value.snack)
+            assertEquals(listOf("Lê Chi"), vm.names())
+        }
+    }
+
+    /** Hệ thống dừng app rồi dựng lại: chỉ còn những gì nằm trong [SavedStateHandle]. */
+    private fun SavedStateHandle.afterDeath() = SavedStateHandle(keys().associateWith { get<Any?>(it) })
+
+    @Test
+    fun `app bi dung khi bo chon dang mo thi con nguyen, ket qua cong vao nhap cu`() = runTest {
+        val saved = SavedStateHandle()
+        val vm = AddStudentViewModel(api, "c7", saved)
+        vm.addDrafts(listOf(contact("Đã Thêm", "0900000001"), contact("Mẹ Chi", "0912345678", "0987654321"), contact("Sai Số", "123")))
+        vm.renameDraft(vm.state.value.drafts[1].key, "Lê Chi")
+        api.createStudentError = null
+        vm.saveAll { it }
+        advanceUntilIdle()
+        vm.addDrafts(listOf(contact("Trần Bình")))
+        vm.adder.update(name = "Sai Số A")
+        val before = vm.state.value
+
+        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+
+        assertEquals(before.copy(snack = null, form = before.form.copy(showErrors = false)), again.state.value)
+        assertEquals("Sai Số A" to "123", again.state.value.form.run { name to phone })
+        assertEquals(listOf("Đã Thêm", "Lê Chi"), again.state.value.form.added.map { it.name })
+        assertTrue(again.state.value.fromContacts)
+
+        again.pick { listOf(contact("Vũ An"), contact("Mẹ Chi", "0912345678"), contact("Sai Số", "123"), contact("Trần Bình")) }
+        advanceUntilIdle()
+        assertEquals(listOf("Vũ An", "Trần Bình"), again.names())
+        assertEquals(2, again.state.value.drafts.map { it.key }.toSet().size)
+        assertEquals(Snack(R.string.contacts_already_many, args = listOf(3)), again.state.value.snack)
+    }
+
+    @Test
+    fun `dung lai giua luc luu thi khong ket o trang thai dang luu, em dang luu con trong form`() = runTest {
+        val saved = SavedStateHandle()
+        val vm = AddStudentViewModel(api, "c7", saved)
+        vm.addDrafts(listOf(contact("Lê Chi", "0912345678"), contact("Trần Bình")))
+        api.enrollError = ApiError.Network
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertTrue(vm.state.value.form.enrollFailed)
+
+        val again = AddStudentViewModel(api, "c7", saved.afterDeath())
+        with(again.state.value) {
+            assertFalse(savingAll || form.busy || form.enrollFailed)
+            assertEquals("Lê Chi" to "0912345678", form.name to form.phone)
+            assertEquals(2, pendingCount)
+        }
+        api.enrollError = null
+        again.saveAll { it }
+        advanceUntilIdle()
+        assertEquals(listOf("Lê Chi", "Trần Bình"), again.state.value.form.added.map { it.name })
+    }
+
+    @Test
+    fun `100 nhap dai nhat van vua gioi han luu trang thai`() = runTest {
+        val saved = SavedStateHandle()
+        val vm = AddStudentViewModel(api, "c7", saved)
+        vm.addDrafts(List(100) { contact("ễ".repeat(200) + it, "09%08d".format(it)) } + List(100) { contact("$it" + "ễ".repeat(200), "09%08d".format(it)) })
+
+        assertEquals(100 + 100, vm.names().size)
+        // Bundle ghi chuỗi UTF-16; giao dịch Binder cả app chung khoảng 1 MB.
+        val bytes = saved.keys().sumOf { (saved.get<Any?>(it) as String).length * 2 }
+        assertTrue("$bytes", bytes < 200_000)
+        assertEquals(vm.names(), AddStudentViewModel(api, "c7", saved.afterDeath()).names())
+    }
+
+    @Test
+    fun `du lieu luu hong thi mo man trong`() = runTest {
+        val vm = AddStudentViewModel(api, "c7", SavedStateHandle(mapOf(AddStudentViewModel.KEPT to "{hỏng")))
+        assertEquals(AddStudentUiState(), vm.state.value)
     }
 
     @Test
     fun `luu lan luot, dung o em trung ten roi chay tiep`() = runTest {
         val vm = AddStudentViewModel(api, "c7")
-        vm.addDrafts(listOf("Lê Chi" to null, "Trần Bình" to "0912345678", "Phạm Dũng" to null))
+        vm.addDrafts(listOf(contact("Lê Chi"), contact("Trần Bình", "0912345678"), contact("Phạm Dũng")))
         api.createStudentError = ApiError.Http(ApiError.STUDENT_POSSIBLE_DUPLICATE, 422)
 
         vm.saveAll { "Phụ huynh của $it" }
