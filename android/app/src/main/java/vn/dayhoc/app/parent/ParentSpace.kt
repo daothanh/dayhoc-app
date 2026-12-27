@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
+import vn.dayhoc.app.core.designsystem.DhAppBarChip
 import vn.dayhoc.app.core.designsystem.DhBottomNav
 import vn.dayhoc.app.core.designsystem.DhBottomNavHeight
 import vn.dayhoc.app.core.designsystem.DhCard
@@ -212,7 +213,7 @@ fun ParentSpace(
         title = if (consent) null else items[tab].label,
         // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
         actions = {
-            if (noData && tab == TAB_CHILD) DhChip(stringResource(R.string.today_sync_offline), style = DhChipStyle.Dashed)
+            if (noData && tab == TAB_CHILD) DhAppBarChip(stringResource(R.string.today_sync_offline), R.drawable.ic_wifi_off)
             if (canReadAll) DhTextButton(stringResource(R.string.notif_read_all), notifications::markAllRead)
         },
     ) {
