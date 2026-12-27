@@ -5,12 +5,14 @@ import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -921,6 +923,78 @@ class StudentChangeViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
         assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `hoc phi cu ve sau 422 khong bat lai giu giam tru`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.changeResult = { body ->
+            if (body.keepDiscounts == true) throw noFeeError()
+            impact(body.effectiveOn ?: "2026-12-27")
+        }
+        val vm = transferVm()
+        assertEquals(true, vm.state.value.picked?.noFee)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, vm.state.value.picked?.noFee)
+        assertFalse(vm.state.value.asksDiscounts)
+        vm.confirm()
+        advanceUntilIdle()
+        assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `doi giu giam tru khong the xac nhan ban cu ke ca khi ket qua cu ve muon`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        val old = CompletableDeferred<Unit>()
+        api.changeResult = { body ->
+            if (body.keepDiscounts == true) withContext(NonCancellable) { old.await() }
+            impact(body.effectiveOn ?: "2026-12-27", debt = if (body.keepDiscounts == true) 1 else 2)
+        }
+        vm.submit()
+        advanceUntilIdle()
+        vm.setKeepDiscounts(false)
+        vm.submit()
+        vm.confirm()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirming)
+        assertTrue(sent.isEmpty())
+
+        old.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, vm.state.value.impact!!.outstandingAmount)
+        assertFalse(vm.state.value.confirming)
+        transfer(vm)
+        assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `tai hoc phi doi noi dung thi dong hop cu va doi xem truoc moi`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val vm = transferVm()
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.confirming)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+        vm.confirm()
+        advanceUntilIdle()
+        assertTrue(sent.isEmpty())
+        transfer(vm)
+        assertEquals(false, sent.single().keepDiscounts)
     }
 
     @Test

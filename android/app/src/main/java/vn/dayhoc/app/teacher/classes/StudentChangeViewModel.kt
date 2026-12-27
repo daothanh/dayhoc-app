@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,7 +72,7 @@ data class StudentChangeUiState(
     val dateMoved: Boolean = false,
     val previewing: Boolean = false,
     val previewFailed: Boolean = false,
-    /** Bản xem trước của đúng [date] và [classId]. */
+    /** Bản xem trước của ngày, lớp và lựa chọn giữ giảm trừ hiện tại. */
     val impact: StudentChangeImpactDto? = null,
     val reason: LeaveReason? = null,
     val reasonText: String = "",
@@ -153,11 +155,12 @@ class StudentChangeViewModel(
     private fun load(problem: ChangeProblem?) {
         if (_state.value.saving) return
         job?.cancel()
-        _state.update { it.copy(loadFailed = false, previewing = false) }
+        _state.update { it.copy(loadFailed = false, previewing = false, impact = null, confirming = false) }
         job = viewModelScope.launch {
             try {
                 reload(problem)
             } catch (e: ApiError) {
+                ensureActive()
                 if (!gone(e)) _state.update { it.copy(profile = null, loadFailed = true) }
             }
         }
@@ -166,6 +169,7 @@ class StudentChangeViewModel(
     /** Lệnh không còn hợp với hồ sơ vừa tải thì về T07 kèm câu báo. */
     private suspend fun reload(problem: ChangeProblem?) {
         val p = apiCall { api.studentProfile(studentId) }
+        currentCoroutineContext().ensureActive()
         if (!changeAllowed(p, kind, _state.value.enrollmentId)) {
             // Lần gửi mất phản hồi có thể chính là thay đổi này: chỉ tải lại, T07 cho biết.
             val result = if (lost != null) EditResult.Unknown else EditResult.Done(Snack(R.string.change_conflict, args = listOf(p.fullName)))
@@ -193,6 +197,7 @@ class StudentChangeViewModel(
                 lockedClass = currentEnrollments(p).filter { it.classId in readOnly }.joinToString { it.className }.ifEmpty { null }
             }
         }
+        currentCoroutineContext().ensureActive()
         _state.update { s ->
             s.copy(
                 profile = p, classes = classes, lockedClass = lockedClass,
@@ -214,7 +219,15 @@ class StudentChangeViewModel(
             } catch (e: ApiError) {
                 return@launch
             }
-            _state.update { s -> s.copy(classes = s.classes?.map { if (it.classId == c.classId) it.copy(detail = detail, noFee = detail.feeType == null) else it }) }
+            val s = _state.value
+            val classes = s.classes ?: return@launch
+            // Tải lại danh sách hoặc lỗi 422 đã thay hàng này bằng dữ liệu mới hơn.
+            if (classes.none { it === c } || (s.picked === c && s.saving)) return@launch
+            val next = s.copy(classes = classes.map { if (it === c) it.copy(detail = detail, noFee = detail.feeType == null) else it })
+            _state.value = next
+            if (request(s, s.date, dryRun = true) != request(next, next.date, dryRun = true)) {
+                startPreview(next.date, fallback = true)
+            }
         }
     }
 
@@ -242,7 +255,9 @@ class StudentChangeViewModel(
 
     /** Hỏi server cho [date] (`null` = ngày mặc định). [fallback]: ngày không hợp lệ thì về mặc định. Chạy trong [job]. */
     private suspend fun preview(date: LocalDate?, fallback: Boolean = false) {
-        if (_state.value.classes != null && _state.value.classId == null) return
+        val s = _state.value
+        if (s.classes != null && s.classId == null) return
+        val body = request(s, date, dryRun = true)
         _state.update {
             it.copy(
                 previewing = true, previewFailed = false, impact = null, dateBlock = null, dateMoved = false,
@@ -252,11 +267,12 @@ class StudentChangeViewModel(
         try {
             var moved = false
             var impact = try {
-                dryRun(date)
+                dryRun(body)
             } catch (e: ApiError) {
+                currentCoroutineContext().ensureActive()
                 if (!fallback || date == null || dateBlockOf(e) == null) throw e
                 moved = true
-                dryRun(null)
+                dryRun(body.copy(effectiveOn = null))
             }
             val on = LocalDate.parse(impact.effectiveOn)
             _state.update { it.copy(date = on, earliestOn = impact.earliestOn, latestOn = impact.latestOn, dateMoved = moved) }
@@ -267,9 +283,10 @@ class StudentChangeViewModel(
                 val left = attendance.of(studentId)
                 if (left != waiting) {
                     waiting = left
-                    impact = dryRun(on)
+                    impact = dryRun(body.copy(effectiveOn = on.toString()))
                 }
             }
+            currentCoroutineContext().ensureActive()
             reloaded = false
             val earliest = impact.earliestOn
             _state.update {
@@ -283,28 +300,39 @@ class StudentChangeViewModel(
                 )
             }
         } catch (e: ApiError) {
+            currentCoroutineContext().ensureActive()
             failed(e, saving = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             // Outbox không đọc được: không biết còn điểm danh của em không nên không cho tiếp.
             _state.update { it.copy(previewing = false, previewFailed = true) }
         }
     }
 
-    private suspend fun dryRun(date: LocalDate?) = apiCall { api.changeStudent(studentId, null, request(_state.value, date, dryRun = true)) }.impact
+    private suspend fun dryRun(body: StudentChangeRequest): StudentChangeImpactDto {
+        val result = apiCall { api.changeStudent(studentId, null, body) }
+        currentCoroutineContext().ensureActive()
+        return result.impact
+    }
 
     private fun startPreview(date: LocalDate?, fallback: Boolean = false, then: suspend () -> Unit = {}) {
         job?.cancel()
+        val s = _state.value
+        if (s.classes != null && s.classId == null) return
+        _state.update { it.copy(previewing = true, impact = null, confirming = false) }
         job = viewModelScope.launch {
             preview(date, fallback)
+            ensureActive()
             then()
         }
     }
 
     fun retryPreview() {
         reloaded = false
-        if (!_state.value.locked) startPreview(_state.value.date)
+        val s = _state.value
+        if (!s.locked && (s.classes == null || s.classId != null)) startPreview(s.date)
     }
 
     fun setDate(date: LocalDate) {
@@ -317,7 +345,7 @@ class StudentChangeViewModel(
 
     fun pickClass(classId: String) {
         val s = _state.value
-        if (s.locked || s.classId == classId || s.classes?.any { it.classId == classId && it.open } != true) return
+        if (s.locked || s.confirming || s.classId == classId || s.classes?.any { it.classId == classId && it.open } != true) return
         gate.edited()
         _state.update { it.copy(classId = classId, problem = null) }
         startPreview(s.date, fallback = true)
@@ -330,9 +358,9 @@ class StudentChangeViewModel(
         startPreview(s.date)
     }
 
-    fun setReason(reason: LeaveReason) = _state.update { if (it.locked) it else it.copy(reason = reason) }
+    fun setReason(reason: LeaveReason) = _state.update { if (it.locked || it.confirming) it else it.copy(reason = reason) }
 
-    fun setReasonText(text: String) = _state.update { if (it.locked) it else it.copy(reasonText = text.take(CHANGE_REASON_MAX)) }
+    fun setReasonText(text: String) = _state.update { if (it.locked || it.confirming) it else it.copy(reasonText = text.take(CHANGE_REASON_MAX)) }
 
     /** "Gửi ngay". */
     fun sendWaiting() = clearWaiting { attendance.send() }
@@ -363,7 +391,7 @@ class StudentChangeViewModel(
     /** Nút chính. Nghỉ hẳn, rời lớp, chuyển lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn. */
     fun submit() {
         val s = _state.value
-        if (!s.canSubmit || gate.state.value.opening) return
+        if (!s.canSubmit || s.confirming || gate.state.value.opening) return
         if (s.overLimit) {
             gate.edited()
             return startPreview(s.date, fallback = true) { if (_state.value.overLimit) askPlan() }
@@ -374,7 +402,7 @@ class StudentChangeViewModel(
         }
         val body = request(s, s.date, dryRun = false)
         if (body == lost || kind == ChangeKind.PAUSE || kind == ChangeKind.RETURN) return send(body)
-        startPreview(s.date) { _state.update { if (it.ready && !it.locked) it.copy(confirming = true) else it } }
+        startPreview(s.date) { _state.update { if (it.ready && !it.locked && !it.reasonMissing) it.copy(confirming = true) else it } }
     }
 
     /** Có Pro rồi chỉ xem trước lại: giáo viên chưa thấy ngày và học phí nên không tự lưu. */
@@ -388,7 +416,7 @@ class StudentChangeViewModel(
 
     fun confirm() {
         val s = _state.value
-        if (s.confirming && s.canSubmit) send(request(s, s.date, dryRun = false))
+        if (s.confirming && s.ready && s.canSubmit) send(request(s, s.date, dryRun = false))
     }
 
     private fun send(body: StudentChangeRequest) {

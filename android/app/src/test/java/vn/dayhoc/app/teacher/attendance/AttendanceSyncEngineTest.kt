@@ -203,6 +203,8 @@ class AttendanceSyncEngineTest {
         ))
         val e = readOnlyEngine(outbox)
         assertEquals(listOf("new-1"), e.retryFailed("sess-1").map { it.idempotencyKey })
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, e.retryFailed("sess-1").single().errorCode)
+        assertEquals("new-1", outbox.all().first { it.sessionId == "sess-1" }.idempotencyKey)
         assertEquals(listOf("k2"), e.retryFailed("sess-2").map { it.idempotencyKey })
     }
 

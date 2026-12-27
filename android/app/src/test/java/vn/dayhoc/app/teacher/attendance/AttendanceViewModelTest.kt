@@ -302,6 +302,42 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `gui lai luc mat mang roi mo tu ban chup van khoa, co mang thi gui cung khoa`() = runTest {
+        vm() // Bản chụp cũ còn cho sửa.
+        val limited = ApiError.READONLY_PLAN_LIMIT
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = limited))
+        api.attendance = { throw ApiError.Network }
+        api.syncHandler = { _, _ -> throw ApiError.Network }
+        fun open() = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
+        val first = open()
+        advanceUntilIdle()
+        first.resend()
+        advanceUntilIdle()
+
+        val kept = outbox.all().single()
+        assertEquals(OutboxState.Pending, kept.state)
+        assertEquals(limited, kept.errorCode)
+        assertFalse(first.state.value.done)
+        val reopened = open()
+        advanceUntilIdle()
+        assertEquals(ReadOnly.PlanLimit, reopened.state.value.readOnly)
+        assertEquals(limited, reopened.state.value.failedCode)
+        assertFalse(reopened.state.value.canSave)
+        val rows = reopened.state.value.rows
+        reopened.select("s1", AttStatus.Late)
+        assertEquals(rows, reopened.state.value.rows)
+
+        api.attendance = { attendanceDto(students) }
+        api.syncHandler = { _, request -> FakeAttendanceApi.okResult(request) }
+        reopened.shown()
+        advanceUntilIdle()
+        assertEquals(listOf(kept.idempotencyKey, kept.idempotencyKey), api.syncCalls.map { it.first })
+        assertNull(reopened.state.value.readOnly)
+        assertNull(reopened.state.value.failedCode)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
     fun `bo diem danh chi doc - xoa lo loi cua buoi va chu hien tai, tai lai ban server`() = runTest {
         val ro = ApiError.READONLY_PLAN_LIMIT
         outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ro))

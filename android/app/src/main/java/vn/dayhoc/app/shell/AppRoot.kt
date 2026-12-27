@@ -772,7 +772,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             composable<AddStudentRoute> { entry ->
                 val route = entry.toRoute<AddStudentRoute>()
                 val zone = LocalTenantZone.current
-                val vm = viewModel { AddStudentViewModel(container.onboardingApi, container.planClient(), route.classId) { LocalDate.now(zone) } }
+                val vm = viewModel { AddStudentViewModel(container.onboardingApi, container.planClient(), route.classId, createSavedStateHandle()) { LocalDate.now(zone) } }
                 AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
             }
             composable<OnboardingRoute> { entry ->

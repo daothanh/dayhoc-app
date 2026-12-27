@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
@@ -37,7 +38,11 @@ data class ClassForm(
             (parseVnd(amount) ?: 0) in 1..CLASS_FEE_MAX && (feeType != FeeTypes.COURSE || endDate != null)
 }
 
+@Serializable
 data class AddedStudent(val name: String, val phone: String?)
+
+@Serializable
+data class StudentCreation(val id: String, val created: Boolean = false)
 
 data class StudentsForm(
     val name: String = "",
@@ -51,7 +56,12 @@ data class StudentsForm(
     val duplicates: List<StudentCandidate>? = null,
     /** Server không nhận ngày vào lớp: hộp thoại hỏi hoặc báo lý do. */
     val blocked: EnrollBlock? = null,
+    /** ID dùng lại cho tên và số đang nhập; [StudentCreation.created] cho phép tiếp tục ghi danh. */
+    val creation: StudentCreation? = null,
+    /** Đang đọc số vừa chọn từ danh bạ. */
+    val readingPhone: Boolean = false,
 ) {
+    val normalizedName get() = name.trim()
     val normalizedPhone get() = normalizePhone(phone)
     val nameError get() = showErrors && name.isBlank()
     val phoneError get() = showErrors && phone.isNotBlank() && normalizedPhone?.let(::isValidPhone) != true

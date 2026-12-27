@@ -23,6 +23,7 @@ import org.junit.Test
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.classes.AddStudentViewModel
+import vn.dayhoc.app.teacher.classes.PickedContact
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.FakeClassesApi
@@ -177,7 +178,7 @@ class PlanFormsTest {
     }
 
     private fun TestScope.three(vm: AddStudentViewModel): AddStudentViewModel {
-        vm.addDrafts(listOf("An" to null, "Bình" to null, "Chi" to null))
+        vm.addDrafts(listOf(PickedContact("An", emptyList()), PickedContact("Bình", emptyList()), PickedContact("Chi", emptyList())))
         vm.saveAll { it }
         advanceUntilIdle()
         return vm
@@ -320,16 +321,19 @@ class PlanFormsTest {
     }
 
     @Test
-    fun `co the go lai ten cua em tu danh ba khong co so`() = runTest {
+    fun `xoa ten em khong co so sau khi de sau thi co the chon lai lien he`() = runTest {
         students.createStudentError = limit402(20, 20)
         val vm = adder()
-        vm.addDrafts(listOf("Chi" to null))
+        vm.addDrafts(listOf(PickedContact("Chi", emptyList())))
         vm.saveAll { it }
         advanceUntilIdle()
         vm.gate.dismiss()
         vm.adder.update(name = "")
         assertFalse(vm.state.value.fromContacts)
         vm.adder.update(name = "Lê Chi")
+        assertFalse(vm.state.value.fromContacts)
+        vm.adder.update(name = "")
+        vm.addDrafts(listOf(PickedContact("Chi", emptyList())))
         assertTrue(vm.state.value.fromContacts)
         assertEquals(1, vm.state.value.pendingCount)
     }
@@ -338,7 +342,7 @@ class PlanFormsTest {
     fun `chua nhap ten thi luu danh ba khong ghi de so dang go`() = runTest {
         val vm = adder()
         vm.adder.update(phone = "1")
-        vm.addDrafts(listOf("Chi" to null))
+        vm.addDrafts(listOf(PickedContact("Chi", emptyList())))
         vm.saveAll { it }
         advanceUntilIdle()
         assertEquals("1", vm.state.value.form.phone)

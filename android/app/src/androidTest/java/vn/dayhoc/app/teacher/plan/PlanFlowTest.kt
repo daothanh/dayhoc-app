@@ -29,6 +29,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.classes.AddStudentScreen
 import vn.dayhoc.app.teacher.classes.AddStudentViewModel
+import vn.dayhoc.app.teacher.classes.PickedContact
 import vn.dayhoc.app.teacher.classes.CLASS_ID
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassFormScreen
@@ -158,7 +159,7 @@ class PlanFlowTest {
         val students = FakeOnboardingApi().apply { createStudentError = limit402(20, 20) }
         val vm = AddStudentViewModel(students, plan(api), CLASS_ID)
         compose.setContent { TeachHubTheme { AddStudentScreen(vm, fromContacts = false, onDone = {}) } }
-        compose.runOnIdle { vm.addDrafts(listOf("Lê Chi" to null)) }
+        compose.runOnIdle { vm.addDrafts(listOf(PickedContact("Lê Chi", emptyList()))) }
         press(hasText("Lưu 1 học sinh"))
         press(hasText("Để sau"))
         compose.waitForText("Chưa lưu: vượt giới hạn gói Miễn phí")

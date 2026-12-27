@@ -161,8 +161,8 @@ private fun Body(s: AttendanceUiState, zone: ZoneId, vm: AttendanceViewModel, on
                 if (kept) {
                     var confirm by remember { mutableStateOf(false) }
                     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-                        DhSecondaryButton(stringResource(R.string.attendance_sync_failed_resend), vm::resend, enabled = !s.saving, small = true)
-                        DhSecondaryButton(stringResource(R.string.attendance_discard_kept), { confirm = true }, enabled = !s.saving, small = true)
+                        DhSecondaryButton(stringResource(R.string.attendance_sync_failed_resend), vm::resend, enabled = !s.loading && !s.saving, small = true)
+                        DhSecondaryButton(stringResource(R.string.attendance_discard_kept), { confirm = true }, enabled = !s.loading && !s.saving, small = true)
                     }
                     if (confirm) {
                         DhConfirmDialog(
