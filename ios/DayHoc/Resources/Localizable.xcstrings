@@ -397,17 +397,6 @@
         }
       }
     },
-    "studentProfile.dunning": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhắc nợ"
-          }
-        }
-      }
-    },
     "studentProfile.feeNone": {
       "extractionState": "manual",
       "localizations": {
@@ -569,28 +558,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chưa có thay đổi trạng thái."
-          }
-        }
-      }
-    },
-    "studentProfile.off": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tắt"
-          }
-        }
-      }
-    },
-    "studentProfile.on": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bật"
           }
         }
       }
@@ -11030,6 +10997,1348 @@
           "stringUnit": {
             "state": "translated",
             "value": "Công nợ hiện tại, %@ đồng, xem hóa đơn, khoản thu, lời nhắc"
+          }
+        }
+      }
+    },
+    "inviteAll.entry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mời phụ huynh cả lớp"
+          }
+        }
+      }
+    },
+    "inviteAll.entrySub %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld phụ huynh chưa kích hoạt"
+          }
+        }
+      }
+    },
+    "inviteAll.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mời phụ huynh"
+          }
+        }
+      }
+    },
+    "inviteAll.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mỗi phụ huynh có một link riêng, hạn 7 ngày. Tạo xong bạn chia sẻ từng link."
+          }
+        }
+      }
+    },
+    "inviteAll.toCreate %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẽ tạo link (%lld)"
+          }
+        }
+      }
+    },
+    "inviteAll.invited %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã mời, chưa kích hoạt (%lld)"
+          }
+        }
+      }
+    },
+    "inviteAll.invitedToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mời hôm nay"
+          }
+        }
+      }
+    },
+    "inviteAll.invitedDays %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mời %lld ngày trước"
+          }
+        }
+      }
+    },
+    "inviteAll.renew": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo link mới"
+          }
+        }
+      }
+    },
+    "inviteAll.renewA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo link mới cho phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteAll.renewNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo link mới thì link đã gửi trước đó hết hiệu lực."
+          }
+        }
+      }
+    },
+    "inviteAll.activatedCount %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld phụ huynh đã kích hoạt nên không cần mời."
+          }
+        }
+      }
+    },
+    "inviteAll.noGuardian %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có phụ huynh (%lld)"
+          }
+        }
+      }
+    },
+    "inviteAll.noGuardianSub": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở hồ sơ để thêm phụ huynh"
+          }
+        }
+      }
+    },
+    "inviteAll.create %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo %lld link mời"
+          }
+        }
+      }
+    },
+    "inviteAll.createLoading": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo link mời"
+          }
+        }
+      }
+    },
+    "inviteAll.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để tạo link."
+          }
+        }
+      }
+    },
+    "inviteAll.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được danh sách phụ huynh"
+          }
+        }
+      }
+    },
+    "inviteAll.emptyTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không còn ai cần mời"
+          }
+        }
+      }
+    },
+    "inviteAll.emptyBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mọi phụ huynh đã kích hoạt hoặc đang giữ link còn hạn."
+          }
+        }
+      }
+    },
+    "inviteAll.keepOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ màn này mở cho tới khi tạo xong."
+          }
+        }
+      }
+    },
+    "inviteAll.created %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tạo %1$lld/%2$lld link"
+          }
+        }
+      }
+    },
+    "inviteAll.creating %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tạo link %1$lld/%2$lld…"
+          }
+        }
+      }
+    },
+    "inviteAll.creatingOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tạo…"
+          }
+        }
+      }
+    },
+    "inviteAll.waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chờ"
+          }
+        }
+      }
+    },
+    "inviteAll.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã có link"
+          }
+        }
+      }
+    },
+    "inviteAll.bannerTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chia sẻ hết trước khi rời màn này"
+          }
+        }
+      }
+    },
+    "inviteAll.bannerBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mỗi link chỉ hiện một lần. Rời màn rồi thì phải tạo link mới."
+          }
+        }
+      }
+    },
+    "inviteAll.sharedAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chia sẻ hết link"
+          }
+        }
+      }
+    },
+    "inviteAll.shared %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chia sẻ %1$lld/%2$lld link"
+          }
+        }
+      }
+    },
+    "inviteAll.sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chia sẻ"
+          }
+        }
+      }
+    },
+    "inviteAll.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép"
+          }
+        }
+      }
+    },
+    "inviteAll.pasteFirst": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dán gửi trước khi sao chép link khác."
+          }
+        }
+      }
+    },
+    "inviteAll.share": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chia sẻ"
+          }
+        }
+      }
+    },
+    "inviteAll.shareA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chia sẻ link cho phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteAll.reshareA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi lại link cho phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteAll.shareTitle %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi link cho %1$@ · %2$@ của %3$@"
+          }
+        }
+      }
+    },
+    "inviteAll.notCreated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tạo"
+          }
+        }
+      }
+    },
+    "inviteAll.createOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo"
+          }
+        }
+      }
+    },
+    "inviteAll.createOneA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo link cho phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteAll.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tạo được link"
+          }
+        }
+      }
+    },
+    "inviteAll.unsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã tạo chưa"
+          }
+        }
+      }
+    },
+    "inviteAll.elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có phụ huynh vừa được mời ở máy khác."
+          }
+        }
+      }
+    },
+    "inviteAll.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lại"
+          }
+        }
+      }
+    },
+    "inviteAll.retryA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lại link cho phụ huynh %@"
+          }
+        }
+      }
+    },
+    "inviteAll.retryN %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo lại %lld link"
+          }
+        }
+      }
+    },
+    "inviteAll.activated": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kích hoạt, không cần mời"
+          }
+        }
+      }
+    },
+    "inviteAll.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các lớp của em đang chỉ xem"
+          }
+        }
+      }
+    },
+    "inviteAll.leaveTitle %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld link chưa chia sẻ"
+          }
+        }
+      }
+    },
+    "inviteAll.leaveBody %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rời màn này thì không lấy lại được link của phụ huynh %@. Muốn mời, bạn phải tạo link mới."
+          }
+        }
+      }
+    },
+    "inviteAll.namesMore %@ %@ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ và %3$lld em khác"
+          }
+        }
+      }
+    },
+    "inviteAll.promptTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn link chưa chia sẻ"
+          }
+        }
+      }
+    },
+    "inviteAll.promptBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rời màn này thì không lấy lại được link. Muốn mời, bạn phải tạo link mới."
+          }
+        }
+      }
+    },
+    "studentDunning.a11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc nợ tự động cho mọi lớp của %@"
+          }
+        }
+      }
+    },
+    "studentDunning.stateOn": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đang bật"
+          }
+        }
+      }
+    },
+    "studentDunning.stateOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đang tắt"
+          }
+        }
+      }
+    },
+    "studentDunning.sub %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho mọi lớp của %@"
+          }
+        }
+      }
+    },
+    "studentDunning.tenantOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc nợ chung đang tắt nên em này chưa được nhắc."
+          }
+        }
+      }
+    },
+    "studentDunning.noClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em không còn lớp đang học nên chưa đổi được."
+          }
+        }
+      }
+    },
+    "studentDunning.doneOn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật nhắc nợ cho %@"
+          }
+        }
+      }
+    },
+    "studentDunning.doneOff %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tắt nhắc nợ cho %@"
+          }
+        }
+      }
+    },
+    "studentDunning.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đổi được. Thử lại sau."
+          }
+        }
+      }
+    },
+    "studentDunning.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã đổi chưa do lỗi kết nối."
+          }
+        }
+      }
+    },
+    "studentDunning.reload": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải lại"
+          }
+        }
+      }
+    },
+    "studentDunning.partialOffTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tắt hết"
+          }
+        }
+      }
+    },
+    "studentDunning.partialOffBody %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp %1$@ chưa lưu được nên phụ huynh của %2$@ vẫn nhận lời nhắc."
+          }
+        }
+      }
+    },
+    "studentDunning.partialOnTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bật, còn lớp chưa lưu"
+          }
+        }
+      }
+    },
+    "studentDunning.partialOnBody %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp %@ chưa lưu được."
+          }
+        }
+      }
+    },
+    "studentEdit.openFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa mở được để sửa. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "studentEdit.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa hồ sơ học sinh"
+          }
+        }
+      }
+    },
+    "studentEdit.dob": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày sinh"
+          }
+        }
+      }
+    },
+    "studentEdit.dobHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngày"
+          }
+        }
+      }
+    },
+    "studentEdit.dobClear": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa ngày"
+          }
+        }
+      }
+    },
+    "studentEdit.schoolClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp ở trường"
+          }
+        }
+      }
+    },
+    "studentEdit.school": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trường"
+          }
+        }
+      }
+    },
+    "studentEdit.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú"
+          }
+        }
+      }
+    },
+    "studentEdit.noteCount %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "studentEdit.guardians %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh (%1$lld/%2$lld)"
+          }
+        }
+      }
+    },
+    "studentEdit.guardianN %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh %lld"
+          }
+        }
+      }
+    },
+    "studentEdit.guardianNew": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh mới"
+          }
+        }
+      }
+    },
+    "studentEdit.guardianName": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Họ tên"
+          }
+        }
+      }
+    },
+    "studentEdit.relation": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quan hệ"
+          }
+        }
+      }
+    },
+    "studentEdit.phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số điện thoại"
+          }
+        }
+      }
+    },
+    "studentEdit.email": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
+          }
+        }
+      }
+    },
+    "studentEdit.optional": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không bắt buộc"
+          }
+        }
+      }
+    },
+    "studentEdit.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ phụ huynh này"
+          }
+        }
+      }
+    },
+    "studentEdit.removeA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ phụ huynh %@"
+          }
+        }
+      }
+    },
+    "studentEdit.drop": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ phụ huynh này"
+          }
+        }
+      }
+    },
+    "studentEdit.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Thêm phụ huynh"
+          }
+        }
+      }
+    },
+    "studentEdit.removed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẽ gỡ khi bạn lưu"
+          }
+        }
+      }
+    },
+    "studentEdit.removedInvited": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẽ gỡ khi bạn lưu. Link đã gửi sẽ hết hiệu lực."
+          }
+        }
+      }
+    },
+    "studentEdit.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác"
+          }
+        }
+      }
+    },
+    "studentEdit.undoA11y %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác gỡ phụ huynh %@"
+          }
+        }
+      }
+    },
+    "studentEdit.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đủ 2 phụ huynh"
+          }
+        }
+      }
+    },
+    "studentEdit.contactTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link đã gửi sẽ hết hiệu lực khi lưu"
+          }
+        }
+      }
+    },
+    "studentEdit.contactPhone %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đổi số điện thoại nên cần mời lại %@."
+          }
+        }
+      }
+    },
+    "studentEdit.contactEmail %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đổi email nên cần mời lại %@."
+          }
+        }
+      }
+    },
+    "studentEdit.contactBoth %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đổi số điện thoại và email nên cần mời lại %@."
+          }
+        }
+      }
+    },
+    "studentEdit.errorName": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập họ tên học sinh"
+          }
+        }
+      }
+    },
+    "studentEdit.errorGuardian": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập họ tên phụ huynh"
+          }
+        }
+      }
+    },
+    "studentEdit.errorPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từ 8 đến 15 chữ số"
+          }
+        }
+      }
+    },
+    "studentEdit.errorEmail": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email chưa đúng"
+          }
+        }
+      }
+    },
+    "studentEdit.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu thay đổi"
+          }
+        }
+      }
+    },
+    "studentEdit.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để lưu."
+          }
+        }
+      }
+    },
+    "studentEdit.unsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa rõ đã lưu chưa do lỗi kết nối. Giữ nguyên nội dung rồi lưu lại."
+          }
+        }
+      }
+    },
+    "studentEdit.conflictTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh của %@ vừa được sửa ở máy khác"
+          }
+        }
+      }
+    },
+    "studentEdit.conflictBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải lại phụ huynh rồi sửa tiếp. Thông tin học sinh bạn nhập vẫn còn."
+          }
+        }
+      }
+    },
+    "studentEdit.leaveTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rời màn này?"
+          }
+        }
+      }
+    },
+    "studentEdit.leaveBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thay đổi có thể đã được lưu. App sẽ tải lại hồ sơ để bạn kiểm tra."
+          }
+        }
+      }
+    },
+    "studentEdit.leaveStay": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ở lại"
+          }
+        }
+      }
+    },
+    "studentEdit.leaveConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rời màn"
+          }
+        }
+      }
+    },
+    "studentEdit.removeTitle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ %@ khỏi hồ sơ?"
+          }
+        }
+      }
+    },
+    "studentEdit.removeTitleTwo": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ 2 phụ huynh khỏi hồ sơ?"
+          }
+        }
+      }
+    },
+    "studentEdit.removeBody %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sẽ không xem được thông tin của %2$@, gồm lịch học, điểm danh và hóa đơn. Muốn xem lại thì bạn phải mời lại từ đầu."
+          }
+        }
+      }
+    },
+    "studentEdit.removeLast %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi đó không còn phụ huynh nào nhận hóa đơn của %@ trong app."
+          }
+        }
+      }
+    },
+    "studentEdit.removeBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại"
+          }
+        }
+      }
+    },
+    "studentEdit.removeConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ và lưu"
+          }
+        }
+      }
+    },
+    "studentEdit.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu hồ sơ"
+          }
+        }
+      }
+    },
+    "studentEdit.doneReinvite %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu hồ sơ. Hãy mời lại %@."
+          }
+        }
+      }
+    },
+    "studentProfile.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa"
+          }
+        }
+      }
+    },
+    "studentProfile.notFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy học sinh"
+          }
+        }
+      }
+    },
+    "names.and %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ và %2$@"
           }
         }
       }

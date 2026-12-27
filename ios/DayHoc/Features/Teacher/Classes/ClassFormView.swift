@@ -240,6 +240,8 @@ struct FormField<Content: View>: View {
     let label: LocalizedStringKey
     var required = false
     var error: FormError?
+    /// Câu lỗi của màn khác `ClassFormView`.
+    var errorText: String?
     var helper: LocalizedStringKey?
     @ViewBuilder let content: () -> Content
 
@@ -251,10 +253,10 @@ struct FormField<Content: View>: View {
                 .dhText(TeachHubTokens.Typo.label)
                 .foregroundStyle(colors.onSurface)
             content()
-            if let error {
+            if let problem = error.map({ Text(errorKey($0)) }) ?? errorText.map({ Text(verbatim: $0) }) {
                 HStack(spacing: TeachHubTokens.Dimens.spacingInline) {
                     Image(systemName: "exclamationmark.circle").font(.system(size: 14))
-                    Text(errorKey(error)).dhText(TeachHubTokens.Typo.caption)
+                    problem.dhText(TeachHubTokens.Typo.caption)
                 }
                 .foregroundStyle(colors.error)
             }
@@ -304,7 +306,7 @@ struct SelectBox: View {
     }
 }
 
-private struct MenuSelect: View {
+struct MenuSelect: View {
     let value: String?
     var placeholder: LocalizedStringKey?
     var invalid = false
@@ -329,6 +331,7 @@ struct DateSelect: View {
     /// Ngày mở sẵn khi chưa chọn.
     let fallback: Date
     var onClear: (() -> Void)?
+    var clearTitle: LocalizedStringKey = "date.clear"
     var placeholder: LocalizedStringKey = "classForm.dateHint"
     let onPick: (Date) -> Void
 
@@ -353,7 +356,7 @@ struct DateSelect: View {
                         Button {
                             onClear()
                             open = false
-                        } label: { Text("date.clear").dhText(TeachHubTokens.Typo.buttonSmall).foregroundStyle(colors.secondary) }
+                        } label: { Text(clearTitle).dhText(TeachHubTokens.Typo.buttonSmall).foregroundStyle(colors.secondary) }
                         Spacer()
                     }
                     Button {

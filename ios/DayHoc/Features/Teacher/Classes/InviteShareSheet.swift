@@ -6,7 +6,11 @@ import UIKit
 /// của Messenger. Máy chưa cài thì báo và giữ sheet. "Khác" mở bảng chia sẻ hệ thống.
 struct InviteShareSheet: View {
     let invite: ShareInvite
+    /// `nil` = "Gửi link mời phụ huynh <em>".
+    var title: String?
     let onMessage: (String) -> Void
+    /// Chỉ gọi khi đã đưa link đi bằng một cách: ✕, vuốt đóng, app chưa cài, hủy bảng chia sẻ hệ thống thì không gọi.
+    var onShared: (ShareWay) -> Void = { _ in }
     let onClose: () -> Void
 
     @State private var systemShare = false
@@ -20,7 +24,7 @@ struct InviteShareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingPage) {
-            DhSheetHeader(title: "inviteShare.title \(invite.studentName)", onClose: onClose)
+            DhSheetHeader(title: title.map { "\($0)" } ?? "inviteShare.title \(invite.studentName)", onClose: onClose)
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 HStack(alignment: .top) {
                     target("ic_chat_dots", "Zalo") { openApp("zalo://", name: "Zalo", copyFirst: true) }
@@ -33,6 +37,7 @@ struct InviteShareSheet: View {
                     target("ic_copy", String(localized: "inviteShare.copy")) {
                         UIPasteboard.general.string = text
                         onMessage(String(localized: "inviteShare.copied"))
+                        onShared(.copied)
                         onClose()
                     }
                     Spacer(minLength: 0)
@@ -55,7 +60,7 @@ struct InviteShareSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(colors.surface)
         .sheet(isPresented: $systemShare, onDismiss: onClose) {
-            ActivityView(items: [text]).presentationDetents([.medium, .large])
+            ActivityView(items: [text]) { onShared($0 == .copyToPasteboard ? .copied : .sent) }.presentationDetents([.medium, .large])
         }
     }
 
@@ -83,6 +88,7 @@ struct InviteShareSheet: View {
         UIApplication.shared.open(u) { ok in
             if ok {
                 if copyFirst { onMessage(String(localized: "inviteShare.pasteIn \(name)")) }
+                onShared(copyFirst ? .copied : .sent)
                 onClose()
             } else {
                 note = String(localized: "inviteShare.notInstalled \(name)")

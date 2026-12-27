@@ -134,6 +134,19 @@ final class FakeReceivables: ReceivablesDataSource {
         }
     }
 
+    var dunningCalls: [DunningCall] = []
+    var dunningErrors: [String: APIError] = [:]
+    var dunningGate: FeesGate?
+
+    struct DunningCall: Equatable { let id: String, on: Bool }
+
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
+        dunningCalls.append(DunningCall(id: enrollmentId, on: enabled))
+        if let dunningGate { await dunningGate.wait() }
+        if let e = dunningErrors[enrollmentId] { throw e }
+        debt = debt.withDunning([enrollmentId], enabled)
+    }
+
     var invoices: [String: TeacherInvoiceDTO] = [:]
     var invoiceGate: FeesGate?
 
@@ -175,8 +188,8 @@ final class MemoryAttempts: PaymentAttemptStore {
 
 @MainActor
 func debtModel(_ source: any ReceivablesDataSource, _ store: any PaymentAttemptStore = MemoryAttempts(), now: @escaping () -> Date = { .now },
-               owner: @escaping @MainActor () -> OutboxOwner? = { testOwner }) -> StudentDebtModel {
-    StudentDebtModel(source: source, studentId: "s1", store: store, owner: { owner() }, timeZone: TimeZone(identifier: "Asia/Ho_Chi_Minh")!, now: now)
+               online: @escaping @MainActor () -> Bool = { true }, owner: @escaping @MainActor () -> OutboxOwner? = { testOwner }) -> StudentDebtModel {
+    StudentDebtModel(source: source, studentId: "s1", store: store, owner: { owner() }, timeZone: TimeZone(identifier: "Asia/Ho_Chi_Minh")!, now: now, online: online)
 }
 
 func debtPayment(_ id: String, _ amount: Int = 200_000, invoice: String = "i1", voidedAt: String? = nil, voidReason: String? = nil) -> DebtPaymentDTO {

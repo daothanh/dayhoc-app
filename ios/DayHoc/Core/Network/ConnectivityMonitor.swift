@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import os
+import SwiftUI
 
 /// Trạng thái mạng của máy. Test thay bằng bản giả.
 protocol ConnectivityMonitor: Sendable {
@@ -44,5 +45,12 @@ final class PathConnectivityMonitor: ConnectivityMonitor, @unchecked Sendable {
         }
         continuation.onTermination = { _ in forwarding.cancel() }
         return out
+    }
+}
+
+extension View {
+    /// Giữ `online` theo mạng của máy trong lúc màn hiện.
+    func trackOnline(_ monitor: any ConnectivityMonitor, _ online: Binding<Bool>) -> some View {
+        task { for await on in monitor.updates() { online.wrappedValue = on } }
     }
 }

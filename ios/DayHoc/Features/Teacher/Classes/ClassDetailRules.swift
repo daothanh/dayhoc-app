@@ -30,6 +30,8 @@ struct RosterRow: Identifiable, Equatable, Sendable {
     /// Đã mời: số ngày từ lúc tạo lời mời (= hạn − 7 ngày); 0 = trong 24 giờ qua.
     let invitedDaysAgo: Int?
     let action: InviteAction?
+    /// Số phụ huynh chưa kích hoạt.
+    var pendingGuardians = 0
 }
 
 /// Lời mời sống 7 ngày (server): ngày tạo = hạn − 7 ngày, roster không trả ngày tạo.
@@ -61,7 +63,7 @@ func toStudentRow(_ d: RosterItemDTO, now: Date) -> RosterRow {
     }
     return RosterRow(
         id: d.studentId, name: d.fullName, state: state, paused: d.studentStatus == "paused", customFee: d.customFee,
-        invitedDaysAgo: daysAgo, action: action
+        invitedDaysAgo: daysAgo, action: action, pendingGuardians: d.guardians.filter { $0.inviteStatus != "activated" }.count
     )
 }
 

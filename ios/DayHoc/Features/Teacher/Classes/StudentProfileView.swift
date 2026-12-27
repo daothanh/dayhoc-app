@@ -15,6 +15,9 @@ struct StudentProfileHost: View {
     @State private var model: StudentProfileModel
     /// [T11d] Công nợ của học sinh. Quay lại: hồ sơ tự tải lại khi hiện.
     @State private var debt: StudentDebtRoute?
+    /// [T07f]
+    @State private var editing: StudentEditRoute?
+    @State private var online: Bool
 
     init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onInvoiceChanged: @escaping (TeacherInvoiceDTO) -> Void,
          onMessage: @escaping (String) -> Void) {
@@ -23,15 +26,30 @@ struct StudentProfileHost: View {
         self.onInvoiceChanged = onInvoiceChanged
         self.onMessage = onMessage
         _model = State(initialValue: StudentProfileModel(source: ClassesAPI(api: app.api), studentId: studentId))
+        _online = State(initialValue: app.connectivity.isOnline)
     }
 
     var body: some View {
         StudentProfileView(
             model: model,
+            online: online,
             onBack: onBack,
             onOpenDebt: { if debt == nil { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) } },
             onMessage: onMessage
         )
+        .trackOnline(app.connectivity, $online)
+        // Hồ sơ vừa tải lại: mở form sửa.
+        .onChange(of: model.editReady) { _, ready in
+            guard ready else { return }
+            model.editReady = false
+            if let p = model.profile { editing = StudentEditRoute(profile: p) }
+        }
+        .navigationDestination(item: $editing) { route in
+            StudentEditHost(app: app, route: route, onClose: { editing = nil }, onDone: { result in
+                editing = nil
+                Task { await model.edited(result) }
+            }, onMessage: onMessage)
+        }
         .navigationDestination(item: $debt) { route in
             StudentDebtHost(context: FeesContext(app: app, onChanged: onInvoiceChanged, onToast: onMessage), route: route, onClose: { debt = nil })
         }
@@ -39,11 +57,12 @@ struct StudentProfileHost: View {
 }
 
 /// [T07] Hồ sơ học sinh (Figma D14, US-1.4, US-1.7): header, phụ huynh (trạng thái mời + Mời/Gửi lại),
-/// học phí và công nợ, lớp đang học, lịch sử trạng thái. Chỉ đọc, trừ mời / gửi lại link phụ huynh.
-/// shortcut: [T07a] đổi trạng thái học, thêm phụ huynh thứ 2 và card Chuyên cần chờ backend bổ sung API.
+/// học phí, công tắc nhắc nợ và công nợ, lớp đang học, lịch sử trạng thái. "Sửa" mở form [T07f].
+/// shortcut: [T07a] đổi trạng thái học và card Chuyên cần chờ backend bổ sung API.
 struct StudentProfileView: View {
     @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: StudentProfileModel
+    let online: Bool
     let onBack: () -> Void
     /// Công nợ của học sinh (T11d); nhận tên học sinh.
     let onOpenDebt: (String) -> Void
@@ -55,9 +74,10 @@ struct StudentProfileView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DhAppBar(title: "studentProfile.title", onBack: onBack, leading: { EmptyView() }, trailing: { EmptyView() })
-                .accessibilityAddTraits(.isHeader)
-            if model.failed {
+            DhAppBar(title: "studentProfile.title", onBack: onBack, leading: { EmptyView() }, trailing: { editButton })
+            if model.notFound {
+                DhEmptyState(title: "studentProfile.notFound").frame(maxHeight: .infinity)
+            } else if model.failed {
                 DhEmptyState(title: "today.loadFailed", actionTitle: "today.retry") { Task { await model.refresh() } }
                     .frame(maxHeight: .infinity)
             } else if let p = model.profile {
@@ -82,6 +102,16 @@ struct StudentProfileView: View {
                 .presentationDetents([.height(shareHeight)])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(colors.surface)
+        }
+    }
+
+    @ViewBuilder private var editButton: some View {
+        if model.opening {
+            DhSpinner()
+        } else if let p = model.profile, canEditProfile(p) {
+            DhTextButton(title: "studentProfile.edit") { Task { await model.openEdit() } }
+                .disabled(model.busy)
+                .accessibilityIdentifier("studentProfile.edit")
         }
     }
 
@@ -155,9 +185,9 @@ struct StudentProfileView: View {
                 inviteChip(g, now: now)
             }
             if model.invitingGuardianId == g.id {
-                ProgressView()
+                DhSpinner()
             } else if inviteActionFor(g) != nil {
-                switch g.inviteStatus {
+                Group { switch g.inviteStatus {
                 case "not_invited":
                     DhPrimaryButton(title: "studentProfile.invite", small: true, identifier: "studentProfile.invite") { invite(g) }
                         .fixedSize(horizontal: true, vertical: false)
@@ -173,27 +203,14 @@ struct StudentProfileView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("studentProfile.resend")
-                }
+                } }
+                .disabled(model.busy)
             }
         }
     }
 
     private func invite(_ g: GuardianDTO) {
         Task { await model.invite(g) }
-    }
-
-    private func inviteChip(_ g: GuardianDTO, now: Date) -> DhChip {
-        switch g.inviteStatus {
-        case "activated": DhChip(text: String(localized: "studentProfile.inviteActivated"), style: .success)
-        case "expired": DhChip(text: String(localized: "studentProfile.inviteExpired"), style: .warning)
-        case "invited":
-            if let days = invitedDaysAgo(g, now: now), days > 0 {
-                DhChip(text: String(localized: "studentProfile.invitedDays \(days)"), style: .dashed)
-            } else {
-                DhChip(text: String(localized: "studentProfile.invitedToday"), style: .dashed)
-            }
-        default: DhChip(text: String(localized: "studentProfile.inviteNotInvited"), style: .outline)
-        }
     }
 
     @ViewBuilder
@@ -210,7 +227,11 @@ struct StudentProfileView: View {
             }
         }
         divider
-        infoRow(String(localized: "studentProfile.dunning"), p.receivables.dunningEnabled ? String(localized: "studentProfile.on") : String(localized: "studentProfile.off"))
+        StudentDunningRow(debt: p.receivables, dunning: model.dunning, online: online, locked: model.busy, reloading: model.refreshing) { on in
+            Task { await model.setDunning(on) }
+        } onReload: {
+            Task { await model.refresh() }
+        }
         debtLine(p)
     }
 
@@ -267,5 +288,20 @@ struct StudentProfileView: View {
             Spacer(minLength: TeachHubTokens.Dimens.spacingControl)
             Text(verbatim: value).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
         }
+    }
+}
+
+/// Trạng thái mời của một phụ huynh (T07, T07f).
+func inviteChip(_ g: GuardianDTO, now: Date) -> DhChip {
+    switch g.inviteStatus {
+    case "activated": DhChip(text: String(localized: "studentProfile.inviteActivated"), style: .success)
+    case "expired": DhChip(text: String(localized: "studentProfile.inviteExpired"), style: .warning)
+    case "invited":
+        if let days = invitedDaysAgo(g, now: now), days > 0 {
+            DhChip(text: String(localized: "studentProfile.invitedDays \(days)"), style: .dashed)
+        } else {
+            DhChip(text: String(localized: "studentProfile.invitedToday"), style: .dashed)
+        }
+    default: DhChip(text: String(localized: "studentProfile.inviteNotInvited"), style: .outline)
     }
 }

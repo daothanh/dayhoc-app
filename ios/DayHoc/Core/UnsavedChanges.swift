@@ -6,12 +6,15 @@ enum DiscardPrompt {
     case form, attendance, absence
     /// Lệnh đã gửi mà chưa biết kết quả: không nói là sẽ không được lưu.
     case sent
+    /// Link mời đã tạo mà chưa chia sẻ: server không trả lại lần hai.
+    case links
 
     var title: LocalizedStringKey {
         switch self {
         case .form, .sent: "discardChanges.title"
         case .attendance: "attendance.discard.title"
         case .absence: "absence.discard.title"
+        case .links: "inviteAll.promptTitle"
         }
     }
 
@@ -21,6 +24,7 @@ enum DiscardPrompt {
         case .attendance: "attendance.discard.body"
         case .absence: "absence.discard.body"
         case .sent: "discardChanges.sentBody"
+        case .links: "inviteAll.promptBody"
         }
     }
 
@@ -29,6 +33,7 @@ enum DiscardPrompt {
         case .form, .sent: "discardChanges.keep"
         case .attendance: "attendance.discard.stay"
         case .absence: "absence.discard.stay"
+        case .links: "studentEdit.leaveStay"
         }
     }
 
@@ -37,6 +42,7 @@ enum DiscardPrompt {
         case .form, .sent: "discardChanges.confirm"
         case .attendance: "attendance.discard.confirm"
         case .absence: "absence.discard.confirm"
+        case .links: "studentEdit.leaveConfirm"
         }
     }
 }

@@ -15,6 +15,8 @@ protocol ReceivablesDataSource: Sendable {
     func voidPayment(id: String, _ body: VoidPaymentRequest, key: String) async throws
     /// 201 = đã xếp hàng gửi, chưa chắc phụ huynh đã nhận. Từ chối: 409 `INVOICE_NOT_REMINDABLE`, `REMINDER_TOO_SOON` (`remindRejection`).
     func remind(invoiceId: String, key: String) async throws
+    /// Bật hoặc tắt nhắc nợ của một ghi danh; đặt lại đúng giá trị cũ cũng 200 nên không cần khóa.
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws
     /// Hóa đơn của khoản thu nằm ngoài `debtInvoicesMax` hóa đơn của `studentDebt`.
     func invoice(id: String) async throws -> TeacherInvoiceDTO
 }
@@ -130,7 +132,10 @@ extension StudentDebtDTO {
 
 /// Ghi danh đang mở.
 struct DebtEnrollmentDTO: Decodable, Equatable, Sendable {
+    let enrollmentId: String
     let className: String
+    /// Phụ huynh nhận lời nhắc tự động của lớp này.
+    var dunningEnabled: Bool
 }
 
 struct DebtInvoiceDTO: Decodable, Equatable, Sendable, Identifiable {
@@ -220,6 +225,10 @@ struct ReceivablesAPI: ReceivablesDataSource {
 
     func remind(invoiceId: String, key: String) async throws {
         try await api.send("POST", "invoices/\(invoiceId)/reminders", headers: ["Idempotency-Key": key])
+    }
+
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
+        try await api.send("PUT", "enrollments/\(enrollmentId)/dunning", body: DunningRequest(enabled: enabled))
     }
 
     func invoice(id: String) async throws -> TeacherInvoiceDTO { try await api.request("GET", "invoices/\(id)") }
