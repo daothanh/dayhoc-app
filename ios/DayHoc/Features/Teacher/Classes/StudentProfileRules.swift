@@ -35,21 +35,6 @@ func invitedDaysAgo(_ g: GuardianDTO, now: Date) -> Int? {
     g.latestInvite.flatMap { parseInstant($0.expiresAt) }.map { daysSinceInvite(expiry: $0, now: now) }
 }
 
-/// Học phí hiển thị của một ghi danh: `overridden` = mức riêng, ngược lại mức của lớp.
-struct FeeLine: Equatable {
-    let amount: Int
-    let feeType: String
-    let overridden: Bool
-}
-
-/// Mức riêng ghi đè mức lớp; chưa đặt gì thì `nil`.
-func feeLine(_ e: StudentProfileEnrollmentDTO) -> FeeLine? {
-    let type = e.feeType ?? FeeTypes.perSession
-    if let o = e.feeOverrideAmount { return FeeLine(amount: o, feeType: type, overridden: true) }
-    if let c = e.classFeeAmount { return FeeLine(amount: c, feeType: type, overridden: false) }
-    return nil
-}
-
 /// Đơn vị của mức học phí theo cách thu; mặc định theo buổi khi chưa rõ.
 func feeUnitText(_ feeType: String) -> String {
     switch feeType {
@@ -57,6 +42,12 @@ func feeUnitText(_ feeType: String) -> String {
     case FeeTypes.course: String(localized: "studentProfile.feeUnitCourse")
     default: String(localized: "studentProfile.feeUnitPerSession")
     }
+}
+
+/// Mọi lớp đang mở của em đều chỉ xem (vượt gói): khóa mời/gửi lại link phụ huynh.
+func allClassesReadOnly(_ p: StudentProfileDTO, _ readOnlyClassIds: Set<String>) -> Bool {
+    let active = currentEnrollments(p).filter { $0.classStatus != "archived" }
+    return !active.isEmpty && active.allSatisfy { $0.classId.map(readOnlyClassIds.contains) == true }
 }
 
 /// Ngày dd/MM/yyyy; nhận cả chuỗi ngày học (`2026-12-01`) lẫn thời điểm ISO (server trả UTC `…Z`: đổi sang `zone`

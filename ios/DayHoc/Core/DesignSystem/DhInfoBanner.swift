@@ -17,6 +17,8 @@ struct DhInfoBanner: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Chữ lớn: nút xuống dưới, không ép chữ thành cột hẹp.
+        let stacked = typeSize >= .xxxLarge
         let tone = warning ? colors.warning : colors.onSurface
         VStack(alignment: .trailing, spacing: TeachHubTokens.Dimens.spacingControl) {
             HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -34,10 +36,9 @@ struct DhInfoBanner: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !typeSize.isAccessibilitySize { actionButton }
+                if !stacked { action }
             }
-            // Cỡ chữ trợ năng: nút xuống dòng để chữ còn chỗ.
-            if typeSize.isAccessibilitySize { actionButton }
+            if stacked { action }
         }
         .padding(TeachHubTokens.Dimens.spacingContent)
         .background(warning ? colors.warning.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius))
@@ -47,7 +48,7 @@ struct DhInfoBanner: View {
         )
     }
 
-    @ViewBuilder private var actionButton: some View {
+    @ViewBuilder private var action: some View {
         if let actionTitle {
             DhSecondaryButton(title: actionTitle, fullWidth: false, small: true, action: onAction)
                 .disabled(!actionEnabled)

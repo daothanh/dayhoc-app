@@ -16,7 +16,7 @@ enum FlushResult: Equatable, Sendable {
 
 /// Kết quả của một lô trong lần flush, để T04 biết lô vừa lưu đi tới đâu.
 enum BatchOutcome: Equatable, Sendable {
-    case synced(SyncResultDTO)
+    case synced(SyncResultDTO, followUp: AttendanceFollowUp? = nil)
     /// Còn trong outbox: `network` = mất mạng/hết giờ; ngược lại là lỗi server (5xx…).
     case kept(network: Bool)
     /// Server từ chối vĩnh viễn, lô giữ lại với trạng thái `failed`.
@@ -62,6 +62,9 @@ actor AttendanceSyncEngine {
     private let owner: @Sendable () -> OutboxOwner?
     private let now: @Sendable () -> Date
     private let newId: @Sendable () -> String
+    /// Lưu việc cần báo sau khi buổi đã ghi, trả bản đã gộp với việc chưa đọc của cùng buổi; `key` = khóa lô, mỗi khóa chỉ cộng một lần;
+    /// `nil` = không còn gì phải báo.
+    private let record: @Sendable (OutboxOwner, _ key: String, AttendanceFollowUp, _ queuedKeys: Set<String>) async throws -> AttendanceFollowUp?
     private let hub = Broadcaster<SyncEvent>()
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -76,6 +79,7 @@ actor AttendanceSyncEngine {
         api: any AttendanceService, outbox: any OutboxStore, roster: any RosterCache,
         now: @escaping @Sendable () -> Date = { .now },
         newId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+        record: @escaping @Sendable (OutboxOwner, _ key: String, AttendanceFollowUp, _ queuedKeys: Set<String>) async throws -> AttendanceFollowUp? = { _, _, item, _ in item },
         owner: @escaping @Sendable () -> OutboxOwner?
     ) {
         self.api = api
@@ -83,6 +87,7 @@ actor AttendanceSyncEngine {
         self.roster = roster
         self.now = now
         self.newId = newId
+        self.record = record
         self.owner = owner
     }
 
@@ -170,6 +175,7 @@ actor AttendanceSyncEngine {
     func retryFailed(sessionId: String) async throws -> [OutboxBatch] {
         await acquire()
         defer { release() }
+        try Task.checkCancellation()
         try await rearmReadOnly { $0.sessionId == sessionId }
         try await outbox.retryFailed(sessionId: sessionId)
         return try await outbox.all().filter { $0.sessionId == sessionId && $0.state == .pending }
@@ -199,7 +205,7 @@ actor AttendanceSyncEngine {
             var fresh = OutboxBatch(
                 idempotencyKey: newId(), sessionId: b.sessionId, owner: b.owner, deviceId: b.deviceId,
                 deviceTime: formatIso(now(), .autoupdatingCurrent), mutations: b.mutations,
-                markSessionTaught: b.markSessionTaught, createdAt: b.createdAt
+                markSessionTaught: b.markSessionTaught, createdAt: b.createdAt, context: b.context
             )
             fresh.state = .pending
             try await outbox.enqueue(fresh)
@@ -209,10 +215,10 @@ actor AttendanceSyncEngine {
     }
 
     /// Chạy `body` khi không có flush nào đang chạy và chặn flush mới trong lúc đó (đăng xuất xóa CSDL).
-    func exclusive<T: Sendable>(_ body: @Sendable () async -> T) async -> T {
+    func exclusive<T: Sendable>(_ body: @Sendable () async throws -> T) async rethrows -> T {
         await acquire()
         defer { release() }
-        return await body()
+        return try await body()
     }
 
     private func flushLocked(_ own: String?) async throws -> FlushReport {
@@ -225,14 +231,17 @@ actor AttendanceSyncEngine {
         var outcomes: [String: BatchOutcome] = [:]
         var retry = false
         do {
+            try Task.checkCancellation()
             let batches = try await outbox.all().filter { mine($0.owner) }
             var blocked = Set(batches.filter { $0.state == .failed }.map(\.sessionId))
             for b in batches where b.state == .pending && !blocked.contains(b.sessionId) {
                 let key = b.idempotencyKey
                 // Trước mỗi lần gửi: chủ không đổi và lô còn trong outbox (T04 có thể đã bỏ nó).
                 if !stillValid() { return FlushReport(result: .done, outcomes: outcomes) }
-                let stillQueued = try await outbox.all().contains { $0.idempotencyKey == key }
-                if !stillQueued { continue }
+                let queued = try await outbox.all()
+                if !queued.contains(where: { $0.idempotencyKey == key }) { continue }
+                if !stillValid() { return FlushReport(result: .done, outcomes: outcomes) }
+                try Task.checkCancellation()
 
                 let result: SyncResultDTO
                 attempted.insert(key)
@@ -262,10 +271,22 @@ actor AttendanceSyncEngine {
                 do {
                     switch verdictOf(result.results) {
                     case .done:
-                        await roster.remove(sessionId: b.sessionId)
+                        let saved = await roster.snapshot(sessionId: b.sessionId, owner: b.owner)
+                        let followUp = (saved?.sessionDate ?? b.context?.sessionDate).flatMap { day in
+                            followUpOf(sessionDate: day, result) { id in
+                                saved?.items.first { $0.studentId == id }?.fullName ?? b.context?.names[id]
+                            }
+                        }
+                        // Ghi việc cần báo trước khi xóa lô: dừng giữa chừng thì gửi lại, khóa đã cộng không cộng nữa.
+                        let shown = if let followUp {
+                            try await record(b.owner, key, followUp, Set(queued.filter { $0.owner == b.owner }.map(\.idempotencyKey)))
+                        } else { AttendanceFollowUp?.none }
+                        try await releaseRoster(b, saved, result)
                         try await outbox.remove(key)
-                        outcomes[key] = .synced(result)
-                        hub.send(.synced(sessionId: b.sessionId, rejected: key == own ? 0 : rejectedStudentIds(result.results).count))
+                        outcomes[key] = .synced(result, followUp: shown)
+                        // Lô của chính T04 thì T04 tự báo; thẻ ở Hôm nay nêu tên thì không báo thêm "n học sinh không ghi được".
+                        let named = key == own || followUp?.notSaved.isEmpty == false
+                        hub.send(.synced(sessionId: b.sessionId, rejected: named ? 0 : rejectedStudentIds(result.results).count))
                     case .rejected(let code):
                         try await terminal(b, code, result, own, &outcomes, &blocked)
                     }
@@ -290,12 +311,30 @@ actor AttendanceSyncEngine {
         FlushReport(result: .retry, outcomes: outcomes)
     }
 
+    /// Buổi còn lô khác thì giữ bản chụp (lô sau cần tên em, ngày buổi) và ghi vào đó phần lô `b` đã lên server.
+    private func releaseRoster(_ b: OutboxBatch, _ saved: SessionAttendanceDTO?, _ result: SyncResultDTO?) async throws {
+        guard try await outbox.all().contains(where: { $0.sessionId == b.sessionId && $0.idempotencyKey != b.idempotencyKey }) else {
+            return await roster.remove(sessionId: b.sessionId)
+        }
+        guard let saved, let result else { return }
+        let byId = Dictionary(result.results.map { ($0.clientMutationId, $0) }) { a, _ in a }
+        var marks: [String: CurrentDTO] = [:]
+        for m in b.mutations {
+            switch byId[m.clientMutationId]?.result {
+            case "applied", "duplicate": marks[m.studentId] = CurrentDTO(status: m.status, note: m.note)
+            case "stale": marks[m.studentId] = byId[m.clientMutationId]?.current
+            default: break
+            }
+        }
+        await roster.put(saved.withMarks(marks), owner: b.owner)
+    }
+
     private func terminal(
         _ b: OutboxBatch, _ code: String, _ result: SyncResultDTO?, _ own: String?,
         _ outcomes: inout [String: BatchOutcome], _ blocked: inout Set<String>
     ) async throws {
         if isDeletableError(code) {
-            await roster.remove(sessionId: b.sessionId)
+            try await releaseRoster(b, await roster.snapshot(sessionId: b.sessionId, owner: b.owner), result)
             try await outbox.remove(b.idempotencyKey)
             outcomes[b.idempotencyKey] = .deleted(code, result: result)
             if b.idempotencyKey != own { hub.send(.dropped(sessionId: b.sessionId, code: code)) }

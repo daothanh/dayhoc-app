@@ -46,9 +46,26 @@ final class ParentSpaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["parent.invite.input"].firstMatch.waitForExistence(timeout: 10), "Phải mở ô nhập mã mời")
     }
 
-    private func openPicker(children: Int) -> XCUIApplication {
+    /// D2-36: em đang nghỉ có nhãn, không có tuần học, xem được học phí.
+    func testChildAwayStillOpensFees() {
+        let app = openPicker(scenario: "away")
+        app.seePart("Tạm nghỉ")
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Con 2'")).firstMatch)
+        app.see("Tạm nghỉ từ 20/12")
+        app.press(app.buttons["parent.child.header"])
+        app.see("Chọn con")
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nguyễn Nam'")).firstMatch)
+        app.see("Đã nghỉ từ 27/12")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Tuần này'")).firstMatch.exists)
+        app.press(app.buttons["parent.openFees"])
+        app.see("Học phí T11/2026")
+    }
+
+    private func openPicker(children: Int) -> XCUIApplication { openPicker(scenario: "children-\(children)") }
+
+    private func openPicker(scenario: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", "children-\(children)"]
+        app.launchArguments += ["-uiTestMode", "parent-consented", "-uiTestScenario", scenario]
         app.launch()
         let header = app.buttons["parent.child.header"]
         XCTAssertTrue(header.waitForExistence(timeout: 20), "Phải vào tab Con")

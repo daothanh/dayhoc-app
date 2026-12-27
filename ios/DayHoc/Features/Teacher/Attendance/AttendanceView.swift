@@ -3,9 +3,11 @@ import SwiftUI
 /// [T04] Điểm danh (Figma A03–A09, A26–A28). Màn đẩy, không có bottom nav. `endsAt` lấy từ thẻ buổi ở T03.
 struct AttendanceView: View {
     let model: AttendanceModel
-    let endsAt: Date
+    let endsAt: Date?
     let timeZone: TimeZone
     let onClose: () -> Void
+    /// Mở Công nợ của các em phải tự xử lý tiền, sau khi đọc hộp.
+    let onOpenDebts: (AttendanceFollowUp) -> Void
 
     @Environment(\.dhColors) private var colors
     @State private var confirmDiscardKept = false
@@ -60,6 +62,16 @@ struct AttendanceView: View {
         } message: {
             Text("attendance.discardKept.body")
         }
+        .overlay {
+            if let f = model.followUp {
+                FollowUpDialog(followUp: f, onClose: { Task { await model.followUpRead() } }) {
+                    Task {
+                        await model.followUpRead()
+                        onOpenDebts(f)
+                    }
+                }
+            }
+        }
     }
 
     private func back() {
@@ -74,7 +86,8 @@ struct AttendanceView: View {
 
     private var subtitle: String? {
         guard let start = model.startsAt else { return nil }
-        return "\(formatShortDay(start, timeZone)) · \(formatTimeRange(start, endsAt, timeZone))"
+        let time = endsAt.map { formatTimeRange(start, $0, timeZone) } ?? formatTime(start, timeZone)
+        return "\(formatShortDay(start, timeZone)) · \(time)"
     }
 
     private var list: some View {
@@ -103,7 +116,11 @@ struct AttendanceView: View {
                         .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
                     }
                     if let ro = model.readOnly, ro != .planLimit {
-                        note(ro == .cancelled ? "attendance.readonly.cancelled" : "attendance.readonly.expired")
+                        switch ro {
+                        case .cancelled: note("attendance.readonly.cancelled")
+                        case .notYet: note("attendance.readonly.notYet")
+                        default: note("attendance.readonly.expired")
+                        }
                     }
                     if let code = model.failedCode, !planLocked {
                         DhInfoBanner(

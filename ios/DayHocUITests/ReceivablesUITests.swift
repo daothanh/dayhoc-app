@@ -219,10 +219,12 @@ final class ReceivablesUITests: XCTestCase {
         waitGone(app.staticTexts["Chưa gửi lời nhắc"])
     }
 
-    func testPendingInvoiceShowsBannerWithoutRemindButton() {
+    func testPendingInvoiceShowsBannerWithoutRecordOrRemindButtons() {
         let app = openStudent("Học viên Hai")
-        XCTAssertTrue(contains(app, "cho tới khi bạn xử lý lần báo này."))
-        XCTAssertFalse(app.buttons["Gửi lời nhắc"].exists)
+        XCTAssertTrue(contains(app, "Phụ huynh đã báo chuyển khoản"))
+        XCTAssertTrue(contains(app, "Chưa ghi thu hoặc nhắc được cho tới khi bạn xử lý lần báo này."))
+        XCTAssertFalse(app.buttons["debt.remind.i2"].exists)
+        XCTAssertFalse(app.buttons["debt.record.i2"].exists)
     }
 
     // MARK: - Tiện ích

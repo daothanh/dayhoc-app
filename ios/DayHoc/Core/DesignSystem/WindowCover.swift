@@ -2,17 +2,18 @@ import SwiftUI
 
 extension View {
     /// Phủ kín bằng một cửa sổ riêng: màn, sheet và form đang mở bên dưới giữ nguyên. `fullScreenCover` thì SwiftUI đóng mất sheet đang mở.
-    /// Nội dung không thừa hưởng environment của nơi gọi, chỉ có `dhTheme`. `level` lớn hơn thì nằm trên.
+    /// Nội dung không thừa hưởng environment của nơi gọi, chỉ có `dhTheme`. `level` lớn hơn thì nằm trên; `clear` để hộp thoại thấy màn bên dưới.
     func windowCover<Cover: View>(
-        isPresented: Bool, level: CGFloat = 1, onDismiss: @escaping () -> Void = {}, @ViewBuilder content: () -> Cover
+        isPresented: Bool, level: CGFloat = 1, clear: Bool = false, onDismiss: @escaping () -> Void = {}, @ViewBuilder content: () -> Cover
     ) -> some View {
-        background(WindowCover(isPresented: isPresented, level: level, onDismiss: onDismiss, content: content()))
+        background(WindowCover(isPresented: isPresented, level: level, clear: clear, onDismiss: onDismiss, content: content()))
     }
 }
 
 private struct WindowCover<Cover: View>: UIViewRepresentable {
     let isPresented: Bool
     let level: CGFloat
+    let clear: Bool
     let onDismiss: () -> Void
     let content: Cover
 
@@ -36,6 +37,11 @@ private struct WindowCover<Cover: View>: UIViewRepresentable {
             guard let scene = scene ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
             let host = UIHostingController(rootView: root)
             host.modalPresentationStyle = .fullScreen
+            if cover.clear {
+                host.modalPresentationStyle = .overFullScreen
+                host.modalTransitionStyle = .crossDissolve
+                host.view.backgroundColor = .clear
+            }
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .normal + cover.level
             window.accessibilityViewIsModal = true
@@ -53,7 +59,11 @@ private struct WindowCover<Cover: View>: UIViewRepresentable {
             self.window = nil
             self.host = nil
             let done = { [previous] in
-                if window.isKeyWindow { previous?.makeKey() }
+                // Cửa sổ trước có thể vừa đóng (đổi vai trò gỡ màn Thông báo phủ): trả phím cho cửa sổ còn hiện.
+                if window.isKeyWindow {
+                    let next = previous?.isHidden == false ? previous : window.windowScene?.windows.first { $0 !== window && !$0.isHidden }
+                    next?.makeKey()
+                }
                 window.isHidden = true
                 // Gỡ hẳn, kể cả sheet đang mở trên đó: UIKit còn giữ cửa sổ một lúc, dữ liệu và dấu chưa lưu của phiên cũ thì không được ở lại.
                 window.rootViewController?.dismiss(animated: false)

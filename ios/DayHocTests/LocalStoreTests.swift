@@ -4,14 +4,22 @@ import Security
 import Testing
 @testable import DayHoc
 
+/// Người và tenant đang mở: `LocalStore` chỉ ghi bản lưu, danh sách học sinh cho đúng họ.
+func bindOwner(_ defaults: UserDefaults, _ owner: OutboxOwner?) {
+    defaults.set(owner?.userId, forKey: "attendance.userId")
+    defaults.set(owner.flatMap { try? JSONEncoder().encode($0) }, forKey: "attendance.owner")
+}
+
 /// CSDL cục bộ thật (SQLCipher + Keychain của simulator) trong thư mục tạm, mỗi test một khóa riêng.
 struct LocalStoreTests {
     private let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-localdb-\(UUID().uuidString)")
     private let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
     private var dbPath: String { dir.appending(path: "dayhoc_local.db").path }
 
-    private func store() -> LocalStore {
-        LocalStore(directory: dir, key: key, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    private func store(as owner: OutboxOwner = testOwner) -> LocalStore {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        bindOwner(defaults, owner)
+        return LocalStore(directory: dir, key: key, defaults: defaults)
     }
 
     private func cleanup() {
@@ -25,10 +33,13 @@ struct LocalStoreTests {
         try await s.enqueue(makeBatch("b"))
         var a = makeBatch("a")
         a.attempts = 2
+        a.context = AttendanceBatchContext(attendanceDto([item("s1", "Lê Chi"), item("s2", "Trần Bình")]), mutations: a.mutations)
         try await s.enqueue(a)
-        let all = try await s.all()
+        let all = try await store().all()
         #expect(all.map(\.idempotencyKey) == ["a", "b"]) // cùng createdAt thì theo khóa
         #expect(all.first == a)
+        #expect(all.first?.context?.names == ["s1": "Lê Chi"])
+        #expect(all.last?.context == nil)
         #expect(all.last?.deviceTime == "2026-11-09T17:45:00.000+07:00")
         try await s.addAttempt("a")
         try await s.markFailed("b", code: "X")
@@ -76,7 +87,8 @@ struct LocalStoreTests {
         let other = OutboxOwner(userId: "u2", tenantId: "t1")
         try await s.enqueue(makeBatch("mine"))
         try await s.enqueue(makeBatch("theirs", owner: other))
-        await s.put(sessionId: "s", owner: other, json: "{}")
+        await store(as: other).put(sessionId: "s", owner: other, json: "{}")
+        #expect(await s.get(sessionId: "s", owner: other) != nil)
         try await s.purgeForeignRosters(owner: testOwner)
         // Lô của chủ cũ giữ nguyên (không gửi), chỉ bản chụp danh sách của chủ khác bị xóa.
         #expect(Set(try await s.all().map(\.idempotencyKey)) == ["mine", "theirs"])
@@ -199,15 +211,24 @@ final class PaymentAttemptStoreTests: Sendable {
               sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
               cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
             """)
-        try old.run("INSERT INTO outbox_batches VALUES('cũ','buổi-1','A','t1','d','2026-11-09T17:45:00.000+07:00','[]',1,7,2,'pending',NULL)")
-        try old.run("INSERT INTO roster_cache VALUES('buổi-1','A','t1','{}',1)")
+        let legacy = makeBatch("cũ", owner: a)
+        let body = String(decoding: try JSONEncoder().encode(legacy.mutations), as: UTF8.self)
+        let dto = attendanceDto([item("s1", "Lê Chi"), item("s2", "Trần Bình")])
+        let roster = String(decoding: try JSONEncoder().encode(dto), as: UTF8.self)
+        try old.run("INSERT INTO outbox_batches VALUES('cũ','sess-1','A','t1','d','2026-11-09T17:45:00.000+07:00',?,1,7,2,'pending',NULL)", [.text(body)])
+        try old.run("INSERT INTO roster_cache VALUES('sess-1','A','t1',?,1)", [.text(roster)])
+        try old.run("INSERT INTO roster_cache VALUES('sess-1','A','t2','{}',1)")
         old.close()
 
         let s = store()
         let batches = try await s.all()
         #expect(batches.map(\.idempotencyKey) == ["cũ"])
         #expect(batches.first?.attempts == 2 && batches.first?.createdAt == 7 && batches.first?.state == .pending)
-        #expect(await s.get(sessionId: "buổi-1", owner: a) == "{}")
+        #expect(await s.get(sessionId: "sess-1", owner: a) == roster)
+        let newTenant = OutboxOwner(userId: "A", tenantId: "t2")
+        try await s.purgeForeignRosters(owner: newTenant)
+        #expect(await s.get(sessionId: "sess-1", owner: a) == nil)
+        #expect(try await store().all().first?.context == AttendanceBatchContext(dto, mutations: legacy.mutations))
         try await s.addPaymentAttempt(owner: a, makeAttempt())
         #expect(try await store().paymentAttempts(owner: a, studentId: "s1").count == 1)
         #expect(try await store().all().count == 1)
@@ -264,8 +285,13 @@ final class LocalStoreWipeTests: Sendable {
         let s = store()
         for u in users {
             try await s.enqueue(makeBatch("k-\(u)", owner: owner(u)))
-            await s.put(sessionId: "s", owner: owner(u), json: "{}")
+            await put(s, "s", owner(u))
         }
+    }
+
+    private func put(_ s: LocalStore, _ session: String, _ o: OutboxOwner) async {
+        bindOwner(defaults, o)
+        await s.put(sessionId: session, owner: o, json: "{}")
     }
 
     private func keysOnDevice(_ s: LocalStore) async throws -> [String] { try await s.all().map(\.idempotencyKey) }
@@ -287,8 +313,8 @@ final class LocalStoreWipeTests: Sendable {
         for b in [("a1", "A", "t1"), ("b1", "B", "t1"), ("b2", "B", "t2"), ("old", "", "")] {
             try await s.enqueue(makeBatch(b.0, owner: owner(b.1, b.2)))
         }
-        await s.put(sessionId: "s1", owner: owner("A"), json: "{}")
-        await s.put(sessionId: "s1", owner: owner("B"), json: "{}")
+        await put(s, "s1", owner("A"))
+        await put(s, "s1", owner("B"))
         await s.wipe(userId: "B")
         #expect(try await keysOnDevice(s) == ["a1"])
         #expect(await s.get(sessionId: "s1", owner: owner("A")) != nil)
@@ -317,6 +343,140 @@ final class LocalStoreWipeTests: Sendable {
         let s = store()
         #expect(try await s.paymentAttempts(owner: owner("B"), studentId: "s1").isEmpty)
         #expect(try await s.paymentAttempts(owner: owner("A"), studentId: "s1").count == 1)
+    }
+
+    // MARK: Bản lưu để mở khi mất mạng
+
+    private func cache(_ s: LocalStore, _ o: OutboxOwner, _ json: String = "{}", kind: String = "schedule") async {
+        bindOwner(defaults, o)
+        await s.cache(kind: kind, userId: o.userId, tenantId: o.tenantId, json: json)
+    }
+
+    private func cached(_ s: LocalStore, _ o: OutboxOwner, kind: String = "schedule") async -> String? {
+        await s.cached(kind: kind, userId: o.userId, tenantId: o.tenantId)?.json
+    }
+
+    /// `LocalDaoWipeTest`: bản lưu khóa theo người và tenant; người mới ghi thì bản của người trước mất.
+    @Test func banLuuKhoaTheoNguoiVaTenant() async throws {
+        let s = store()
+        await cache(s, owner("A", ""), "vai trò", kind: "memberships")
+        await cache(s, owner("A"), "t1")
+        await cache(s, owner("A", "t2"), "t2")
+        await cache(s, owner("A"), "t1 mới")
+        #expect(await cached(s, owner("A")) == "t1 mới")
+        #expect(await cached(s, owner("A", "t2")) == "t2")
+        #expect(await cached(s, owner("B")) == nil)
+        #expect(await cached(s, owner("A"), kind: "khác") == nil)
+        await s.keepTenants(userId: "A", tenantIds: ["t1"])
+        #expect(await cached(s, owner("A", "t2")) == nil)
+        #expect(await cached(s, owner("A")) == "t1 mới")
+        await s.keepTenants(userId: "A", tenantIds: [])
+        #expect(await cached(s, owner("A")) == nil)
+        #expect(await cached(s, owner("A", ""), kind: "memberships") == "vai trò")
+        await cache(s, owner("B"), "của B")
+        #expect(await cached(s, owner("A", ""), kind: "memberships") == nil)
+        #expect(await cached(s, owner("B")) == "của B")
+    }
+
+    /// Chỉ kiểm ở iOS: danh sách học sinh đã tải trước cũng không nằm lại sau khi người khác dùng máy hoặc vai trò bị thu hồi.
+    @Test func danhSachHocSinhKhongNamLaiChoNguoiSauHoacVaiTroBiThuHoi() async {
+        let s = store()
+        await put(s, "s1", owner("A", "t2"))
+        await s.keepTenants(userId: "A", tenantIds: ["t1"])
+        #expect(await s.get(sessionId: "s1", owner: owner("A", "t2")) == nil)
+        await put(s, "s2", owner("A"))
+        await cache(s, owner("B", ""), "vai trò của B", kind: "memberships")
+        #expect(await s.get(sessionId: "s2", owner: owner("A")) == nil)
+    }
+
+    /// `LocalStoreCorruptFileTest`: mở lại app vẫn đọc được, nằm trong tệp mã hóa, mất khi đăng xuất.
+    @Test func banLuuConSauKhiMoLaiDuocMaHoaVaMatKhiDangXuat() async throws {
+        await cache(store(), owner("A"), "tên học sinh")
+        for suffix in ["", "-wal"] where FileManager.default.fileExists(atPath: dbPath + suffix) {
+            #expect(!(try Data(contentsOf: URL(fileURLWithPath: dbPath + suffix))).contains(Data("học sinh".utf8)))
+        }
+        let s = store()
+        #expect(await cached(s, owner("A")) == "tên học sinh")
+        await s.wipe(userId: "A")
+        #expect(await cached(s, owner("A")) == nil)
+        #expect(!fileExists)
+        #expect(try key.load() == nil)
+    }
+
+    @Test func dangXuatDonBanLuuMoiTenantDonLoiThiDonBu() async throws {
+        try await seed("A", "B")
+        let db = try SQLiteDB(path: dbPath, key: try #require(try key.load()))
+        for (user, tenant) in [("A", "t1"), ("B", "t1"), ("B", "t2")] {
+            try db.run("INSERT INTO json_cache VALUES('schedule', ?, ?, '{}', 1)", [.text(user), .text(tenant)])
+        }
+        db.close()
+        disk.withLock { $0.openError = KeychainError(status: errSecNotAvailable) }
+        await store().wipe(userId: "B")
+        disk.withLock { $0.openError = nil }
+        let s = store()
+        #expect(await cached(s, owner("B")) == nil)
+        #expect(await cached(s, owner("B", "t2")) == nil)
+        #expect(await cached(s, owner("A")) == "{}")
+        #expect(try await keysOnDevice(s) == ["k-A"])
+    }
+
+    /// App bị tắt ngay sau khi bấm Đăng xuất hoặc xóa xong tài khoản.
+    @Test func daGhiCanDonMaAppBiTatThiLanMoSauDonBuTruocKhiDoc() async throws {
+        try await seed("A", "B")
+        await cache(store(), owner("B"), "của B")
+        store().recordWipe(userId: "B")
+        #expect(pendingWipes == ["B"])
+        let s = store()
+        #expect(await cached(s, owner("B")) == nil)
+        #expect(await s.get(sessionId: "s", owner: owner("B")) == nil)
+        #expect(try await keysOnDevice(s) == ["k-A"])
+        #expect(pendingWipes.isEmpty)
+    }
+
+    @Test func moCSDLTrongLucChoDonThiChuaXoaDauGhiMuonVanDuocDon() async throws {
+        try await seed("A", "B")
+        let s = store()
+        s.recordWipe(userId: "B")
+        try await s.enqueue(makeBatch("muộn", owner: owner("B")))
+        #expect(pendingWipes == ["B"])
+        await s.wipe(userId: "B")
+        #expect(try await keysOnDevice(s) == ["k-A"])
+        #expect(pendingWipes.isEmpty)
+        // Đăng nhập lại sau đó thì dữ liệu mới được giữ.
+        try await s.enqueue(makeBatch("mới", owner: owner("B")))
+        #expect(try await s.all().count == 2)
+    }
+
+    /// Lần tải về muộn sau khi đăng xuất hoặc đổi vai trò không ghi lại bản lưu, danh sách học sinh của phiên cũ.
+    @Test(arguments: [nil, OutboxOwner(userId: "A", tenantId: "t2"), OutboxOwner(userId: "B", tenantId: "t1")] as [OutboxOwner?])
+    func taiVeMuonKhongGhiLaiSauKhiDangXuatHoacDoiVaiTro(next: OutboxOwner?) async throws {
+        let s = store()
+        await cache(s, owner("A"), "cũ")
+        await s.wipe(userId: "A")
+        bindOwner(defaults, next)
+        await s.cache(kind: "schedule", userId: "A", tenantId: "t1", json: "muộn")
+        await s.put(sessionId: "s", owner: owner("A"), json: "muộn")
+        #expect(await cached(s, owner("A")) == nil)
+        #expect(await s.get(sessionId: "s", owner: owner("A")) == nil)
+    }
+
+    /// `LocalDatabaseMigrationTest`: tệp của bản trước (chưa có `json_cache`) giữ điểm danh chưa gửi và dấu ghi thu chưa rõ.
+    @Test func nangCapTuBanTruocGiuDiemDanhVaDauGhiThu() async throws {
+        let old = store()
+        try await old.enqueue(makeBatch("cũ", owner: owner("A")))
+        await put(old, "s", owner("A"))
+        try await old.addPaymentAttempt(owner: owner("A"), makeAttempt())
+        let db = try SQLiteDB(path: dbPath, key: try #require(try key.load()))
+        try db.run("DROP TABLE json_cache")
+        db.close()
+
+        let s = store()
+        #expect(try await keysOnDevice(s) == ["cũ"])
+        #expect(try await s.paymentAttempts(owner: owner("A"), studentId: "s1") == [makeAttempt()])
+        #expect(await s.get(sessionId: "s", owner: owner("A")) == "{}")
+        await cache(s, owner("A"), "mới")
+        #expect(await cached(store(), owner("A")) == "mới")
+        #expect(try await keysOnDevice(store()) == ["cũ"])
     }
 
     @Test func busyKeychainKeepsFileAndCleansBeforeNextUse() async throws {

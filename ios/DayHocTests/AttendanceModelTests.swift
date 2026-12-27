@@ -27,7 +27,8 @@ struct AttendanceModelTests {
         box.notices.compactMap { if case .savedLocal("sess-1", let key?) = $0 { key } else { nil } }
     }
 
-    private func model(_ dto: SessionAttendanceDTO? = nil, load: Bool = true, manualCollapse: Bool = false, owner: OutboxOwner? = testOwner, undoKey: String? = nil) async -> AttendanceModel {
+    private func model(_ dto: SessionAttendanceDTO? = nil, load: Bool = true, manualCollapse: Bool = false, owner: OutboxOwner? = testOwner, undoKey: String? = nil,
+                       store: FollowUpStore? = nil, engine: AttendanceSyncEngine? = nil) async -> AttendanceModel {
         let dto = dto ?? attendanceDto(students)
         service.setGet { dto }
         let box = box
@@ -39,9 +40,10 @@ struct AttendanceModelTests {
         }
         let m = AttendanceModel(
             sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
-            engine: makeEngine(service, outbox, roster, owner: owner), connectivity: net, ownerProvider: { owner },
+            engine: engine ?? makeEngine(service, outbox, roster, owner: owner, store: store), connectivity: net, ownerProvider: { owner },
             notify: { box.notices.append($0) }, onEnqueued: { box.enqueued += 1 },
-            now: { box.clock }, timeZone: vn, newId: { box.seq += 1; return "id-\(box.seq)" }, sleeper: sleeper, undoKey: undoKey
+            now: { box.clock }, timeZone: vn, newId: { box.seq += 1; return "id-\(box.seq)" }, sleeper: sleeper, undoKey: undoKey,
+            onFollowUpRead: { try? await store?.done($0) }
         )
         if load { await m.load() }
         return m
@@ -105,7 +107,7 @@ struct AttendanceModelTests {
         #expect(call?.body.mutations.map(\.status) == ["present", "excused", "present"])
         #expect(call?.body.mutations.map(\.clientUpdatedAt).allSatisfy { $0 == "2026-11-09T17:45:00.123+07:00" } == true)
         #expect(call?.key == "id-1")
-        #expect(box.notices == [.saved(parentsToNotify: 1, rejectedNames: [])])
+        #expect(box.notices == [.saved(parentsToNotify: 1)])
         #expect(m.done)
         #expect(await outbox.snapshot().isEmpty)
         #expect(await roster.map["sess-1"] == nil) // cache buổi bị bỏ sau khi đồng bộ
@@ -268,6 +270,25 @@ struct AttendanceModelTests {
         #expect(m.error == SaveError(code: AttendanceLocalError.discardFailed, retry: false))
         #expect(m.failedCode == readOnlyPlanLimit)
         #expect(!m.saving)
+    }
+
+    @Test func discardFailedFromAttendanceWaitsForReadOnlyRetryToSettle() async throws {
+        await outbox.enqueue(makeBatch("old", state: .failed, errorCode: readOnlyPlanLimit))
+        let engine = makeEngine(service, outbox, roster)
+        let m = await model(attendanceDto(students, canEdit: false), engine: engine)
+        let gate = Gate()
+        service.setSync { _, req in
+            await gate.wait()
+            return FakeService.ok(req, results: FakeService.each(req, "rejected", code: readOnlyPlanLimit))
+        }
+        async let retry = engine.resumeReadOnly()
+        await gate.arrived(1)
+        let discard = Task { await m.discardFailed() }
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        _ = try await retry
+        await discard.value
+        #expect(await outbox.snapshot().isEmpty)
     }
 
     @Test func staleResultAppliesServerValueStaysAndNotifies() async {
@@ -518,9 +539,112 @@ struct AttendanceModelTests {
             })
         }
         await m.save()
+        // Phải đọc tên em không ghi được rồi mới rời màn.
+        #expect(m.followUp == AttendanceFollowUp(sessionId: "sess-1", sessionDate: "2026-11-09", notSaved: ["Lê Chi"]))
+        #expect(!m.done)
+        #expect(box.notices.isEmpty)
+        await m.followUpRead()
+        await m.followUpRead()
         #expect(m.done)
-        #expect(box.notices == [.saved(parentsToNotify: 0, rejectedNames: ["Lê Chi"])])
+        #expect(box.notices == [.saved(parentsToNotify: 0)])
         #expect(await outbox.snapshot().isEmpty)
+    }
+
+    private func shifted(_ month: String?) {
+        service.setSync { _, req in
+            var r = FakeService.ok(req)
+            r.adjustments = [AttendanceAdjustmentDTO(studentId: "s3", amount: -200_000, appliesToMonth: month)]
+            return r
+        }
+    }
+
+    @Test func leftStudentWithNextPeriodOnlyNotifies() async {
+        let m = await model()
+        shifted("2026-12")
+        await m.save()
+        #expect(m.done)
+        guard case .saved(_, let followUp?) = box.notices.single else { Issue.record("thiếu việc cần báo"); return }
+        #expect(followUp.shifts.map(\.month) == ["2026-12"])
+    }
+
+    @Test func leftStudentWithoutNextPeriodShowsDialogBeforeClosing() async {
+        let m = await model()
+        shifted(nil)
+        await m.save()
+        #expect(!m.done)
+        #expect(!m.canSave)
+        #expect(m.followUp?.byHand == [FeeShift(studentId: "s3", name: "Phạm Dũng", amount: -200_000)])
+        await m.followUpRead()
+        #expect(m.done)
+    }
+
+    private func newStore() -> FollowUpStore { FollowUpStore(MemoryFollowUps()) { testOwner } }
+
+    /// Hộp T04 và thẻ Hôm nay dùng chung một việc đã lưu.
+    @Test func unreadDialogKeepsCardAndReadingItRemovesCard() async {
+        let store = newStore()
+        let m = await model(store: store)
+        shifted(nil)
+        await m.save()
+        #expect(await store.items() == [m.followUp].compactMap { $0 })
+        #expect(m.followUp != nil)
+        await m.followUpRead()
+        #expect(await store.items().isEmpty)
+        #expect(m.done)
+    }
+
+    @Test func editThatCancelsUnreadCardShowsNoDialogAndBriefNoticeLeavesNoCard() async throws {
+        let store = newStore()
+        _ = try await store.add(testOwner, key: "k0", AttendanceFollowUp(
+            sessionId: "sess-1", sessionDate: "2026-11-09", shifts: [FeeShift(studentId: "s3", name: "Phạm Dũng", amount: 200_000)]
+        ))
+        let m = await model(store: store)
+        shifted(nil)
+        await m.save()
+        #expect(m.followUp == nil)
+        #expect(m.done)
+        #expect(await store.items().isEmpty)
+        let again = await model(store: store)
+        shifted("2026-12")
+        await again.save()
+        #expect(again.done)
+        #expect(await store.items().isEmpty)
+    }
+
+    @Test func snapshotDroppedWhileOpenIsRestoredOnOfflineSave() async throws {
+        let m = await model()
+        await roster.clear()
+        net.set(false)
+        await m.save()
+        let pending = OutboxPendingAttendance(outbox: outbox, roster: roster, engine: makeEngine(service, outbox, roster)) { testOwner }
+        #expect(try await pending.of("s1").map(\.className) == ["Toán 9A"])
+    }
+
+    @Test func offlineBatchStillProducesNamedWarningsAfterRosterIsPurged() async throws {
+        let store = newStore()
+        let m = await model(store: store)
+        net.set(false)
+        await m.save()
+        let batch = try #require(await outbox.snapshot().single)
+        #expect(batch.context?.names == ["s1": "Nguyễn An", "s2": "Lê Chi", "s3": "Phạm Dũng"])
+        await roster.clear()
+        let engine = makeEngine(service, outbox, roster, store: store)
+        let pending = OutboxPendingAttendance(outbox: outbox, roster: roster, engine: engine) { testOwner }
+        #expect(try await pending.of("s1") == [WaitingSession(sessionId: "sess-1", className: "Toán 9A", date: "2026-11-09")])
+        service.setSync { _, req in
+            var response = FakeService.ok(req, results: req.mutations.map {
+                MutationResultDTO(clientMutationId: $0.clientMutationId, studentId: $0.studentId,
+                                  result: $0.studentId == "s2" ? "rejected" : "applied", errorCode: $0.studentId == "s2" ? "NOT_FOUND" : nil)
+            })
+            response.adjustments = [AttendanceAdjustmentDTO(studentId: "s1", amount: -200_000)]
+            return response
+        }
+        let report = try await engine.flush()
+        #expect(report.result == .done)
+        #expect(await outbox.snapshot().isEmpty)
+        let card = try #require(await store.items().single)
+        #expect(card.sessionDate == "2026-11-09" && card.notSaved == ["Lê Chi"])
+        #expect(card.byHand == [FeeShift(studentId: "s1", name: "Nguyễn An", amount: -200_000)])
     }
 
     @Test func offlineEnqueueWithoutOwnerReportsOwnerMissingNotGenericError() async {
@@ -566,6 +690,77 @@ struct AttendanceModelTests {
         await m.load()
         #expect(m.readOnly == .expired)
         #expect(!m.canSave)
+    }
+
+    /// Buổi ngày 09/11 đã tải lúc `savedAt`, server trả `canEdit = false`; mở khi mất mạng lúc `at`.
+    private func openSaved(_ savedAt: String?, at: String, status: String = "planned") async throws -> AttendanceModel {
+        var dto = attendanceDto(students, status: status, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00")
+        dto.serverTime = savedAt
+        await roster.put(dto, owner: testOwner)
+        box.clock = try #require(ISO8601DateFormatter().date(from: at))
+        let m = await model(load: false)
+        service.setGet { throw APIError(kind: .offline) }
+        await m.load()
+        return m
+    }
+
+    @Test func d1_28DanhSachTaiTruocNgayHocThiDenNgaySuaDuocTinhTheoNgayTenant() async throws {
+        let before = "2026-11-08T20:00:00+07:00"
+        let open = try await openSaved(before, at: "2026-11-08T17:00:00Z") // 00:00 ngày 09 giờ tenant
+        #expect(open.readOnly == nil && open.canSave)
+        #expect(try await openSaved(before, at: "2026-11-16T16:59:59Z").readOnly == nil)
+        #expect(try await openSaved(before, at: "2026-11-08T16:59:59Z").readOnly == .notYet)
+        #expect(try await openSaved(before, at: "2026-11-16T17:00:00Z").readOnly == .expired)
+        #expect(try await openSaved(before, at: "2026-11-09T10:00:00Z", status: "cancelled").readOnly == .cancelled)
+        // Bản chụp của bản app cũ chưa có giờ server.
+        #expect(try await openSaved(nil, at: "2026-11-09T10:00:00Z").readOnly == nil)
+    }
+
+    @Test func matMangMoBuoiConLoChoNangCapThiVanChiXem() async throws {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        let m = try await openSaved("2026-11-08T20:00:00+07:00", at: "2026-11-09T10:00:00Z")
+        #expect(m.readOnly == .planLimit)
+        #expect(m.failedCode == readOnlyPlanLimit)
+        #expect(!m.canSave)
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["kr"])
+    }
+
+    @Test func lucLuuDaTrongHanMaServerKhongChoSuaThiVanKhoaViGoi() async throws {
+        #expect(try await openSaved("2026-11-09T00:00:00+07:00", at: "2026-11-10T10:00:00Z").readOnly == .planLimit)
+    }
+
+    @Test func coMangMoBuoiChuaToiNgayThiKhongMoiNangCap() async throws {
+        box.clock = try #require(ISO8601DateFormatter().date(from: "2026-11-08T10:00:00Z"))
+        let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
+        #expect(m.readOnly == .notYet)
+    }
+
+    /// Server im lặng: `OfflineServer` treo ở cổng, chỉ chờ `cacheWait`.
+    @Test func serverLoiHoacImLangThiMoBangBanChupBiTuChoiThiKhong() async {
+        _ = await model()
+        func open(_ service: any AttendanceService) async -> AttendanceModel {
+            let clock = box.clock
+            let m = AttendanceModel(
+                sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
+                engine: makeEngine(self.service, outbox, roster), connectivity: net, ownerProvider: { testOwner },
+                notify: { _ in }, onEnqueued: {}, now: { clock }, timeZone: vn, cacheWait: .milliseconds(100)
+            )
+            await m.load()
+            return m
+        }
+        for error in [httpError(500, "INTERNAL_ERROR"), APIError(kind: .timeout)] {
+            service.setGet { throw error }
+            let m = await open(service)
+            #expect(m.rows.count == 3 && !m.loadFailed)
+        }
+        let (silent, gate) = (OfflineServer(), AsyncGate())
+        await silent.setGate(gate)
+        #expect(await open(silent).rows.count == 3)
+        await gate.open()
+        for error in [httpError(404, "NOT_FOUND"), httpError(401, "UNAUTHENTICATED"), httpError(403, "FORBIDDEN")] {
+            service.setGet { throw error }
+            #expect(await open(service).loadFailed)
+        }
     }
 
     // MARK: Ghi chú từng học sinh (#18, Figma A28)
@@ -741,7 +936,7 @@ extension AttendanceModelTests {
 
     @Test func undoWithFailedLoadKeepsBatchQueued() async throws {
         let key = try await saveOfflineForUndo()
-        service.setGet { throw httpError(500, "INTERNAL_ERROR") }
+        service.setGet { throw httpError(403, "FORBIDDEN") }
         let m = AttendanceModel(
             sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
             engine: makeEngine(service, outbox, roster), connectivity: net, ownerProvider: { testOwner },

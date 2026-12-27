@@ -18,8 +18,10 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     /// `impact` của `PUT schedule-rules`.
     var impact: ScheduleImpactDTO?
     var fail: (String) -> (any Error)? = { _ in nil }
-    /// Chờ trước khi trả lời `list`/`update` (vd `Gate.wait`): giữ lệnh đang chạy để thử ca chồng lệnh.
+    /// Chờ trước khi trả lời `list`/`update`/`studentProfile`: giữ lệnh đang chạy để thử ca chồng lệnh.
     var hold: @Sendable (String) async -> Void = { _ in }
+    /// Chặn riêng `get(_:)`.
+    var holdGet: @Sendable () async -> Void = {}
     var detail: ClassEditDTO?
     var rosterResult = RosterDTO(items: [])
     /// Học sinh và phụ huynh của các lệnh mời đã gọi.
@@ -41,14 +43,27 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     }
 
     func get(_ id: String) async throws -> ClassEditDTO {
+        await holdGet()
         try hit("get")
         guard let detail else { throw URLError(.badServerResponse) }
         return detail
     }
 
-    func create(_ body: JSONBody, key: String) async throws {
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO {
         jsonBodies.append(body)
         try hit("create")
+        return detail ?? ClassEditDTO(id: "", name: "", subject: "", grade: 1, mode: "offline", startDate: "2026-12-01")
+    }
+
+    private(set) var ackKeys: [String] = []
+
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws {
+        ackKeys.append(key)
+        try hit("ack")
+        if var d = detail {
+            d.warnings = d.warnings.map { var w = $0; if w.code == body.code { w.acknowledged = true }; return w }
+            detail = d
+        }
     }
 
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {
@@ -88,9 +103,31 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     }
 
     func studentProfile(_ studentId: String) async throws -> StudentProfileDTO {
+        await hold("profile:\(studentId)")
         try hit("profile:\(studentId)")
         guard let profile else { throw URLError(.badServerResponse) }
         return profile
+    }
+
+    private(set) var changeBodies: [StudentChangeRequest] = []
+    private(set) var changeKeys: [String?] = []
+    private(set) var cancelKeys: [String] = []
+    var changeResult: @Sendable (StudentChangeRequest) async throws -> StudentChangeImpactDTO = { _ in throw URLError(.badServerResponse) }
+
+    func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO {
+        changeBodies.append(body)
+        changeKeys.append(key)
+        let name = body.dryRun ? "change:dry" : "change"
+        try hit(name)
+        let impact = try await changeResult(body)
+        if let e = failAfter(name) { throw e }
+        return StudentChangeResultDTO(impact: impact)
+    }
+
+    func cancelStudentChange(_ changeId: String, key: String) async throws {
+        cancelKeys.append(key)
+        try hit("cancel:\(changeId)")
+        profile?.pendingChange = nil
     }
 
     /// Lệnh đã vào server rồi mới mất phản hồi.
@@ -134,7 +171,47 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         if let e = failAfter(name) { throw e }
     }
 
+    /// Tháng server trả cho học phí riêng; xem trước và lưu thật có thể khác nhau.
+    var feeResult: @Sendable (Bool) -> FeeOverrideResultDTO = { _ in FeeOverrideResultDTO(refreshedPeriods: ["2026-12"], appliesFromMonth: "2026-12") }
+    private(set) var feeKeys: [String?] = []
+    private(set) var feeBodies: [FeeOverrideBody] = []
+
+    /// Như server: thay cả mức riêng, `dryRun` thì không ghi.
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO {
+        let dry = body.dryRun == true
+        let name = dry ? "override:dry" : "override"
+        lock.withLock {
+            feeKeys.append(key)
+            feeBodies.append(body)
+        }
+        try hit(name)
+        if !dry {
+            let o = FeeOverrideDTO(
+                feeAmount: body.feeAmount, chargeExcused: body.chargeExcused, chargeUnexcused: body.chargeUnexcused,
+                deductCancelled: body.deductCancelled, installments: body.installments,
+                discounts: body.discounts.map { FeeDiscountDTO(kind: $0.kind, description: $0.description, percent: $0.percent, amount: $0.amount) }
+            )
+            if var p = profile {
+                p.enrollments = p.enrollments.map { e in
+                    guard e.enrollmentId == enrollmentId else { return e }
+                    var copy = e
+                    copy.feeOverride = o.custom ? o : nil
+                    copy.feeOverrideAmount = o.feeAmount
+                    return copy
+                }
+                profile = p
+            }
+        }
+        if let e = failAfter(name) { throw e }
+        return feeResult(dry)
+    }
+
     func clearCalls() { lock.withLock { _calls = [] } }
+
+    /// 409 khi tạo hoặc gửi lại lời mời.
+    func conflict(_ reason: String) -> APIError {
+        APIError(status: 409, body: Data(#"{"code":"CONFLICT_STALE","details":{"reason":"\#(reason)"}}"#.utf8), retryAfterHeader: nil)
+    }
 
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         invites.append((studentId, guardianId))

@@ -380,8 +380,8 @@ private struct GuardianCard: View {
             } second: {
                 text("phone", "studentEdit.phone", g.phone, phoneMax, prompt: "studentEdit.optional", keyboard: .phonePad) { $0.phone = $1 }
             }
-            text("email", "studentEdit.email", g.email, emailMax, prompt: "studentEdit.optional", keyboard: .emailAddress, capitalization: .never) { $0.email = $1 }
             if losesInvite(g) { contactWarning }
+            text("email", "studentEdit.email", g.email, emailMax, prompt: "studentEdit.optional", keyboard: .emailAddress, capitalization: .never) { $0.email = $1 }
             if let old = g.original {
                 DhTextButton(title: "studentEdit.remove") { model.removeGuardian(g.key) }
                     .disabled(model.locked)

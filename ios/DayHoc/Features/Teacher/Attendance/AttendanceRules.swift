@@ -143,6 +143,30 @@ func applyResults(_ rows: [AttRow], mutations: [OutboxMutation], results: [Mutat
 let editWindowClosed = "ATTENDANCE_EDIT_WINDOW_CLOSED"
 let readOnlyPlanLimit = "READONLY_PLAN_LIMIT"
 
+/// Lý do T04 chỉ xem; `nil` = sửa được. Có mạng thì theo `canEdit`. `fromCache`: `canEdit` là của lúc lưu, nên bản lưu trước
+/// ngày học (server trả `false` cho buổi tương lai) tính lại theo ngày tenant, còn bản lưu khi đã trong hạn thì vẫn đúng là bị khóa.
+func readOnlyOf(_ dto: SessionAttendanceDTO, now: Date, fromCache: Bool) -> ReadOnly? {
+    let until = dto.editableUntil.flatMap(parseInstant)
+    // Giờ của API mang độ lệch múi giờ tenant, nên phần ngày của chuỗi là ngày tenant.
+    let today = offset(dto.startsAt).map { dayString(now, $0) }
+    let savedOn = dto.serverTime?.prefix(10) ?? ""
+    if dto.sessionStatus == "cancelled" { return .cancelled }
+    if let until, now > until, fromCache || !dto.canEdit { return .expired }
+    if dto.canEdit { return nil }
+    if let today, today < dto.sessionDate { return .notYet }
+    if until == nil { return .expired }
+    if fromCache, savedOn < dto.sessionDate { return nil }
+    return .planLimit
+}
+
+/// Múi giờ của chuỗi ISO `…+07:00`; `nil` khi sai định dạng.
+private func offset(_ iso: String) -> TimeZone? {
+    guard parseInstant(iso) != nil else { return nil }
+    let suffix = iso.suffix(6)
+    guard !iso.hasSuffix("Z"), let hours = Int(suffix.prefix(3)), let minutes = Int(suffix.suffix(2)) else { return .gmt }
+    return TimeZone(secondsFromGMT: hours * 3600 + (suffix.hasPrefix("-") ? -minutes : minutes) * 60)
+}
+
 /// Phản hồi 200 của một lô. Kết quả theo từng phần tử: "cửa sổ sửa đóng" làm cả buổi không sửa được nữa, "lớp chỉ đọc vì
 /// vượt gói" (`READONLY_PLAN_LIMIT`) giữ cả lô chờ nâng cấp (`rejected`); phần tử `rejected` mã khác (học sinh không còn
 /// trong lớp…) không làm hỏng lô: lô vẫn xong (`done`) và các học sinh đó được báo riêng (`rejectedStudentIds`).
@@ -209,6 +233,16 @@ enum SheetAction: String, Sendable { case attend = "Attend", edit = "Edit", none
 func sheetAction(status: String, pending: Bool) -> SheetAction {
     if status == "cancelled" { return .none }
     return status == "taught" || pending ? .edit : .attend
+}
+
+/// Server đã có điểm danh của buổi; lô còn chờ gửi thì chưa có gì để xem.
+func hasHistory(_ status: String) -> Bool { status == "taught" }
+
+/// Lý do chân sheet Chi tiết buổi: lớp chỉ xem ưu tiên hơn dữ liệu cũ vì có mạng vẫn không sửa được.
+func sessionSheetNote(readOnly: Bool, usingSaved: Bool, hasChange: Bool) -> String {
+    if readOnly && hasChange { return String(localized: "classSettings.readOnly") }
+    if usingSaved && hasChange { return String(localized: "session.sheet.locked") }
+    return String(localized: "session.sheet.note")
 }
 
 /// "T2-T4-T6" từ thứ ISO của quy tắc lặp; không có quy tắc thì `nil`.

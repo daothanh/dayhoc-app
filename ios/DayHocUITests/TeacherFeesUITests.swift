@@ -124,9 +124,17 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertTrue(highlighted.label.contains("Đã hủy"))
     }
 
-    private func openFees(_ mode: String) -> XCUIApplication {
+    /// Server không tính được chênh lệch của tháng trước thì nêu lớp và buổi để giáo viên tự thêm.
+    func testDraftWithUnresolvedAdjustment() {
+        let app = openFees("fees-invoice", scenario: "unresolved")
+        app.press(app.staticTexts["Học viên Một"])
+        app.seePart("Hệ thống chưa tự tính được chênh lệch tháng 10")
+        app.seePart("Toán 9A, buổi 05/10, 07/10. Hãy tự thêm giảm trừ hoặc phụ thu.")
+    }
+
+    private func openFees(_ mode: String, scenario: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiTestMode", mode]
+        app.launchArguments += ["-uiTestMode", mode] + (scenario.map { ["-uiTestScenario", $0] } ?? [])
         app.launch()
         let tab = app.buttons["nav.3"]
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "Không vào được màn chính giáo viên")

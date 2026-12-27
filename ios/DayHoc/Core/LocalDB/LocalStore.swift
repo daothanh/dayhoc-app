@@ -2,9 +2,9 @@ import Foundation
 import os
 
 /// CSDL cục bộ mã hóa toàn file bằng SQLCipher (Technical Spec 6.4 mục 7): outbox điểm danh, bản chụp danh sách
-/// học sinh và dấu của lần ghi thu chưa rõ kết quả. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
+/// học sinh, dấu của lần ghi thu chưa rõ kết quả và bản lưu để mở khi mất mạng. Khóa 32 byte ngẫu nhiên sinh lần đầu, giữ trong Keychain; không mở được CSDL chưa mã hóa.
 /// `wipe` dọn dữ liệu của một người khi đăng xuất (mã thiết bị giữ theo lần cài đặt).
-actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore {
+actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStore, FollowUpCache, JsonCache {
     private static let log = Logger(subsystem: "vn.dayhoc.app", category: "localdb")
     private let directory: URL
     private let key: DatabaseKey
@@ -49,8 +49,15 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
         }
     }
 
+    /// Đã `recordWipe`, `wipe` chưa xong: mở CSDL trong lúc đó vẫn dọn nhưng giữ dấu, vì còn có thể ghi muộn.
+    private let wiping = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
     /// Ghi bền là phải dọn dữ liệu của `userId`, không đợi CSDL: app bị tắt trước khi `wipe` chạy xong cũng không sót.
-    nonisolated func recordWipe(userId: String?) { updatePendingWipes { $0.insert(userId ?? "") } }
+    /// Sau đó phải gọi `wipe`.
+    nonisolated func recordWipe(userId: String?) {
+        wiping.withLock { _ = $0.insert(userId ?? "") }
+        updatePendingWipes { $0.insert(userId ?? "") }
+    }
 
     private var exists: Bool { db != nil || FileManager.default.fileExists(atPath: path) }
 
@@ -66,7 +73,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     }
 
     private func prepare() throws -> SQLiteDB {
-        let ready = try db ?? withPaymentAttempts(openChecked())
+        let ready = try db ?? withLaterTables(openChecked())
         db = ready
         let left = pendingWipes
         if !left.isEmpty {
@@ -74,19 +81,28 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
                 try ready.run("DELETE FROM outbox_batches WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM roster_cache WHERE ownerUserId IN (?, '')", [.text(user)])
                 try ready.run("DELETE FROM payment_attempts WHERE ownerUserId = ?", [.text(user)])
+                try ready.run("DELETE FROM attendance_follow_ups WHERE ownerUserId = ?", [.text(user)])
+                try ready.run("DELETE FROM json_cache WHERE ownerUserId IN (?, '')", [.text(user)])
             }
-            updatePendingWipes { $0.subtract(left) }
+            let waiting = wiping.withLock { $0 }
+            updatePendingWipes { $0.subtract(left.subtracting(waiting)) }
         }
         return ready
     }
 
-    /// Máy cài bản cũ chỉ có hai bảng đầu: thêm bảng này, dữ liệu cũ giữ nguyên.
-    private func withPaymentAttempts(_ opened: SQLiteDB) throws -> SQLiteDB {
+    /// Máy cài bản cũ chỉ có hai bảng đầu: thêm các bảng này, dữ liệu cũ giữ nguyên.
+    private func withLaterTables(_ opened: SQLiteDB) throws -> SQLiteDB {
         try opened.run("""
             CREATE TABLE IF NOT EXISTS payment_attempts(
               ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, invoiceId TEXT NOT NULL, studentId TEXT NOT NULL,
               invoiceCode TEXT, idempotencyKey TEXT NOT NULL, bodyJson TEXT NOT NULL, createdAt INTEGER NOT NULL,
               PRIMARY KEY(ownerUserId, tenantId, invoiceId))
+            """)
+        try opened.run("CREATE TABLE IF NOT EXISTS attendance_follow_ups(ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(ownerUserId, tenantId))")
+        try opened.run("""
+            CREATE TABLE IF NOT EXISTS json_cache(
+              kind TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
+              cachedAt INTEGER NOT NULL, PRIMARY KEY(kind, ownerUserId, tenantId))
             """)
         return opened
     }
@@ -111,6 +127,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
               sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
               cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
             """)
+        try addOutboxContext(opened)
         // Tệp hỏng một phần vẫn mở được: đọc thử để `open` thấy lỗi mà tạo lại.
         _ = try opened.query("SELECT count(*) FROM outbox_batches") { $0.int(0) }
         // Bản sao lưu iCloud/máy tính không được mang tên học sinh đi.
@@ -125,6 +142,34 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
         return opened
     }
 
+    /// Chép dữ liệu còn trong bản chụp của lô cũ trước khi việc đổi tenant có thể dọn bản chụp đó.
+    private func addOutboxContext(_ db: SQLiteDB) throws {
+        let columns = try db.query("PRAGMA table_info(outbox_batches)") { $0.text(1) }
+        guard !columns.contains("contextJson") else { return }
+        try db.run("BEGIN")
+        do {
+            try db.run("ALTER TABLE outbox_batches ADD COLUMN contextJson TEXT")
+            let batches = try db.query("""
+                SELECT b.idempotencyKey, b.mutationsJson, r.json
+                FROM outbox_batches b JOIN roster_cache r USING (sessionId, ownerUserId, tenantId)
+                """) { ($0.text(0), $0.text(1), $0.text(2)) }
+            let decoder = JSONDecoder()
+            let encoder = JSONEncoder()
+            for (key, body, saved) in batches {
+                guard let key, let body, let saved,
+                      let mutations = try? decoder.decode([OutboxMutation].self, from: Data(body.utf8)),
+                      let roster = try? decoder.decode(SessionAttendanceDTO.self, from: Data(saved.utf8)) else { continue }
+                let context = AttendanceBatchContext(roster, mutations: mutations)
+                let json = String(decoding: try encoder.encode(context), as: UTF8.self)
+                try db.run("UPDATE outbox_batches SET contextJson = ? WHERE idempotencyKey = ?", [.text(json), .text(key)])
+            }
+            try db.run("COMMIT")
+        } catch {
+            try? db.run("ROLLBACK")
+            throw error
+        }
+    }
+
     private func removeFiles() {
         db?.close()
         db = nil
@@ -136,10 +181,14 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     /// Gọi sau khi đã hủy việc đồng bộ nền.
     func wipe(userId: String?) {
         recordWipe(userId: userId)
+        defer { wiping.withLock { _ = $0.remove(userId ?? "") } }
         if exists {
             do {
                 let left = try open().query("SELECT (SELECT count(*) FROM outbox_batches) + (SELECT count(*) FROM payment_attempts)") { $0.int(0) }.first ?? 0
-                if left > 0 { return publishCurrent() }
+                if left > 0 {
+                    updatePendingWipes { $0.remove(userId ?? "") }
+                    return publishCurrent()
+                }
             } catch {
                 Self.log.error("Chưa dọn được CSDL cục bộ, giữ tệp để dọn bù: \(error.localizedDescription, privacy: .public)")
                 return
@@ -162,7 +211,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     func all() throws -> [OutboxBatch] {
         try open().query("""
             SELECT idempotencyKey, sessionId, ownerUserId, tenantId, deviceId, deviceTime, mutationsJson, markSessionTaught,
-                   createdAt, attempts, state, errorCode FROM outbox_batches ORDER BY createdAt, idempotencyKey
+                   createdAt, attempts, state, errorCode, contextJson FROM outbox_batches ORDER BY createdAt, idempotencyKey
             """) { r in
             let owner = OutboxOwner(userId: r.text(2) ?? "", tenantId: r.text(3) ?? "")
             let mutations = r.text(6).flatMap { try? JSONDecoder().decode([OutboxMutation].self, from: Data($0.utf8)) }
@@ -172,18 +221,21 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
                 deviceId: r.text(4) ?? "", deviceTime: r.text(5) ?? "", mutations: mutations ?? [],
                 markSessionTaught: r.int(7) != 0, createdAt: r.int(8), attempts: Int(r.int(9)),
                 state: mutations == nil ? .failed : OutboxState(rawValue: r.text(10) ?? "") ?? .failed,
-                errorCode: mutations == nil ? "CORRUPT" : r.text(11)
+                errorCode: mutations == nil ? "CORRUPT" : r.text(11),
+                context: r.text(12).flatMap { try? JSONDecoder().decode(AttendanceBatchContext.self, from: Data($0.utf8)) }
             )
         }
     }
 
     func enqueue(_ b: OutboxBatch) throws {
         let json = String(decoding: try JSONEncoder().encode(b.mutations), as: UTF8.self)
+        let context = try b.context.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
         try open().run("""
-            INSERT OR REPLACE INTO outbox_batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT OR REPLACE INTO outbox_batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, [.text(b.idempotencyKey), .text(b.sessionId), .text(b.owner.userId), .text(b.owner.tenantId),
                   .text(b.deviceId), .text(b.deviceTime), .text(json), .int(b.markSessionTaught ? 1 : 0),
-                  .int(b.createdAt), .int(Int64(b.attempts)), .text(b.state.rawValue), b.errorCode.map { .text($0) } ?? .null])
+                  .int(b.createdAt), .int(Int64(b.attempts)), .text(b.state.rawValue), b.errorCode.map { .text($0) } ?? .null,
+                  context.map { .text($0) } ?? .null])
         publishCurrent()
     }
 
@@ -240,7 +292,8 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
 
     func put(sessionId: String, owner: OutboxOwner, json: String) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        guard let db = try? open() else { return }
+        // Tải trước chạy nền: đã đăng xuất hoặc đổi tenant thì bỏ. `wipe` không chen được vào giữa hàm của actor.
+        guard AttendanceServices.owner(defaults) == owner, let db = try? open() else { return }
         try? db.run("INSERT OR REPLACE INTO roster_cache VALUES(?,?,?,?,?)",
                     [.text(sessionId), .text(owner.userId), .text(owner.tenantId), .text(json), .int(now)])
         try? db.run("DELETE FROM roster_cache WHERE cachedAt < ?", [.int(now - Self.rosterTTL)])
@@ -248,6 +301,41 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
 
     func remove(sessionId: String) {
         try? open().run("DELETE FROM roster_cache WHERE sessionId = ?", [.text(sessionId)])
+    }
+
+    // MARK: Bản lưu khi mất mạng
+
+    /// Người đang đăng nhập; `nil` thì không đọc, không ghi bản lưu.
+    nonisolated func userId() -> String? { AttendanceServices.userId(defaults) }
+
+    func cached(kind: String, userId: String, tenantId: String) -> CachedJson? {
+        guard exists, let db = try? open() else { return nil }
+        return try? db.query(
+            "SELECT json, cachedAt FROM json_cache WHERE kind = ? AND ownerUserId = ? AND tenantId = ?",
+            [.text(kind), .text(userId), .text(tenantId)]
+        ) { CachedJson(json: $0.text(0) ?? "", cachedAt: $0.int(1)) }.first ?? nil
+    }
+
+    func cache(kind: String, userId: String, tenantId: String, json: String) {
+        // Tải trước chạy nền: đã đăng xuất hoặc đổi tenant thì bỏ; xóa luôn bản lưu của người khác.
+        guard self.userId() == userId,
+              tenantId.isEmpty || AttendanceServices.owner(defaults) == OutboxOwner(userId: userId, tenantId: tenantId),
+              let db = try? open() else { return }
+        try? db.run("DELETE FROM json_cache WHERE ownerUserId != ?", [.text(userId)])
+        try? db.run("DELETE FROM roster_cache WHERE ownerUserId != ?", [.text(userId)])
+        try? db.run("INSERT OR REPLACE INTO json_cache VALUES(?,?,?,?,?)",
+                    [.text(kind), .text(userId), .text(tenantId), .text(json), .int(Int64(Date().timeIntervalSince1970 * 1000))])
+    }
+
+    func keepTenants(userId: String, tenantIds: Set<String>) {
+        guard self.userId() == userId, exists, let db = try? open() else { return }
+        let placeholders = Array(repeating: "?", count: tenantIds.count).joined(separator: ",")
+        for table in ["json_cache", "roster_cache"] {
+            try? db.run(
+                "DELETE FROM \(table) WHERE ownerUserId = ? AND tenantId != '' AND tenantId NOT IN (\(placeholders))",
+                [.text(userId)] + tenantIds.sorted().map { .text($0) }
+            )
+        }
     }
 
     // MARK: Dấu ghi thu chưa rõ kết quả
@@ -276,6 +364,23 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     func paymentAttemptCount(userId: String) throws -> Int {
         guard exists else { return 0 }
         return try open().query("SELECT count(*) FROM payment_attempts WHERE ownerUserId = ?", [.text(userId)]) { Int($0.int(0)) }.first ?? 0
+    }
+
+    // MARK: Việc cần báo sau điểm danh
+
+    /// Chưa có CSDL thì trống, không tạo tệp.
+    func followUps(owner: OutboxOwner) throws -> String? {
+        guard exists else { return nil }
+        return try open().query("SELECT json FROM attendance_follow_ups WHERE ownerUserId = ? AND tenantId = ?",
+                                [.text(owner.userId), .text(owner.tenantId)]) { $0.text(0) }.first ?? nil
+    }
+
+    func updateFollowUps<T: Sendable>(owner: OutboxOwner, _ change: @Sendable (String?) -> (json: String?, result: T)) throws -> T {
+        let out = change(try followUps(owner: owner))
+        if let json = out.json {
+            try open().run("INSERT OR REPLACE INTO attendance_follow_ups VALUES(?,?,?)", [.text(owner.userId), .text(owner.tenantId), .text(json)])
+        }
+        return out.result
     }
 
     // MARK: Mã thiết bị

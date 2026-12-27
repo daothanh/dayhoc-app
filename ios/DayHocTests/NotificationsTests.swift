@@ -15,13 +15,14 @@ private let claimPayload = ["claimId": s("c"), "invoiceId": s("i")]
 struct NotificationRulesTests {
     @Test func absenceReportedWithReason() throws {
         let item = try #require(notificationItem(dto("student_absence_reported", [
-            "studentName": s("Nguyễn An"), "className": s("Toán 9A"),
+            "studentName": s("Nguyễn An"), "className": s("Toán 9A"), "sessionId": s("sess-1"),
             "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "reason": s("sick"),
         ]), timeZone: vn))
         #expect(item.title == "Nguyễn An báo vắng T2 16/11")
         #expect(item.subtitle == "Lý do: Ốm · 09:05")
         #expect(item.avatarText == "NA")
         #expect(!item.read)
+        #expect(item.attendance == "sess-1")
     }
 
     @Test func absenceReportedWithoutReasonShowsTimeOnly() throws {
@@ -31,6 +32,7 @@ struct NotificationRulesTests {
         #expect(item.title == "Đỗ Hà báo vắng CN 22/11")
         #expect(item.subtitle == "09:05")
         #expect(item.read)
+        #expect(item.attendance == nil)
     }
 
     @Test func paymentClaim() throws {
@@ -42,27 +44,47 @@ struct NotificationRulesTests {
         #expect(item.avatarText == "DH")
     }
 
+    @Test func sessionReminderOpensAttendance() throws {
+        let item = try #require(notificationItem(dto("session_reminder", [
+            "sessionId": s("x"), "classId": s("c"), "className": s("Toán 9A"), "startsAt": s("2026-11-16T10:30:00Z"), "minutesBefore": n(60),
+        ]), timeZone: vn))
+        #expect(item.title == "Sắp đến giờ học lớp Toán 9A")
+        #expect(item.subtitle == "T2 16/11 17:30")
+        #expect(item.attendance == "x")
+        #expect(notificationItem(dto("session_reminder", ["sessionId": s("x")]), timeZone: vn) == nil)
+        #expect(notificationRole("session_reminder") == Roles.teacher)
+    }
+
     @Test func billingReady() throws {
         let item = try #require(notificationItem(dto("billing_ready", [
-            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000),
+            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000), "periodId": s("p11"),
         ]), timeZone: vn))
         #expect(item.title == "Học phí tháng 11 đã sẵn sàng")
         #expect(item.subtitle == "12 hóa đơn nháp · 2.500.000 đ")
+        #expect(item.period == PeriodTarget(periodId: "p11"))
+        let latest = try #require(notificationItem(dto("billing_ready", [
+            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000),
+        ]), timeZone: vn))
+        #expect(latest.period == PeriodTarget(periodId: nil))
     }
 
     @Test func taxThreshold() throws {
         let a = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("400m")]), timeZone: vn))
         #expect(a.title == "Doanh thu năm 2026 đã vượt mốc 400 triệu")
+        #expect(a.tax == 2026)
         let b = try #require(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("800m")]), timeZone: vn))
         #expect(b.title == "Doanh thu năm 2026 đã vượt mốc 800 triệu")
+        #expect(b.tax == 2026)
         #expect(notificationItem(dto("tax_threshold_alert", ["fiscalYear": n(2026), "milestone": s("1b")]), timeZone: vn) == nil)
     }
 
     @Test func subscription() throws {
         let e = try #require(notificationItem(dto("subscription_expiring", ["offsetDays": n(7)]), timeZone: vn))
         #expect(e.title == "Gói Pro còn 7 ngày")
+        #expect(e.plan)
         let a = try #require(notificationItem(dto("subscription_activated"), timeZone: vn))
         #expect(a.title == "Đã kích hoạt gói Pro")
+        #expect(a.plan)
     }
 
     @Test func absentCorrectionAndSchedule() throws {
@@ -143,20 +165,64 @@ struct NotificationsModelTests {
         #expect(reported.last == 0)
     }
 
-    @Test func serverLearnsNewRoleBeforeLoading() async {
-        let source = FakeNotifications(pages: [nil: pageDTO(["a"], next: nil, unread: 1)])
-        var asked: [Bool] = []
-        var reportFails = true
-        let model = NotificationsModel(source: source, timeZone: vn) { pushed in
-            asked.append(pushed)
-            if reportFails { throw APIError(kind: .timeout) }
-        }
+    @Test func twoDevicesTwoRolesEachSeesItsOwnItemsAndCount() async {
+        let server = TwoRoles()
+        let teacher = NotificationsModel(source: server, timeZone: vn, membershipId: "gv")
+        let parent = NotificationsModel(source: server, timeZone: vn, membershipId: "ph")
+        await teacher.refresh()
+        await parent.refresh()
+        #expect(teacher.items.map(\.id) == ["gv1"])
+        #expect(parent.items.map(\.id) == ["ph1"])
+        await teacher.loadMoreIfLast("gv1")
+        await parent.loadMoreIfLast("ph1")
+        #expect(teacher.items.map(\.id) == ["gv1", "gv2"])
+        #expect(parent.items.map(\.id) == ["ph1", "ph2"])
+        await teacher.markRead("gv1")
+        await parent.markAllRead()
+        #expect(teacher.unreadCount == 1)
+        #expect(parent.unreadCount == 0)
+        #expect(server.read == ["gv1", "ph1", "ph2"])
+        // Chạm push cũng tìm trong đúng vai trò.
+        await teacher.openPushed("gv2")
+        #expect(teacher.unreadCount == 0)
+        #expect(server.asked == ["gv", "ph"])
+    }
+
+    @Test func revokedRoleReports404ToOnError() async {
+        var errors: [APIError] = []
+        let source = FakeNotifications(pages: [:])
+        let err = APIError(kind: .http, status: 404, code: "NOT_FOUND")
+        source.error = err
+        let model = NotificationsModel(source: source, timeZone: vn, membershipId: "ph")
+        model.onError = { errors.append($0) }
         await model.refresh()
-        #expect(model.failed && model.items.isEmpty, "chưa báo được vai trò thì không tải nhầm hộp")
-        reportFails = false
-        await model.openPushed("a")
-        #expect(model.items.map(\.id) == ["a"])
-        #expect(asked == [false, true])
+        #expect(errors == [err])
+    }
+
+    @Test func notificationsAPISendsMembershipIdInQueryAndReadBody() async throws {
+        struct ReadPayload: Decodable {
+            let ids: [String]
+            let membershipId: String?
+        }
+        let store = InMemoryTokenStore(Tokens(accessToken: "a", refreshToken: "r"))
+        let server = MockServer { request in
+            if request.url?.path == "/v1/notifications/read" {
+                return Stub(json: #"{"updated":1,"unreadCount":0}"#)
+            }
+            return Stub(json: #"{"items":[],"nextCursor":null,"unreadCount":2}"#)
+        }
+        let api = NotificationsAPI(api: server.makeClient(tokenStore: store))
+        _ = try await api.page(membershipId: "m2", cursor: "c1", limit: 30)
+        _ = try await api.markRead(ids: ["n1"], membershipId: "m2")
+
+        let pageURL = try #require(server.requests(to: "notifications").first?.url)
+        let items = URLComponents(url: pageURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(items.first { $0.name == "membershipId" }?.value == "m2")
+        #expect(items.first { $0.name == "cursor" }?.value == "c1")
+        let readData = try #require(server.requests(to: "notifications/read").first?.bodyData)
+        let readBody = try JSONDecoder().decode(ReadPayload.self, from: readData)
+        #expect(readBody.membershipId == "m2")
+        #expect(readBody.ids == ["n1"])
     }
 
     @Test func readAllAlsoSendsHiddenUnreadItems() async {
@@ -196,7 +262,7 @@ struct NotificationsModelTests {
     }
 
     @Test func pushNotFoundOrOfAnotherTypeStaysOnTheList() async {
-        let source = FakeNotifications(pages: [nil: page([dto("subscription_activated", id: "1")])])
+        let source = FakeNotifications(pages: [nil: page([dto("payment_claim_rejected", claimPayload, id: "1")])])
         let model = NotificationsModel(source: source, timeZone: vn)
         for id in ["1", "cua-khong-gian-khac"] {
             await model.openPushed(id)
@@ -207,6 +273,19 @@ struct NotificationsModelTests {
         await model.refresh()
         #expect(model.open == nil)
         #expect(source.marked.isEmpty)
+    }
+
+    @Test func pushedAttendanceAndPeriodOpenTheirTargets() async {
+        let source = FakeNotifications(pages: [nil: page([
+            dto("student_absence_reported", ["studentName": s("An"), "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "sessionId": s("sess-1")], id: "a"),
+            dto("billing_ready", ["periodMonth": s("2026-11-01"), "draftCount": n(1), "draftTotalAmount": n(0)], id: "b"),
+        ])])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.openPushed("a")
+        #expect(model.open?.attendance == "sess-1")
+        model.opened()
+        await model.openPushed("b")
+        #expect(model.open?.period == PeriodTarget(periodId: nil))
     }
 
     @Test func pushWhileOfflineOpensAfterRetry() async {
@@ -248,8 +327,35 @@ struct NotificationsModelTests {
     }
 }
 
+/// Mỗi vai trò hai tin ở hai trang. Không gửi vai trò thì trả của `gv` (vai trò server lưu).
+private final class TwoRoles: NotificationsDataSource, @unchecked Sendable {
+    var read: Set<String> = []
+    var asked: Set<String?> = []
+
+    private func unread(_ m: String) -> Int { ["\(m)1", "\(m)2"].filter { !read.contains($0) }.count }
+
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+        asked.insert(membershipId)
+        let m = membershipId ?? "gv"
+        let id = cursor == nil ? "\(m)1" : "\(m)2"
+        let item = m == "gv"
+            ? dto("payment_claim_created", claimPayload, read: read.contains(id), id: id)
+            : dto("schedule_changed", ["className": s("Toán")], read: read.contains(id), id: id)
+        return NotificationsPageDTO(items: [item], nextCursor: cursor == nil ? "c2" : nil, unreadCount: unread(m))
+    }
+
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
+        asked.insert(membershipId)
+        let m = membershipId ?? "gv"
+        let mine = ids.filter { $0.hasPrefix(m) }
+        read.formUnion(mine)
+        return unread(m)
+    }
+}
+
 private final class FakeNotifications: NotificationsDataSource, @unchecked Sendable {
     var pages: [String?: NotificationsPageDTO]
+    var error: APIError?
     var marked: [[String]] = []
     var markFails = false
     private var unread = 0
@@ -259,12 +365,13 @@ private final class FakeNotifications: NotificationsDataSource, @unchecked Senda
         unread = pages[nil]?.unreadCount ?? 0
     }
 
-    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+        if let error { throw error }
         guard let page = pages[cursor] else { throw APIError(kind: .timeout) }
         return page
     }
 
-    func markRead(ids: [String]) async throws -> Int {
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
         if markFails { throw APIError(kind: .timeout) }
         marked.append(ids)
         unread = max(0, unread - ids.count)

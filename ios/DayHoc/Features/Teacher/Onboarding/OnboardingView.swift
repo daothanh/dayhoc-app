@@ -11,8 +11,10 @@ let subjects = ["Toán", "Ngữ văn", "Tiếng Anh", "Vật lý", "Hóa học",
 
 /// [T02] Thiết lập lớp học 3 bước (Figma B07–B09).
 struct OnboardingView: View {
+    let app: AppModel
     @Bindable var model: OnboardingModel
     let onFinished: () -> Void
+    @State private var editClassRoute: ClassFormRoute?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -31,9 +33,30 @@ struct OnboardingView: View {
             .dhScreen()
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .bottom) { DhToast(text: $model.message) }
+            .overlay { WarningDialog(ask: model.warning) }
+            .overlay { PlanLimitDialog(gate: model.gate) }
+            .navigationDestination(item: $editClassRoute) { route in
+                ClassFormHost(
+                    app: app,
+                    classId: route.classId,
+                    section: route.section,
+                    onClose: { editClassRoute = nil },
+                    onDone: { _ in
+                        editClassRoute = nil
+                        model.shown()
+                    },
+                    onMessage: { model.message = $0 }
+                )
+            }
         }
         .task { await model.load() }
+        .task { model.shown() }
         .onChange(of: model.finished) { _, done in if done { onFinished() } }
+        .onChange(of: model.editClass) { _, id in
+            guard let id else { return }
+            model.editClassShown()
+            editClassRoute = ClassFormRoute(classId: id, section: .info)
+        }
         .reportUnsaved(model.hasInput, saving: model.saving || model.adder.busy)
     }
 
@@ -211,7 +234,8 @@ private struct AddStudentsStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Heading(title: "onboarding.studentsTitle", caption: "onboarding.studentsCaption")
-                StudentEntryFields(adder: model.adder)
+                StudentEntryFields(adder: model.adder, note: model.gate.note)
+                AddedStudents(added: model.adder.added)
             }
             .padding(TeachHubTokens.Dimens.spacingPage)
         }
@@ -230,12 +254,14 @@ private struct AddStudentsStep: View {
             }
         }
         .studentDuplicateAlert(model.adder)
+        .studentJoinBlockedAlert(model.adder)
     }
 }
 
-/// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh" và danh sách đã thêm. Dùng ở B08 và [T06a].
+/// Ô họ tên, SĐT phụ huynh (+ chọn từ danh bạ), nút "+ Thêm học sinh". Dùng ở B08 và [T06a].
 struct StudentEntryFields: View {
     @Bindable var adder: StudentAdder
+    var note: SaveNote?
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -246,7 +272,8 @@ struct StudentEntryFields: View {
             error: adder.nameError ? "students.fullNameRequired" : nil,
             identifier: "onboarding.studentName"
         )
-        .disabled(adder.busy)
+        // Em đã tạo hồ sơ mà chưa ghi danh: sửa chữ lúc này sẽ gắn tên khác vào hồ sơ đó.
+        .disabled(adder.busy || adder.enrollFailed)
         HStack(alignment: .bottom, spacing: 8) {
             DhTextField(
                 label: "onboarding.guardianPhone",
@@ -274,11 +301,13 @@ struct StudentEntryFields: View {
             .accessibilityLabel(Text("contacts.pickPhone"))
             .padding(.bottom, adder.phoneError ? 22 : 0)
         }
-        .disabled(adder.busy)
+        // Em đã tạo hồ sơ mà chưa ghi danh: sửa chữ lúc này sẽ gắn tên khác vào hồ sơ đó.
+        .disabled(adder.busy || adder.enrollFailed)
+        PlanNoteLine(note: note, subject: .student, button: String(localized: "onboarding.addStudent"))
         // Đã nhập tên: viền đậm dần và nút nảy nhẹ một lần để báo đây là bước tiếp theo.
         let ready = !adder.name.trimmingCharacters(in: .whitespaces).isEmpty && !adder.busy && !adder.enrollFailed
         DhSecondaryButton(
-            title: adder.busy ? "onboarding.saving" : "onboarding.addStudent",
+            title: adder.busy ? "onboarding.saving" : note == .unsure ? "retry" : "onboarding.addStudent",
             icon: "plus",
             identifier: "onboarding.addStudent",
             emphasized: ready
@@ -290,12 +319,21 @@ struct StudentEntryFields: View {
         .disabled(adder.busy || adder.enrollFailed)
         .scaleEffect(ready ? 1 : 0.97)
         .animation(.spring(response: 0.35, dampingFraction: 0.55), value: ready)
-        if !adder.added.isEmpty {
-            Text("onboarding.addedCount \(adder.added.count)")
+    }
+}
+
+/// "ĐÃ THÊM (n)": các em đã vào lớp ở màn này.
+struct AddedStudents: View {
+    let added: [AddedStudent]
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        if !added.isEmpty {
+            Text("onboarding.addedCount \(added.count)")
                 .dhText(TeachHubTokens.Typo.section)
                 .foregroundStyle(colors.onSurfaceVariant)
                 .padding(.top, 8)
-            ForEach(Array(adder.added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
+            ForEach(Array(added.enumerated()), id: \.offset) { _, s in AddedRow(student: s) }
         }
     }
 }
@@ -319,7 +357,34 @@ extension View {
             Text("students.duplicateBody")
         }
     }
+
+    /// Tháng này đã gửi hóa đơn cho em: hỏi cho vào lớp từ tháng sau. Không có ngày đề nghị thì chỉ báo câu của server.
+    func studentJoinBlockedAlert(_ adder: StudentAdder) -> some View {
+        alert(
+            joinBlockedTitle(adder.blocked),
+            isPresented: Binding(get: { adder.blocked != nil }, set: { if !$0 { adder.closeBlocked() } }),
+            presenting: adder.blocked
+        ) { block in
+            if let from = block.from {
+                Button("studentJoin.blockedConfirm \(dayMonth(from))") { Task { await adder.joinLater(block) } }
+            }
+            Button(block.from == nil ? "classForm.close" : "studentJoin.blockedLater", role: .cancel) { adder.dismissBlocked() }
+        } message: { block in
+            if let from = block.from {
+                Text("studentJoin.blockedBody \(dayMonth(from)) \(previousMonthOf(from)) \(monthOf(from))")
+            }
+        }
+    }
 }
+
+private func joinBlockedTitle(_ block: EnrollBlock?) -> LocalizedStringKey {
+    if let from = block?.from { return "studentJoin.blockedTitle \(previousMonthOf(from))" }
+    return "\(block?.message ?? "")"
+}
+
+private func monthOf(_ iso: String) -> Int { iso.split(separator: "-").dropFirst().first.flatMap { Int($0) } ?? 0 }
+
+private func previousMonthOf(_ iso: String) -> Int { let m = monthOf(iso); return m == 1 ? 12 : m - 1 }
 
 private struct AddedRow: View {
     let student: AddedStudent
@@ -747,9 +812,9 @@ final class ContactPhonePicker: NSObject, CNContactPickerDelegate {
 @MainActor
 final class ContactsMultiPicker: NSObject, CNContactPickerDelegate {
     static let shared = ContactsMultiPicker()
-    private var completion: (([(name: String, phone: String?)]) -> Void)?
+    private var completion: (([PickedContact]) -> Void)?
 
-    func present(_ completion: @escaping ([(name: String, phone: String?)]) -> Void) {
+    func present(_ completion: @escaping ([PickedContact]) -> Void) {
         self.completion = completion
         let picker = CNContactPickerViewController()
         picker.delegate = self
@@ -760,7 +825,7 @@ final class ContactsMultiPicker: NSObject, CNContactPickerDelegate {
     nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
         let picked = contacts.map { c in
             let name = CNContactFormatter.string(from: c, style: .fullName) ?? "\(c.familyName) \(c.givenName)"
-            return (name: name, phone: c.phoneNumbers.first?.value.stringValue)
+            return PickedContact(name: name, phones: c.phoneNumbers.map(\.value.stringValue))
         }
         MainActor.assumeIsolated {
             completion?(picked)

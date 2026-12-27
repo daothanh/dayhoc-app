@@ -126,6 +126,30 @@ final class RecordPaymentUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Đã ghi thu 500.000 đ"].waitForExistence(timeout: 10))
     }
 
+    func testPushForPendingClaimKeepsDraftAndDisablesRecording() {
+        let app = openStudent(scenario: "record-claim")
+        openSheet(app)
+        app.buttons["Một phần"].tap()
+        let amount = app.textFields["record.amount"]
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        type(amount, "300000")
+        let note = app.descendants(matching: .any)["record.note"].firstMatch
+        reach(app, note).tap()
+        note.typeText("Thu mot phan")
+        let submit = app.buttons["record.submit"]
+        XCTAssertTrue(submit.isEnabled)
+
+        postSignal("push")
+        XCTAssertTrue(app.staticTexts["Thông báo"].waitForExistence(timeout: 10))
+        app.buttons["Quay lại"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Thông báo"].waitForNonExistence(timeout: 10))
+
+        wait(submit, NSPredicate(format: "exists == true AND enabled == false"))
+        XCTAssertTrue(contains(app, "Chưa ghi thu hoặc nhắc được cho tới khi bạn xử lý lần báo này."))
+        waitValue(amount, "300.000")
+        waitValue(note, "Thu mot phan")
+    }
+
     /// AC34: đăng xuất khi còn dấu thì cảnh báo; "Ở lại" giữ nguyên.
     func testLogoutWarnsAboutUnsurePayment() {
         let app = openStudent(scenario: "record-unsaved")

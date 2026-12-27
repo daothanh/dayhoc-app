@@ -194,6 +194,30 @@ struct InviteAllModelTests {
         #expect(m.retryable.isEmpty)
     }
 
+    @Test func leftStudentFamilyAccessEndedSkipsAndContinues() async {
+        api.rosterResult = RosterDTO(items: [
+            item("s1", guardian("g1", "not_invited")),
+            item("s2", guardian("g2", "expired", "i2")),
+            item("s3", guardian("g3", "not_invited")),
+            item("s4", guardian("g4", "not_invited")),
+        ])
+        let m = await loaded()
+        api.fail = { [api] call in
+            switch call {
+            case "invite:s1", "resend:i2": api.conflict("family_access_ended")
+            case "invite:s3": api.conflict("ly_do_la")
+            default: nil
+            }
+        }
+        await m.createAll()
+        #expect(state(m, "s1") == .familyEnded)
+        #expect(state(m, "s2") == .familyEnded)
+        #expect(state(m, "s3") == .activated, "lý do lạ như cũ")
+        #expect(isReady(state(m, "s4")))
+        #expect(m.retryable.isEmpty, "không có nút tạo lại")
+        #expect(unshared(m.links).count == 1)
+    }
+
     @Test func closingTheSheetIsNotSharing() async {
         api.rosterResult = RosterDTO(items: [item("s1", guardian("g1", "not_invited"))])
         let m = await loaded()
@@ -265,6 +289,11 @@ struct InviteAllModelTests {
             #expect(state(m, "s1") == .unsure)
         }
         #expect(unshared(m.links).count == 1)
+        // Gia đình hết quyền xem: link lần trước có tạo ra cũng không dùng được, không còn gì để giữ.
+        api.fail = { [api] in $0 == "invite:s1" ? api.conflict("family_access_ended") : nil }
+        await m.retryAll()
+        #expect(state(m, "s1") == .familyEnded)
+        #expect(unshared(m.links).isEmpty)
     }
 
     @Test func retryReconcilesWithRoster() async {

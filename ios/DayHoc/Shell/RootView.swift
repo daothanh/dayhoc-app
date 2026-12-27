@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     let model: AppModel
     private var api: APIClient { model.api }
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
@@ -36,10 +37,35 @@ struct RootView: View {
                     .id(invite.id)
                 }
             }
+            // Chạm push của vai trò kia: đổi vai trò, còn nội dung chưa lưu thì hỏi trước.
+            .onChange(of: model.pushTurn, initial: true) { _, turn in
+                switch turn {
+                case .drop: model.push.clearOpenRequest()
+                case .open(let id): Task { await model.openPushRole(id) }
+                case .ask, nil: break
+                }
+            }
+            .windowCover(isPresented: pushAsk != nil, level: 2, clear: true) {
+                if let ask = pushAsk {
+                    PushSwitchDialog(
+                        role: ask.role, sent: ask.sent, onStay: model.push.clearOpenRequest,
+                        onSwitch: { Task { await model.openPushRole(ask.id) } }
+                    )
+                }
+            }
             .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
             .dhTheme()
             .task { await model.start() }
+            // Đã vào bằng vai trò lưu trên máy: tải lại tới khi có bản mới.
+            .task(id: model.memberships.stale && scenePhase == .active) {
+                guard model.memberships.stale, scenePhase == .active else { return }
+                await model.memberships.keepFresh(online: model.connectivity.updates())
+            }
+    }
+
+    private var pushAsk: (id: String, role: String, sent: Bool)? {
+        if case .ask(let id, let role, let sent) = model.pushTurn { (id, role, sent) } else { nil }
     }
 
     @ViewBuilder
@@ -59,15 +85,37 @@ struct RootView: View {
             case .rolePicker(let picker):
                 RolePickerView(model: picker, api: api, onLogout: model.requestLogout, onDeleteAccount: { model.deletingAccount = true })
             case .teacher:
-                // Đổi sang tenant khác: dựng lại không gian (Lịch, sheet) theo múi giờ và dữ liệu của tenant mới.
-                TeacherSpaceView(app: model).id(model.memberships.active?.tenantId)
+                // Đổi sang vai trò hoặc tenant khác: dựng lại không gian (Lịch, sheet) theo vai trò, múi giờ và dữ liệu mới.
+                TeacherSpaceView(app: model).id(model.memberships.active?.id ?? model.memberships.active?.tenantId)
             case .onboarding(let onboarding):
-                OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
+                OnboardingView(app: model, model: onboarding, onFinished: model.finishOnboarding)
             case .parent:
                 ParentSpaceView(app: model).id(model.parentSpace)
             case .student:
                 PlaceholderSpaceView(app: model)
             }
+        }
+    }
+}
+
+/// Hỏi trước khi đổi sang vai trò của push vừa chạm. Ở lại thì bỏ lần chạm, tin vẫn chưa đọc.
+private struct PushSwitchDialog: View {
+    let role: String
+    let sent: Bool
+    let onStay: () -> Void
+    let onSwitch: () -> Void
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let name = String(localized: Roles.name(role))
+        DhDialog(onDismiss: onStay, buttons: {
+            DhDialogButtons(
+                dismissTitle: "discardChanges.keep", onDismiss: onStay, confirmTitle: "push.switch.confirm", onConfirm: onSwitch,
+                dismissIdentifier: "push.switch.stay", confirmIdentifier: "push.switch.confirm"
+            )
+        }) {
+            Text("push.switch.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            Text(sent ? DiscardPrompt.sent.body : "push.switch.body \(name)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
         }
     }
 }

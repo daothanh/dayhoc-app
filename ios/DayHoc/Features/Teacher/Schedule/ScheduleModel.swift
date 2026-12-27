@@ -19,19 +19,38 @@ final class ScheduleModel {
     private(set) var failed = false
     /// Tải lại lỗi mạng khi đang có dữ liệu: giữ dữ liệu cũ, hiện banner ngoại tuyến.
     private(set) var offline = false
+    /// Như `offline` nhưng có mạng mà server lỗi hoặc trả lời chậm.
+    private(set) var stale = false
+    /// Cùng `failed`: mất mạng mà máy chưa lưu gì.
+    private(set) var nothingSaved = false
+    /// Khoảng ngày mà bản lưu trên máy có; `nil` = `sessions` đủ cả tuần.
+    private(set) var savedDays: ClosedRange<String>?
+    /// Lúc tải `sessions` từ server.
+    private(set) var updatedAt: Date?
     /// Đang gửi dời / hủy / tạo buổi bù.
     private(set) var busy = false
     private(set) var notice: ScheduleNotice?
 
+    /// Đang hiện dữ liệu cũ: không dời, hủy, tạo buổi (D4).
+    var usingSaved: Bool { offline || stale }
+
     private let source: any ScheduleDataSource
     private let now: () -> Date
+    /// Bản lưu để mở khi mất mạng; `nil` = không dùng.
+    private let savedSchedule: OfflineSchedule?
     let timeZone: TimeZone
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(source: any ScheduleDataSource, now: @escaping () -> Date = { .now }, timeZone: TimeZone = .autoupdatingCurrent) {
+    init(
+        source: any ScheduleDataSource,
+        now: @escaping () -> Date = { .now },
+        timeZone: TimeZone = .autoupdatingCurrent,
+        savedSchedule: OfflineSchedule? = nil
+    ) {
         self.source = source
         self.now = now
+        self.savedSchedule = savedSchedule
         self.timeZone = timeZone
         let today = now()
         selected = today
@@ -46,8 +65,8 @@ final class ScheduleModel {
         guard changed else { return }
         week = newWeek
         sessions = nil
+        savedDays = nil
         failed = false
-        offline = false
         task?.cancel()
         task = Task { await load() }
     }
@@ -67,10 +86,27 @@ final class ScheduleModel {
 
     func noticeShown() { notice = nil }
 
+    private struct SavedWeek {
+        let sessions: [TodaySession]
+        let days: ClosedRange<String>?
+        let updatedAt: Date?
+    }
+
     private func load() async {
         let target = week
         loading = true
         failed = false
+        nothingSaved = false
+        // Có bản lưu thì chờ mạng chừng này rồi hiện bản lưu, không chặn người dùng.
+        let slow = savedSchedule.map { saved in
+            Task {
+                try await Task.sleep(for: saved.wait)
+                guard let show = await savedWeek(target), !Task.isCancelled, week == target else { return }
+                apply(show)
+                stale = !offline
+            }
+        }
+        defer { slow?.cancel() }
         do {
             let list = try await fetch(target)
             try Task.checkCancellation()
@@ -78,15 +114,45 @@ final class ScheduleModel {
             sessions = list
             loading = false
             offline = false
+            stale = false
+            savedDays = nil
+            updatedAt = now()
         } catch {
-            if Task.isCancelled || error is CancellationError || week != target { return }
+            if Task.isCancelled || error is CancellationError { return }
+            slow?.cancel()
+            let api = error as? APIError
+            let network = api?.kind == .offline
+            let show = api?.allowsCache == true ? await savedWeek(target) : nil
+            if Task.isCancelled || week != target { return }
             loading = false
-            if sessions == nil {
+            if let show {
+                apply(show)
+                offline = network
+                stale = !network
+            } else if sessions == nil {
                 failed = true
-            } else if let kind = (error as? APIError)?.kind, kind == .offline || kind == .timeout {
-                offline = true
+                offline = false
+                stale = false
+                nothingSaved = network
             }
         }
+    }
+
+    /// Buổi của tuần `target` đang có (đủ tuần), không thì từ bản lưu trên máy; `nil` = máy chưa lưu gì.
+    private func savedWeek(_ target: Date) async -> SavedWeek? {
+        if let sessions, week == target, savedDays == nil {
+            let at = updatedAt
+            return SavedWeek(sessions: await savedSchedule?.withRosters(sessions) ?? sessions, days: nil, updatedAt: at)
+        }
+        guard let savedSchedule, let saved = await savedSchedule.load(now: now()) else { return nil }
+        let list = await savedSchedule.withRosters(saved.sessions.filter { weekStart($0.start, timeZone) == target })
+        return SavedWeek(sessions: list.sorted { $0.start < $1.start }, days: saved.from...saved.to, updatedAt: saved.at)
+    }
+
+    private func apply(_ saved: SavedWeek) {
+        sessions = saved.sessions
+        savedDays = saved.days
+        updatedAt = saved.updatedAt
     }
 
     private func fetch(_ target: Date) async throws -> [TodaySession] {
@@ -102,24 +168,7 @@ final class ScheduleModel {
         let dtos = try await sessionsTask
         let byClass = Dictionary((try await classesTask ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let current = now()
-        return dtos.compactMap { dto -> TodaySession? in
-            guard let start = parseInstant(dto.startsAt), let end = parseInstant(dto.endsAt) else { return nil }
-            let cls = byClass[dto.classId]
-            return TodaySession(
-                id: dto.id,
-                className: dto.className,
-                start: start,
-                end: end,
-                kind: classify(status: dto.status, start: start, end: end, now: current),
-                enrolled: cls?.enrolledCount,
-                location: cls?.location.flatMap { $0.isEmpty ? nil : $0 },
-                attended: nil,
-                total: nil,
-                status: dto.status,
-                classId: dto.classId,
-                isMakeup: dto.isMakeup
-            )
-        }.sorted { $0.start < $1.start }
+        return dtos.compactMap { $0.toSession(byClass[$0.classId], now: current) }.sorted { $0.start < $1.start }
     }
 
     /// Dời buổi (hoặc tạo buổi bù cho buổi đã hủy khi `makeup`) sang `startsAt`; xong thì `onDone` và tải lại tuần.

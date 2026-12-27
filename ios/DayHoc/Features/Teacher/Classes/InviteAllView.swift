@@ -182,16 +182,17 @@ struct InviteAllView: View {
         let sharable = !model.batchRunning
         var chip: String?
         if sharable, case .ready(_, let way?) = row.state { chip = way == .copied ? String(localized: "inviteAll.copied") : String(localized: "inviteAll.sent") }
-        return PersonRow(title: row.who.studentName, subtitle: relationAndName(row.who), chip: chip, note: note(row.state, sharable)) { trailing(row, sharable) }
+        return PersonRow(title: row.who.studentName, subtitle: relationAndName(row.who), chip: chip, note: note(row, sharable)) { trailing(row, sharable) }
     }
 
-    private func note(_ state: LinkState, _ sharable: Bool) -> String? {
-        switch state {
+    private func note(_ row: LinkRow, _ sharable: Bool) -> String? {
+        switch row.state {
         case .notCreated: String(localized: "inviteAll.notCreated")
         case .failed: String(localized: "inviteAll.failed")
         case .unsure: String(localized: "inviteAll.unsure")
         case .activated: String(localized: "inviteAll.activated")
         case .readOnly: String(localized: "inviteAll.readOnly")
+        case .familyEnded: String(localized: "invite.familyEnded \(row.who.studentName)")
         case .ready(_, .copied) where sharable: String(localized: "inviteAll.pasteFirst")
         default: nil
         }

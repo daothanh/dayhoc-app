@@ -16,6 +16,10 @@ final class AttendanceServices: Sendable {
     let store: LocalStore
     let service: any AttendanceService
     let engine: AttendanceSyncEngine
+    /// Việc cần báo sau khi điểm danh của em đã nghỉ lên server.
+    let followUps: FollowUpStore
+    /// Điểm danh của một em còn trên máy, cho màn nghỉ, học lại, rời lớp.
+    let pending: any PendingAttendance
     let connectivity: any ConnectivityMonitor
     private let tokenStore: any TokenStore
     nonisolated(unsafe) private let defaults: UserDefaults // UserDefaults an toàn đa luồng; SDK chưa khai Sendable
@@ -28,7 +32,13 @@ final class AttendanceServices: Sendable {
         self.defaults = defaults
         let service = AttendanceAPI(api: api)
         let box = Unchecked(value: defaults)
-        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store) { Self.owner(box.value) }
+        let owner: @Sendable () -> OutboxOwner? = { Self.owner(box.value) }
+        let followUps = FollowUpStore(store, owner: owner)
+        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store, record: { o, key, item, queued in
+            try await followUps.add(o, key: key, item, queuedKeys: queued)
+        }, owner: owner)
+        self.followUps = followUps
+        pending = OutboxPendingAttendance(outbox: store, roster: store, engine: engine, owner: owner)
         self.store = store
         self.service = service
         self.engine = engine
@@ -47,12 +57,13 @@ final class AttendanceServices: Sendable {
     /// Phát chủ hiện tại ngay và mỗi khi đổi (T03 lọc lô theo chủ).
     func ownerStream() -> AsyncStream<OutboxOwner?> { ownerChanges.stream() }
 
-    private static func owner(_ defaults: UserDefaults) -> OutboxOwner? {
+    static func userId(_ defaults: UserDefaults) -> String? { defaults.string(forKey: userKey) }
+    static func owner(_ defaults: UserDefaults) -> OutboxOwner? {
         defaults.data(forKey: ownerKey).flatMap { try? JSONDecoder().decode(OutboxOwner.self, from: $0) }
     }
 
     /// Mã người dùng từ phản hồi đăng nhập (hoặc `auth/me`), lưu bền để gắn chủ cả khi mở app ngoại tuyến.
-    var userId: String? { defaults.string(forKey: Self.userKey) }
+    var userId: String? { Self.userId(defaults) }
     func rememberUser(_ id: String) { defaults.set(id, forKey: Self.userKey) }
 
     /// Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lô của chủ cũ giữ nguyên trong outbox, không
@@ -60,6 +71,7 @@ final class AttendanceServices: Sendable {
     func adopt(_ owner: OutboxOwner) async {
         defaults.set(try? JSONEncoder().encode(owner), forKey: Self.ownerKey)
         ownerChanges.send(owner)
+        followUps.ownerChanged()
         try? await store.purgeForeignRosters(owner: owner)
         requestSync()
     }
@@ -69,6 +81,7 @@ final class AttendanceServices: Sendable {
         defaults.removeObject(forKey: Self.ownerKey)
         defaults.removeObject(forKey: Self.userKey)
         ownerChanges.send(nil)
+        followUps.ownerChanged()
     }
 
     /// Buổi còn điểm danh chưa đồng bộ của người đang đăng nhập, ở mọi tenant: đăng xuất và xóa tài khoản đều xóa hết.
@@ -91,13 +104,16 @@ final class AttendanceServices: Sendable {
         return try await engine.flushAllOf(userId: userId) { box.value.string(forKey: Self.userKey) }
     }
 
+    /// Ghi dấu cần dọn ngay khi chắc chắn phải `wipe`, trước mọi việc phải chờ: app bị tắt lúc đó thì lần mở sau dọn bù.
+    func recordWipe(userId: String?) { store.recordWipe(userId: userId) }
+
     /// Đăng xuất, xóa tài khoản: hủy tác vụ nền, đợi lần gửi đang chạy xong rồi xóa dữ liệu của `userId`, giữ điểm danh của
     /// người khác. Bỏ gắn chủ trong cùng khóa nên lần gửi sau thấy chưa có chủ. Hết phiên thì không gọi (giữ lô).
     func wipe(userId: String?) async {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskId)
         let store = store
-        // Đợi khóa có thể lâu (đang gửi): app bị tắt lúc đó thì lần mở sau vẫn dọn.
-        store.recordWipe(userId: userId)
+        // Đợi khóa có thể lâu (đang gửi).
+        recordWipe(userId: userId)
         await engine.exclusive { [self] in
             unbindOwner()
             await store.wipe(userId: userId)

@@ -19,7 +19,11 @@ struct StudentImportHost: View {
     init(app: AppModel, route: StudentImportRoute, onDone: @escaping () -> Void, onMessage: @escaping (String) -> Void) {
         self.onDone = onDone
         self.onMessage = onMessage
-        _model = State(initialValue: StudentImportModel(source: ClassesAPI(api: app.api), classId: route.classId))
+        _model = State(initialValue: StudentImportModel(
+            source: ClassesAPI(api: app.api),
+            plan: PlanClient(api: PlanAPI(api: app.api), onPro: app.attendance.resumeReadOnly),
+            classId: route.classId
+        ))
     }
 
     var body: some View { StudentImportView(model: model, onDone: onDone, onMessage: onMessage) }
@@ -60,7 +64,7 @@ struct StudentImportView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .reportUnsaved(!model.rows.isEmpty && model.done == nil, saving: model.saving)
+        .reportUnsaved(!model.rows.isEmpty && model.done == nil, saving: model.saving, model.gate.lost ? .sent : .form)
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
@@ -82,6 +86,7 @@ struct StudentImportView: View {
             }
         }
         .sheet(item: $template) { url in ActivityView(items: [url.url]) }
+        .overlay { PlanLimitDialog(gate: model.gate) }
     }
 
     @ViewBuilder
@@ -100,7 +105,7 @@ struct StudentImportView: View {
                         .padding(TeachHubTokens.Dimens.spacingPage)
                     }
                     section("import.sectionReview \(model.invalid.count)", model.invalid) { r in
-                        DhListRow(title: title(r), subtitle: r.errors.map(\.message).joined(separator: " · "), onTap: { editing = EditTarget(id: r.row) }) {
+                        DhListRow(title: title(r), subtitle: r.errors.map(\.message).joined(separator: " · "), onTap: model.saving ? nil : { editing = EditTarget(id: r.row) }) {
                             DhChip(text: String(localized: "import.tagFix"), style: .danger)
                         }
                     }
@@ -110,13 +115,22 @@ struct StudentImportView: View {
                         }
                     }
                     section("import.sectionValid \(model.valid.count)", model.valid) { r in
-                        DhListRow(title: title(r), subtitle: schoolLine(model.row(r.row))) {
-                            if r.status == "existing" {
+                        DhListRow(title: title(r), subtitle: validLine(r)) {
+                            if r.returning != nil {
+                                DhChip(text: String(localized: "status.return"), style: .dashed)
+                            } else if r.status == "existing" {
                                 DhChip(text: String(localized: "import.tagExisting"), style: .outline)
                             } else {
                                 DhChip(text: String(localized: "import.tagValid"), style: .success)
                             }
                         }
+                    }
+                    if model.valid.contains(where: { $0.returning != nil }) {
+                        Text("studentImport.returningNote")
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                            .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+                            .padding(.vertical, TeachHubTokens.Dimens.spacingControl)
                     }
                 }
                 .padding(.bottom, TeachHubTokens.Dimens.spacingPage)
@@ -137,7 +151,9 @@ struct StudentImportView: View {
                 DhInfoBanner(title: "import.fileErrorTitle", description: Self.fileErrorText(error), warning: true)
             }
             DhEmptyState(title: "import.pickTitle", description: String(localized: "import.pickBody"), illustration: .notebook)
-            DhPrimaryButton(title: "import.pickFile", identifier: "import.pickFile") { picking = true }
+            DhPrimaryButton(title: "import.pickFile", identifier: "import.pickFile") {
+                if let data = UITestLaunch.studentFile { Task { await model.load(fileName: "hs.csv") { data } } } else { picking = true }
+            }
             DhSecondaryButton(title: "import.template", identifier: "import.template") {
                 template = Bundle.main.url(forResource: "mau-nhap-hoc-sinh", withExtension: "xlsx").map { TemplateFile(url: $0) }
                 if template == nil { onMessage(String(localized: "onboarding.errorGeneric")) }
@@ -154,20 +170,33 @@ struct StudentImportView: View {
         } else if let preview = model.preview {
             let n = model.valid.count
             DhBottomActionBar {
-                if !preview.plan.exceeds, let note {
-                    Text(note)
-                        .dhText(TeachHubTokens.Typo.caption)
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, TeachHubTokens.Dimens.spacingInline)
+                VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                    if model.gate.note != nil {
+                        PlanNoteLine(note: model.gate.note, subject: .import, button: String(localized: "import.commit \(n)"))
+                    } else if !preview.plan.exceeds, let note {
+                        Text(note)
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, TeachHubTokens.Dimens.spacingInline)
+                    }
+                    DhPrimaryButton(
+                        title: model.saving ? "onboarding.saving" : model.gate.note == .unsure ? "retry" : "import.commit \(n)",
+                        isLoading: model.saving || model.gate.opening,
+                        identifier: "import.commit"
+                    ) {
+                        Task { await model.commit() }
+                    }
+                    .disabled(n == 0 || model.saving || model.loading)
                 }
-                DhPrimaryButton(title: model.saving ? "onboarding.saving" : "import.commit \(n)", identifier: "import.commit") {
-                    Task { await model.commit() }
-                }
-                .disabled(n == 0 || model.saving || model.loading || preview.plan.exceeds)
             }
         }
+    }
+
+    private func validLine(_ r: ImportRowResultDTO) -> String? {
+        guard let back = r.returning else { return schoolLine(model.row(r.row)) }
+        return back.leftOn.map { String(localized: "studentImport.returningSub \(formatDay($0))") } ?? String(localized: "studentImport.returningSubNoDate")
     }
 
     private var note: String? {

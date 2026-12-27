@@ -54,6 +54,8 @@ final class StudentDebtModel {
     private(set) var discarding: UnsureAttempt?
     /// Công tắc nhắc nợ của em (V23).
     private(set) var dunning = DunningSwitch()
+    /// Ngày của lịch chuyển lớp đang chờ: khóa công tắc nhắc nợ.
+    private(set) var transferOn: String?
 
     /// "Đã thấy khoản này" và "Không có, bỏ lần ghi này" bấm được.
     var canReconcile: Bool { fresh && resending == nil }
@@ -67,6 +69,8 @@ final class StudentDebtModel {
     private let timeZone: TimeZone
     private let now: () -> Date
     private let online: @MainActor () -> Bool
+    /// Ngày chuyển lớp đang chờ của em, từ hồ sơ (công nợ không trả).
+    private let askTransfer: @MainActor () async throws -> String?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var invoiceTask: Task<Void, Never>?
     /// Thử lại cùng nội dung sau khi mất phản hồi thì dùng lại khóa: không hủy, không nhắc hai lần.
@@ -75,6 +79,7 @@ final class StudentDebtModel {
     @ObservationIgnored private var unsureReminds: [String: Set<String>] = [:]
     /// Mỗi lúc một thao tác trên dấu, để danh sách đọc trước không đè lên thay đổi sau.
     @ObservationIgnored private var marks: Task<Bool, Never>?
+    @ObservationIgnored private var recordAtOpen: RecordForm?
     /// Lần gửi lại vừa thành công: báo sau khi tải lại, vì khoản đó có thể đã bị hủy.
     @ObservationIgnored private var resent: (id: String, amount: Int)?
     /// Lần đổi nhắc nợ chờ dữ liệu mới để kết luận.
@@ -83,7 +88,7 @@ final class StudentDebtModel {
     init(
         source: any ReceivablesDataSource, studentId: String, store: any PaymentAttemptStore,
         owner: @escaping @MainActor () async -> OutboxOwner?, timeZone: TimeZone, now: @escaping () -> Date = { .now },
-        online: @escaping @MainActor () -> Bool = { true }
+        online: @escaping @MainActor () -> Bool = { true }, transferOn: @escaping @MainActor () async throws -> String? = { nil }
     ) {
         self.source = source
         self.studentId = studentId
@@ -92,6 +97,7 @@ final class StudentDebtModel {
         self.timeZone = timeZone
         self.now = now
         self.online = online
+        askTransfer = transferOn
     }
 
     func attemptFor(_ invoiceId: String) -> UnsureAttempt? { attempts.first { $0.mark.invoiceId == invoiceId } }
@@ -116,6 +122,20 @@ final class StudentDebtModel {
         // Dấu trước, số sau: không lúc nào hiện nút ghi thu mà chưa biết hóa đơn có lần ghi treo không.
         await loadAttempts()
         if Task.isCancelled { return }
+        async let transfer: Void = loadTransfer()
+        await loadDebt()
+        await transfer
+    }
+
+    /// Lỗi thì giữ như cũ: server vẫn từ chối khi đang chờ chuyển lớp.
+    private func loadTransfer() async {
+        do {
+            let on = try await askTransfer()
+            if !Task.isCancelled { transferOn = on }
+        } catch {}
+    }
+
+    private func loadDebt() async {
         do {
             let fresh = try await source.studentDebt(studentId: studentId)
             if Task.isCancelled { return }
@@ -123,7 +143,6 @@ final class StudentDebtModel {
         } catch {
             if Task.isCancelled { return }
             loading = false
-            if let recorded = takeResent(nil) { notice = recorded }
             let change = dunningChange
             if let change, let old = debt {
                 // Tải lại lỗi sau khi đổi nhắc nợ: mọi lớp đã báo lưu thì vẫn là xong, còn lại thì chưa rõ.
@@ -136,6 +155,7 @@ final class StudentDebtModel {
                     dunning = DunningSwitch(unknown: true)
                 }
             }
+            if let recorded = takeResent(nil) { notice = recorded }
             if (error as? APIError)?.status == 404 {
                 debt = nil
                 notFound = true
@@ -164,8 +184,8 @@ final class StudentDebtModel {
         rebaseRecord(fresh)
         // Báo sau cùng: kết quả của lần gửi lại quan trọng hơn mọi thông báo khác của lượt tải.
         defer {
-            if let recorded = takeResent(fresh) { notice = recorded }
             concludeDunning(fresh)
+            if let recorded = takeResent(fresh) { notice = recorded }
         }
         if let p = voiding { voidInvoice = fresh.invoices.first { $0.id == p.invoiceId } ?? voidInvoice }
         if let r = reminding { reminding = fresh.invoices.first { $0.id == r.id } ?? r }
@@ -200,7 +220,7 @@ final class StudentDebtModel {
     /// Bật hoặc tắt nhắc nợ của em: gọi lần lượt từng ghi danh chưa đúng, rồi luôn tải lại mới kết luận.
     func setDunning(_ on: Bool) async {
         let targets = dunning.targets(on, debt)
-        guard !targets.isEmpty, online() else { return }
+        guard !targets.isEmpty, online(), transferOn == nil else { return }
         // Lượt tải đang bay mang trạng thái trước khi đổi.
         task?.cancel()
         loading = false
@@ -217,12 +237,12 @@ final class StudentDebtModel {
         return voided ? .recordedThenVoided : .paymentRecorded(sent.amount)
     }
 
-    /// Sheet ghi thu đang mở thì theo số mới; hóa đơn không còn ghi được thì đóng và nói lý do.
+    /// Phiếu đang mở theo số mới. Nếu phụ huynh vừa báo chuyển khoản, giữ bản nháp để chờ xử lý.
     private func rebaseRecord(_ debt: StudentDebtDTO) {
         // Đang gửi, hoặc đang hiện lần ghi chưa rõ: nội dung đã gửi không được đổi.
         guard let form = record, !form.sending, attemptFor(form.invoice.id) == nil else { return }
         if let inv = debt.invoices.first(where: { $0.id == form.invoice.id }) {
-            if canRecord(inv) {
+            if canRecord(inv) || recordBlock(inv.status) == .claimPending {
                 record = rebase(form, inv)
             } else {
                 record = nil
@@ -402,9 +422,17 @@ final class StudentDebtModel {
 
     // MARK: - T11a, sheet Đánh dấu đã thu
 
+    var hasUnsavedRecord: Bool {
+        guard let form = record, let original = recordAtOpen, attemptFor(form.id) == nil else { return false }
+        return form.full != original.full || form.typed != original.typed || form.method != original.method
+            || form.paidOn != original.paidOn || form.note != original.note
+    }
+
     func askRecord(_ invoice: DebtInvoiceDTO) {
         guard !sending, record == nil, canRecord(invoice), !attemptsUnread, attemptFor(invoice.id) == nil else { return }
-        record = RecordForm(invoice: invoice, paidOn: today)
+        let form = RecordForm(invoice: invoice, paidOn: today)
+        recordAtOpen = form
+        record = form
     }
 
     func dismissRecord() async {
@@ -456,7 +484,7 @@ final class StudentDebtModel {
 
     /// "Ghi đã thu X"; sau khi tải số mới lỗi thì nút này là "Tải lại".
     func submitRecord() async {
-        guard var form = record, let debt, !form.busy, attemptFor(form.invoice.id) == nil else { return }
+        guard var form = record, let debt, !form.busy, !form.claimPending, attemptFor(form.id) == nil else { return }
         if form.reload == .failed {
             record?.reload = .loading
             return await refresh()

@@ -1,8 +1,15 @@
 import Foundation
 import Observation
 
-/// Kết quả đóng màn: danh sách lớp báo một lần. `archived` đến từ tab Cài đặt của chi tiết lớp.
-enum ClassFormDone: Equatable, Sendable { case created, saved, archived }
+/// Kết quả đóng màn: danh sách lớp báo một lần. `createdWithPro`: vừa bật dùng thử vì vượt gói. `archived` đến từ tab Cài đặt của chi tiết lớp.
+enum ClassFormDone: Equatable, Sendable { case created, createdWithPro, saved, archived }
+
+/// Vừa tạo lớp và đã trả lời hộp Thông tư 29: vào lớp đó, `edit` thì mở luôn J02. `pro`: vừa bật dùng thử vì vượt gói.
+struct CreatedClass: Equatable, Sendable {
+    let id: String
+    let edit: Bool
+    var pro = false
+}
 
 /// [T06c] Tạo và sửa lớp. Tạo: `POST /classes` (id do app sinh) → `PUT schedule-rules` → `PATCH` học phí.
 /// Sửa: mỗi màn `ClassSection` chỉ sửa được khối của nó nên chỉ khối đó có thể khác bản đã lưu và được gửi
@@ -13,7 +20,9 @@ enum ClassFormDone: Equatable, Sendable { case created, saved, archived }
 /// Cùng ca kiểm thử với `ClassFormViewModelTest` bên Android.
 @Observable @MainActor
 final class ClassFormModel {
-    var fields = ClassFields()
+    var fields = ClassFields() {
+        didSet { if oldValue != fields { gate.edited() } }
+    }
     /// Sửa lớp: đang tải lớp từ server.
     private(set) var loading: Bool
     private(set) var loadFailed = false
@@ -23,6 +32,8 @@ final class ClassFormModel {
     /// Thông báo một lần (toast); màn nhận rồi xóa.
     var message: String?
     private(set) var done: ClassFormDone?
+    /// Vừa tạo lớp và đã trả lời hộp Thông tư 29: vào lớp đó, `CreatedClass.edit` thì mở luôn J02.
+    private(set) var created: CreatedClass?
     /// Lớp đang mở khác, để cảnh báo trùng giờ.
     private(set) var others: [ClassListItemDTO] = []
     /// Lớp đã có buổi điểm danh: khóa ngày bắt đầu (J02, `firstAttendedOn` hoặc 409 `CLASS_HAS_ATTENDANCE`).
@@ -50,6 +61,8 @@ final class ClassFormModel {
     @ObservationIgnored private var saved: ClassFields?
     @ObservationIgnored private var id: String?
     @ObservationIgnored private var draftId: String?
+    /// Cảnh báo Thông tư 29 lấy từ lần tạo/sửa gần nhất.
+    @ObservationIgnored private var warnings: [ClassWarningDTO] = []
     /// Form lúc mới mở (tạo: điền sẵn; sửa: bản tải về). Khác bản này thì đóng màn phải hỏi (Figma J07).
     private var initial: ClassFields?
     /// Body giáo viên đã xác nhận ở sheet: lần lưu tiếp với đúng body này không chạy thử lại.
@@ -58,13 +71,23 @@ final class ClassFormModel {
 
     var dirty: Bool { initial.map { $0 != fields } ?? false }
 
-    init(source: any ClassesDataSource, classId: String?, section: ClassSection? = nil, today: @escaping () -> Date = { .now }) {
+    /// Thông tư 29 (V16): hỏi sau khi lớp, lịch và học phí đã lưu xong.
+    let warning: WarningAsk
+
+    /// Tạo lớp vượt gói.
+    let gate: PlanGate
+
+    init(source: any ClassesDataSource, plan: PlanClient, classId: String?, section: ClassSection? = nil, today: @escaping () -> Date = { .now }) {
         self.source = source
         self.classId = classId
         self.section = section
         self.today = today
+        gate = PlanGate(client: plan)
         id = classId
         loading = classId != nil
+        warning = WarningAsk { [source] classId, key, body in
+            try await source.acknowledgeWarning(classId, key: key, body: body)
+        }
     }
 
     func setAmount(_ v: String) { fields.amount = amountInput(v, old: fields.amount, max: classFeeMax) }
@@ -154,6 +177,7 @@ final class ClassFormModel {
         showErrors = true
         let f = fields
         if !formErrors(f, section: section).isEmpty { return false }
+        gate.edited()
         saving = true
         do {
             let base: ClassFields
@@ -161,7 +185,8 @@ final class ClassFormModel {
             guard let cid = id else { throw APIError(kind: .invalidResponse) }
             let source = source
             if let body = infoPatch(old: base, new: f) {
-                _ = try await keys.run("info", body) { try await source.update(cid, body, key: $0) }
+                let updated = try await keys.run("info", body) { key in try await gate.waiting { try await source.update(cid, body, key: key) } }
+                warnings = updated.warnings
                 var s = base
                 s.name = f.name
                 s.subject = f.subject
@@ -184,8 +209,12 @@ final class ClassFormModel {
                         return true
                     }
                 }
-                _ = try await keys.run("rules", rules) { try await source.putRules(cid, RulesRequest(rules: rules), key: $0) }
-                saved?.rows = f.rows
+                _ = try await keys.run("rules", rules) { key in
+                    try await gate.waiting { try await source.putRules(cid, RulesRequest(rules: rules), key: key) }
+                }
+                var withRows = current
+                withRows.rows = f.rows
+                saved = withRows
             }
             if let current = saved, let body = feePatch(old: current, new: f) {
                 if editing && body != confirmedFee {
@@ -200,19 +229,36 @@ final class ClassFormModel {
                 }
                 var real = body
                 if clearOverrides && body == confirmedFee { real.fields["feeOverrides"] = .string("clear") }
-                _ = try await keys.run("fee", real) { try await source.update(cid, real, key: $0) }
+                _ = try await keys.run("fee", real) { key in try await gate.waiting { try await source.update(cid, real, key: key) } }
                 saved = f
             }
+            let pro = await gate.saved()
+            if !editing && needsAcknowledge(warnings) {
+                saving = false
+                warning.ask(WarningPrompt(classId: cid, className: f.name.trimmingCharacters(in: .whitespaces), created: true)) { [weak self] answer in
+                    self?.created = CreatedClass(id: cid, edit: answer == .edit, pro: pro)
+                }
+                return true
+            }
             saving = false
-            done = editing ? .saved : .created
+            done = editing ? .saved : (pro ? .createdWithPro : .created)
         } catch {
-            if (error as? APIError)?.code == "CLASS_HAS_ATTENDANCE" {
+            let e = error as? APIError
+            if !editing, let e, isPlanLimit(e) {
+                let saveNow = await gate.open(planLimit(e, kind: .class)) { [weak self] in await self?.save() }
+                saving = false
+                if saveNow { await save() }
+                return true
+            }
+            if e?.code == "CLASS_HAS_ATTENDANCE" {
                 // Server khóa ngày bắt đầu: trả về ngày đã lưu và khóa ô, các trường khác giữ nguyên.
                 startLocked = true
                 fields.startDate = saved?.startDate ?? fields.startDate
             }
+            let reason = Self.errorText(error)
+            let noted = e.map { gate.failed($0, reason: reason, partly: saved != nil) } == true
             saving = false
-            message = Self.errorText(error)
+            if !noted { message = reason }
         }
         return true
     }
@@ -225,7 +271,8 @@ final class ClassFormModel {
         let body = createBody(id: newId, f)
         let source = source
         do {
-            try await keys.run("create", body) { try await source.create(body, key: $0) }
+            let created = try await keys.run("create", body) { key in try await gate.waiting { try await source.create(body, key: key) } }
+            warnings = created.warnings
         } catch {
             // Lần trước mất mạng nhưng server đã tạo lớp id này; form đã sửa nên body khác → CONFLICT_STALE: coi như đã tạo.
             guard retry, (error as? APIError)?.code == "CONFLICT_STALE" else {
@@ -234,7 +281,9 @@ final class ClassFormModel {
             }
             // Server giữ body cũ: lấy bản đó làm gốc để bước sửa gửi đúng phần khác. Tải lỗi thì ném ra;
             // bấm lưu lần nữa lại vào nhánh này.
-            let server = fieldsOf(try await source.get(newId)) { [self] in nextKey() }
+            let dto = try await source.get(newId)
+            warnings = dto.warnings
+            let server = fieldsOf(dto) { [self] in nextKey() }
             id = newId
             saved = server
             return server

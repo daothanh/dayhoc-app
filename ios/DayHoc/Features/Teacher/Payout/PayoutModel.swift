@@ -501,6 +501,7 @@ final class PayoutModel {
     private static let codeErrors: Set<String> = ["OTP_INVALID", "OTP_LOCKED", "RATE_LIMITED"]
 
     private func refused(_ command: PayoutCommand, _ error: APIError) async {
+        if pendingName === command { pendingName = nil }
         let code = error.code ?? ""
         if command.maybeSent || !Self.codeErrors.contains(code) {
             let items = await reload()

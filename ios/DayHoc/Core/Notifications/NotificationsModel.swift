@@ -28,9 +28,10 @@ final class NotificationsModel {
     private var nextCursor: String?
     private let source: any NotificationsDataSource
     private let tz: TimeZone
-    /// Server trả tin theo vai trò nó biết là đang mở: chờ nó biết rồi mới tải; `true` = mở từ push (`MembershipStore.awaitReported`).
-    private let ready: (Bool) async throws -> Void
+    /// Vai trò của không gian chứa danh sách: máy khác mở vai trò khác thì tin và số chưa đọc ở đây không đổi theo.
+    private let membershipId: String?
     private let pageSize = 30
+    private let pushPages = 5
     private var loaded = false
     /// Đang tải trang đầu: lần gọi `refresh()` chồng lên bị bỏ qua.
     private var refreshing = false
@@ -40,11 +41,11 @@ final class NotificationsModel {
     private var generation = 0
 
     init(
-        source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent, ready: @escaping (Bool) async throws -> Void = { _ in }
+        source: any NotificationsDataSource, timeZone: TimeZone = .autoupdatingCurrent, membershipId: String? = nil
     ) {
-        self.ready = ready
         self.source = source
         tz = timeZone
+        self.membershipId = membershipId
     }
 
     var timeZone: TimeZone { tz }
@@ -86,16 +87,24 @@ final class NotificationsModel {
         if first { loading = true }
         failed = false
         do {
-            try await ready(pushed != nil)
-            let page = try await source.page(cursor: nil, limit: pageSize)
+            var page = try await source.page(membershipId: membershipId, cursor: nil, limit: pageSize)
+            let unread = page.unreadCount
+            var dtos = page.items
+            var pages = 1
+            while let target = pushed, !dtos.contains(where: { $0.id == target }), let next = page.nextCursor, pages < pushPages {
+                pages += 1
+                page = try await source.page(membershipId: membershipId, cursor: next, limit: pageSize)
+                let known = Set(dtos.map(\.id))
+                dtos += page.items.filter { !known.contains($0.id) }
+            }
             if Task.isCancelled || mine != generation { return }
-            let built = build(page.items)
+            let built = build(dtos)
             items = built.items
-            if let hit = items.first(where: { $0.id == pushed && $0.claim != nil }) { open = hit }
+            if let hit = items.first(where: { $0.id == pushed && ($0.claim != nil || $0.plan || $0.tax != nil || $0.attendance != nil || $0.period != nil) }) { open = hit }
             pushed = nil
             hiddenUnreadIds = built.hidden
             nextCursor = page.nextCursor
-            unreadCount = page.unreadCount
+            unreadCount = unread
             loaded = true
             offline = false
         } catch {
@@ -115,7 +124,7 @@ final class NotificationsModel {
         loadingMore = true
         defer { loadingMore = false }
         do {
-            let page = try await source.page(cursor: cursor, limit: pageSize)
+            let page = try await source.page(membershipId: membershipId, cursor: cursor, limit: pageSize)
             let known = Set(items.map(\.id))
             let built = build(page.items)
             items += built.items.filter { !known.contains($0.id) }
@@ -144,7 +153,7 @@ final class NotificationsModel {
         for start in stride(from: 0, to: ids.count, by: 100) {
             let chunk = Array(ids[start..<min(start + 100, ids.count)])
             do {
-                unreadCount = try await source.markRead(ids: chunk)
+                unreadCount = try await source.markRead(ids: chunk, membershipId: membershipId)
                 hiddenUnreadIds.subtract(chunk)
             } catch {
                 failedIds += chunk

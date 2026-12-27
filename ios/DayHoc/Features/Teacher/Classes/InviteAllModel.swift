@@ -190,6 +190,7 @@ final class InviteAllModel {
                     message = e.status == 429 ? String(localized: "invite.rateLimited") : String(localized: "onboarding.errorGeneric")
                     return (unsure ? .unsure : .notCreated, true)
                 }
+                if familyAccessEnded(e) { return (.familyEnded, false) }
                 // Chưa rõ thì 409 có thể chỉ là link lần trước đã quá hạn phát lại: lần sau tạo link mới.
                 if e.code == "CONFLICT_STALE" { return (unsure ? .failed : .activated, false) }
                 if !e.retryable {

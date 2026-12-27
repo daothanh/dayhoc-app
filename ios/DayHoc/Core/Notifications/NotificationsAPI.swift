@@ -2,10 +2,11 @@ import Foundation
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (`/v1/notifications`). Chỉ khai trường màn T03b dùng.
 
-/// Giá trị trong `payload`: chỉ phân biệt chuỗi, số, còn lại (null, object, mảng) là `.other`.
+/// Giá trị trong `payload`: chỉ phân biệt chuỗi, số, mảng, còn lại (null, object) là `.other`.
 enum PayloadValue: Decodable, Equatable, Sendable {
     case string(String)
     case number(Double)
+    case array([PayloadValue])
     case other
 
     init(from decoder: any Decoder) throws {
@@ -14,6 +15,8 @@ enum PayloadValue: Decodable, Equatable, Sendable {
             self = .string(s)
         } else if let n = try? c.decode(Double.self) {
             self = .number(n)
+        } else if let a = try? c.decode([PayloadValue].self) {
+            self = .array(a)
         } else {
             self = .other
         }
@@ -75,28 +78,34 @@ struct NotificationsPageDTO: Decodable, Equatable, Sendable {
     }
 }
 
-private struct ReadBody: Encodable, Sendable { let ids: [String] }
+private struct ReadBody: Encodable, Sendable {
+    let ids: [String]
+    let membershipId: String?
+}
 private struct ReadResult: Decodable, Sendable { let unreadCount: Int }
 
 /// Nguồn dữ liệu của màn Thông báo; test thay bằng bản giả.
 protocol NotificationsDataSource: Sendable {
-    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO
+    /// `membershipId` = vai trò đang mở (`/me/memberships`): tin và số chưa đọc theo vai trò này, không phụ thuộc vai trò server lưu. 404 = vai trò đã bị thu hồi.
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO
     /// Đánh dấu đã đọc (tối đa 100 mã mỗi lệnh), trả `unreadCount` mới của server.
-    func markRead(ids: [String]) async throws -> Int
+    func markRead(ids: [String], membershipId: String?) async throws -> Int
 }
 
 struct NotificationsAPI: NotificationsDataSource {
     let api: APIClient
 
-    func page(cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
+    func page(membershipId: String?, cursor: String?, limit: Int) async throws -> NotificationsPageDTO {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let membershipId { query.append(URLQueryItem(name: "membershipId", value: membershipId)) }
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await api.request("GET", "notifications", query: query)
     }
 
-    func markRead(ids: [String]) async throws -> Int {
+    func markRead(ids: [String], membershipId: String?) async throws -> Int {
         let result: ReadResult = try await api.request(
-            "POST", "notifications/read", body: ReadBody(ids: ids), headers: ["Idempotency-Key": UUID().uuidString]
+            "POST", "notifications/read", body: ReadBody(ids: ids, membershipId: membershipId),
+            headers: ["Idempotency-Key": UUID().uuidString]
         )
         return result.unreadCount
     }

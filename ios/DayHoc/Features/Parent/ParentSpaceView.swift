@@ -23,8 +23,12 @@ struct ParentSpaceView: View {
             remember: { [weak app] in app?.parentSelectedChild = $0 }
         )
         _model = State(initialValue: parent)
-        let n = NotificationsModel(source: NotificationsAPI(api: app.api), ready: app.memberships.awaitReported)
-        n.onError = { [weak parent] in await parent?.handleAPIError($0) }
+        let memberships = app.memberships
+        let n = NotificationsModel(source: NotificationsAPI(api: app.api), membershipId: memberships.active?.id)
+        n.onError = { [weak parent, weak memberships] error in
+            await parent?.handleAPIError(error)
+            memberships?.onRoleError(error)
+        }
         _notifications = State(initialValue: n)
         let fees = InvoicesModel(source: ParentAPI(api: app.api))
         fees.onError = { [weak parent] in await parent?.handleAPIError($0) }
@@ -45,7 +49,12 @@ struct ParentSpaceView: View {
 
     var body: some View {
         let consent = model.phase == .consent
+        // Mất mạng mà chưa tải được gì: tab Con nói lý do thay cho banner.
+        let noData = model.phase == .failed && model.offline
         RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : tab == parentFeesTab ? "nav.fees" : "nav.child"), trailing: {
+            if noData && tab == 0 {
+                DhChip(text: String(localized: "today.sync.offline"), style: .dashed).padding(.trailing, TeachHubTokens.Dimens.spacingContent)
+            }
             // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
             if !consent && tab == parentNotificationsTab { NotificationsReadAllButton(model: notifications) }
         }) {
@@ -63,7 +72,14 @@ struct ParentSpaceView: View {
                         NotificationsList(
                             model: notifications,
                             emptyBody: "notifications.parentEmpty.body",
-                            onOpen: { item in if let id = item.invoiceId { invoice = InvoiceRoute(id: id) } }
+                            onOpen: { item in
+                                if let id = item.invoiceId {
+                                    invoice = InvoiceRoute(id: id)
+                                } else if let target = item.child {
+                                    tab = 0
+                                    Task { await model.openChild(target) }
+                                }
+                            }
                         ) {
                             app.toast = String(localized: "notifications.refreshFailed")
                         }
@@ -81,17 +97,23 @@ struct ParentSpaceView: View {
                     .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
                 } else {
                     VStack(spacing: 0) {
-                        if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
+                        if model.offline && !noData { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
                         switch model.phase {
                         case .loading:
                             ParentSkeleton()
                         case .failed:
                             ScrollView {
-                                DhEmptyState(title: "parent.loadFailed", actionTitle: "retry") { Task { await model.load() } }
+                                DhEmptyState(
+                                    title: noData ? "parent.offline.title" : "parent.loadFailed",
+                                    description: noData ? String(localized: "parent.offline.body") : nil,
+                                    actionTitle: "retry",
+                                    illustration: noData ? .student : .calendar,
+                                    loading: model.retrying
+                                ) { Task { await model.load() } }
                                 AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:
-                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive) { child in
+                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive, onOpenFees: openFees) { child in
                                 absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
                             }
                         }
@@ -107,24 +129,33 @@ struct ParentSpaceView: View {
                 guard canLoadNotifications, tab == parentNotificationsTab || notLoaded else { return }
                 await notifications.refresh()
             }
+            .task(id: tab) {
+                if tab == 0 { await model.refreshChildren() }
+            }
             // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
             .task(id: "fees-\(canLoadNotifications)-\(tab)") {
                 if canLoadNotifications, tab == parentFeesTab { await invoices.refresh() }
             }
             // Chạm vào push (kể cả lúc app khởi động nguội) → tab Thông báo, tiêu thụ một lần.
-            .onChange(of: app.push.openNotificationsRequested, initial: true) {
-                let waiting = app.push.openNotificationsRequested
+            .onChange(of: app.push.openRequested(for: Roles.parent), initial: true) {
+                let waiting = app.push.openRequested(for: Roles.parent)
                 tab = parentTab(afterPush: app.push, current: tab)
-                guard waiting, !app.push.openNotificationsRequested else { return }
-                // Chưa qua P01a thì chỉ ghi nhớ, lần tải sau tự báo lại vai trò cho server.
+                guard waiting, !app.push.openRequested(for: Roles.parent) else { return }
+                // Chưa qua P01a thì chỉ ghi nhớ để mở sau khi qua.
                 notifications.expectPushed(app.push.takeNotificationId() ?? "")
                 if canLoadNotifications { Task { await notifications.refresh() } }
             }
             // Push đến lúc app đang mở, hoặc quay lại từ nền: tải lại cho huy hiệu.
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await model.refreshChildren() } }
                 if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
                 if phase == .active, canLoadNotifications, tab == parentFeesTab { Task { await invoices.refresh() } }
+            }
+            // Em đang lọc ở tab Học phí vừa bị gỡ (hoặc không còn chip để bỏ lọc): bỏ lọc kẻo kẹt.
+            .onChange(of: model.phase == .ready ? model.children.map(\.id) : nil) { _, _ in
+                guard model.phase == .ready else { return }
+                Task { await invoices.select(invoiceFilter(invoices.studentId, model.children)) }
             }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }
@@ -152,7 +183,18 @@ struct ParentSpaceView: View {
                 app.toast = String(localized: "parent.invite.added \(name)")
                 model.addedShown()
             }
+            .onChange(of: model.goneChild) { _, gone in
+                guard let gone else { return }
+                app.toast = gone.name.map { String(localized: "parent.child.gone \($0)") } ?? String(localized: "parent.child.goneUnknown")
+                model.goneShown()
+            }
         }
+    }
+
+    /// Chỉ lọc khi có chip để bỏ lọc.
+    private func openFees(_ studentId: String) {
+        tab = parentFeesTab
+        Task { await invoices.select(invoiceFilter(studentId, model.children)) }
     }
 
     private func deleteAccount() { app.deletingAccount = true }
@@ -165,7 +207,7 @@ let parentNotificationsTab = 3
 /// Push của vai trò giáo viên thì để nguyên cho không gian giáo viên mở khi người dùng chuyển vai trò.
 @MainActor
 func parentTab(afterPush push: PushController, current: Int) -> Int {
-    guard push.openNotificationsRequested, notificationRole(push.openNotificationsType) != Roles.teacher else { return current }
+    guard push.openRequested(for: Roles.parent) else { return current }
     return push.consumeOpenRequest() ? parentNotificationsTab : current
 }
 
@@ -316,6 +358,8 @@ private struct ChildTab: View {
     let onDelete: () -> Void
     /// Dán link ở P05a: mở thẻ lời mời với mã trong link.
     let onInviteLink: (String) -> Void
+    /// Tab Học phí của em đang nghỉ.
+    let onOpenFees: (_ studentId: String) -> Void
     let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
@@ -335,7 +379,7 @@ private struct ChildTab: View {
                     ForEach(model.absences) { a in
                         ReportedAbsence(absence: a, timeZone: model.timeZone, cancelling: model.cancelling == a.id) { confirmCancel = a }
                     }
-                    WeekCard(model: model) { onReportAbsence(child) }
+                    if child.away { AwayCard(child: child) { onOpenFees(child.id) } } else { WeekCard(model: model) { onReportAbsence(child) } }
                 } else {
                     // P05 (Figma B16): ẩn quét QR và nhắn giáo viên, chỉ còn nhập mã/dán link.
                     DhEmptyState(
@@ -421,6 +465,7 @@ private struct ChildHeader: View {
     let onPick: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let row = HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -429,8 +474,10 @@ private struct ChildHeader: View {
                 Text(canPick ? "\(child.fullName) ▾" : child.fullName).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
                 let line = classLine(child)
                 if !line.isEmpty { Text(line).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant) }
+                if child.away, typeSize >= .xxxLarge { AwayChip(child: child) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if child.away, typeSize < .xxxLarge { AwayChip(child: child) }
         }
         .contentShape(Rectangle())
         if canPick {
@@ -444,6 +491,34 @@ private struct ChildHeader: View {
     }
 }
 
+private struct AwayChip: View {
+    let child: FamilyStudentDTO
+
+    var body: some View { DhChip(text: awayText(child), style: .dashed) }
+}
+
+private func awayText(_ c: FamilyStudentDTO) -> String {
+    c.status == "paused" ? String(localized: "studentProfile.statusPaused") : String(localized: "studentProfile.statusLeft")
+}
+
+/// Em tạm nghỉ hoặc đã nghỉ (W15, W16): thay thẻ tuần.
+private struct AwayCard: View {
+    let child: FamilyStudentDTO
+    let onOpenFees: () -> Void
+
+    @Environment(\.dhColors) private var colors
+
+    var body: some View {
+        let paused = child.status == "paused"
+        let title = awayDay(child).map { paused ? String(localized: "status.pausedTitle \($0)") : String(localized: "status.leftTitle \($0)") }
+        DhCard {
+            Text(verbatim: title ?? awayText(child)).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+            Text(paused ? "parent.pausedBody" : "parent.leftBody").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
+            DhSecondaryButton(title: "parent.openFees", fullWidth: false, small: true, identifier: "parent.openFees", action: onOpenFees)
+        }
+    }
+}
+
 private struct WeekCard: View {
     let model: ParentModel
     let onReportAbsence: () -> Void
@@ -453,7 +528,9 @@ private struct WeekCard: View {
     var body: some View {
         DhCard {
             HStack {
-                Text("parent.week.title").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
+                let title = model.weekDay.map { String(localized: "parent.week.other \(weekRange($0))") }
+                    ?? String(localized: "parent.week.title")
+                Text(verbatim: title).dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let week = model.week, week.recorded > 0 {
                     DhChip(
@@ -477,11 +554,15 @@ private struct WeekCard: View {
                 DhSkeletonBar(height: 48, radius: 10)
                 DhSkeletonBar(width: 200, height: 9)
             }
+            if model.weekDay != nil {
+                DhTextButton(title: "parent.week.back") { Task { await model.showThisWeek() } }
+            }
             DhSecondaryButton(title: "absence.report", fullWidth: false, small: true, identifier: "parent.absence.report", action: onReportAbsence)
         }
     }
 
     private func isToday(_ d: WeekDay) -> Bool {
+        guard model.weekDay == nil else { return false }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = model.timeZone
         let c = cal.dateComponents([.day, .month], from: Date())
@@ -542,6 +623,7 @@ private struct ChildPicker: View {
     let onClose: () -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
@@ -554,7 +636,8 @@ private struct ChildPicker: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+        let stacked = typeSize >= .xxxLarge
+        return VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
             ForEach(model.children) { c in
                 let current = c.id == model.selectedId
                 let line = classLine(c)
@@ -563,8 +646,11 @@ private struct ChildPicker: View {
                     subtitle: line.isEmpty ? nil : line,
                     onTap: { current ? onClose() : onSelect(c.id) },
                     highlighted: current,
+                    // Chữ to: hai nhãn cạnh nhau ép tên thành cột một chữ.
+                    below: c.away && stacked ? AnyView(AwayChip(child: c)) : nil,
                     leading: { DhAvatar(name: c.fullName) },
                     trailing: {
+                        if c.away, !stacked { AwayChip(child: c) }
                         if current { DhChip(text: String(localized: "parent.viewing"), style: .filled) } else { DhChevron() }
                     }
                 )

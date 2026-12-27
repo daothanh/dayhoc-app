@@ -108,7 +108,7 @@ struct NotificationsList: View {
                         .foregroundStyle(colors.onSurfaceVariant)
                     ForEach(day.items) { item in
                         NotificationRow(item: item) {
-                            // shortcut: màn đích mới có hóa đơn của phụ huynh, lần báo chuyển khoản của giáo viên (`onOpen`); kỳ học phí, buổi học làm khi có màn.
+                            // Màn đích mở theo loại (`onOpen`): hóa đơn phụ huynh, lần báo, kỳ học phí, buổi học, gói, thuế.
                             Task { await model.markRead(item.id) }
                             onOpen(item)
                         }

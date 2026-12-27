@@ -6,6 +6,7 @@ struct DhIconButton: View {
     let icon: String
     let label: LocalizedStringKey
     let action: () -> Void
+    var enabled = true
 
     @Environment(\.dhColors) private var colors
 
@@ -15,11 +16,12 @@ struct DhIconButton: View {
                 .renderingMode(.template)
                 .resizable()
                 .frame(width: 24, height: 24)
-                .foregroundStyle(colors.onSurface)
+                .foregroundStyle(enabled ? colors.onSurface : colors.outline)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .accessibilityLabel(label)
     }
 }

@@ -474,6 +474,24 @@ final class RecordPaymentModelTests {
         #expect(m.refreshError)
     }
 
+    @Test(arguments: [false, true])
+    func resendNoticeTakesPriorityWhenDunningFinishesOnTheSameReload(reloadFails: Bool) async throws {
+        let m = try await lost(saved: true)
+        let gate = FeesGate()
+        api.gate = gate
+        let change = Task { await m.setDunning(false) }
+        await gate.reached()
+        api.gate = nil
+        if reloadFails { api.fail = APIError(kind: .offline) }
+        await m.resend("i1")
+        gate.release()
+        await change.value
+
+        #expect(m.notice == .paymentRecorded(500_000))
+        #expect(m.dunning == DunningSwitch())
+        #expect(m.debt?.dunningEnabled == false)
+    }
+
     /// AC12.
     @Test func changedDebtIsNotRecordedAndNewNumberIsShownFirst() async throws {
         let m = await loaded()
@@ -511,6 +529,57 @@ final class RecordPaymentModelTests {
         await m.submitRecord()
         #expect(m.record == nil)
         #expect(m.notice == .notRecorded(.paid))
+    }
+
+    @Test func refreshWithPendingClaimKeepsDraftAndBlocksSubmitUntilResolved() async throws {
+        let m = await loaded()
+        try part(m, "300000")
+        m.setNote("Thu một phần")
+        let invoice = try #require(m.record?.invoice)
+        api.debt.invoices = [debtInvoice("i1", "pending_confirmation", remaining: 1_200_000, total: 1_200_000)]
+        await m.refresh()
+
+        #expect(m.record?.claimPending == true)
+        #expect(m.record?.typed == "300000")
+        #expect(m.record?.note == "Thu một phần")
+        #expect(m.hasUnsavedRecord)
+        await m.submitRecord()
+        #expect(api.recordCalls.isEmpty)
+        #expect(store.rows.isEmpty)
+
+        api.debt.invoices = [invoice]
+        await m.refresh()
+        #expect(m.record?.claimPending == false)
+        await m.submitRecord()
+        #expect(m.notice == .paymentRecorded(300_000))
+        #expect(recorded == [300_000])
+    }
+
+    @Test func discardPromptDependsOnEditsComparedToTheOpenedForm() async throws {
+        let m = await loaded()
+        try open(m)
+        #expect(!m.hasUnsavedRecord)
+
+        m.setFull(false)
+        #expect(m.hasUnsavedRecord)
+        m.setAmount("300000")
+        m.setFull(true)
+        #expect(!m.hasUnsavedRecord)
+        m.setMethod(.cash)
+        #expect(m.hasUnsavedRecord)
+        m.setMethod(.transfer)
+        m.setPaidOn("2026-12-06")
+        #expect(m.hasUnsavedRecord)
+        m.setPaidOn(day)
+        m.setNote("Thu một phần")
+        #expect(m.hasUnsavedRecord)
+        m.setNote("")
+        #expect(!m.hasUnsavedRecord)
+
+        api.pay("i1", "may-khac", 300_000)
+        await m.refresh()
+        #expect(m.record?.amount == 900_000)
+        #expect(!m.hasUnsavedRecord)
     }
 
     @Test func firstSendRefusedRemovesMarkAndPointsToTheRightPlace() async throws {

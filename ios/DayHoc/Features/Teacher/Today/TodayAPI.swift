@@ -3,7 +3,7 @@ import Foundation
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (sessions, classes, receivables, notifications).
 // Chỉ khai trường màn Hôm nay dùng; trường lạ bị bỏ qua.
 
-struct SessionDTO: Decodable, Equatable, Sendable {
+struct SessionDTO: Codable, Equatable, Sendable {
     let id: String
     let classId: String
     let className: String
@@ -32,19 +32,22 @@ extension SessionDTO {
     }
 }
 
-struct ClassInfoDTO: Decodable, Equatable, Sendable {
+struct ClassInfoDTO: Codable, Equatable, Sendable {
     let id: String
     let name: String
     var location: String?
     var enrolledCount: Int = 0
+    /// Lớp chỉ đọc vì vượt gói.
+    var readOnly = false
 
-    enum CodingKeys: String, CodingKey { case id, name, location, enrolledCount }
+    enum CodingKeys: String, CodingKey { case id, name, location, enrolledCount, readOnly }
 
-    init(id: String, name: String, location: String? = nil, enrolledCount: Int = 0) {
+    init(id: String, name: String, location: String? = nil, enrolledCount: Int = 0, readOnly: Bool = false) {
         self.id = id
         self.name = name
         self.location = location
         self.enrolledCount = enrolledCount
+        self.readOnly = readOnly
     }
 
     init(from decoder: any Decoder) throws {
@@ -53,6 +56,7 @@ struct ClassInfoDTO: Decodable, Equatable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         location = try c.decodeIfPresent(String.self, forKey: .location)
         enrolledCount = try c.decodeIfPresent(Int.self, forKey: .enrolledCount) ?? 0
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     }
 }
 
@@ -78,7 +82,7 @@ protocol TodayDataSource: Sendable {
     func classes() async throws -> [ClassInfoDTO]
     /// Chỉ dùng `summary.overdue`: cùng luật và đơn vị đếm với chip Quá hạn của T11.
     func receivables() async throws -> ReceivablesDTO
-    func unreadCount() async throws -> Int
+    func unreadCount(membershipId: String?) async throws -> Int
     func attendance(sessionId: String) async throws -> AttendanceDTO
 }
 
@@ -107,10 +111,10 @@ struct TodayAPI: TodayDataSource {
         try await api.request("GET", "receivables", query: [URLQueryItem(name: "pageSize", value: "1")])
     }
 
-    func unreadCount() async throws -> Int {
-        let info: NotificationInfo = try await api.request(
-            "GET", "notifications", query: [URLQueryItem(name: "limit", value: "1")]
-        )
+    func unreadCount(membershipId: String?) async throws -> Int {
+        var query = [URLQueryItem(name: "limit", value: "1")]
+        if let membershipId { query.append(URLQueryItem(name: "membershipId", value: membershipId)) }
+        let info: NotificationInfo = try await api.request("GET", "notifications", query: query)
         return info.unreadCount
     }
 

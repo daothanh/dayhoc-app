@@ -6,10 +6,12 @@ struct InjectedError: Error {}
 
 actor InMemoryOutbox: OutboxStore {
     private var failRemove = false
+    private var failedRemovalKeys: Set<String> = []
     private var failAll = false
     private var cancelOnRemove = false
     func setCancelOnRemove(_ on: Bool) { cancelOnRemove = on }
     func setFailRemove(_ on: Bool) { failRemove = on }
+    func setFailedRemovalKeys(_ keys: Set<String>) { failedRemovalKeys = keys }
     func setFailAll(_ on: Bool) { failAll = on }
     private var list: [OutboxBatch]
     private var subs: [UUID: AsyncStream<[OutboxBatch]>.Continuation] = [:]
@@ -28,7 +30,7 @@ actor InMemoryOutbox: OutboxStore {
     }
     func remove(_ key: String) throws {
         if cancelOnRemove { throw CancellationError() }
-        if failRemove { throw InjectedError() }
+        if failRemove || failedRemovalKeys.contains(key) { throw InjectedError() }
         list.removeAll { $0.idempotencyKey == key }
         publish()
     }
@@ -59,6 +61,21 @@ actor InMemoryRoster: RosterCache {
     func clear() { map = [:] }
 }
 
+final class MemoryFollowUps: FollowUpCache, @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: String] = [:]
+    private static func id(_ o: OutboxOwner) -> String { "\(o.userId)/\(o.tenantId)" }
+    func set(_ owner: OutboxOwner, _ json: String) { lock.withLock { map[Self.id(owner)] = json } }
+    func followUps(owner: OutboxOwner) async throws -> String? { lock.withLock { map[Self.id(owner)] } }
+    func updateFollowUps<T: Sendable>(owner: OutboxOwner, _ change: @Sendable (String?) -> (json: String?, result: T)) async throws -> T {
+        lock.withLock {
+            let out = change(map[Self.id(owner)])
+            if let json = out.json { map[Self.id(owner)] = json }
+            return out.result
+        }
+    }
+}
+
 struct FixedDevice: DeviceIdProvider {
     func deviceId() -> String { "device-1" }
 }
@@ -76,13 +93,17 @@ final class FakeService: AttendanceService, Sendable {
     private let state = OSAllocatedUnfairLock(initialState: (
         get: { @Sendable () throws -> SessionAttendanceDTO in throw APIError(kind: .invalidResponse) },
         sync: { @Sendable (_: String, _: SyncRequestDTO) async throws -> SyncResultDTO in throw APIError(kind: .invalidResponse) },
-        calls: [(String, SyncRequestDTO)]()
+        history: { @Sendable (_: String?) async throws -> AttendanceHistoryDTO in throw APIError(kind: .invalidResponse) },
+        calls: [(String, SyncRequestDTO)](),
+        historyCursors: [String?]()
     ))
 
     var syncCalls: [(key: String, body: SyncRequestDTO)] { state.withLock { $0.calls.map { (key: $0.0, body: $0.1) } } }
+    var historyCursors: [String?] { state.withLock { $0.historyCursors } }
 
     func setGet(_ f: @escaping @Sendable () throws -> SessionAttendanceDTO) { state.withLock { $0.get = f } }
     func setSync(_ f: @escaping @Sendable (String, SyncRequestDTO) async throws -> SyncResultDTO) { state.withLock { $0.sync = f } }
+    func setHistory(_ f: @escaping @Sendable (String?) async throws -> AttendanceHistoryDTO) { state.withLock { $0.history = f } }
 
     func get(sessionId: String) async throws -> SessionAttendanceDTO { try state.withLock { $0.get }() }
     func sync(key: String, body: SyncRequestDTO) async throws -> SyncResultDTO {
@@ -91,6 +112,13 @@ final class FakeService: AttendanceService, Sendable {
             return s.sync
         }
         return try await f(key, body)
+    }
+    func history(sessionId: String, cursor: String?) async throws -> AttendanceHistoryDTO {
+        let f = state.withLock { s -> @Sendable (String?) async throws -> AttendanceHistoryDTO in
+            s.historyCursors.append(cursor)
+            return s.history
+        }
+        return try await f(cursor)
     }
     func repeatWeekdays(classId: String) async throws -> [Int] { [] }
 
@@ -149,6 +177,9 @@ func makeBatch(_ key: String, session: String = "sess-1", attempts: Int = 0, own
     )
 }
 
-func makeEngine(_ service: FakeService, _ outbox: InMemoryOutbox, _ roster: InMemoryRoster = InMemoryRoster(), owner: OutboxOwner? = testOwner) -> AttendanceSyncEngine {
-    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster) { owner }
+func makeEngine(_ service: FakeService, _ outbox: InMemoryOutbox, _ roster: InMemoryRoster = InMemoryRoster(), owner: OutboxOwner? = testOwner,
+                store: FollowUpStore? = nil) -> AttendanceSyncEngine {
+    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster, record: { o, key, item, queued in
+        if let store { try await store.add(o, key: key, item, queuedKeys: queued) } else { item }
+    }) { owner }
 }

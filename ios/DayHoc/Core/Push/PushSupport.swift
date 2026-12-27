@@ -61,6 +61,12 @@ final class PushController {
         openNotificationsRequested = true
     }
 
+    /// Có lần chạm push dành cho `role`; loại không rõ vai trò thì không gian nào đang mở cũng nhận.
+    /// Push của vai trò khác để nguyên: `AppModel.pushTurn` đổi vai trò rồi không gian đó mở.
+    func openRequested(for role: String) -> Bool {
+        openNotificationsRequested && [nil, role].contains(notificationRole(openNotificationsType))
+    }
+
     func consumeOpenRequest() -> Bool {
         defer { openNotificationsRequested = false }
         return openNotificationsRequested

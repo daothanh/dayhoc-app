@@ -68,9 +68,73 @@ private func formatNext(_ p: DateComponents) -> String {
     return String(format: "%@ %02d/%02d · %02d:%02d", weekdayShort(w), p.day!, p.month!, p.hour!, p.minute!)
 }
 
-/// "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ".
+private func ymdDate(_ ymd: String) -> Date? {
+    let p = ymd.split(separator: "-")
+    guard p.count == 3, let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]) else { return nil }
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .gmt
+    let dc = DateComponents(calendar: cal, year: y, month: m, day: d)
+    return dc.isValidDate ? cal.date(from: dc) : nil
+}
+
+/// Thứ Hai của tuần có `day` (`YYYY-MM-DD`).
+func weekStartDay(_ day: String) -> String? {
+    guard let date = ymdDate(day) else { return nil }
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .gmt
+    let offset = (cal.component(.weekday, from: date) + 5) % 7
+    guard let monday = cal.date(byAdding: .day, value: -offset, to: date) else { return nil }
+    return dayString(monday, .gmt)
+}
+
+/// "28/12 – 03/01": tuần có `day` (`YYYY-MM-DD`).
+func weekRange(_ day: String) -> String {
+    guard let startStr = weekStartDay(day), let start = ymdDate(startStr) else { return "" }
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .gmt
+    guard let end = cal.date(byAdding: .day, value: 6, to: start) else { return "" }
+    func dm(_ d: Date) -> String {
+        let c = cal.dateComponents([.day, .month], from: d)
+        return String(format: "%02d/%02d", c.day!, c.month!)
+    }
+    return "\(dm(start)) – \(dm(end))"
+}
+
+/// `day` nếu nằm ngoài tuần này, không thì `nil` (tuần này).
+func otherWeek(_ day: String?, today: String) -> String? {
+    guard let day, let a = weekStartDay(day), let b = weekStartDay(today), a != b else { return nil }
+    return day
+}
+
+/// "Toán 9A · Cô Lan", nhiều lớp nối bằng ", "; em đã nghỉ thì chỉ còn tên giáo viên.
 func classLine(_ student: FamilyStudentDTO) -> String {
-    student.classes.map { "\($0.name) · \($0.teacherName)" }.joined(separator: ", ")
+    if student.status == "left" { return student.teacherName ?? "" }
+    return student.classes.map { "\($0.name) · \($0.teacherName)" }.joined(separator: ", ")
+}
+
+extension FamilyStudentDTO {
+    /// Đang nghỉ thì không có buổi học để xem. Trạng thái lạ coi như đang học.
+    var away: Bool { status == "paused" || status == "left" }
+}
+
+/// Lọc tab Học phí theo em `id`: chỉ khi còn em đó và có chip để bỏ lọc (≥ 2 con).
+func invoiceFilter(_ id: String?, _ children: [FamilyStudentDTO]) -> String? {
+    guard let id, children.count > 1, children.contains(where: { $0.id == id }) else { return nil }
+    return id
+}
+
+/// Em phải mở theo thông báo có `ids`: em đang chọn nếu có trong đó (hoặc server không nói em nào), không thì em đầu tiên; `nil` = không còn xem được em nào.
+func childToOpen(ids: [String], children: [FamilyStudentDTO], selected: String?) -> String? {
+    let known = children.map(\.id)
+    if ids.isEmpty { return selected.flatMap { known.contains($0) ? $0 : nil } ?? known.first }
+    let allowed = ids.filter { known.contains($0) }
+    return selected.flatMap { allowed.contains($0) ? $0 : nil } ?? allowed.first
+}
+
+/// `dd/MM` của ngày bắt đầu nghỉ; `nil` = server không gửi, hoặc sai định dạng.
+func awayDay(_ c: FamilyStudentDTO) -> String? {
+    let p = (c.statusEffectiveOn ?? "").split(separator: "-")
+    return p.count == 3 && p[1].count == 2 && p[2].count == 2 ? "\(p[2])/\(p[1])" : nil
 }
 
 /// Ngày giờ ISO có offset (`Z`, `+07:00`, có hoặc không phần lẻ giây như `toISOString()` của backend) → `Date`; sai thì `nil`.

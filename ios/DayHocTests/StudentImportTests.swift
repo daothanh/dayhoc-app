@@ -78,7 +78,7 @@ struct StudentImportModelTests {
 
     @Test func previewThenEditInvalidRowReChecks() async {
         let api = FakeClassesAPI()
-        let m = StudentImportModel(source: api, classId: "c1")
+        let m = StudentImportModel(source: api, plan: testPlanClient(), classId: "c1")
         await m.load(csv, fileName: "ds.csv")
         #expect(m.invalid.map(\.row) == [3])
         #expect(m.valid.map(\.row) == [2, 4])
@@ -93,7 +93,7 @@ struct StudentImportModelTests {
 
     @Test func commitSendsOnlyValidRowsAndRetryKeepsKey() async {
         let api = FakeClassesAPI()
-        let m = StudentImportModel(source: api, classId: "c1")
+        let m = StudentImportModel(source: api, plan: testPlanClient(), classId: "c1")
         await m.load(csv, fileName: "ds.csv")
         api.fail = { $0 == "import:commit" ? APIError(kind: .offline) : nil }
         await m.commit()
@@ -106,26 +106,31 @@ struct StudentImportModelTests {
         #expect(m.done == 2)
     }
 
-    @Test func planExceededBlocksCommit() async {
+    @Test func planExceededOpensDialogWithoutCommitThenTrialImports() async {
         let api = FakeClassesAPI()
         let base = api.importResult
         api.importResult = { req in
             let r = base(req)
             return StudentImportResultDTO(
                 committed: r.committed, total: r.total, valid: r.valid, invalid: r.invalid, rows: r.rows,
-                plan: ImportPlanDTO(limit: 20, current: 19, adding: 2, exceeds: true)
+                plan: ImportPlanDTO(limit: 20, current: 19, adding: 2, exceeds: true), created: r.created, enrolled: r.enrolled
             )
         }
-        let m = StudentImportModel(source: api, classId: "c1")
+        let planApi = FakePlanAPI()
+        let m = StudentImportModel(source: api, plan: PlanClient(api: planApi, sleep: { _ in }), classId: "c1")
         await m.load(csv, fileName: "ds.csv")
         await m.commit()
-        #expect(api.calls == ["import:preview"])
-        #expect(m.done == nil)
+        #expect(m.gate.dialog?.limit == PlanLimit(kind: .import, limit: 20, current: 19, over: 1, count: 2))
+        #expect(!api.calls.contains("import:commit"))
+        await m.gate.primary()
+        #expect(api.calls.contains("import:commit"))
+        #expect(m.done == 2)
+        #expect(m.message == String(localized: "plan.savedImport"))
     }
 
     @Test func readOnlyClassCommitShowsReadOnlyMessage() async {
         let api = FakeClassesAPI()
-        let m = StudentImportModel(source: api, classId: "c1")
+        let m = StudentImportModel(source: api, plan: testPlanClient(), classId: "c1")
         await m.load(csv, fileName: "ds.csv")
         api.fail = { $0 == "import:commit" ? APIError(kind: .http, status: 402, code: "READONLY_PLAN_LIMIT") : nil }
         await m.commit()
@@ -135,7 +140,7 @@ struct StudentImportModelTests {
 
     @Test func staleCommitReChecksPreview() async {
         let api = FakeClassesAPI()
-        let m = StudentImportModel(source: api, classId: "c1")
+        let m = StudentImportModel(source: api, plan: testPlanClient(), classId: "c1")
         await m.load(csv, fileName: "ds.csv")
         api.fail = { $0 == "import:commit" ? APIError(kind: .http, status: 422, code: "VALIDATION_FAILED") : nil }
         await m.commit()
@@ -145,7 +150,7 @@ struct StudentImportModelTests {
 
     @Test func unreadableFileReportsReasonWithoutCallingServer() async {
         let api = FakeClassesAPI()
-        let m = StudentImportModel(source: api, classId: "c1")
+        let m = StudentImportModel(source: api, plan: testPlanClient(), classId: "c1")
         await m.load(Data([1, 2]), fileName: "a.pdf")
         #expect(m.fileError == .unreadable)
         await m.load(fileName: "big.xlsx") { nil }

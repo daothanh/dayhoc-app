@@ -103,6 +103,21 @@ final class ClassFlowsUITests: XCTestCase {
         XCTAssertEqual(customFee.count, 0, "Máy chủ phải nhận feeOverrides=clear: không còn học sinh giá riêng")
     }
 
+    /// [T07c] Em đã nghỉ có tên trong file: ghi rõ học lại bằng hồ sơ cũ, cùng ca `StudentAddImportFlowsTest` bên Android.
+    func testImportMarksReturningStudent() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uiTestMode", "classes", "-uiTestScenario", "import-returning"]
+        app.launch()
+        app.press(app.buttons["nav.2"])
+        app.press(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Toán 9A'")).firstMatch)
+        app.press(app.buttons["classDetail.addStudent"])
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Excel'")).firstMatch)
+        app.press(app.buttons["import.pickFile"])
+        app.seePart("Học lại")
+        app.seePart("Dùng lại hồ sơ và học phí riêng cũ.")
+        app.see("Nếu là em khác trùng tên, bỏ dòng này khỏi file rồi thêm em ở form thêm học sinh.")
+    }
+
     /// J02 lớp đã điểm danh: ngày bắt đầu bị khóa, có chú thích "Đã có buổi điểm danh".
     func testAttendedClassLocksStartDate() {
         let app = openSettings("Lý 8B")

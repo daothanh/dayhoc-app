@@ -13,12 +13,33 @@ struct AppModelRoutingTests {
     private static let memberships = #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"#
     private static let onboardingPending = #"{"steps":[{"step":"create_class","status":"pending"},{"step":"add_students","status":"pending"},{"step":"set_schedule","status":"pending"}],"currentStep":"create_class"}"#
 
-    private func makeModel(_ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
+    private final class Device {
+        let suite = UUID().uuidString
+        let dir = FileManager.default.temporaryDirectory.appending(path: "dayhoc-start-\(UUID().uuidString)")
+        let key = DatabaseKey(service: "vn.dayhoc.app.localdb.test.\(UUID().uuidString)")
+        var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
+        deinit {
+            key.delete()
+            try? FileManager.default.removeItem(at: dir)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+    }
+
+    private let device = Device()
+
+    private func makeModel(push: PushController = PushController(), _ handler: @escaping @Sendable (URLRequest) -> Stub) -> AppModel {
         // `AppModel` dùng `UserDefaults.standard`: bỏ vai trò mà lần chạy trước đã chọn.
         UserDefaults.standard.removeObject(forKey: "active_membership_id")
         let server = MockServer(handler: handler)
-        let api = server.makeClient(tokenStore: store)
-        return AppModel(env: AppEnvironment(api: api, tokenStore: store))
+        return AppModel(env: environment(server.makeClient(tokenStore: store), store, device), push: push)
+    }
+
+    /// CSDL và cờ riêng của mỗi test: bản lưu vai trò của test khác không lẫn vào.
+    private func environment(_ api: APIClient, _ tokens: InMemoryTokenStore, _ device: Device) -> AppEnvironment {
+        let local = LocalStore(directory: device.dir, key: device.key, defaults: UserDefaults(suiteName: device.suite)!)
+        return AppEnvironment(api: api, tokenStore: tokens, attendance: AttendanceServices(
+            api: api, tokenStore: tokens, store: local, defaults: UserDefaults(suiteName: device.suite)!
+        ))
     }
 
     private func name(_ route: AppModel.Route) -> String {
@@ -71,6 +92,165 @@ struct AppModelRoutingTests {
             return
         }
         #expect(picker.roles.contains(Roles.student))
+    }
+
+    // MARK: Chạm push của vai trò không đang mở (`PushTapFlowTest` bên Android)
+
+    private func signedIn(_ items: String) async -> AppModel {
+        let model = makeModel { request in
+            Stub(json: request.url?.path == "/v1/me/memberships" ? #"{"items":[\#(items)],"lastMembershipId":"m1"}"# : "{}")
+        }
+        await model.start()
+        return model
+    }
+
+    private static let teacherRole = #"{"id":"m1","role":"tenant_owner","label":"A","tenantId":"t1"}"#
+    private static let parentRole = #"{"id":"m2","role":"parent","label":"B"}"#
+
+    @Test func pushCuaVaiTroKiaThiDoiVaiTroVaGiuLanCham() async {
+        let model = await signedIn(Self.teacherRole + "," + Self.parentRole)
+        model.push.tapped(opensNotifications: true, type: "billing_ready", notificationId: "n0")
+        #expect(model.pushTurn == nil, "Không gian giáo viên tự nhận")
+        model.push.tapped(opensNotifications: true, type: "student_absent", notificationId: "n1")
+        #expect(model.pushTurn == .open(membershipId: "m2"))
+        model.deletingAccount = true
+        #expect(model.pushTurn == nil, "Màn Xóa tài khoản đang mở thì chờ")
+        model.deletingAccount = false
+        await model.openPushRole("m2")
+        #expect(name(model.route) == "parent")
+        #expect(model.pushTurn == nil)
+        #expect(model.push.openRequested(for: Roles.parent))
+        #expect(model.push.takeNotificationId() == "n1")
+    }
+
+    /// Còn bước thiết lập dở: tin vừa chạm phải mở được, không bị màn thiết lập thay mất.
+    @Test func pushGiaoVienKhiConThietLapDoThiMoTin() async {
+        let items = Self.parentRole + "," + Self.teacherRole
+        let pending = Self.onboardingPending
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/me/memberships": Stub(json: #"{"items":[\#(items)],"lastMembershipId":"m2"}"#)
+            case "/v1/onboarding": Stub(json: pending)
+            default: Stub(json: "{}")
+            }
+        }
+        await model.start()
+        #expect(name(model.route) == "parent")
+        model.push.tapped(opensNotifications: true, type: "billing_ready", notificationId: "n1")
+        #expect(model.pushTurn == .open(membershipId: "m1"))
+        await model.openPushRole("m1")
+        #expect(name(model.route) == "teacher")
+        #expect(model.push.openRequested(for: Roles.teacher))
+    }
+
+    @Test func pushCuaVaiTroKhongCoThiBo() async {
+        let model = await signedIn(Self.teacherRole)
+        model.push.tapped(opensNotifications: true, type: "student_absent", notificationId: "n1")
+        #expect(model.pushTurn == .drop)
+        // Loại lạ: không đoán vai trò.
+        model.push.tapped(opensNotifications: true, type: "homework_v9", notificationId: "n2")
+        #expect(model.pushTurn == nil)
+    }
+
+    // MARK: Mở app khi mất mạng (`SplashViewModelTest` bên Android)
+
+    /// Mở app trên `device` đã có `u1` đăng nhập; `reply` trả lời `GET me/memberships` và `auth/refresh`.
+    private func launch(_ device: Device, tokens: InMemoryTokenStore, onLogout: @escaping @Sendable () -> Void = {}, _ reply: @escaping @Sendable () -> Stub) -> AppModel {
+        UserDefaults.standard.removeObject(forKey: "active_membership_id")
+        let server = MockServer { request in
+            switch request.url?.path {
+            case "/v1/me/memberships", "/v1/auth/refresh": return reply()
+            case "/v1/auth/logout":
+                onLogout()
+                return .noContent
+            default: return Stub(failure: URLError(.notConnectedToInternet))
+            }
+        }
+        return AppModel(env: environment(server.makeClient(tokenStore: tokens), tokens, device))
+    }
+
+    @Test func chuaDangNhapThiVeDangNhap() async {
+        let model = launch(device, tokens: InMemoryTokenStore()) { Stub(json: "{}") }
+        await model.start()
+        #expect(name(model.route) == "login")
+    }
+
+    @Test func matMangDaCoBanLuuThiVaoKhongGianChuaCoThiBaoLoiThuLaiVaoDuoc() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let online = OSAllocatedUnfairLock(initialState: false)
+        let json = Self.memberships
+        let reply: @Sendable () -> Stub = { online.withLock { $0 } ? Stub(json: json) : Stub(failure: URLError(.notConnectedToInternet)) }
+
+        let first = launch(device, tokens: store, reply)
+        await first.start()
+        #expect(name(first.route) == "failed")
+        online.withLock { $0 = true }
+        await first.retry()
+        #expect(name(first.route) == "teacher")
+        #expect(!first.memberships.stale)
+
+        online.withLock { $0 = false }
+        let next = launch(device, tokens: store, reply)
+        await next.start()
+        #expect(name(next.route) == "teacher")
+        #expect(next.memberships.stale)
+        #expect(next.memberships.active?.id == "m1")
+    }
+
+    /// Vào bằng vai trò đã lưu thì không đổi sang bước thiết lập dở: giáo viên có thể đang điểm danh.
+    @Test func vaoBangBanLuuThiKhongNhaySangThietLap() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        await launch(device, tokens: store) { Stub(json: json) }.start()
+        let pending = Self.onboardingPending
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/me/memberships": Stub(failure: URLError(.notConnectedToInternet))
+            case "/v1/onboarding": Stub(json: pending)
+            default: Stub(json: "{}")
+            }
+        }
+        await model.start()
+        #expect(model.memberships.stale)
+        #expect(name(model.route) == "teacher", "route thực tế: \(name(model.route))")
+    }
+
+    /// 401, kể cả khi làm mới token cũng bị từ chối: về Đăng nhập dù có bản lưu.
+    @Test func bi401ThiVeDangNhapDuCoBanLuu() async throws {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        await launch(device, tokens: store) { Stub(json: json) }.start()
+        let rejected = launch(device, tokens: store) { .error(401, "UNAUTHENTICATED") }
+        await rejected.start()
+        await eventually { name(rejected.route) == "login" }
+        #expect(name(rejected.route) == "login")
+        #expect(!rejected.memberships.loaded)
+        #expect(store.load() == nil)
+    }
+
+    /// Đăng xuất: dấu cần dọn có trước khi chờ server, xong thì người sau mở app lúc mất mạng không vào bằng bản của người trước.
+    @Test func dangXuatGhiDauNgayVaNguoiSauKhongThayBanCu() async {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let json = Self.memberships
+        let suite = device.suite
+        let marked = OSAllocatedUnfairLock<[String]?>(initialState: nil)
+        let model = launch(device, tokens: store, onLogout: {
+            let pending = UserDefaults(suiteName: suite)?.stringArray(forKey: "localdb.pendingWipes")
+            marked.withLock { $0 = pending }
+        }) { Stub(json: json) }
+        await model.start()
+        #expect(await model.attendance.store.cached(kind: "memberships", userId: "u1", tenantId: "") != nil)
+        await model.logout()
+        #expect(marked.withLock { $0 } == ["u1"], "dấu phải có trước khi gọi server")
+        #expect(name(model.route) == "login")
+        #expect(device.defaults.stringArray(forKey: "localdb.pendingWipes") == nil)
+
+        device.defaults.set("u2", forKey: "attendance.userId")
+        store.save(Tokens(accessToken: "a", refreshToken: "r"))
+        let next = launch(device, tokens: store) { Stub(failure: URLError(.notConnectedToInternet)) }
+        await next.start()
+        #expect(name(next.route) == "failed")
+        #expect(await next.attendance.store.cached(kind: "memberships", userId: "u1", tenantId: "") == nil)
     }
 
     /// #24: vào không gian giáo viên thì Hôm nay dùng múi giờ tenant của vai trò.
@@ -263,5 +443,23 @@ struct AppModelRoutingTests {
         await model.loadAccountEmail()
         #expect(model.accountEmail == "ph@example.com")
         #expect(!model.accountEmailFailed)
+    }
+
+    /// Vai trò đang mở bị thu hồi (404 từ lời gọi theo vai trò): rời vai trò đó về vai trò còn lại và báo toast.
+    @Test func revokedRoleLeavesRevokedSpaceToRemainingRole() async throws {
+        let roles = OSAllocatedUnfairLock(initialState: #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m2","role":"parent","label":"Phụ huynh"}],"lastMembershipId":"m2"}"#)
+        let model = makeModel { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(status: 200, json: roles.withLock { $0 }) : Stub(status: 200, json: "{}")
+        }
+        await model.start()
+        #expect(name(model.route) == "parent")
+
+        roles.withLock { $0 = #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"}],"lastMembershipId":"m1"}"# }
+        model.memberships.onRoleError(APIError(kind: .http, status: 404, code: "NOT_FOUND"))
+        for _ in 0..<40 where name(model.route) != "teacher" { try await Task.sleep(for: .milliseconds(25)) }
+
+        #expect(name(model.route) == "teacher")
+        #expect(model.memberships.active?.id == "m1")
+        #expect(model.toast == "Bạn không còn vai trò Phụ huynh.")
     }
 }

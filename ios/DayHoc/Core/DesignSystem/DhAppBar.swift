@@ -3,6 +3,7 @@ import SwiftUI
 /// App Bar `Root` (Figma Navigation/App Bar, A01): `leading` (chip vai trò), `title` H2 tuỳ chọn,
 /// `trailing` bên phải. Biến thể `Detail` (A03): `onBack` thêm nút quay lại 44 ở đầu, `subtitle` là dòng Caption
 /// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao ít nhất 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
+/// Chữ lớn: tiêu đề và phụ đề xuống dòng; có `leading` thì tiêu đề xuống hàng riêng dưới chip và nút.
 struct DhAppBar<Leading: View, Trailing: View>: View {
     private let title: Text?
     private let subtitle: String?
@@ -53,36 +54,48 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Tên riêng ở cỡ chữ trợ năng: xuống dòng, không cắt "…". `Root` còn chip vai trò nên giữ một dòng.
-        let lines = onBack != nil && typeSize.isAccessibilitySize ? 2 : 1
-        HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
-            if let onBack { DhBackButton(icon: backIcon, label: backLabel, action: onBack) }
-            leading.fixedSize()
-            if let title {
-                VStack(alignment: .leading, spacing: 0) {
-                    title
-                        .dhText(TeachHubTokens.Typo.h2)
-                        .lineLimit(lines)
-                        .minimumScaleFactor(0.7)
-                        .accessibilityAddTraits(.isHeader)
-                    if let subtitle {
-                        Text(subtitle)
-                            .dhText(TeachHubTokens.Typo.caption)
-                            .foregroundStyle(colors.onSurfaceVariant)
-                            .lineLimit(lines)
-                    }
-                }
-                .layoutPriority(-1)
+        let stacked = typeSize >= .xxxLarge
+        let titleBelow = stacked && Leading.self != EmptyView.self && title != nil
+        VStack(spacing: 0) {
+            HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                if let onBack { DhBackButton(icon: backIcon, label: backLabel, action: onBack) }
+                leading.fixedSize()
+                if !titleBelow { titleBlock(stacked: stacked).layoutPriority(-1) }
+                Spacer(minLength: 0)
+                trailing
             }
-            Spacer(minLength: 0)
-            trailing
+            .padding(.leading, onBack == nil ? TeachHubTokens.Dimens.spacingPage : TeachHubTokens.Dimens.spacingInline)
+            .padding(.trailing, TeachHubTokens.Dimens.spacingInline)
+            // Chữ cỡ trợ năng thì cao thêm, không cắt dòng phụ đề.
+            .frame(minHeight: 56)
+            if titleBelow {
+                titleBlock(stacked: stacked)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
+                    .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
+            }
         }
-        .padding(.leading, onBack == nil ? TeachHubTokens.Dimens.spacingPage : TeachHubTokens.Dimens.spacingInline)
-        .padding(.trailing, TeachHubTokens.Dimens.spacingInline)
-        // Chữ cỡ trợ năng thì cao thêm, không cắt dòng phụ đề.
-        .frame(minHeight: 56)
         .background(colors.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(colors.outlineVariant).frame(height: 1.5) }
+    }
+
+    @ViewBuilder private func titleBlock(stacked: Bool) -> some View {
+        if let title {
+            VStack(alignment: .leading, spacing: 0) {
+                title
+                    .dhText(TeachHubTokens.Typo.h2)
+                    .lineLimit(stacked ? 3 : 1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle)
+                        .dhText(TeachHubTokens.Typo.caption)
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .lineLimit(stacked ? 3 : 1)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: stacked)
+        }
     }
 }
 

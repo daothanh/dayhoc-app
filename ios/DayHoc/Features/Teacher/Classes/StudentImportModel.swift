@@ -23,13 +23,16 @@ final class StudentImportModel {
 
     let classId: String
     private let source: any ClassesDataSource
+    /// Hộp thoại chạm giới hạn gói.
+    let gate: PlanGate
     @ObservationIgnored private let keys = IdempotencyKeys()
     /// Tăng mỗi lần xem trước: kết quả của lần cũ về muộn thì bỏ.
     @ObservationIgnored private var generation = 0
 
-    init(source: any ClassesDataSource, classId: String) {
+    init(source: any ClassesDataSource, plan: PlanClient, classId: String) {
         self.source = source
         self.classId = classId
+        gate = PlanGate(client: plan)
     }
 
     private func results(_ status: Set<String>) -> [ImportRowResultDTO] { (preview?.rows ?? []).filter { status.contains($0.status) } }
@@ -68,6 +71,8 @@ final class StudentImportModel {
 
     /// Sửa một dòng lỗi rồi kiểm tra lại cả danh sách.
     func edit(_ updated: ImportRow) async {
+        guard !saving else { return }
+        gate.edited()
         rows = rows.map { $0.row == updated.row ? updated : $0 }
         await refreshPreview()
     }
@@ -94,19 +99,54 @@ final class StudentImportModel {
 
     /// "Nhập n học sinh": gửi các dòng hợp lệ; thử lại cùng nội dung dùng lại khóa (không nhập hai lần).
     func commit() async {
+        await commit(recheckLimit: true)
+    }
+
+    private func commit(recheckLimit: Bool) async {
         let keep = Set(valid.map(\.row))
         let body = StudentImportRequest(commit: true, rows: rows.filter { keep.contains($0.row) })
-        guard !saving, !loading, !body.rows.isEmpty, preview?.plan.exceeds != true else { return }
+        guard !saving, !loading, !previewFailed, !body.rows.isEmpty else { return }
+        gate.edited()
+        let over = (preview?.plan).flatMap { $0.exceeds && !gate.autoSaving ? $0 : nil }
+        if over != nil, recheckLimit {
+            // Chỗ trống có thể đã thay đổi từ lúc xem trước.
+            await refreshPreview()
+            await commit(recheckLimit: false)
+            return
+        }
         saving = true
+        if let over {
+            let limit = over.limit ?? 0
+            let saveNow = await gate.open(
+                PlanLimit(kind: .import, limit: limit, current: over.current, over: over.current + over.adding - limit, count: over.adding)
+            ) { [weak self] in await self?.commit() }
+            if !saveNow {
+                saving = false
+                return
+            }
+        }
         do {
-            let result = try await keys.run("import", (classId, body)) { try await source.importStudents(classId, body, key: $0) }
+            let result = try await keys.run("import", (classId, body)) { key in
+                try await gate.waiting { try await source.importStudents(classId, body, key: key) }
+            }
+            let pro = await gate.saved()
             saving = false
             done = result.enrolled
+            if pro { message = String(localized: "plan.savedImport") }
         } catch {
+            let e = error as? APIError
+            if let e, isPlanLimit(e) {
+                let saveNow = await gate.open(planLimit(e, kind: .import)) { [weak self] in await self?.commit() }
+                saving = false
+                if saveNow { await commit() }
+                return
+            }
+            let reason = Self.errorText(error)
+            let noted = e.map { gate.failed($0, reason: reason) } == true
             saving = false
-            message = Self.errorText(error)
-            // Dữ liệu trên server đổi sau bản xem trước (vd em khác vừa vào lớp, gói hết chỗ): xem lại.
-            if let status = (error as? APIError)?.status, status == 402 || status == 422 { await refreshPreview() }
+            if !noted { message = reason }
+            // Dữ liệu trên server đổi sau bản xem trước (vd em khác vừa vào lớp): xem lại.
+            if let status = e?.status, status == 422 { await refreshPreview() }
         }
     }
 

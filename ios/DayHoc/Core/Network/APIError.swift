@@ -49,8 +49,28 @@ struct APIError: Error, Equatable {
         }
     }
 
+    /// Được dùng dữ liệu đã lưu: mất mạng, hết giờ, 5xx. 401 thì không bao giờ: chưa làm mới được phiên vì mạng thì
+    /// `APIClient` ném lỗi mạng, còn 401 là phiên bị từ chối.
+    var allowsCache: Bool {
+        switch kind {
+        case .offline, .timeout: true
+        case .http: (status ?? 0) >= 500
+        case .invalidResponse: false
+        }
+    }
+
+    /// Đã có dữ liệu lưu thì chỉ chờ mạng chừng này (D1).
+    static let cacheWait: Duration = .seconds(5)
+
     /// Thông báo đầu tiên của server theo trường, nếu có.
     var firstFieldError: String? { fieldErrors.values.lazy.compactMap(\.first).first }
+
+    /// Số nguyên trong `details.<key>` của body lỗi (vd `limit`, `current`, `attempted` của 402 giới hạn gói).
+    func detailInt(_ key: String) -> Int? {
+        guard let body else { return nil }
+        let details = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["details"] as? [String: Any]
+        return details?[key] as? Int
+    }
 
     init(status: Int, body: Data, retryAfterHeader: String?) {
         let parsed = try? JSONDecoder().decode(ErrorBody.self, from: body)

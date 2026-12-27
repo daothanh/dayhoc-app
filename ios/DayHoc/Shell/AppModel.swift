@@ -44,11 +44,42 @@ final class AppModel {
 
     /// Lời mời chờ tới khi đã vào app; màn Xóa tài khoản đang gửi lệnh thì phải ở trên cùng để báo kết quả.
     var inviteShown: Bool {
-        guard invites.state != nil, !deletingAccount, !updateRequired else { return false }
+        invites.state != nil && inside
+    }
+
+    /// Đã vào app và không có màn nào phải ở trên cùng để báo kết quả.
+    private var inside: Bool {
+        guard !deletingAccount, !updateRequired else { return false }
         return switch route {
         case .launching, .login, .failed: false
         case .rolePicker, .teacher, .onboarding, .parent, .student: true
         }
+    }
+
+    /// Việc cần làm với push vừa chạm khi nó thuộc vai trò không đang mở (`PushTapEffect` bên Android).
+    enum PushTurn: Equatable {
+        /// Tin của vai trò tài khoản này không có: không mở gì.
+        case drop
+        case open(membershipId: String)
+        /// Rời màn sẽ mất nội dung: hỏi trước.
+        case ask(membershipId: String, role: String, sent: Bool)
+    }
+
+    /// `nil`: không có push nào, hoặc không gian đang mở tự nhận, hoặc phải chờ (lời mời đang mở, form đang gửi, vai trò còn từ bản lưu).
+    /// shortcut: đang thiết lập (T02) mà chạm push giáo viên thì chờ thiết lập xong mới mở, Android mở chồng lên; làm tiếp khi có người gặp.
+    var pushTurn: PushTurn? {
+        guard push.openNotificationsRequested, inside, invites.state == nil, !UnsavedChanges.shared.saving,
+              let role = notificationRole(push.openNotificationsType), role != memberships.active?.role else { return nil }
+        guard let target = memberships.items.first(where: { $0.role == role }) else { return memberships.stale ? nil : .drop }
+        guard let prompt = UnsavedChanges.shared.prompt else { return .open(membershipId: target.id) }
+        return .ask(membershipId: target.id, role: role, sent: prompt == .sent)
+    }
+
+    /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra.
+    func openPushRole(_ membershipId: String) async {
+        guard let target = memberships.items.first(where: { $0.id == membershipId }) else { return }
+        addingRole = nil
+        await switchTo(target)
     }
 
     /// [T16] Xóa tài khoản đang mở (phủ lên không gian của mọi vai trò).
@@ -80,8 +111,11 @@ final class AppModel {
     var connectivity: any ConnectivityMonitor { env.connectivity }
     /// [T03] của phiên hiện tại: tạo một lần cho mỗi phiên (đăng nhập lại thì tạo mới, không giữ dữ liệu của người cũ).
     private(set) var today: TodayModel
-    /// Tenant mà `today` đang tính cho (múi giờ, dữ liệu).
+    /// Vai trò và tenant mà `today` đang tính cho (múi giờ, chuông, dữ liệu).
+    @ObservationIgnored private var todayMembership: String?
     @ObservationIgnored private var todayTenant: String?
+    /// Lịch lưu trên máy của vai trò đang mở, dùng chung cho Hôm nay và Lịch.
+    let savedSchedule: OfflineSchedule
 
     /// Vòng nghe hết phiên do model giữ: nếu để `.task` của view giữ, view dựng lại sẽ hủy task
     /// và `AsyncStream` kết thúc, từ đó không còn nhận sự kiện nào.
@@ -96,8 +130,15 @@ final class AppModel {
     init(env: AppEnvironment, push: PushController = .shared) {
         self.env = env
         self.push = push
-        memberships = MembershipStore(api: env.api)
-        today = Self.makeToday(env)
+        let memberships = MembershipStore(api: env.api, cache: env.attendance.store)
+        self.memberships = memberships
+        savedSchedule = OfflineSchedule(
+            api: ScheduleAPI(api: env.api), attendance: env.attendance.service, cache: env.attendance.store, roster: env.attendance.store,
+            owner: { [attendance = env.attendance] in attendance.currentOwner },
+            alreadyWaited: { [weak memberships] in memberships?.stale == true }
+        )
+        today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule)
+        memberships.onRemoved = { [weak self] _ in Task { await self?.handleRemovedRole() } }
         expiryListener = Task { [weak self, stream = env.api.sessionExpired] in
             for await _ in stream { self?.sessionEnded() }
         }
@@ -129,6 +170,8 @@ final class AppModel {
     func logout() async {
         // Hết phiên giữa chừng thì quên người dùng: lấy trước để chỉ xóa dữ liệu của họ, giữ điểm danh chưa gửi của người khác.
         let userId = env.attendance.userId
+        // Ghi dấu trước mọi việc phải chờ: app bị tắt giữa chừng thì lần mở sau vẫn dọn.
+        env.attendance.recordWipe(userId: userId)
         // Trước khi thu hồi phiên (cần token); không bao giờ chặn đăng xuất.
         await unregisterPush()
         await env.auth.logout()
@@ -151,6 +194,7 @@ final class AppModel {
     /// Tài khoản đã xóa trên server (server cũng đã gỡ thiết bị nhận push): dọn mọi dữ liệu của người này trên máy.
     /// Không gọi server vì phiên đã chết.
     private func cleanUpDeletedAccount(_ userId: String?) async {
+        env.attendance.recordWipe(userId: userId)
         env.auth.tokenStore.clear()
         await env.attendance.wipe(userId: userId)
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
@@ -253,7 +297,11 @@ final class AppModel {
     /// Banner ở T03: mở lại onboarding đúng bước đã bỏ qua.
     func openOnboarding(startingAt step: OnboardingStep) {
         guard case .teacher = route else { return }
-        route = .onboarding(OnboardingModel(api: OnboardingAPI(api: env.api), startStep: step))
+        route = .onboarding(OnboardingModel(
+            api: OnboardingAPI(api: env.api),
+            plan: PlanClient(api: PlanAPI(api: env.api), onPro: env.attendance.resumeReadOnly),
+            startStep: step
+        ))
     }
 
     func finishOnboarding() {
@@ -301,12 +349,27 @@ final class AppModel {
         guard env.auth.hasSession else { return showLogin() }
         route = .launching
         do {
-            try await memberships.load()
+            try await memberships.open()
         } catch {
-            // shortcut: chưa cache vai trò nên mất mạng lúc mở app thì báo lỗi; làm cache ở NA-07 (ngoại tuyến).
             return fail(error)
         }
+        // Đăng xuất, hết phiên trong lúc chờ: đừng mở lại không gian.
+        guard env.auth.hasSession, memberships.loaded else { return showLogin() }
         Task { await loadAccountEmail() }
+        if let active = memberships.active {
+            await open(active.role)
+        } else {
+            route = .rolePicker(RolePickerModel(store: memberships) { [weak self] m in await self?.open(m.role) })
+        }
+    }
+
+    /// Vai trò đang mở vừa bị thu hồi: báo rồi rời sang vai trò còn lại (hoặc T01c).
+    func handleRemovedRole() async {
+        guard env.auth.hasSession, let removed = memberships.removed else { return }
+        memberships.removed = nil
+        addingRole = nil
+        toastAction = nil
+        toast = String(localized: "role.removed \(String(localized: Roles.name(removed.role)))")
         if let active = memberships.active {
             await open(active.role)
         } else {
@@ -319,11 +382,12 @@ final class AppModel {
         case Roles.teacher:
             // Gắn chủ dữ liệu trước khi vào không gian giáo viên (và mỗi khi đổi tenant).
             await bindAttendanceOwner(tenantId: memberships.active?.tenantId)
-            // Hôm nay tính theo múi giờ tenant; đổi tenant thì dữ liệu cũ không dùng lại được.
-            let tenant = memberships.active?.tenantId
-            if tenant != todayTenant {
-                today = Self.makeToday(env, timeZone: tenantTimeZone(memberships.active))
-                todayTenant = tenant
+            // Hôm nay tính theo vai trò và múi giờ tenant; đổi vai trò hay tenant thì dữ liệu cũ không dùng lại được.
+            let active = memberships.active
+            if active?.id != todayMembership || active?.tenantId != todayTenant {
+                today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule, membership: active)
+                todayMembership = active?.id
+                todayTenant = active?.tenantId
             }
             route = .teacher
             await openOnboardingIfPending()
@@ -353,16 +417,35 @@ final class AppModel {
         return env.attendance.currentOwner
     }
 
-    private static func makeToday(_ env: AppEnvironment, timeZone: TimeZone = .autoupdatingCurrent) -> TodayModel {
-        TodayModel(source: TodayAPI(api: env.api), timeZone: timeZone, outbox: env.attendance.store.batches(), owner: env.attendance.ownerStream())
+    private static func makeToday(
+        _ env: AppEnvironment, memberships: MembershipStore, savedSchedule: OfflineSchedule, membership: MembershipDTO? = nil
+    ) -> TodayModel {
+        TodayModel(
+            source: TodayAPI(api: env.api),
+            timeZone: tenantTimeZone(membership),
+            outbox: env.attendance.store.batches(),
+            owner: env.attendance.ownerStream(),
+            membershipId: membership?.id,
+            onNotificationsError: { [weak memberships] in memberships?.onRoleError($0) },
+            savedSchedule: savedSchedule
+        )
     }
 
     /// Giáo viên mới hoặc còn bước onboarding dở: vào onboarding, tiếp đúng bước dở (US-0.2 AC1, AC3).
     private func openOnboardingIfPending() async {
         let api = OnboardingAPI(api: env.api)
+        // Mạng chậm, vào bằng vai trò đã lưu: giáo viên có thể đang điểm danh, đổi màn sẽ mất phần chưa lưu. Lần mở sau kiểm lại.
+        if memberships.stale { return }
+        // Vừa chạm push của giáo viên: không gian giáo viên sắp mở đúng tin đó, thiết lập để lần mở sau.
+        if push.openRequested(for: Roles.teacher) { return }
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         guard (try? await api.get())?.current != nil, case .teacher = route else { return }
-        route = .onboarding(OnboardingModel(api: api))
+        // Trả lời chậm: trong lúc chờ, giáo viên đã kịp nhập hoặc đang gửi thì không thay màn.
+        guard UnsavedChanges.shared.prompt == nil, !UnsavedChanges.shared.saving else { return }
+        route = .onboarding(OnboardingModel(
+            api: api,
+            plan: PlanClient(api: PlanAPI(api: env.api), onPro: env.attendance.resumeReadOnly)
+        ))
     }
 
     private func checkVersion() async {
@@ -401,7 +484,8 @@ final class AppModel {
         }
         // Hết phiên hay đăng xuất: bỏ gắn chủ để SyncEngine không gửi gì; lô giữ nguyên chờ chủ đó đăng nhập lại.
         env.attendance.unbindOwner()
-        today = Self.makeToday(env)
+        today = Self.makeToday(env, memberships: memberships, savedSchedule: savedSchedule)
+        todayMembership = nil
         todayTenant = nil
         if case .login = route { return }
         route = .login(LoginModel(auth: env.auth, google: env.google) { [weak self] user in

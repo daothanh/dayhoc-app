@@ -69,19 +69,30 @@ struct RecordPaymentSheet: View {
             layout {
                 fields.disabled(form.busy)
             } banner: {
-                if let banner = recordBanner(form, debt) { RecordBannerView(banner: banner, hasClass: hasClass).id(Anchor.banner) }
+                if form.claimPending {
+                    LiveBanner(title: "debt.pending.title", text: String(localized: "debt.pending.body")).id(Anchor.banner)
+                } else if let banner = recordBanner(form, debt) {
+                    RecordBannerView(banner: banner, hasClass: hasClass).id(Anchor.banner)
+                }
             } footer: {
                 if let error = form.error { ErrorText(text: errorText(error), identifier: "record.error").id(error) }
                 DhPrimaryButton(
                     title: submitTitle, loadingTitle: form.sending ? "record.sending" : submitTitle, isLoading: form.busy, identifier: "record.submit",
                     action: submit
                 )
+                .disabled(form.claimPending)
             }
             // Sang "Một phần" thì bàn phím số tự mở.
             .onChange(of: form.full) { _, full in amountFocused = !full }
             .onChange(of: form.rejected) { reveal(proxy) }
             .onChange(of: form.stale) { reveal(proxy) }
             .onChange(of: form.reload) { reveal(proxy) }
+            .onChange(of: form.claimPending) { _, pending in
+                if pending {
+                    amountFocused = false
+                    reveal(proxy)
+                }
+            }
         }
     }
 
@@ -103,7 +114,9 @@ struct RecordPaymentSheet: View {
 
     /// Đợi khối vừa hiện có trong bố cục rồi mới cuộn.
     private func reveal(_ proxy: ScrollViewProxy) {
-        let anchor: Anchor? = if note?.blocks == true {
+        let anchor: Anchor? = if form.claimPending {
+            .banner
+        } else if note?.blocks == true {
             .amount
         } else if form.rejected.contains(.paidOn) {
             .date

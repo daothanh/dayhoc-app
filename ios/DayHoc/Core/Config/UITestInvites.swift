@@ -35,6 +35,8 @@ struct UITestInviteServer {
             accountLoads += 1
             // Lúc mở app: một lần để hiện email, một lần để gắn chủ điểm danh.
             if scenario == "account-start", accountLoads <= 2 { return .error(500, "INTERNAL_ERROR") }
+            // Email chỉ về khi lời mời mở: màn chọn vai trò vẽ lại bên dưới form đang gửi.
+            if scenario == "saving", accountLoads == 1 { return .error(500, "INTERNAL_ERROR") }
             if scenario == "account", firstPreview.map({ $0.timeIntervalSinceNow > -3 }) ?? true { return .error(500, "INTERNAL_ERROR") }
             return .ok(#"{"id":"u1","email":"ph@example.com","displayName":null,"permissions":[]}"#)
         case ("GET", "/v1/classes"):

@@ -12,6 +12,7 @@ struct ClassFormRoute: Identifiable, Hashable {
 struct ClassFormHost: View {
     let onClose: () -> Void
     let onDone: (ClassFormDone) -> Void
+    let onOpenCreated: (CreatedClass) -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassFormModel
@@ -22,16 +23,22 @@ struct ClassFormHost: View {
         section: ClassSection? = nil,
         onClose: @escaping () -> Void,
         onDone: @escaping (ClassFormDone) -> Void,
-        onMessage: @escaping (String) -> Void
+        onMessage: @escaping (String) -> Void,
+        onOpenCreated: @escaping (CreatedClass) -> Void = { _ in }
     ) {
         self.onClose = onClose
         self.onDone = onDone
+        self.onOpenCreated = onOpenCreated
         self.onMessage = onMessage
-        _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId, section: section))
+        _model = State(initialValue: ClassFormModel(
+            source: ClassesAPI(api: app.api),
+            plan: PlanClient(api: PlanAPI(api: app.api), onPro: app.attendance.resumeReadOnly),
+            classId: classId, section: section
+        ))
     }
 
     var body: some View {
-        ClassFormView(model: model, onClose: onClose, onDone: onDone, onMessage: onMessage)
+        ClassFormView(model: model, onClose: onClose, onDone: onDone, onOpenCreated: onOpenCreated, onMessage: onMessage)
     }
 }
 
@@ -70,6 +77,7 @@ struct ClassFormView: View {
     @Bindable var model: ClassFormModel
     let onClose: () -> Void
     let onDone: (ClassFormDone) -> Void
+    let onOpenCreated: (CreatedClass) -> Void
     let onMessage: (String) -> Void
 
     @State private var confirmDiscard = false
@@ -114,10 +122,17 @@ struct ClassFormView: View {
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
-        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onClose)
-        .reportUnsaved(model.dirty, saving: model.saving)
+        .discardChangesAlert(isPresented: $confirmDiscard, prompt: model.gate.lost ? .sent : .form, onDiscard: onClose)
+        .reportUnsaved(model.dirty || model.gate.lost, saving: model.saving, model.gate.lost ? .sent : .form)
         .task { await model.start() }
         .onChange(of: model.done) { _, d in if let d { onDone(d) } }
+        .onChange(of: model.created) { _, c in 
+            guard let c else { return }
+            onOpenCreated(c)
+            if c.pro { onMessage(SaveSubject.class.saved) }
+        }
+        .overlay { WarningDialog(ask: model.warning) }
+        .overlay { PlanLimitDialog(gate: model.gate) }
         .sheet(isPresented: Binding(get: { model.schedulePreview != nil }, set: { if !$0 { model.dismissPreview() } })) {
             if let impact = model.schedulePreview {
                 ScheduleImpactSheet(impact: impact, onConfirm: { Task { await model.confirmSchedule() } }, onClose: model.dismissPreview)
@@ -155,13 +170,17 @@ struct ClassFormView: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 DhBottomActionBar {
-                    DhPrimaryButton(
-                        title: submitTitle,
-                        isLoading: model.saving,
-                        identifier: "classForm.submit"
-                    ) {
-                        Task {
-                            if await !model.save() { scrollToFirstError(proxy) }
+                    VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                        PlanNoteLine(note: model.gate.note, subject: .class, button: String(localized: "classForm.create"))
+                        DhPrimaryButton(
+                            title: model.gate.note == .unsure ? "retry" : submitTitle,
+                            loadingTitle: model.gate.note == .saving ? "onboarding.saving" : submitTitle,
+                            isLoading: model.saving || model.gate.opening,
+                            identifier: "classForm.submit"
+                        ) {
+                            Task {
+                                if await !model.save() { scrollToFirstError(proxy) }
+                            }
                         }
                     }
                 }
@@ -191,12 +210,13 @@ struct ClassFormView: View {
 
 extension View {
     /// Hỏi trước khi bỏ những gì vừa nhập (Figma J07); dùng ở form lớp và thêm học sinh.
-    func discardChangesAlert(isPresented: Binding<Bool>, onDiscard: @escaping () -> Void) -> some View {
-        alert("discardChanges.title", isPresented: isPresented) {
-            Button("discardChanges.keep", role: .cancel) {}
-            Button("discardChanges.confirm", role: .destructive, action: onDiscard)
+    /// `prompt` `.sent` khi lệnh vừa gửi có thể đã được lưu.
+    func discardChangesAlert(isPresented: Binding<Bool>, prompt: DiscardPrompt = .form, onDiscard: @escaping () -> Void) -> some View {
+        alert(prompt.title, isPresented: isPresented) {
+            Button(prompt.stay, role: .cancel) {}
+            Button(prompt.discard, role: .destructive, action: onDiscard)
         } message: {
-            Text("discardChanges.body")
+            Text(prompt.body)
         }
     }
 }

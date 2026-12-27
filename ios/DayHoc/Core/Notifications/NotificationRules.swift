@@ -13,6 +13,16 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var invoiceId: String?
     /// Chỉ `payment_claim_created`: giáo viên chạm dòng thì mở T11c.
     var claim: ClaimTarget?
+    /// Thông báo về con hoặc lịch lớp (phụ huynh): chạm dòng mở tab Con đúng em, đúng tuần.
+    var child: ChildTarget?
+    /// Chạm dòng mở màn Gói (subscription_expiring, subscription_activated).
+    var plan = false
+    /// `tax_threshold_alert` (giáo viên): năm của thông báo đã mở màn Tuân thủ & thuế.
+    var tax: Int?
+    /// Chạm dòng mở T04 đúng buổi (student_absence_reported, session_reminder).
+    var attendance: String?
+    /// Chạm dòng mở kỳ học phí (billing_ready); `periodId` `nil` = kỳ mới nhất.
+    var period: PeriodTarget?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -24,10 +34,28 @@ struct ClaimTarget: Equatable, Sendable {
     let invoiceId: String
 }
 
+/// Màn kỳ học phí mở khi chạm thông báo `billing_ready`; `periodId` `nil` = kỳ mới nhất.
+struct PeriodTarget: Equatable, Sendable {
+    let periodId: String?
+}
+
+/// `studentIds` rỗng = server không nói em nào: giữ em đang chọn. `name` chỉ để báo khi không còn xem được.
+/// `day` (`YYYY-MM-DD`) = ngày của buổi đổi lịch: mở tuần có ngày này; `nil` = tuần này.
+struct ChildTarget: Equatable, Sendable {
+    let studentIds: [String]
+    let name: String?
+    var day: String?
+}
+
 private extension Dictionary where Key == String, Value == PayloadValue {
     func string(_ key: String) -> String? {
         if case .string(let s) = self[key] { return s.isEmpty ? nil : s }
         return nil
+    }
+
+    func strings(_ key: String) -> [String] {
+        guard case .array(let list) = self[key] else { return [] }
+        return list.compactMap { if case .string(let s) = $0, !s.isEmpty { s } else { nil } }
     }
 
     func int(_ key: String) -> Int? {
@@ -55,11 +83,28 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var subtitle = time
     var student: String?
     var claim: ClaimTarget?
+    var child: ChildTarget?
+    var plan = false
+    var tax: Int?
+    var attendance: String?
+    var period: PeriodTarget?
+
+    func childTarget(day: String? = nil) -> ChildTarget {
+        ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
+    }
+
+    /// Ngày theo giờ của lớp (độ lệch server gửi), như server chia tuần; không theo múi giờ máy.
+    func sessionDate() -> String? {
+        guard let raw = p.string("sessionStartsAt"), parseInstant(raw) != nil,
+              let match = raw.prefixMatch(of: /^(\d{4}-\d{2}-\d{2})[Tt ]/) else { return nil }
+        return String(match.1)
+    }
 
     switch dto.type {
     case "student_absence_reported":
         guard let name = p.string("studentName"), let at = p.string("sessionStartsAt").flatMap(parseInstant) else { return nil }
         student = name
+        attendance = p.string("sessionId")
         title = String(localized: "notifications.absenceReported \(name) \(formatShortDay(at, tz))")
         if let reason = reasonLabel(p.string("reason")) {
             subtitle = String(localized: "notifications.reason \(reason) \(time)")
@@ -68,31 +113,43 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         guard let claimId = p.string("claimId"), let invoiceId = p.string("invoiceId") else { return nil }
         claim = ClaimTarget(claimId: claimId, invoiceId: invoiceId)
         title = String(localized: "notifications.paymentClaim")
+    case "session_reminder":
+        guard let cls = p.string("className") else { return nil }
+        attendance = p.string("sessionId")
+        title = String(localized: "notifications.sessionReminder \(cls)")
+        if let at = p.string("startsAt").flatMap(parseInstant) { subtitle = "\(formatShortDay(at, tz)) \(formatTime(at, tz))" }
     case "billing_ready":
         guard let month = p.string("periodMonth").flatMap(monthOf), let count = p.int("draftCount"),
               let total = p.int("draftTotalAmount") else { return nil }
+        period = PeriodTarget(periodId: p.string("periodId"))
         title = String(localized: "notifications.billingReady \(month)")
         subtitle = String(localized: "notifications.billingDrafts \(count) \(formatVnd(total))")
     case "tax_threshold_alert":
         guard let year = p.int("fiscalYear"), let milestone = p.string("milestone") else { return nil }
         let million = milestone == "400m" ? 400 : milestone == "800m" ? 800 : nil
         guard let million else { return nil }
+        tax = year
         title = String(localized: "notifications.taxThreshold \(String(year)) \(million)")
     case "subscription_expiring":
         guard let days = p.int("offsetDays") else { return nil }
+        plan = true
         title = String(localized: "notifications.subscriptionExpiring \(days)")
     case "subscription_activated":
+        plan = true
         title = String(localized: "notifications.subscriptionActivated")
     case "student_absent":
         guard let name = p.string("studentName"), let cls = p.string("className") else { return nil }
         student = name
+        child = childTarget()
         title = String(localized: "notifications.studentAbsent \(name) \(cls)")
     case "student_absent_correction":
         guard let name = p.string("studentName") else { return nil }
         student = name
+        child = childTarget()
         title = String(localized: "notifications.absentCorrection \(name)")
     case "schedule_changed":
         guard let cls = p.string("className") else { return nil }
+        child = childTarget(day: sessionDate())
         title = String(localized: "notifications.scheduleChanged \(cls)")
         // Loại đổi lạ hoặc thiếu giờ buổi: chỉ hiện tiêu đề chung.
         if let at = p.string("sessionStartsAt").flatMap(parseInstant) {
@@ -106,6 +163,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         }
     case "schedule_rules_changed":
         guard let cls = p.string("className"), let from = p.string("firstAffectedOn").flatMap(dayMonth) else { return nil }
+        child = childTarget()
         title = String(localized: "notifications.scheduleRulesChanged \(cls) \(from)")
     case "invoice_issued":
         guard p.string("invoiceId") != nil, let name = p.string("studentName"), let month = p.string("periodMonth").flatMap(monthOf),
@@ -145,7 +203,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child, plan: plan, tax: tax,
+        attendance: attendance, period: period
     )
 }
 
@@ -160,6 +219,8 @@ private func dayMonth(_ date: String) -> String? {
 
 private let teacherTypes: Set = [
     "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
+    // Cũng gửi cho học sinh: khi có không gian học sinh thì phải biết push thuộc vai trò nào.
+    "session_reminder",
 ]
 private let parentTypes: Set = [
     "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",

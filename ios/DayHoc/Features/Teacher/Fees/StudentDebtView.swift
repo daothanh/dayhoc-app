@@ -16,12 +16,16 @@ struct FeesContext {
     /// Toast đang hiện của app.
     let toast: Binding<String?>
     let connectivity: any ConnectivityMonitor
+    /// Ngày của lịch chuyển lớp đang chờ của em.
+    let transferOn: @MainActor (_ studentId: String) async throws -> String?
 
     @MainActor
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
         self.app = app
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
+        let classes = ClassesAPI(api: app.api)
+        transferOn = { transferDate(try await classes.studentProfile($0)) }
         claims = TransferClaimAPI(api: app.api)
         images = SignedImages(api: app.api)
         timeZone = app.today.timeZone
@@ -67,7 +71,7 @@ struct StudentDebtHost: View {
         let connectivity = context.connectivity
         _model = State(initialValue: StudentDebtModel(
             source: context.receivables, studentId: route.studentId, store: context.attempts, owner: context.owner, timeZone: context.timeZone,
-            online: { connectivity.isOnline }
+            online: { connectivity.isOnline }, transferOn: { try await context.transferOn(route.studentId) }
         ))
         _online = State(initialValue: connectivity.isOnline)
     }
@@ -161,8 +165,8 @@ struct StudentDebtView: View {
         .sheet(item: Binding(get: { model.record }, set: { if $0 == nil { Task { await model.dismissRecord() } } }), onDismiss: {
             if viewPaymentsOnClose { toPayments += 1 }
             viewPaymentsOnClose = false
-        }) { form in
-            if let debt = model.debt {
+        }) { _ in
+            if let form = model.record, let debt = model.debt {
                 RecordPaymentSheet(form: form, debt: debt, model: model, timeZone: timeZone) {
                     viewPaymentsOnClose = true
                     Task { await model.dismissRecord() }
@@ -172,7 +176,7 @@ struct StudentDebtView: View {
         .task(id: coverCloses) { await model.refresh() }
         // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
         .reportUnsaved(
-            model.voiding != nil && !model.voidReason.isBlank || model.record.map { model.attemptFor($0.invoice.id) == nil } == true,
+            model.voiding != nil && !model.voidReason.isBlank || model.hasUnsavedRecord,
             saving: model.dunning.busy || model.sending || model.record?.sending == true || model.resending != nil,
             model.voiding != nil && model.writeError?.unsure == true ? .sent : .form
         )
@@ -329,7 +333,7 @@ private struct NetCard: View {
             if let due = dueNote(debt) { DebtCaption(text: dueNoteText(due)) }
             if ledger < 0 { note }
             if debt.tenantDunningEnabled != nil {
-                StudentDunningRow(debt: debt, dunning: model.dunning, online: online) { on in
+                StudentDunningRow(debt: debt, dunning: model.dunning, online: online, lockedUntil: model.transferOn) { on in
                     Task { await model.setDunning(on) }
                 } onReload: {
                     Task { await model.refresh() }

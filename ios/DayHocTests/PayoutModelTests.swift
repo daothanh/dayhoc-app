@@ -225,6 +225,23 @@ final class PayoutModelTests {
         await end(m)
     }
 
+    @Test func refusedRenameRetryLeavesOnlyTheUnsavedForm() async {
+        let m = await launch()
+        m.openAccount(payout1)
+        m.setName("Tên Mới")
+        api.replies = [lostReply, apiError(409, "CONFLICT_STALE")]
+        await submitForm(m)
+        #expect(m.resultUnknown)
+        await submitForm(m)
+        #expect(api.calls.count == 2)
+        #expect(api.calls.first == api.calls.last)
+        #expect(m.notice == .failed)
+        #expect(!m.resultUnknown)
+        #expect(m.hasUnsavedChanges)
+        #expect(m.step == .form)
+        await end(m)
+    }
+
     // MARK: Danh sách
 
     @Test func listLoadsEmptyFailsAndRetries() async {

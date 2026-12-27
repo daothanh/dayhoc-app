@@ -24,8 +24,8 @@ struct TodaySession: Identifiable, Equatable, Sendable {
     let enrolled: Int?
     let location: String?
     /// Chỉ có khi buổi đã điểm danh và lấy được số liệu; `nil` thì chip không kèm số.
-    let attended: Int?
-    let total: Int?
+    var attended: Int?
+    var total: Int?
     /// Trạng thái server (`planned`, `taught`, `cancelled`) để tính lại `kind` khi giờ trôi qua.
     var status = "planned"
     var classId = ""
@@ -35,8 +35,37 @@ struct TodaySession: Identifiable, Equatable, Sendable {
     var syncFailed = false
     /// Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): thẻ báo "Chờ nâng cấp".
     var awaitingUpgrade = false
+    /// Lớp chỉ đọc vì vượt gói (lấy từ danh sách lớp đã tải); chưa biết thì `false`, server vẫn chặn.
+    var readOnly = false
     /// Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05.
     var isMakeup = false
+    /// Đang dùng dữ liệu lưu mà máy chưa có danh sách học sinh của buổi: chưa điểm danh được.
+    var needsNetwork = false
+
+    /// Thẻ báo "Cần mạng". Buổi đã điểm danh vẫn hiện "Đã điểm danh", chỉ báo cần mạng khi chạm.
+    var showsNeedsNetwork: Bool { needsNetwork && kind != .taught }
+}
+
+/// `nil` khi giờ sai định dạng: bỏ buổi đó.
+extension SessionDTO {
+    func toSession(_ cls: ClassInfoDTO?, now: Date, attendance: AttendanceDTO? = nil) -> TodaySession? {
+        guard let start = parseInstant(startsAt), let end = parseInstant(endsAt) else { return nil }
+        return TodaySession(
+            id: id,
+            className: className,
+            start: start,
+            end: end,
+            kind: classify(status: status, start: start, end: end, now: now),
+            enrolled: cls?.enrolledCount,
+            location: cls?.location.flatMap { $0.isEmpty ? nil : $0 },
+            attended: attendance.map { $0.summary.present + $0.summary.late },
+            total: attendance?.items.count,
+            status: status,
+            classId: classId,
+            readOnly: cls?.readOnly == true,
+            isMakeup: isMakeup
+        )
+    }
 }
 
 /// Tính lại `kind` theo `now` rồi xếp lại: thẻ tự chuyển Sắp tới → Đang dạy → Chưa điểm danh theo giờ.
@@ -83,6 +112,14 @@ private let weekdayLong = ["", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm
 func formatDateLine(_ date: Date, _ tz: TimeZone) -> String {
     let d = dayString(date, tz).split(separator: "-")
     return "\(weekdayLong[weekdayIndex(date, tz)]), \(d[2])/\(d[1])/\(d[0])"
+}
+
+/// Giờ của dữ liệu lưu: "07:45", khác ngày hôm nay thì "07:45, 08/11".
+func formatUpdatedAt(_ at: Date, now: Date, _ tz: TimeZone) -> String {
+    let time = formatTime(at, tz)
+    guard dayString(at, tz) != dayString(now, tz) else { return time }
+    let d = dayString(at, tz).split(separator: "-")
+    return "\(time), \(d[2])/\(d[1])"
 }
 
 /// "Thứ Hai 09/11" cho dòng ngày của sheet Chi tiết buổi.

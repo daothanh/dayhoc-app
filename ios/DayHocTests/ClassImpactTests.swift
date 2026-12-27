@@ -30,7 +30,7 @@ private extension FakeClassesAPI {
 @MainActor
 struct ClassImpactModelTests {
     private func open(_ api: FakeClassesAPI, _ section: ClassSection?) async -> ClassFormModel {
-        let m = ClassFormModel(source: api, classId: section == nil ? nil : "c1", section: section) { start }
+        let m = ClassFormModel(source: api, plan: testPlanClient(), classId: section == nil ? nil : "c1", section: section) { start }
         await m.start()
         return m
     }

@@ -151,19 +151,23 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
     /// Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); `readOnlyReason` `plan_limit` | `nil`.
     var readOnly = false
     var readOnlyReason: String?
+    /// `active` | `archived`.
+    var status = "active"
+    var warnings: [ClassWarningDTO] = []
     /// Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `nil` ở mọi chỗ khác.
     var feeChange: FeeChangeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id, name, subject, grade, mode, location, capacity, startDate, endDate, feeType, feeAmount, feeRules, scheduleRules
-        case notificationSettings, reminderMinutes, weeklyDigest, firstAttendedOn, readOnly, readOnlyReason, feeChange
+        case notificationSettings, reminderMinutes, weeklyDigest, firstAttendedOn, readOnly, readOnlyReason, status, warnings, feeChange
     }
 
     init(
         id: String, name: String, subject: String, grade: Int, mode: String, location: String? = nil, capacity: Int? = nil,
         startDate: String, endDate: String? = nil, feeType: String? = nil, feeAmount: Int? = nil, feeRules: FeeRulesDTO? = nil,
         scheduleRules: [ClassRuleDTO] = [], notificationSettings: NotificationSettingsDTO = NotificationSettingsDTO(),
-        firstAttendedOn: String? = nil, readOnly: Bool = false, readOnlyReason: String? = nil
+        firstAttendedOn: String? = nil, readOnly: Bool = false, readOnlyReason: String? = nil,
+        status: String = "active", warnings: [ClassWarningDTO] = []
     ) {
         self.id = id
         self.name = name
@@ -182,6 +186,8 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         self.firstAttendedOn = firstAttendedOn
         self.readOnly = readOnly
         self.readOnlyReason = readOnlyReason
+        self.status = status
+        self.warnings = warnings
     }
 
     init(from decoder: any Decoder) throws {
@@ -206,6 +212,8 @@ struct ClassEditDTO: Decodable, Equatable, Sendable {
         firstAttendedOn = try c.decodeIfPresent(String.self, forKey: .firstAttendedOn)
         readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
         readOnlyReason = try c.decodeIfPresent(String.self, forKey: .readOnlyReason)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "active"
+        warnings = try c.decodeIfPresent([ClassWarningDTO].self, forKey: .warnings) ?? []
         feeChange = try c.decodeIfPresent(FeeChangeDTO.self, forKey: .feeChange)
     }
 }
@@ -383,6 +391,155 @@ struct StudentProfileDTO: Decodable, Equatable, Sendable {
     var statusHistory: [StudentStatusChangeDTO] = []
     /// Cùng khối với `GET /receivables/{studentId}`.
     var receivables: StudentDebtDTO
+    var statusEffectiveOn: String?
+    var leftReason: String?
+    /// Lịch đổi trạng thái chưa tới ngày.
+    var pendingChange: StudentChangeDTO?
+    /// Mọi lần đổi, gồm lịch chờ và đã hủy; mới nhất trước. `nil` = server cũ, chưa đổi được trạng thái.
+    var changes: [StudentChangeDTO]?
+    /// Lớp đã rời; `nil` ở server cũ.
+    var pastEnrollments: [PastEnrollmentDTO]?
+}
+
+/// `kind` theo `ChangeKind`; `effectiveOn` của nghỉ, rời là ngày đầu tiên KHÔNG học.
+struct StudentChangeDTO: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let kind: String
+    let effectiveOn: String
+    var reason: String?
+    var changedByName: String?
+    var createdAt: String?
+    var cancelledAt: String?
+    var cancelledByName: String?
+    var fromClassName: String?
+    var toClassName: String?
+}
+
+/// Lớp đã rời; vào lại thì dùng `feeOverride` cũ.
+struct PastEnrollmentDTO: Decodable, Equatable, Sendable {
+    let enrollmentId: String
+    let classId: String
+    let className: String
+    var leftOn: String?
+    var feeOverride: FeeOverrideDTO?
+}
+
+/// Mức riêng của một ghi danh; trường `nil` = theo lớp.
+struct FeeOverrideDTO: Decodable, Equatable, Sendable {
+    var feeAmount: Int?
+    var chargeExcused: Bool?
+    var chargeUnexcused: Bool?
+    var deductCancelled: Bool?
+    var installments: Int?
+    var discounts: [FeeDiscountDTO]?
+
+    /// Có gì khác lớp không.
+    var custom: Bool {
+        feeAmount != nil || chargeExcused != nil || chargeUnexcused != nil || deductCancelled != nil || installments != nil || discounts?.isEmpty == false
+    }
+}
+
+/// `kind` `percent` có `percent`; `amount` có `amount` (đồng, mỗi tháng hoặc mỗi đợt).
+struct FeeDiscountDTO: Decodable, Equatable, Sendable {
+    var kind: String?
+    var description: String?
+    var percent: Int?
+    var amount: Int?
+}
+
+/// Body `PUT enrollments/{id}/fee-override`: thay CẢ mức riêng; trường `nil` bỏ (= như lớp), `dryRun` chỉ xem trước.
+struct FeeOverrideBody: Encodable, Equatable, Sendable {
+    var feeAmount: Int?
+    var chargeExcused: Bool?
+    var chargeUnexcused: Bool?
+    var deductCancelled: Bool?
+    var installments: Int?
+    var discounts: [Discount] = []
+    var dryRun: Bool?
+
+    struct Discount: Encodable, Equatable, Sendable {
+        let kind: String
+        let description: String
+        var percent: Int?
+        var amount: Int?
+    }
+}
+
+/// Phản hồi `PUT …/fee-override`: `refreshedPeriods` các kỳ `YYYY-MM` có nháp vừa tính lại; `appliesFromMonth` tháng sớm
+/// nhất chưa chốt mà mức mới áp vào, trống = server cũ.
+struct FeeOverrideResultDTO: Decodable, Equatable, Sendable {
+    var refreshedPeriods: [String]
+    var appliesFromMonth: String
+
+    enum CodingKeys: String, CodingKey { case refreshedPeriods, appliesFromMonth }
+
+    init(refreshedPeriods: [String] = [], appliesFromMonth: String = "") {
+        self.refreshedPeriods = refreshedPeriods
+        self.appliesFromMonth = appliesFromMonth
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        refreshedPeriods = try c.decodeIfPresent([String].self, forKey: .refreshedPeriods) ?? []
+        appliesFromMonth = try c.decodeIfPresent(String.self, forKey: .appliesFromMonth) ?? ""
+    }
+}
+
+struct StudentChangeRequest: Encodable, Equatable, Sendable {
+    let kind: ChangeKind
+    var effectiveOn: String?
+    var reason: String?
+    /// Lớp muốn rời, khi rời lớp hoặc chuyển lớp.
+    var enrollmentId: String?
+    /// Lớp học lại, khi đã nghỉ hẳn.
+    var classId: String?
+    /// Lớp chuyển tới.
+    var toClassId: String?
+    /// Chỉ khi chuyển lớp; `nil` = không có gì để hỏi.
+    var keepDiscounts: Bool?
+    var dryRun = false
+}
+
+struct StudentChangeResultDTO: Decodable, Equatable, Sendable {
+    let impact: StudentChangeImpactDTO
+}
+
+/// `earliestOn` `nil` = không gì chặn, sau `latestOn` = chưa chọn được ngày nào; `latestOn` = ngày mai theo giờ của giáo viên.
+struct StudentChangeImpactDTO: Decodable, Equatable, Sendable {
+    var effectiveOn: String
+    var earliestOn: String?
+    var latestOn: String
+    var outstandingAmount = 0
+    var creditAmount = 0
+    var months: [ImpactMonthDTO] = []
+    var leavingClasses: [LeavingClassDTO] = []
+}
+
+extension StudentChangeImpactDTO {
+    private enum CodingKeys: String, CodingKey { case effectiveOn, earliestOn, latestOn, outstandingAmount, creditAmount, months, leavingClasses }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        effectiveOn = try c.decode(String.self, forKey: .effectiveOn)
+        earliestOn = try c.decodeIfPresent(String.self, forKey: .earliestOn)
+        latestOn = try c.decode(String.self, forKey: .latestOn)
+        outstandingAmount = try c.decodeIfPresent(Int.self, forKey: .outstandingAmount) ?? 0
+        creditAmount = try c.decodeIfPresent(Int.self, forKey: .creditAmount) ?? 0
+        months = try c.decodeIfPresent([ImpactMonthDTO].self, forKey: .months) ?? []
+        leavingClasses = try c.decodeIfPresent([LeavingClassDTO].self, forKey: .leavingClasses) ?? []
+    }
+}
+
+/// Số của tháng `YYYY-MM` chưa chốt; `state` `draft` (đã có hóa đơn nháp) | `projected`.
+struct ImpactMonthDTO: Decodable, Equatable, Sendable {
+    let month: String
+    let amount: Int
+    var state: String?
+}
+
+struct LeavingClassDTO: Decodable, Equatable, Sendable {
+    let classId: String
+    let className: String
 }
 
 /// `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`.
@@ -409,6 +566,12 @@ struct StudentProfileEnrollmentDTO: Decodable, Equatable, Sendable {
     var feeType: String?
     var classFeeAmount: Int?
     var feeOverrideAmount: Int?
+    var classId: String?
+    var joinedOn: String?
+    /// `nil` = lớp chưa có học phí, hoặc server cũ chưa trả (khi đó `feeOverride` cũng thiếu).
+    var classFeeRules: FeeRulesDTO?
+    /// Mức riêng đầy đủ; `nil` = như lớp.
+    var feeOverride: FeeOverrideDTO?
 }
 
 struct StudentStatusChangeDTO: Decodable, Equatable, Sendable {
@@ -464,14 +627,16 @@ protocol ClassesDataSource: Sendable {
     /// `status` = `active` | `archived`.
     func list(status: String) async throws -> ClassPageDTO
     func get(_ id: String) async throws -> ClassEditDTO
-    /// Body có `id` do app sinh: gửi lại sau khi mất mạng không tạo lớp thứ hai.
-    func create(_ body: JSONBody, key: String) async throws
+    /// Body có `id` do app sinh: gửi lại sau khi mất mạng không tạo lớp thứ hai. Trả lớp vừa tạo (đọc `warnings`).
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO
     /// Body có `dryRun: true` thì server chạy thử rồi rollback (J06); `key` `nil` = không gửi header (chỉ khi chạy thử).
     @discardableResult
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO
     /// `RulesRequest.dryRun` = xem trước tác động (J04), không ghi gì; `key` `nil` = không gửi header (chỉ khi chạy thử).
     @discardableResult
     func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO
+    /// Gửi lại an toàn; 422 khi lớp không còn cảnh báo này.
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws
     func archive(_ id: String, key: String) async throws
     /// Học viên đang ghi danh (active, paused) kèm trạng thái mời phụ huynh. Không phân trang.
     func roster(_ classId: String) async throws -> RosterDTO
@@ -481,7 +646,13 @@ protocol ClassesDataSource: Sendable {
     func updateStudent(_ studentId: String, _ body: JSONBody, key: String) async throws
     /// Bật hoặc tắt nhắc nợ của một ghi danh; đặt lại đúng giá trị cũ cũng 200 nên không cần khóa.
     func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws
-    /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
+    /// [T07e] Thay CẢ mức riêng của một ghi danh: trường thiếu là như lớp. Body có `dryRun` thì chỉ xem trước; `key` `nil` = không gửi header (chỉ khi xem trước).
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO
+    /// [T07h] Nghỉ, học lại, rời lớp. `dryRun` = chỉ tính trước; `key` `nil` = không gửi header (chỉ khi chạy thử).
+    func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO
+    /// Hủy lịch chưa tới ngày.
+    func cancelStudentChange(_ changeId: String, key: String) async throws
+    /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi). 409 `CONFLICT_STALE`: đã kích hoạt, hoặc `familyAccessEnded`.
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
     func resendInvite(_ inviteId: String, key: String) async throws -> InviteCreatedDTO
@@ -510,8 +681,8 @@ struct ClassesAPI: ClassesDataSource {
 
     func get(_ id: String) async throws -> ClassEditDTO { try await api.request("GET", "classes/\(id)") }
 
-    func create(_ body: JSONBody, key: String) async throws {
-        try await api.send("POST", "classes", body: body, headers: ["Idempotency-Key": key])
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO {
+        try await api.request("POST", "classes", body: body, headers: ["Idempotency-Key": key])
     }
 
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {
@@ -520,6 +691,10 @@ struct ClassesAPI: ClassesDataSource {
 
     func putRules(_ id: String, _ body: RulesRequest, key: String?) async throws -> ScheduleRulesResultDTO {
         try await api.request("PUT", "classes/\(id)/schedule-rules", body: body, headers: idempotency(key))
+    }
+
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws {
+        try await api.send("POST", "classes/\(id)/warning-acknowledgements", body: body, headers: ["Idempotency-Key": key])
     }
 
     private func idempotency(_ key: String?) -> [String: String] { key.map { ["Idempotency-Key": $0] } ?? [:] }
@@ -538,6 +713,18 @@ struct ClassesAPI: ClassesDataSource {
 
     func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
         try await api.send("PUT", "enrollments/\(enrollmentId)/dunning", body: DunningRequest(enabled: enabled))
+    }
+
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO {
+        try await api.request("PUT", "enrollments/\(enrollmentId)/fee-override", body: body, headers: idempotency(key))
+    }
+
+    func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO {
+        try await api.request("POST", "students/\(studentId)/changes", body: body, headers: idempotency(key))
+    }
+
+    func cancelStudentChange(_ changeId: String, key: String) async throws {
+        try await api.send("POST", "student-changes/\(changeId)/cancel", headers: ["Idempotency-Key": key])
     }
 
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
@@ -564,12 +751,15 @@ struct ImportRowResultDTO: Decodable, Equatable, Sendable {
     let status: String
     var errors: [ImportRowErrorDTO] = []
     var studentId: String?
+    /// Em đã nghỉ học lại bằng hồ sơ cũ; `nil` = không phải, hoặc server cũ.
+    var returning: ImportReturningDTO?
 
-    init(row: Int, status: String, errors: [ImportRowErrorDTO] = [], studentId: String? = nil) {
+    init(row: Int, status: String, errors: [ImportRowErrorDTO] = [], studentId: String? = nil, returning: ImportReturningDTO? = nil) {
         self.row = row
         self.status = status
         self.errors = errors
         self.studentId = studentId
+        self.returning = returning
     }
 
     init(from decoder: any Decoder) throws {
@@ -578,10 +768,14 @@ struct ImportRowResultDTO: Decodable, Equatable, Sendable {
         status = try c.decode(String.self, forKey: .status)
         errors = try c.decodeIfPresent([ImportRowErrorDTO].self, forKey: .errors) ?? []
         studentId = try c.decodeIfPresent(String.self, forKey: .studentId)
+        returning = try c.decodeIfPresent(ImportReturningDTO.self, forKey: .returning)
     }
 
-    enum CodingKeys: String, CodingKey { case row, status, errors, studentId }
+    enum CodingKeys: String, CodingKey { case row, status, errors, studentId, returning }
 }
+
+/// `leftOn`: ngày nghỉ gần nhất.
+struct ImportReturningDTO: Decodable, Equatable, Sendable { var leftOn: String? }
 
 struct ImportRowErrorDTO: Decodable, Equatable, Sendable {
     let field: String

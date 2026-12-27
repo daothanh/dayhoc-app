@@ -11,6 +11,8 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var status: @Sendable () throws -> ConsentStatusDTO = { ConsentStatusDTO(currentTermsVersion: "2026-12-01") }
     var accept: @Sendable () throws -> Void = {}
     var students: @Sendable () throws -> [FamilyStudentDTO] = { [] }
+    /// Gán thì `students()` chờ hàm này xong (giả lập tải danh sách con đang chạy).
+    var studentsGate: (@Sendable () async -> Void)?
     var attendance: @Sendable (String) throws -> FamilyWeekDTO = { familyWeek($0) }
     /// (studentId, week) → tuần, thay `attendance` khi gán.
     var attendanceWeek: (@Sendable (String, String?) throws -> FamilyWeekDTO)?
@@ -46,7 +48,11 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         lock.withLock { _keys.append(key) }
         try accept()
     }
-    func students() async throws -> [FamilyStudentDTO] { log("students"); return try students() }
+    func students() async throws -> [FamilyStudentDTO] {
+        log("students")
+        if let studentsGate { await studentsGate() }
+        return try students()
+    }
     func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO {
         log(week.map { "attendance:\(studentId):\($0)" } ?? "attendance:\(studentId)")
         if let attendanceWeek { return try attendanceWeek(studentId, week) }
@@ -162,6 +168,33 @@ struct ParentModelTests {
         #expect(source.calls == ["students"])
     }
 
+    @Test func awayChildAsksNoWeekAndSwitchingToActiveChildDoes() async {
+        let source = FakeParentSource()
+        source.students = {
+            var paused = child("a"), left = child("c")
+            paused.status = "paused"
+            paused.statusEffectiveOn = "2026-12-27"
+            left.classes = []
+            left.status = "left"
+            left.teacherName = "Cô Lan"
+            return [paused, child("b"), left]
+        }
+        let m = model(source, remembered: .init(initialState: "a"))
+        await m.load()
+        #expect(m.selectedId == "a")
+        #expect(!m.weekLoading && !m.weekFailed && m.week == nil)
+        #expect(source.calls == ["students"])
+        #expect(source.absenceCalls.isEmpty)
+        #expect(awayDay(m.children[0]) == "27/12")
+        #expect(awayDay(m.children[1]) == nil)
+        #expect(classLine(m.children[2]) == "Cô Lan")
+        await m.select("b")
+        #expect(source.calls == ["students", "attendance:b"])
+        // Đổi lại em đang nghỉ: không hiện nhầm tuần của em kia.
+        await m.select("c")
+        #expect(m.week == nil)
+    }
+
     @Test func oneChildIsSelectedAndWeekLoads() async throws {
         let source = FakeParentSource()
         source.students = { [child("a")] }
@@ -200,6 +233,180 @@ struct ParentModelTests {
         let m = model(source, remembered: .init(initialState: "x"))
         await m.load()
         #expect(m.selectedId == "a")
+    }
+
+    @Test func foregroundRefreshDropsExpiredChildAndSelectsTheRemainingChild() async {
+        let source = FakeParentSource()
+        var left = child("a"), paused = child("b")
+        left.status = "left"
+        paused.status = "paused"
+        let expired = left, remaining = paused
+        source.students = { [expired, remaining] }
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: "a")
+        let m = model(source, remembered: remembered)
+        await m.load()
+        #expect(m.selectedId == "a" && m.selected?.away == true)
+        source.students = { [remaining] }
+        await m.refreshChildren()
+        #expect(m.children.map(\.id) == ["b"] && m.selectedId == "b")
+        #expect(remembered.withLock { $0 } == "b")
+        #expect(m.week == nil && source.calls == ["students", "students"])
+    }
+
+    @Test func childReturningWhileAppIsInBackgroundKeepsSelectionAndLoadsWeek() async {
+        let source = FakeParentSource()
+        var left = child("a"), paused = child("b")
+        left.status = "left"
+        paused.status = "paused"
+        paused.statusEffectiveOn = "2026-12-15"
+        let first = left, returning = paused
+        source.students = { [first, returning] }
+        source.attendance = { familyWeek($0, [familySession(15, attendance: "present")]) }
+        let m = model(source, remembered: .init(initialState: "b"))
+        await m.load()
+        #expect(m.selected?.away == true && m.week == nil)
+        source.students = { [first, child("b")] }
+        await m.refreshChildren()
+        #expect(m.selectedId == "b" && m.selected?.away == false)
+        #expect(m.week != nil && source.calls == ["students", "students", "attendance:b"])
+    }
+
+    @Test func foregroundRefreshOfflineKeepsLastChildSelection() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let m = model(source, remembered: .init(initialState: "b"))
+        await m.load()
+        source.students = { throw APIError(kind: .offline) }
+        await m.refreshChildren()
+        #expect(m.phase == .ready && m.offline)
+        #expect(m.children.map(\.id) == ["a", "b"] && m.selectedId == "b")
+    }
+
+    @Test func otherDeviceUnlinksChildRefreshesSilentlyWithoutJumping() async {
+        let source = FakeParentSource()
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: nil)
+        source.students = { [child("a"), child("b")] }
+        let m = model(source, remembered: remembered)
+        await m.load()
+        // Em đang xem còn đó: giữ tuần, không tải lại tuần, không về skeleton.
+        source.students = { [child("a")] }
+        await m.refreshChildren()
+        #expect(m.phase == .ready)
+        #expect(m.children.map(\.id) == ["a"])
+        #expect(source.calls == ["students", "attendance:a", "students"])
+        // Mất mạng, server lỗi: giữ danh sách cũ.
+        for e in [APIError(kind: .offline), APIError(kind: .http, status: 500, code: "X")] {
+            source.students = { throw e }
+            await m.refreshChildren()
+            #expect(m.phase == .ready)
+            #expect(m.children.map(\.id) == ["a"])
+            #expect(m.week != nil)
+        }
+        // Em đang xem bị gỡ: sang em còn lại và tải tuần của em đó.
+        source.students = { [child("b")] }
+        await m.refreshChildren()
+        #expect(m.selectedId == "b")
+        #expect(remembered.withLock { $0 } == "b")
+        #expect(source.calls.last == "attendance:b")
+        #expect(m.goneChild == GoneChild(name: "Con a"), "báo em vừa bị gỡ")
+        m.goneShown()
+        // Em đang xem chuyển sang nghỉ rồi học lại: thẻ tuần theo kịp.
+        var paused = child("b")
+        paused.status = "paused"
+        let pausedB = paused
+        source.students = { [pausedB] }
+        await m.refreshChildren()
+        #expect(m.week == nil)
+        source.students = { [child("b")] }
+        await m.refreshChildren()
+        #expect(m.week != nil)
+        #expect(m.goneChild == nil)
+        // Gỡ hết: P05.
+        source.students = { [] }
+        await m.refreshChildren()
+        #expect(m.selected == nil)
+        #expect(m.week == nil)
+        #expect(m.goneChild == GoneChild(name: "Con b"))
+        // Điều khoản đổi bản: P01a như mọi lời gọi gia đình.
+        source.students = { throw consentRequired() }
+        await m.refreshChildren()
+        #expect(m.phase == .consent)
+    }
+
+    @Test func tappingNotificationDuringChildrenRefreshStillOpensTargetChild() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let m = model(source)
+        await m.load()
+        let gate = Gate()
+        source.studentsGate = { await gate.wait() }
+        let refresh = Task { await m.refreshChildren() }
+        await gate.arrived(1)
+        source.studentsGate = nil
+        await m.openChild(ChildTarget(studentIds: ["b"], name: "Con b"))
+        await gate.open()
+        await refresh.value
+        #expect(m.selectedId == "b")
+    }
+
+    @Test func tappingNotificationWhileFirstWeekLoadsStillOpensTargetChild() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let gate = Gate()
+        source.absenceGate = { id in if id == "a" { await gate.wait() } }
+        let m = model(source)
+        let first = Task { await m.load() }
+        await gate.arrived(1)
+        #expect(m.selectedId == "a")
+        await m.openChild(ChildTarget(studentIds: ["b"], name: "Con b"))
+        await gate.open()
+        await first.value
+        #expect(m.selectedId == "b" && m.phase == .ready && m.week != nil)
+    }
+
+    /// `now` = thứ Tư 16/12/2026.
+    @Test func scheduleChangedOpensTargetWeekAndReturnsToThisWeek() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let m = model(source)
+        await m.load()
+        let day = "2026-12-28"
+        await m.openChild(ChildTarget(studentIds: ["b"], name: nil, day: day))
+        #expect(m.weekDay == day)
+        #expect(source.calls.last == "attendance:b:2026-12-28")
+        await m.retryWeek()
+        #expect(source.calls.last == "attendance:b:2026-12-28", "Thử lại đúng tuần đó")
+        await m.showThisWeek()
+        #expect(m.weekDay == nil)
+        #expect(source.calls.last == "attendance:b")
+        // Đổi con, hoặc tin khác không có ngày: về tuần này.
+        await m.openChild(ChildTarget(studentIds: ["b"], name: nil, day: day))
+        await m.select("a")
+        #expect(m.weekDay == nil)
+        #expect(source.calls.last == "attendance:a")
+        await m.openChild(ChildTarget(studentIds: [], name: nil, day: day))
+        #expect(m.weekDay == day)
+        await m.openChild(ChildTarget(studentIds: [], name: nil))
+        #expect(m.weekDay == nil)
+        // Buổi trong tuần này (Chủ nhật 20/12): như cũ.
+        await m.openChild(ChildTarget(studentIds: [], name: nil, day: "2026-12-20"))
+        #expect(m.weekDay == nil)
+        #expect(source.calls.last == "attendance:a")
+        // Em không còn xem được: em khác hiện tuần này.
+        await m.openChild(ChildTarget(studentIds: ["x"], name: nil, day: day))
+        #expect(m.weekDay == nil)
+    }
+
+    @Test func invoiceFilterOnlyKeepsExistingChildWhenChipsExist() {
+        let two = [child("a"), child("b")]
+        #expect(invoiceFilter("b", two) == "b")
+        #expect(invoiceFilter("x", two) == nil)
+        #expect(invoiceFilter("a", [child("a")]) == nil)
+        #expect(invoiceFilter(nil, two) == nil)
+    }
+
+    @Test func weekRangeCrossesYearBoundary() {
+        #expect(weekRange("2027-01-03") == "28/12 – 03/01")
     }
 
     @Test func consentRequiredThenAcceptReloads() async {
@@ -273,10 +480,21 @@ struct ParentModelTests {
         #expect(m.phase == .failed)
         #expect(m.offline)
 
+        // "Thử lại" giữ màn, nút quay (Figma M23).
+        let gate = AsyncGate()
+        source.studentsGate = { await gate.wait() }
+        async let again: Void = m.load()
+        await eventually { m.retrying }
+        #expect(m.retrying && m.phase == .failed)
+        await gate.open()
+        await again
+        #expect(!m.retrying && m.phase == .failed)
+        source.studentsGate = nil
+
         fail.withLock { $0 = false }
         await m.load()
         #expect(m.phase == .ready)
-        #expect(!m.offline)
+        #expect(!m.offline && !m.retrying)
     }
 
     @Test func childrenServerErrorFailsNotOffline() async {
@@ -642,6 +860,49 @@ struct InviteRulesTests {
         #expect(parseInviteInput("7K3Q Z9XM") == .code("7K3QZ9XM"))
         // I, L, O hợp lệ: server tự đổi theo Crockford.
         #expect(parseInviteInput("ilo12345") == .code("ILO12345"))
+    }
+
+    @Test func tenCharCodeContinuousOrGrouped() {
+        let want = InviteInput.code("7K3QZ9XM4W")
+        for raw in ["7K3QZ9XM4W", " 7k3qz-9xm4w\n", "7K3QZ 9XM4W", "7K3 QZ9 XM4W", "Hoặc nhập mã 7k3qz9xm4w trong ứng dụng."] {
+            #expect(parseInviteInput(raw) == want, "\(raw)")
+        }
+        #expect(parseInviteInput("7K3QZ9XM4U") == nil)
+        #expect(parseInviteInput("7K3QZ9XM4WA") == nil)
+        #expect(parseInviteInput("mã 7K3QZ9XM hoặc 7K3QZ9XM4W") == nil)
+        // Chữ không dấu đứng cạnh mã 8 ký tự: gộp lại vừa đủ 10 nhưng không phải mã.
+        for raw in ["Ma 7K3QZ9XM", "Ma moi 7K3QZ9XM", "7K3QZ9XM nha", "Ma\u{00a0}7K3QZ9XM"] {
+            #expect(parseInviteInput(raw) == .code("7K3QZ9XM"), "\(raw)")
+        }
+        #expect(parseInviteInput("Ma 7K3Q-Z9XM") == nil)
+        #expect(parseInviteInput("Ma 7K3Q Z9XM") == nil)
+    }
+
+    @Test func tenCharCodeWithShortTailGroupIsNotTruncatedToEight() {
+        let want = InviteInput.code("7K3QZ9XM4W")
+        for raw in ["7K3QZ9XM-4W", "7K3QZ9XM 4W", "7K3QZ9XM 4 W", "7K 3Q Z9 XM 4W"] {
+            #expect(parseInviteInput(raw) == want, "\(raw)")
+        }
+        // Gõ dở, hoặc nhóm cuối nằm trong câu: không gửi 8 ký tự đầu.
+        for raw in ["7K3QZ9XM 4", "7K3QZ9XM-4", "Ma 7K3QZ9XM 4W", "mã 7K3QZ9XM-4W trong ứng dụng"] {
+            #expect(parseInviteInput(raw) == nil, "\(raw)")
+        }
+        #expect(!canSubmitInvite("7K3QZ9XM 4"))
+        #expect(!canSubmitInvite("7K3QZ9XM-4"))
+        #expect(canSubmitInvite("7K3QZ9XM-4W"))
+    }
+
+    @Test func canSubmitInviteEnablesAtEightOrTenAndForLinksOrMessages() {
+        for on in [
+            "7K3QZ9XM", "7k3q-z9xm", "7K3QZ9XM4W", "7K3QZ 9XM4W", "Ma moi 7K3QZ9XM",
+            // Đủ độ dài mà sai ký tự, link mất mã: vẫn bấm được để đọc lỗi.
+            "7K3QZ9XU", "https://dayhoc.app/i/#t=abc", "https://dayhoc.app/i/",
+        ] {
+            #expect(canSubmitInvite(on), "\(on)")
+        }
+        for off in ["", "  ", "7K3Q", "7K3QZ9X", "7K3QZ9XM4", "7K3Q-Z9XM-4", "7K3QZ9XM4WA"] {
+            #expect(!canSubmitInvite(off), "\(off)")
+        }
     }
 
     @Test func linkTakesTokenFromFragment() {

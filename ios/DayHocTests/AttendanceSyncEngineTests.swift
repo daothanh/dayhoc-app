@@ -278,6 +278,22 @@ extension AttendanceSyncEngineTests {
         #expect(left.single?.attempts == 0)
     }
 
+    @Test func cancelledFlushDoesNotSendAfterWaitingForEngineLock() async {
+        let outbox = InMemoryOutbox([makeBatch("k1")])
+        let gate = Gate()
+        service.setSync { _, req in FakeService.ok(req) }
+        let engine = makeEngine(service, outbox)
+        async let hold: Void = engine.exclusive { await gate.wait() }
+        await gate.arrived(1)
+        let flush = Task { try await engine.flush() }
+        flush.cancel()
+        await gate.open()
+        await hold
+        await #expect(throws: CancellationError.self) { try await flush.value }
+        #expect(service.syncCalls.isEmpty)
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k1"])
+    }
+
     @Test func cancellationAfter200DatabaseStepIsRethrownToo() async {
         let outbox = InMemoryOutbox([makeBatch("k1")])
         service.setSync { _, req in FakeService.ok(req) }

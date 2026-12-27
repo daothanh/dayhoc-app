@@ -265,8 +265,17 @@ private struct TeacherInvoiceBody: View {
                         Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                     }
                     .id(Self.top)
-                    if typeSize.isAccessibilitySize, showIssue(invoice) { IssueNotes(invoice: invoice, model: model) }
+                    if typeSize >= .xxxLarge, showIssue(invoice) { IssueNotes(invoice: invoice, model: model) }
                     if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
+                    if isDraftInvoice(invoice) {
+                        ForEach(Array((invoice.unresolvedAdjustments ?? []).enumerated()), id: \.offset) { _, u in
+                            DhInfoBanner(
+                                title: "fees.unresolvedTitle \(String(u.month.suffix(2)))",
+                                description: String(localized: "fees.unresolvedBody \(u.className) \((u.sessionDates ?? []).map { dayMonth($0) }.joined(separator: ", "))"),
+                                warning: true
+                            )
+                        }
+                    }
                     if status == .pendingConfirmation { PendingClaimEntry(onOpen: onOpenClaim) }
                     if let id = debtStudentId(invoice) {
                         DhListGroup {
@@ -296,8 +305,8 @@ private struct TeacherInvoiceBody: View {
                 }
                 .padding(TeachHubTokens.Dimens.spacingPage)
             }
-            // Nút chốt vừa biến mất, hoặc banner số mới nằm trong phần cuộn (cỡ chữ trợ năng): đưa vào tầm nhìn.
-            .onChange(of: (explainZero || typeSize.isAccessibilitySize) && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
+            // Nút chốt vừa biến mất, hoặc banner số mới nằm trong phần cuộn (chữ lớn): đưa vào tầm nhìn.
+            .onChange(of: (explainZero || typeSize >= .xxxLarge) && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
         }
     }
 
@@ -416,7 +425,7 @@ private struct ZeroBanner: View {
     }
 }
 
-/// Nút chốt riêng, ngay trên nút là `IssueNotes`; cỡ chữ trợ năng thì phần đó nằm trong phần cuộn, thanh chỉ còn nút.
+/// Nút chốt riêng, ngay trên nút là `IssueNotes`; chữ lớn thì phần đó nằm trong phần cuộn, thanh chỉ còn nút.
 private struct IssueBar: View {
     let invoice: TeacherInvoiceDTO
     let model: TeacherInvoiceModel
@@ -429,7 +438,7 @@ private struct IssueBar: View {
         // VoiceOver đọc lý do nút bị khóa.
         let locked = mode == .blocked ? notSentReason(invoice) : model.originalPending ? String(localized: "fees.compare.loading") : offlineReason(invoice, model)
         DhBottomActionBar {
-            if !typeSize.isAccessibilitySize { IssueNotes(invoice: invoice, model: model) }
+            if typeSize < .xxxLarge { IssueNotes(invoice: invoice, model: model) }
             DhPrimaryButton(
                 title: label,
                 loadingTitle: !model.issuing ? label : mode == .settle ? "fees.replacement.settling" : "fees.issue.sending",
@@ -536,7 +545,7 @@ private struct SessionRow: View {
 
     var body: some View {
         let title = [line.sessionDate.map(invoiceDayMonth), line.className].compactMap { $0 }.joined(separator: " · ")
-        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText), stacksTrailing: true) {
+        DhListRow(title: "\(title.isEmpty ? lineDescription(kind: line.kind, line.description) : title)", subtitle: notCharged(line).map(reasonText), stackTrailingAt: .accessibility1) {
             LineAmount(amount: line.amount)
         }
     }
@@ -563,7 +572,7 @@ private struct LineRow: View {
         case nil: line.description
         }
         let parts = lineSubtitleParts(line, invoice)
-        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · "), stacksTrailing: true) { LineAmount(amount: line.amount) }
+        DhListRow(title: "\(title)", subtitle: parts.isEmpty ? nil : parts.joined(separator: " · "), stackTrailingAt: .accessibility1) { LineAmount(amount: line.amount) }
     }
 }
 
