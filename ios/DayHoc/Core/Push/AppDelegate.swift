@@ -14,10 +14,10 @@ enum FirebasePush {
     static func configureIfPossible() -> Bool {
         guard !inTest else { return false }
         guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else {
-            log.info("Thiếu GoogleService-Info.plist: bỏ qua push")
+            log.info("Thiếu GoogleService-Info.plist: bỏ qua push, Crashlytics")
             return false
         }
-        FirebaseApp.configure()
+        CrashReports.configureFirebase()
         return true
     }
 
