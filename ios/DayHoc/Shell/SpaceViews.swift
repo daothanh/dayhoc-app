@@ -163,6 +163,8 @@ struct TeacherSpaceView: View {
     /// [T11] Học phí · Công nợ, giữ suốt đời không gian giáo viên.
     @State private var debts: ReceivablesModel
     @State private var claims: PendingClaimsModel
+    /// [T12] Học phí · Tổng quan, giữ suốt đời không gian giáo viên.
+    @State private var overview: OverviewModel
     @State private var feesSection = FeesSection.period
     /// [T15] Thêm, giữ suốt đời không gian giáo viên.
     @State private var more: MoreModel
@@ -173,6 +175,8 @@ struct TeacherSpaceView: View {
     @State private var payout: PayoutRoute?
     /// [T11c] Xử lý báo chuyển khoản (màn đẩy từ T11).
     @State private var claimRoute: TransferClaimRoute?
+    /// [T12b] Khoản thu của tháng (màn đẩy từ T12).
+    @State private var paymentsRoute: PaymentsRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -186,6 +190,7 @@ struct TeacherSpaceView: View {
         ) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
         _claims = State(initialValue: PendingClaimsModel(source: TransferClaimAPI(api: app.api)))
+        _overview = State(initialValue: OverviewModel(source: ReportsAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
@@ -257,6 +262,7 @@ struct TeacherSpaceView: View {
                             model: fees,
                             debts: debts,
                             claims: claims,
+                            overview: overview,
                             timeZone: today.timeZone,
                             section: $feesSection,
                             toast: Binding(get: { app.toast }, set: { app.toast = $0 }),
@@ -264,7 +270,14 @@ struct TeacherSpaceView: View {
                             onOpenStudent: { if debtRoute == nil { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) } },
                             onOpenClaim: { if claimRoute == nil { claimRoute = TransferClaimRoute(invoiceId: $0.invoiceId, claimId: $0.id) } },
                             onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } },
-                            onAddPayout: { payout = PayoutRoute(adding: true) }
+                            onAddPayout: { payout = PayoutRoute(adding: true) },
+                            onOpenPeriod: { periodId in
+                                Task { await fees.showPeriod(periodId) }
+                                feesSection = .period
+                            },
+                            onOpenDebts: { feesSection = .debts },
+                            onOpenPayments: { if paymentsRoute == nil { paymentsRoute = PaymentsRoute(month: $0) } },
+                            onOpenClass: { if classDetail == nil { classDetail = ClassDetailRoute(classId: $0) } }
                         )
                     } else {
                         MoreView(
@@ -390,6 +403,9 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $claimRoute) { route in
                     TransferClaimHost(context: feesContext, route: route, onClose: { claimRoute = nil })
                 }
+                .navigationDestination(item: $paymentsRoute) { route in
+                    PaymentsHost(context: feesContext, reports: ReportsAPI(api: app.api), route: route, onClose: { paymentsRoute = nil })
+                }
                 .notificationsCover(app: app, context: feesContext, isPresented: $notificationsOver)
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(
@@ -436,7 +452,7 @@ struct TeacherSpaceView: View {
         guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
-            || payout != nil
+            || payout != nil || paymentsRoute != nil
         if pushed { notificationsOver = true } else { notifications = true }
     }
 

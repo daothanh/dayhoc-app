@@ -17,8 +17,10 @@ enum FeesNotice: Equatable {
 /// Cùng ca kiểm thử với `FeesViewModelTest` bên Android.
 @Observable @MainActor
 final class FeesModel {
-    /// Kỳ mới nhất; `nil` khi chưa có kỳ nào (A30) hoặc chưa tải xong.
+    /// Kỳ đang xem, thường là kỳ mới nhất; `nil` khi chưa có kỳ nào (A30) hoặc chưa tải xong.
     private(set) var period: BillingPeriodDTO?
+    /// [period] không phải kỳ mới nhất: thẻ kỳ có "Về kỳ mới nhất".
+    private(set) var older = false
     private(set) var invoices: [InvoiceSummaryDTO] = []
     /// Tổng số hóa đơn của bộ lọc hiện tại (server).
     private(set) var total = 0
@@ -56,6 +58,8 @@ final class FeesModel {
     var confirming: Bool { confirmPeriod != nil }
 
     private let source: any FeesDataSource
+    /// Kỳ mở từ thông báo hoặc Tổng quan; `nil` = kỳ mới nhất. Không lưu xuống máy: mở lại app là kỳ mới nhất.
+    @ObservationIgnored private var wanted: String?
     /// Một khóa cho mỗi lần xác nhận; giữ nguyên khi thử lại sau lỗi mạng, khóa mới sau lỗi server từ chối hẳn (vd. CONFLICT_STALE).
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -89,12 +93,16 @@ final class FeesModel {
         do {
             let periods = try await source.periods()
             let latest = periods.first
+            var shown = periods.first { $0.id == wanted }
+            if shown == nil, let w = wanted { shown = try await olderPeriod(w) }
+            if shown == nil { shown = latest }
             var banner = replacementBanner(periods)
             var first: InvoicePageDTO?
-            if let latest { first = try await loadPages(latest.id, chip, latest.id == period?.id ? page + (loadingMore ? 1 : 0) : 1) }
+            if let shown { first = try await loadPages(shown.id, chip, shown.id == period?.id ? page + (loadingMore ? 1 : 0) : 1) }
             try Task.checkCancellation()
             guard chip == self.chip else { return }
-            period = latest
+            period = shown
+            older = shown != nil && shown?.id != latest?.id
             invoices = first?.items ?? []
             total = first?.total ?? 0
             page = first?.page ?? 1
@@ -115,6 +123,12 @@ final class FeesModel {
         }
         loading = false
         listLoading = false
+    }
+
+    /// `nil` = kỳ không còn. Lỗi khác thì ném lại: hiện nhầm kỳ mới nhất là dễ chốt nhầm.
+    private func olderPeriod(_ id: String) async throws -> BillingPeriodDTO? {
+        do { return try await source.periodTotals(id: id) }
+        catch let e as APIError where e.status == 404 { return nil }
     }
 
     /// Tải lại đủ `pages` trang đã mở, để quay về từ màn khác vẫn đúng vị trí cuộn; danh sách ngắn đi thì dừng sớm.
@@ -188,6 +202,33 @@ final class FeesModel {
         loadingMore = false
         loadMoreFailed = false
         listLoading = loaded
+        await refresh()
+    }
+
+    /// Xem kỳ [periodId], kể cả kỳ cũ hơn 12 kỳ gần nhất; kỳ không còn thì hiện kỳ mới nhất. `nil` = về kỳ mới nhất.
+    func showPeriod(_ periodId: String?) async {
+        guard wanted != periodId else { return }
+        wanted = periodId
+        // Bỏ hết của kỳ đang hiện, kể cả hộp thoại chốt: không để số kỳ này lẫn sang kỳ kia.
+        if let shown = period?.id, shown != periodId {
+            loaded = false
+            loading = true
+            period = nil
+            older = false
+            invoices = []
+            total = 0
+            page = 0
+            chip = .all
+            listLoading = false
+            listFailed = false
+            loadingMore = false
+            loadMoreFailed = false
+            confirmPeriod = nil
+            notice = nil
+            skipped = []
+            replacement = nil
+            highlightId = nil
+        }
         await refresh()
     }
 
