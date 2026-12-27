@@ -48,7 +48,7 @@ Cấu hình `Debug` gọi `http://localhost:3000/v1`, chạy được trên simu
 ## Bản phát hành iOS
 
 ```bash
-cd ios && xcodebuild archive -project DayHoc.xcodeproj -scheme DayHoc -destination 'generic/platform=iOS' -archivePath build/DayHoc.xcarchive CURRENT_PROJECT_VERSION=<số build>
+cd ios && xcodebuild archive -project DayHoc.xcodeproj -scheme DayHoc -destination 'generic/platform=iOS' -archivePath build/DayHoc.xcarchive CURRENT_PROJECT_VERSION=42
 ```
 
 - Số build mặc định 1, phiên bản mặc định `0.1.0`; đổi phiên bản bằng `MARKETING_VERSION=<x.y.z>`, giữ trùng `versionName` của Android. Mỗi lần tải lên App Store Connect, số build phải lớn hơn lần trước của cùng phiên bản.
