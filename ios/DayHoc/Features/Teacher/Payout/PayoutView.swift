@@ -209,7 +209,8 @@ struct PayoutView: View {
         labeled(required ? "payout.numberLabel" : "payout.number") {
             DhTextField(
                 label: nil,
-                text: Binding(get: { model.form.accountNo }, set: model.setNumber),
+                // Truyền thẳng model.setNumber làm trình biên dịch Swift 6.3 (Xcode 26.6 trên CI) sập.
+                text: Binding(get: { model.form.accountNo }, set: { model.setNumber($0) }),
                 prompt: required ? nil : editing.map { "payout.masked \(last4($0.accountNoMasked))" },
                 helper: editing == nil ? nil : required ? "payout.numberAgain" : "payout.numberKeep",
                 error: invalid.contains(.number) ? "payout.numberInvalid" : nil,
@@ -224,7 +225,7 @@ struct PayoutView: View {
         labeled("payout.nameLabel") {
             DhTextField(
                 label: nil,
-                text: Binding(get: { model.form.accountName }, set: model.setName),
+                text: Binding(get: { model.form.accountName }, set: { model.setName($0) }),
                 helper: "payout.nameHint",
                 error: invalid.contains(.name) ? "payout.nameRequired" : nil,
                 identifier: "payout.name",
