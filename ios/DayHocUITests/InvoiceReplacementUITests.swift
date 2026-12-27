@@ -131,7 +131,7 @@ final class InvoiceReplacementUITests: XCTestCase {
     private func typeReason(_ app: XCUIApplication) {
         let reason = app.descendants(matching: .any)["void.reason"].firstMatch
         reason.tap()
-        reason.typeText("Sai số buổi")
+        reason.enter("Sai số buổi")
     }
 
     private func openVoidDialog(_ app: XCUIApplication) {

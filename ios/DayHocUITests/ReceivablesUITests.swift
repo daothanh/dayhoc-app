@@ -253,7 +253,7 @@ final class ReceivablesUITests: XCTestCase {
         let reason = app.descendants(matching: .any)["debt.void.reason"].firstMatch
         XCTAssertTrue(reason.waitForExistence(timeout: 5))
         reason.tap()
-        reason.typeText("Nhầm học sinh")
+        reason.enter("Nhầm học sinh")
     }
 
     /// Bàn phím vừa mở hoặc đóng thì nút còn trượt: đợi đứng yên rồi mới chạm.

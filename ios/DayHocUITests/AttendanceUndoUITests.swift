@@ -62,7 +62,7 @@ final class AttendanceUndoUITests: XCTestCase {
         let field = app.descendants(matching: .any)["attendance.note"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("Đến muộn")
+        field.enter("Đến muộn")
         saveButton(app).tap()
 
         let toast = app.staticTexts[Self.savedLocal]

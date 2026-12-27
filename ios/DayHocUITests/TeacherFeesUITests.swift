@@ -53,7 +53,7 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Thêm giảm trừ"].waitForExistence(timeout: 5), "Phải mở sheet giảm trừ")
         let amount = app.textFields["adjust.amount"]
         amount.tap()
-        amount.typeText("100000")
+        amount.enter("100000")
         app.buttons["Giảm trừ anh chị em"].tap()
         app.buttons["adjust.save"].tap()
 
@@ -81,7 +81,7 @@ final class TeacherFeesUITests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 5), "Phải mở sheet giảm trừ")
         amount.tap()
         // Máy chủ giả trả 503 cho lần lưu đầu của số tiền này.
-        amount.typeText("503")
+        amount.enter("503")
         app.buttons["Giảm trừ anh chị em"].tap()
         app.buttons["adjust.save"].tap()
 
@@ -110,7 +110,7 @@ final class TeacherFeesUITests: XCTestCase {
         app.buttons["void.choice.only"].tap()
         let reason = app.textFields["void.reason"]
         reason.tap()
-        reason.typeText("Sai số buổi học")
+        reason.enter("Sai số buổi học")
         app.buttons["void.confirm"].tap()
 
         XCTAssertTrue(app.staticTexts["Đã hủy hóa đơn"].waitForExistence(timeout: 10), "Hủy xong phải báo toast")

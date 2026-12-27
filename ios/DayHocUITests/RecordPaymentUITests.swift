@@ -35,9 +35,9 @@ final class RecordPaymentUITests: XCTestCase {
         type(field, String(repeating: XCUIKeyboardKey.delete.rawValue, count: 13))
         type(field, "300000")
         waitValue(field, "300.000")
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        field.enter(XCUIKeyboardKey.delete.rawValue)
         waitValue(field, "30.000", "Xóa một số không được hiểu là phần lẻ")
-        field.typeText("0")
+        field.enter("0")
         XCTAssertTrue(contains(app, "Còn thiếu 500.000 đ"))
         shot(app, "mot-phan")
         app.buttons["Tiền mặt"].tap()
@@ -261,9 +261,8 @@ final class RecordPaymentUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed, message)
     }
 
-    /// Từng phím như người gõ: dồn nhiều phím một lúc thì ô định dạng của SwiftUI làm rơi phím.
     private func type(_ field: XCUIElement, _ keys: String) {
-        for key in keys { field.typeText(String(key)) }
+        field.enter(keys)
     }
 
     /// Cuộn tới khi cả phần tử nằm trong cửa sổ.

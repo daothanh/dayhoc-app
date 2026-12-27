@@ -17,12 +17,12 @@ final class InviteLinkUITests: XCTestCase {
         app.open(URL(string: link)!)
         XCTAssertTrue(contains(app, "Đăng nhập để xem lời mời"))
         tap(app, email)
-        email.typeText("ph@example.com")
+        email.enter("ph@example.com")
         tap(app, app.buttons["login.sendOtp"])
         let otp = app.textFields["otp.code"]
         XCTAssertTrue(otp.waitForExistence(timeout: 15))
         otp.tap()
-        otp.typeText("123456")
+        otp.enter("123456")
 
         see(app, "Cô Minh Hạnh")
         see(app, "mời anh/chị theo dõi việc học của Nam.")
@@ -104,7 +104,7 @@ final class InviteLinkUITests: XCTestCase {
         let input = app.textFields["parent.invite.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
-        input.typeText(link)
+        input.enter(link)
         app.buttons["parent.invite.continue"].tap()
         see(app, "Cô Minh Hạnh")
         gone(input)
@@ -140,9 +140,9 @@ final class InviteLinkUITests: XCTestCase {
         tap(app, app.buttons["role.centerOwner"])
         let name = app.textFields.element(boundBy: 0), count = app.textFields.element(boundBy: 1)
         tap(app, name)
-        name.typeText("Trung tâm giả")
+        name.enter("Trung tâm giả")
         tap(app, count)
-        count.typeText("3")
+        count.enter("3")
         tap(app, app.buttons["Gửi đăng ký"])
         openLink()
         see(app, "Cô Minh Hạnh")
@@ -183,7 +183,7 @@ final class InviteLinkUITests: XCTestCase {
         XCTAssertTrue(email.waitForExistence(timeout: 15))
         gone(app.staticTexts["Thông báo"])
         tap(app, email)
-        email.typeText("ph@example.com")
+        email.enter("ph@example.com")
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "ph@example.com"), object: email)
         XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 10), .completed)
     }
@@ -201,7 +201,10 @@ final class InviteLinkUITests: XCTestCase {
         tap(app, app.buttons["Một phần"])
         XCTAssertTrue(enabled(amount))
         tap(app, amount)
-        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "123000")
+        amount.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "123000")
+        // Máy chậm nhận phím trễ: chờ ô đủ số rồi mới gửi thông báo.
+        let typed = expectation(for: NSPredicate { field, _ in ((field as? XCUIElement)?.value as? String)?.filter(\.isNumber) == "123000" }, evaluatedWith: amount)
+        wait(for: [typed], timeout: 10)
         tapPush()
         see(app, "Thông báo")
         XCTAssertFalse(amount.isHittable)
@@ -232,7 +235,7 @@ final class InviteLinkUITests: XCTestCase {
         app.buttons["nav.2"].tap()
         tap(app, app.buttons["Tạo lớp"].firstMatch)
         tap(app, className(app))
-        className(app).typeText("Hóa 10 nâng cao")
+        className(app).enter("Hóa 10 nâng cao")
     }
 
     private func className(_ app: XCUIApplication) -> XCUIElement { app.textFields["classForm.name"] }

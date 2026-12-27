@@ -304,7 +304,7 @@ final class TransferClaimUITests: XCTestCase {
     private func typeAmount(_ app: XCUIApplication, _ digits: String) {
         let field = app.textFields["transfer.amount"]
         tap(app, field)
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + digits)
+        field.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + digits)
     }
 
     /// Cuộn tới khi chạm được, đợi đứng yên rồi mới chạm.
