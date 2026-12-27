@@ -5,6 +5,29 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Số build lấy từ `-PversionCode=…` hoặc biến DAYHOC_VERSION_CODE; 2100000000 là trần của Google Play.
+val appVersionCode = (
+    providers.gradleProperty("versionCode").orNull
+        ?: providers.environmentVariable("DAYHOC_VERSION_CODE").orNull
+        ?: "2"
+    ).let { raw ->
+        raw.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }
+            ?: throw GradleException("versionCode phải là số nguyên từ 1 đến 2100000000, đang nhận \"$raw\".")
+    }
+
+// Khóa ký bản phát hành chỉ đến từ biến môi trường. Thiếu cả bốn: ra bản không ký. Thiếu một phần: dừng build.
+val signingEnv = listOf(
+    "DAYHOC_KEYSTORE_PATH",
+    "DAYHOC_KEYSTORE_PASSWORD",
+    "DAYHOC_KEY_ALIAS",
+    "DAYHOC_KEY_PASSWORD",
+).associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val missingSigningEnv = signingEnv.filterValues { it == null }.keys
+val hasReleaseSigning = missingSigningEnv.isEmpty()
+if (!hasReleaseSigning && missingSigningEnv.size < signingEnv.size) {
+    throw GradleException("Thiếu biến ký bản phát hành: ${missingSigningEnv.joinToString()}. Đặt đủ bốn biến hoặc bỏ cả bốn.")
+}
+
 android {
     namespace = "vn.dayhoc.app"
     compileSdk {
@@ -19,7 +42,7 @@ android {
         targetSdk {
             version = release(37)
         }
-        versionCode = 1
+        versionCode = appVersionCode
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -64,9 +87,19 @@ android {
         }
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs.create("release") {
+            storeFile = file(signingEnv.getValue("DAYHOC_KEYSTORE_PATH")!!)
+            storePassword = signingEnv.getValue("DAYHOC_KEYSTORE_PASSWORD")
+            keyAlias = signingEnv.getValue("DAYHOC_KEY_ALIAS")
+            keyPassword = signingEnv.getValue("DAYHOC_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // Chưa cấu hình ký: Owner giữ keystore và tự thêm signingConfig khi phát hành.
+            // Không có khóa thì null: bản phát hành không ký.
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

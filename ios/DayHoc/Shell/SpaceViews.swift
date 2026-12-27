@@ -164,6 +164,8 @@ struct TeacherSpaceView: View {
     /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
     @State private var debtRoute: StudentDebtRoute?
+    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15).
+    @State private var payout = false
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -172,7 +174,9 @@ struct TeacherSpaceView: View {
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
         _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
-        _more = State(initialValue: MoreModel(timeZone: app.today.timeZone) { [api = app.api] in try await api.request("GET", "plan-usage") })
+        _more = State(initialValue: MoreModel(
+            timeZone: app.today.timeZone, loadPayouts: PayoutAPI(api: app.api).list, loadBanks: app.banks.get
+        ) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
     }
 
@@ -249,7 +253,9 @@ struct TeacherSpaceView: View {
                             onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
                         )
                     } else {
-                        MoreView(model: more, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true })
+                        MoreView(
+                            model: more, onPayout: { payout = true }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
+                        )
                     }
                 }
                 .task(id: tab) {
@@ -334,13 +340,8 @@ struct TeacherSpaceView: View {
                     schedule.noticeShown()
                     if !isFailed(notice) { Task { await today.refresh() } }
                 }
-                .navigationDestination(isPresented: $notifications) {
-                    NotificationsHost(
-                        app: app,
-                        onClose: { notifications = false },
-                        onError: { app.toast = String(localized: "notifications.refreshFailed") }
-                    )
-                }
+                // T17 đang mở thì T17 tự đẩy: hai màn cùng cấp sẽ thay nhau, mất lệnh chưa rõ kết quả.
+                .navigationDestination(isPresented: Binding(get: { notifications && !payout }, set: { notifications = $0 })) { notificationsHost }
                 .navigationDestination(item: $classDetail) { route in
                     ClassDetailHost(
                         app: app,
@@ -358,6 +359,10 @@ struct TeacherSpaceView: View {
                 }
                 .navigationDestination(item: $debtRoute) { route in
                     StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
+                }
+                .navigationDestination(isPresented: $payout) {
+                    PayoutHost(app: app, onClose: { payout = false })
+                        .navigationDestination(isPresented: $notifications) { notificationsHost }
                 }
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(
@@ -395,6 +400,14 @@ struct TeacherSpaceView: View {
                 }
                 .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
             }
+        )
+    }
+
+    private var notificationsHost: some View {
+        NotificationsHost(
+            app: app,
+            onClose: { notifications = false },
+            onError: { app.toast = String(localized: "notifications.refreshFailed") }
         )
     }
 

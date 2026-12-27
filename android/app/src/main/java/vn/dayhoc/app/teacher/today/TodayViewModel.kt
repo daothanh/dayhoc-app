@@ -231,7 +231,7 @@ class TodayViewModel(
             next = next,
             setupSteps = onboarding.await()?.let(::skippedSetupSteps).orEmpty(),
             overdue = receivables.await()?.summary?.overdue,
-            unread = notifications.await()?.unreadCount ?: 0,
+            unread = notifications.await()?.unreadCount ?: _state.value.data?.unread ?: 0,
             updatedAt = now,
         )
     }

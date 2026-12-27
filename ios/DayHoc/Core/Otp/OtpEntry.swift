@@ -146,6 +146,12 @@ final class OtpEntry {
         startResend(until: until)
     }
 
+    /// Mã vừa dùng xong: lần `open` sau không ghi là mã cũ còn trong hộp thư.
+    func consumed() {
+        sentAt = nil
+        expiredCodeSentAt = nil
+    }
+
     /// Server từ chối mã. `attemptsLeft` `nil` = mã không còn dùng được.
     func rejected(attemptsLeft: Int?) {
         if let attemptsLeft {

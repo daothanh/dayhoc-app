@@ -3,6 +3,8 @@ import SwiftUI
 /// Nội dung màn nhập mã (Figma M08), chưa gồm App Bar và nút gửi. `title`: việc cần mã. `busy`: đang gửi lệnh, khóa mọi thao tác.
 struct OtpForm: View {
     let title: LocalizedStringKey
+    /// Dòng dưới tiêu đề: thứ sẽ bị đổi, và cách VoiceOver đọc.
+    var subtitle: (text: String, spoken: String)?
     let otp: OtpEntry
     let busy: Bool
     let onCode: (String) -> Void
@@ -13,6 +15,10 @@ struct OtpForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingPage) {
             Text(title).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle.text).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                    .accessibilityLabel(subtitle.spoken)
+            }
             if otp.sending {
                 note("login.sending")
             } else if otp.sentHere, let email = otp.email {

@@ -52,17 +52,19 @@ enum UITestLaunch {
         case feesDebts = "fees-debts"
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
+        /// Tài khoản nhận tiền (T17): mã `111111` sai (còn 4 lần), `999999` mất phản hồi lần đầu rồi gửi lại cùng khóa thì lưu.
         case account
     }
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
-    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
+    /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `no-bank-name`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
     /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
-    /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử).
+    /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử),
+    /// `payout-two` (có hai tài khoản nhận tiền), `payout-push` (chạm push đúng lúc lệnh lưu mất phản hồi), `payout-failed` (danh sách tài khoản nhận tiền mất mạng ở hai lần tải đầu).
     static let scenario = argument("-uiTestScenario")
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
@@ -255,6 +257,10 @@ final class UITestBackend: @unchecked Sendable {
     private var roleLoads = 0
     private var deleteKeys: [String] = []
     private var accountSyncs = 0
+    /// Mode `account`: tài khoản nhận tiền (chính đứng đầu), khóa của lệnh mất phản hồi, số lần tải.
+    private var payouts: [[String: Any]] = []
+    private var payoutLostKey: String?
+    private var payoutLoads = 0
 
     /// Đặt trạng thái ban đầu theo kịch bản được chọn qua launch argument.
     func configure(for mode: UITestLaunch.Mode) {
@@ -281,6 +287,13 @@ final class UITestBackend: @unchecked Sendable {
             debtVoidReason = nil
             debtReminded = false
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
+            (payouts, payoutLostKey, payoutLoads) = ([], nil, 0)
+            if UITestLaunch.scenario == "payout-two" {
+                payouts = [
+                    ["id": "a1", "bankBin": "970436", "accountNoMasked": "******6789", "accountName": "NGUYEN THI LAN", "isPrimary": true],
+                    ["id": "a2", "bankBin": "970407", "accountNoMasked": "******1111", "accountName": "LE LAN", "isPrimary": false],
+                ]
+            }
             switch mode {
             case .roleStudent:
                 onboardingCurrent = nil
@@ -385,7 +398,14 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/classes"):
             return classRoute(method, path, request)
         case ("POST", "/v1/auth/otp/send"):
-            return Self.body(of: request)["purpose"] as? String == "delete_account" ? .noContent : .error(422, "VALIDATION_FAILED")
+            return ["delete_account", "payout_account"].contains(Self.body(of: request)["purpose"] as? String) ? .noContent : .error(422, "VALIDATION_FAILED")
+        case ("GET", "/v1/banks"):
+            return .ok(Self.banks)
+        case ("GET", "/v1/payout-accounts"):
+            payoutLoads += 1
+            return scenario == "payout-failed" && payoutLoads <= 2 ? .offline : .ok(Self.json(["items": payouts]))
+        case (_, let p) where p.hasPrefix("/v1/payout-accounts"):
+            return payoutWrite(method, String(p.dropFirst("/v1/payout-accounts/".count)), request)
         case ("POST", "/v1/attendance/sync"):
             guard roleLoads > 1 else { return .offline }
             accountSyncs += 1
@@ -408,6 +428,56 @@ final class UITestBackend: @unchecked Sendable {
             return .error(403, "CONSENT_REQUIRED")
         default:
             return nil
+        }
+    }
+
+    private static let banks = #"""
+        {"items":[{"bin":"970436","shortName":"Vietcombank","name":"Ngân hàng TMCP Ngoại Thương Việt Nam","transferSupported":true},
+        {"bin":"970407","shortName":"Techcombank","name":"Ngân hàng TMCP Kỹ Thương Việt Nam","transferSupported":true},
+        {"bin":"970400","shortName":"Saigonbank","name":"Ngân hàng không nhận VietQR","transferSupported":false}]}
+        """#
+
+    /// Đổi danh sách như server: tài khoản đầu tiên thành chính, xóa tài khoản chính thì cái cũ nhất còn lại lên thay.
+    private func payoutWrite(_ method: String, _ id: String, _ request: URLRequest) -> UITestStub {
+        let body = Self.body(of: request)
+        let key = request.value(forHTTPHeaderField: "Idempotency-Key")
+        if body["otpCode"] as? String == "111111" { return .error(401, "OTP_INVALID", attemptsLeft: 4) }
+        if body["otpCode"] as? String == "999999" {
+            guard let lost = payoutLostKey else {
+                payoutLostKey = key
+                if UITestLaunch.scenario == "payout-push" {
+                    // Sau khi màn đã báo chưa rõ kết quả.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        PushController.shared.tapped(opensNotifications: true)
+                    }
+                }
+                return .lost
+            }
+            if lost != key { return .error(401, "OTP_INVALID") }
+        }
+        switch method {
+        case "POST":
+            payouts.append([
+                "id": body["id"] ?? "", "bankBin": body["bankBin"] ?? "", "accountName": body["accountName"] ?? "",
+                "accountNoMasked": "******" + (body["accountNo"] as? String ?? "").suffix(4), "isPrimary": payouts.isEmpty,
+            ])
+            return .created("{}")
+        case "DELETE":
+            payouts.removeAll { $0["id"] as? String == id }
+            for i in payouts.indices { payouts[i]["isPrimary"] = i == 0 }
+            return .noContent
+        default:
+            guard let i = payouts.firstIndex(where: { $0["id"] as? String == id }) else { return .error(404, "NOT_FOUND") }
+            if let name = body["accountName"] { payouts[i]["accountName"] = name }
+            if let bin = body["bankBin"] { payouts[i]["bankBin"] = bin }
+            if let no = body["accountNo"] as? String { payouts[i]["accountNoMasked"] = "******" + no.suffix(4) }
+            if body["isPrimary"] != nil {
+                let account = payouts.remove(at: i)
+                payouts.insert(account, at: 0)
+                for j in payouts.indices { payouts[j]["isPrimary"] = j == 0 }
+            }
+            return .ok("{}")
         }
     }
 
@@ -830,12 +900,15 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/family/invoices/inv1") where ["paid-zero", "void"].contains(UITestLaunch.scenario):
             let void = UITestLaunch.scenario == "void"
             return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(void ? "void" : "paid")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":\#(void ? 2_500_000 : 0),"paidAmount":0,"carriedAmount":0,"remainingAmount":0,"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":null,"payout":null,"voidedAt":\#(void ? "\"2026-12-02T03:00:00Z\"" : "null")}"#)
+        case ("GET", "/v1/banks"):
+            return .ok(Self.banks)
         case ("GET", "/v1/family/invoices/inv1"):
             parentInvoiceLoads += 1
             let partial = UITestLaunch.scenario == "partial"
             let paid = partial && parentInvoiceLoads > 1 ? 500_000 : 0
             let owed = 2_500_000 - paid
-            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(parentClaimed ? "pending_confirmation" : paid > 0 ? "partially_paid" : "issued")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":\#(paid),"carriedAmount":0,"remainingAmount":\#(owed),"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407\#(owed)54025802VN62130809TH 25K7Q963047A1B",\#(partial ? "\"qrAmount\":\(owed)," : "")"payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#)
+            return .ok(#"{"id":"inv1","code":"TH-25K7Q9","status":"\#(parentClaimed ? "pending_confirmation" : paid > 0 ? "partially_paid" : "issued")","studentId":"st1","studentName":"Nguyễn Nam","teacherName":"Cô Minh Hạnh","periodMonth":"2026-11-01","totalAmount":2500000,"paidAmount":\#(paid),"carriedAmount":0,"remainingAmount":\#(owed),"dueDate":"2026-12-05","issuedAt":"2026-11-30T09:00:00+07:00","lines":[{"kind":"session","className":"Toán 9A","description":"12 buổi × 200.000 đ","amount":2500000}],"payments":[],"transferNote":"TH 25K7Q9","qrPayload":"00020101021238570010A000000727012700069704360113000000000000102080QRIBFTTA53037045407\#(owed)54025802VN62130809TH 25K7Q963047A1B",\#(partial ? "\"qrAmount\":\(owed)," : "")"payout":{"bankBin":"970436","bankName":"Vietcombank","accountNo":"0000000000001","accountName":"TRAN THI B"},"voidedAt":null}"#
+                .replacing(UITestLaunch.scenario == "no-bank-name" ? #""bankName":"Vietcombank","# : "\u{0}", with: ""))
         default:
             return nil
         }

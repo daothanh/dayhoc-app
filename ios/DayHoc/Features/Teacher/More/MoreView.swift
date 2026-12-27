@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// [T15] Tab Thêm (Figma M01): chỉ mục chạy được. Tài khoản nhận tiền thêm vào khi có màn T17.
+/// [T15] Tab Thêm (Figma M01): chỉ mục chạy được.
 struct MoreView: View {
     let model: MoreModel
+    let onPayout: () -> Void
     let onLogout: () async -> Void
     let onDeleteAccount: () -> Void
 
@@ -13,6 +14,7 @@ struct MoreView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 block("more.section.plan") { planRow }
+                block("nav.fees") { payoutRow }
                 block("more.section.about") {
                     link("login.termsLinkTerms", DayHocLinks.terms)
                     link("login.termsLinkPrivacy", DayHocLinks.privacy)
@@ -60,6 +62,29 @@ struct MoreView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(TeachHubTokens.Dimens.spacingContent)
         }
+    }
+
+    /// Lỗi thì bỏ phụ đề, dòng vẫn mở được T17.
+    @ViewBuilder private var payoutRow: some View {
+        switch model.payout {
+        case .loading:
+            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
+                Text("payout.title").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                DhSkeletonBar(width: 140, height: 9)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(TeachHubTokens.Dimens.spacingContent)
+        case .missing: payoutRow(String(localized: "payout.missing"))
+        case .failed: payoutRow(nil)
+        case .primary(let name, let bin, let last4):
+            let bank = bankTitle(name, bin)
+            payoutRow("\(bank) · \(maskedNumber(last4))", spoken: "\(bank), \(maskedSpoken(last4))")
+        }
+    }
+
+    private func payoutRow(_ subtitle: String?, spoken: String? = nil) -> some View {
+        DhListRow(title: "payout.title", subtitle: subtitle, onTap: onPayout) { DhChevron() }
+            .accessibilityLabel([String(localized: "payout.title"), spoken ?? subtitle].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func name(_ kind: PlanKind) -> LocalizedStringKey {
