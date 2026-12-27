@@ -147,13 +147,20 @@ class LocalStore(
             db.use { dao ->
                 if (userId() != userId) return@use
                 dao.deleteForeignCache(userId)
+                dao.deleteRostersOfOthers(userId)
                 dao.putCache(JsonCacheEntity(kind, userId, tenantId, json, System.currentTimeMillis()))
             }
         }
     }
 
     override suspend fun keepTenants(userId: String, tenantIds: Set<String>) {
-        orNull { db.use { dao -> if (userId() == userId) dao.deleteCacheOutside(userId, tenantIds) } }
+        orNull {
+            db.use { dao ->
+                if (userId() != userId) return@use
+                dao.deleteCacheOutside(userId, tenantIds)
+                dao.deleteRostersOutside(userId, tenantIds)
+            }
+        }
     }
 
     private inline fun <T> orNull(block: () -> T): T? = try {
