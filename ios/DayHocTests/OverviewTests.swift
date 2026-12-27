@@ -187,12 +187,17 @@ struct OverviewModelTests {
     @Test func monthChangeMidFirstLoadKeepsBlocksConsistent() async {
         api.classNow = "2031-06"
         let gate = FeesGate()
-        api.classGate = gate
+        let late = FeesGate()
+        // Cả ba lệnh đều đi khi chưa biết tháng, rồi riêng khối lớp về cuối.
+        api.gates[nil] = gate
+        api.classGate = late
         let vm = OverviewModel(source: api)
         let loading = Task { await vm.refresh() }
-        await gate.reached()
-        while vm.numbers.data == nil { await Task.yield() }
+        let end = ContinuousClock.now + .seconds(5)
+        while gate.waiting < 3, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(2)) }
         gate.release()
+        while vm.numbers.data == nil, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(2)) }
+        late.release()
         await loading.value
         #expect(api.calls.contains("class:nil"))
         #expect(vm.month == "2031-05")
