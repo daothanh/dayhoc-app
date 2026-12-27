@@ -29,6 +29,7 @@ struct StudentChangeHost: View {
         StudentChangeView(model: model, online: online, onClose: onClose, onDone: onDone)
             .trackOnline(app.connectivity, $online)
             .task { if model.profile == nil { await model.load() } }
+            .onDisappear { model.cancelWork() }
     }
 }
 
@@ -56,7 +57,12 @@ struct StudentChangeView: View {
     private func close() {
         if model.saving || model.result != nil { return }
         typing = false
-        if model.unsure { leavingUnsure = true } else if model.dirty { confirmDiscard = true } else { onClose() }
+        if model.unsure { leavingUnsure = true } else if model.dirty { confirmDiscard = true } else { discardForm() }
+    }
+
+    private func discardForm() {
+        model.cancelWork()
+        onClose()
     }
 
     var body: some View {
@@ -68,7 +74,7 @@ struct StudentChangeView: View {
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
-        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onClose)
+        .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: discardForm)
         .overlay { dialog }
         .sheet(isPresented: $pickingReason) { reasonSheet }
         .reportUnsaved(model.unsaved, saving: model.saving, model.unsure ? .sent : .form)
@@ -173,7 +179,7 @@ struct StudentChangeView: View {
         SectionLabel(key: "change.pickClass")
         DhListGroup {
             ForEach(classes) { c in
-                RadioRow(title: c.name, subtitle: returnClassText(c), selected: c.id == model.classId) { Task { await model.pickClass(c.id) } }
+                RadioRow(title: c.name, subtitle: returnClassText(c), selected: c.id == model.classId) { model.pickClass(c.id) }
                     .accessibilityIdentifier("change.class.\(c.id)")
                     .disabled(model.locked || c.readOnly)
             }
@@ -203,7 +209,7 @@ struct StudentChangeView: View {
         return VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingControl) {
             FormField(label: label, required: true, errorText: problem, helper: helper.map { "\($0)" }) {
                 DateSelect(date: date, invalid: problem != nil, minDate: open ? nil : min, maxDate: open ? nil : max, fallback: date ?? .now) { day in
-                    Task { await model.setDate(isoDate(day)) }
+                    model.setDate(isoDate(day))
                 }
                 .accessibilityLabel(Text(label))
                 .accessibilityValue(Text(verbatim: [model.date.map { formatDay($0) }, problem].compactMap { $0 }.joined(separator: ". ")))
@@ -351,7 +357,10 @@ struct StudentChangeView: View {
         if leavingUnsure {
             TextDialog(
                 title: String(localized: "studentEdit.leaveTitle"), text: String(localized: "studentEdit.leaveBody"),
-                stay: "studentEdit.leaveStay", onStay: { leavingUnsure = false }, confirm: "studentEdit.leaveConfirm", onConfirm: { onDone(.unknown) }
+                stay: "studentEdit.leaveStay", onStay: { leavingUnsure = false }, confirm: "studentEdit.leaveConfirm", onConfirm: {
+                    model.cancelWork()
+                    onDone(.unknown)
+                }
             )
         } else if askingDiscard {
             TextDialog(

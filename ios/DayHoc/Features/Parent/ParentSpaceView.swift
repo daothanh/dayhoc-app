@@ -123,8 +123,14 @@ struct ParentSpaceView: View {
             // Push đến lúc app đang mở, hoặc quay lại từ nền: tải lại cho huy hiệu.
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await model.refreshOnForeground() } }
                 if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
                 if phase == .active, canLoadNotifications, tab == parentFeesTab { Task { await invoices.refresh() } }
+            }
+            .onChange(of: model.children.map(\.id)) { _, ids in
+                if let filter = invoices.studentId, !ids.contains(filter) {
+                    Task { await invoices.select(nil) }
+                }
             }
             .navigationDestination(item: $absence) { route in
                 AbsenceHost(app: app, route: route) { absence = nil }

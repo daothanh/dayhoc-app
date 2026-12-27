@@ -417,11 +417,14 @@ final class AttendanceModel {
     private func buildBatch(_ owner: OutboxOwner) async -> OutboxBatch {
         if let loaded, await roster.snapshot(sessionId: sessionId, owner: owner) == nil { await roster.put(loaded, owner: owner) }
         let stamp = formatIso(now(), tz)
+        let key = newId()
+        let deviceId = device.deviceId()
+        let mutations = buildMutations(rows, editMode: editMode, newId: newId, now: stamp)
         return OutboxBatch(
-            idempotencyKey: newId(), sessionId: sessionId, owner: owner,
-            deviceId: device.deviceId(), deviceTime: stamp,
-            mutations: buildMutations(rows, editMode: editMode, newId: newId, now: stamp),
-            markSessionTaught: true, createdAt: Int64(now().timeIntervalSince1970 * 1000)
+            idempotencyKey: key, sessionId: sessionId, owner: owner,
+            deviceId: deviceId, deviceTime: stamp,
+            mutations: mutations, markSessionTaught: true, createdAt: Int64(now().timeIntervalSince1970 * 1000),
+            context: loaded.map { AttendanceBatchContext($0, mutations: mutations) }
         )
     }
 
@@ -440,8 +443,11 @@ final class AttendanceModel {
         error = nil
         guard let owner = await ownerProvider() else { return fail(SaveError(code: AttendanceLocalError.ownerMissing, retry: false)) }
         do {
-            let failed = try await outbox.all().filter { $0.owner == owner && $0.sessionId == sessionId && $0.state == .failed }
-            try await engine.remove(keys: failed.map(\.idempotencyKey))
+            try await engine.exclusive { [outbox, sessionId] in
+                for batch in try await outbox.all() where batch.owner == owner && batch.sessionId == sessionId && batch.state == .failed {
+                    try await outbox.remove(batch.idempotencyKey)
+                }
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { saving = false; return }
             return fail(SaveError(code: AttendanceLocalError.discardFailed, retry: false))

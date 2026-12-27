@@ -46,7 +46,7 @@ final class ParentModel {
     /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server.
     private var inviteKey: String?
     private var lastInvite: String?
-    /// Danh sách con đã cũ (vừa nhận lời mời) trong lúc một lần `load()` còn chạy.
+    /// Cần tải lại danh sách con sau lần đang chạy.
     private var reloadPending = false
     private var loadingChildren = false
     private var weekTask: Task<Void, Never>?
@@ -70,37 +70,51 @@ final class ParentModel {
 
     /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời.
     /// Đang tải mà có `reloadPending` (vừa thêm con) thì lần đang chạy tải lại thêm một lượt khi xong.
-    func load() async {
+    func load() async { await load(keepingContent: false) }
+
+    /// Trạng thái học và hạn còn xem của các con có thể đã đổi khi app ở nền.
+    func refreshOnForeground() async {
+        guard phase == .ready else { return }
+        reloadPending = true
+        await load(keepingContent: true)
+    }
+
+    private func load(keepingContent: Bool) async {
         guard !loadingChildren else { return }
         loadingChildren = true
         defer { loadingChildren = false }
         repeat {
             reloadPending = false
-            await loadOnce()
+            await loadOnce(keepingContent: keepingContent && phase == .ready)
         } while reloadPending && !Task.isCancelled
     }
 
-    private func loadOnce() async {
-        phase = .loading
+    private func loadOnce(keepingContent: Bool) async {
+        if !keepingContent { phase = .loading }
         do {
             let list = try await source.students()
-            let keep = remembered().flatMap { id in list.contains { $0.id == id } ? id : nil }
+            let keep = (remembered() ?? selectedId).flatMap { id in list.contains { $0.id == id } ? id : nil }
             let chosen = keep ?? list.first?.id
             // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
             if Task.isCancelled { return }
             remember(chosen)
+            weekTask?.cancel()
+            absencesTask?.cancel()
             children = list
             selectedId = chosen
             week = nil
+            absences = []
+            weekLoading = false
+            weekFailed = false
             offline = false
             phase = .ready
             if let chosen { await loadWeek(chosen) }
         } catch {
-            if error is CancellationError { return }
+            if Task.isCancelled || error is CancellationError { return }
             let api = error as? APIError
             if await toConsent(api) { return }
             offline = api?.isOffline ?? false
-            phase = .failed
+            if !keepingContent { phase = .failed }
         }
     }
 

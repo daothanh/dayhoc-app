@@ -78,7 +78,7 @@ protocol FollowUpCache: Sendable {
 
 /// Việc cần báo của các buổi vừa gửi, giữ tới khi giáo viên đọc xong hộp ở T04 hoặc bấm "Đã hiểu" ở Hôm nay.
 struct FollowUpStore: Sendable {
-    /// `counted`: khóa các lô gần nhất đã cộng vào `items`; để riêng vì thẻ về 0 hay đã đọc thì không còn chỗ giữ.
+    /// `counted`: khóa đã cộng vào `items`, cần giữ khi lô còn trong outbox, kể cả khi thẻ về 0 hoặc đã đọc.
     private struct Book: Codable {
         var items: [AttendanceFollowUp] = []
         var counted: [String] = []
@@ -91,7 +91,6 @@ struct FollowUpStore: Sendable {
         var json: String? { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } }
     }
 
-    private static let countedMax = 50
     private let cache: any FollowUpCache
     private let owner: @Sendable () -> OutboxOwner?
     private let hub = Broadcaster<Void>(buffer: 1)
@@ -112,7 +111,7 @@ struct FollowUpStore: Sendable {
 
     /// Cộng lô `key` vào việc chưa đọc của cùng buổi: server trả chênh lệch theo từng lô, sửa đi rồi sửa lại thì về 0.
     /// Lô đã cộng thì không cộng nữa. Trả việc đang lưu của buổi; `nil` = không còn gì phải báo.
-    func add(_ o: OutboxOwner, key: String, _ item: AttendanceFollowUp) async throws -> AttendanceFollowUp? {
+    func add(_ o: OutboxOwner, key: String, _ item: AttendanceFollowUp, queuedKeys: Set<String>? = nil) async throws -> AttendanceFollowUp? {
         let merged = try await cache.updateFollowUps(owner: o) { json -> (json: String?, result: AttendanceFollowUp?) in
             var book = Book(json: json)
             let same = book.items.first { $0.sessionId == item.sessionId }
@@ -131,7 +130,8 @@ struct FollowUpStore: Sendable {
             let left = sum.shifts.isEmpty && sum.notSaved.isEmpty ? nil : sum
             book.items.removeAll { $0.sessionId == item.sessionId }
             if let left { book.items.append(left) }
-            book.counted = Array((book.counted + [key]).suffix(Self.countedMax))
+            if let queuedKeys { book.counted.removeAll { !queuedKeys.contains($0) } }
+            book.counted.append(key)
             return (book.json, left)
         }
         hub.send(())

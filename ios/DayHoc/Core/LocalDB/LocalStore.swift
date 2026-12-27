@@ -113,6 +113,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
               sessionId TEXT NOT NULL, ownerUserId TEXT NOT NULL, tenantId TEXT NOT NULL, json TEXT NOT NULL,
               cachedAt INTEGER NOT NULL, PRIMARY KEY(sessionId, ownerUserId, tenantId))
             """)
+        try addOutboxContext(opened)
         // Tệp hỏng một phần vẫn mở được: đọc thử để `open` thấy lỗi mà tạo lại.
         _ = try opened.query("SELECT count(*) FROM outbox_batches") { $0.int(0) }
         // Bản sao lưu iCloud/máy tính không được mang tên học sinh đi.
@@ -125,6 +126,34 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
             }
         }
         return opened
+    }
+
+    /// Chép dữ liệu còn trong bản chụp của lô cũ trước khi việc đổi tenant có thể dọn bản chụp đó.
+    private func addOutboxContext(_ db: SQLiteDB) throws {
+        let columns = try db.query("PRAGMA table_info(outbox_batches)") { $0.text(1) }
+        guard !columns.contains("contextJson") else { return }
+        try db.run("BEGIN")
+        do {
+            try db.run("ALTER TABLE outbox_batches ADD COLUMN contextJson TEXT")
+            let batches = try db.query("""
+                SELECT b.idempotencyKey, b.mutationsJson, r.json
+                FROM outbox_batches b JOIN roster_cache r USING (sessionId, ownerUserId, tenantId)
+                """) { ($0.text(0), $0.text(1), $0.text(2)) }
+            let decoder = JSONDecoder()
+            let encoder = JSONEncoder()
+            for (key, body, saved) in batches {
+                guard let key, let body, let saved,
+                      let mutations = try? decoder.decode([OutboxMutation].self, from: Data(body.utf8)),
+                      let roster = try? decoder.decode(SessionAttendanceDTO.self, from: Data(saved.utf8)) else { continue }
+                let context = AttendanceBatchContext(roster, mutations: mutations)
+                let json = String(decoding: try encoder.encode(context), as: UTF8.self)
+                try db.run("UPDATE outbox_batches SET contextJson = ? WHERE idempotencyKey = ?", [.text(json), .text(key)])
+            }
+            try db.run("COMMIT")
+        } catch {
+            try? db.run("ROLLBACK")
+            throw error
+        }
     }
 
     private func removeFiles() {
@@ -164,7 +193,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     func all() throws -> [OutboxBatch] {
         try open().query("""
             SELECT idempotencyKey, sessionId, ownerUserId, tenantId, deviceId, deviceTime, mutationsJson, markSessionTaught,
-                   createdAt, attempts, state, errorCode FROM outbox_batches ORDER BY createdAt, idempotencyKey
+                   createdAt, attempts, state, errorCode, contextJson FROM outbox_batches ORDER BY createdAt, idempotencyKey
             """) { r in
             let owner = OutboxOwner(userId: r.text(2) ?? "", tenantId: r.text(3) ?? "")
             let mutations = r.text(6).flatMap { try? JSONDecoder().decode([OutboxMutation].self, from: Data($0.utf8)) }
@@ -174,18 +203,21 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
                 deviceId: r.text(4) ?? "", deviceTime: r.text(5) ?? "", mutations: mutations ?? [],
                 markSessionTaught: r.int(7) != 0, createdAt: r.int(8), attempts: Int(r.int(9)),
                 state: mutations == nil ? .failed : OutboxState(rawValue: r.text(10) ?? "") ?? .failed,
-                errorCode: mutations == nil ? "CORRUPT" : r.text(11)
+                errorCode: mutations == nil ? "CORRUPT" : r.text(11),
+                context: r.text(12).flatMap { try? JSONDecoder().decode(AttendanceBatchContext.self, from: Data($0.utf8)) }
             )
         }
     }
 
     func enqueue(_ b: OutboxBatch) throws {
         let json = String(decoding: try JSONEncoder().encode(b.mutations), as: UTF8.self)
+        let context = try b.context.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
         try open().run("""
-            INSERT OR REPLACE INTO outbox_batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT OR REPLACE INTO outbox_batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, [.text(b.idempotencyKey), .text(b.sessionId), .text(b.owner.userId), .text(b.owner.tenantId),
                   .text(b.deviceId), .text(b.deviceTime), .text(json), .int(b.markSessionTaught ? 1 : 0),
-                  .int(b.createdAt), .int(Int64(b.attempts)), .text(b.state.rawValue), b.errorCode.map { .text($0) } ?? .null])
+                  .int(b.createdAt), .int(Int64(b.attempts)), .text(b.state.rawValue), b.errorCode.map { .text($0) } ?? .null,
+                  context.map { .text($0) } ?? .null])
         publishCurrent()
     }
 

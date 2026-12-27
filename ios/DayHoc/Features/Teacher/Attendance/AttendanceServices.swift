@@ -34,7 +34,9 @@ final class AttendanceServices: Sendable {
         let box = Unchecked(value: defaults)
         let owner: @Sendable () -> OutboxOwner? = { Self.owner(box.value) }
         let followUps = FollowUpStore(store, owner: owner)
-        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store, record: { try await followUps.add($0, key: $1, $2) }, owner: owner)
+        let engine = AttendanceSyncEngine(api: service, outbox: store, roster: store, record: { o, key, item, queued in
+            try await followUps.add(o, key: key, item, queuedKeys: queued)
+        }, owner: owner)
         self.followUps = followUps
         pending = OutboxPendingAttendance(outbox: store, roster: store, engine: engine, owner: owner)
         self.store = store

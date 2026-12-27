@@ -245,7 +245,11 @@ private final class FakePending: PendingAttendance, @unchecked Sendable {
     var sent = 0
     var discarded: [Set<String>] = []
     var clearsOnSend = true
-    func of(_ studentId: String) async throws -> [WaitingSession] { sessions }
+    var hold: @Sendable () async throws -> Void = {}
+    func of(_ studentId: String) async throws -> [WaitingSession] {
+        try await hold()
+        return sessions
+    }
     func send() async throws {
         sent += 1
         if clearsOnSend { sessions = [] }
@@ -330,6 +334,23 @@ struct StudentChangeModelTests {
         #expect(sent == [StudentChangeRequest(kind: .pause, effectiveOn: "2026-12-27")])
     }
 
+    @Test func changingDayInvalidatesPreviewBeforeNextTaskRuns() async {
+        let m = await model(.pause)
+        let gate = Gate()
+        api.changeResult = { body in
+            if body.dryRun { await gate.wait() }
+            return impact(body.effectiveOn!)
+        }
+        let next = m.setDate("2026-12-28")
+        #expect(m.date == "2026-12-28" && m.impact == nil && !m.canSubmit)
+        await m.submit()
+        #expect(sent.isEmpty)
+        await gate.open()
+        await next?.value
+        await m.submit()
+        #expect(sent.map(\.effectiveOn) == ["2026-12-28"])
+    }
+
     @Test func lateAnswerOfOldDateDoesNotOverwrite() async {
         let m = await model()
         let gate = Gate()
@@ -337,13 +358,13 @@ struct StudentChangeModelTests {
             if r.effectiveOn == "2026-12-26" { await gate.wait() }
             return impact(r.effectiveOn!, debt: r.effectiveOn == "2026-12-26" ? 1 : 2)
         }
-        let old = Task { await m.setDate("2026-12-26") }
+        let old = m.setDate("2026-12-26")
         await gate.arrived(1)
         #expect(m.impact == nil)
         #expect(!m.canSubmit)
-        await m.setDate("2026-12-28")
+        await m.setDate("2026-12-28")?.value
         await gate.open()
-        await old.value
+        await old?.value
         #expect(m.impact?.effectiveOn == "2026-12-28")
         #expect(m.impact?.outstandingAmount == 2)
     }
@@ -351,13 +372,13 @@ struct StudentChangeModelTests {
     @Test func blockedDateExplainsDisablesAndCanBeChanged() async {
         let m = await model()
         fail("change:dry", dateError(#"{"earliestOn":"2026-12-27","latestOn":"2026-12-28","blockedBy":{"kind":"attendance","on":"2026-12-26"}}"#))
-        await m.setDate("2026-12-26")
+        await m.setDate("2026-12-26")?.value
         #expect(m.dateBlock?.kind == "attendance")
         #expect(m.earliestOn == "2026-12-27")
         #expect(m.impact == nil)
         #expect(!m.canSubmit)
         api.fail = { _ in nil }
-        await m.setDate("2026-12-27")
+        await m.setDate("2026-12-27")?.value
         #expect(m.dateBlock == nil)
         #expect(m.canSubmit)
     }
@@ -390,6 +411,29 @@ struct StudentChangeModelTests {
         #expect(m.result == .done("Đã cho Trần Bình nghỉ hẳn từ 27/12"))
     }
 
+    @Test(arguments: [ChangeKind.leave, .leaveClass])
+    func cancelledPostCanBeReplayedEvenWhenPreviewWouldReject(_ kind: ChangeKind) async {
+        let m = await model(kind, kind == .leaveClass ? "e1" : nil)
+        api.failAfter = { $0 == "change" ? CancellationError() : nil }
+        await leave(m)
+        #expect(m.problem == .unsure && m.unsure && !m.saving && !m.confirming)
+        let before = previews
+        api.failAfter = { _ in nil }
+        fail("change:dry", conflict())
+        await m.submit()
+        #expect(previews == before)
+        #expect(sent.count == 2 && sent.first == sent.last)
+        #expect(sentKeys.count == 2 && sentKeys.first == sentKeys.last && sentKeys[0] != nil)
+        #expect(m.result != nil)
+    }
+
+    @Test func cancellationBeforePostDoesNotMarkResultUnknown() async {
+        let m = await model(.pause)
+        pending.hold = { throw CancellationError() }
+        await m.submit()
+        #expect(sent.isEmpty && !m.unsure && !m.saving)
+    }
+
     @Test func certainErrorUsesNewKeyNextTime() async {
         let m = await model()
         fail("change", http(400, "X"))
@@ -413,11 +457,42 @@ struct StudentChangeModelTests {
         #expect(m.canSubmit)
     }
 
+    @Test func saveConflictLocksUntilProfileAndNewPreviewFinish() async {
+        let m = await model(.pause)
+        let profileGate = Gate()
+        let previewGate = Gate()
+        api.hold = { if $0 == "profile:s1" { await profileGate.wait() } }
+        api.changeResult = { body in
+            if body.dryRun {
+                await previewGate.wait()
+                return impact(body.effectiveOn!, debt: 42)
+            }
+            throw conflict()
+        }
+        let attempt = Task { await m.submit() }
+        await profileGate.arrived(1)
+        #expect(m.locked && !m.canSubmit && m.impact == nil)
+        // Nếu nút lọt qua lúc GET còn chờ, POST thứ hai sẽ được ghi trong fake.
+        api.fail = { $0 == "change" ? http(400, "TEST_DUPLICATE") : nil }
+        await m.submit()
+        #expect(sent.count == 1)
+        #expect(m.setDate("2026-12-28") == nil)
+        await profileGate.open()
+        await previewGate.arrived(1)
+        #expect(m.locked && !m.canSubmit)
+        await m.submit()
+        await previewGate.open()
+        await attempt.value
+        #expect(m.canSubmit && m.problem == .conflict)
+        #expect(m.impact?.outstandingAmount == 42)
+        #expect(api.calls.filter { $0 == "profile:s1" }.count == 2 && previews == 2)
+    }
+
     @Test func scheduledElsewhereGoesBackWithNotice() async {
         let m = await model()
         fail("change:dry", conflict("pending_change"))
         api.profile = student(pending: change(.pause))
-        await m.setDate("2026-12-28")
+        await m.setDate("2026-12-28")?.value
         #expect(m.result == .done("Hồ sơ của Trần Bình vừa thay đổi ở máy khác"))
     }
 
@@ -427,7 +502,7 @@ struct StudentChangeModelTests {
         // Chặn ở 20 lần để ca này không treo khi vòng lặp quay lại.
         let api = api
         api.fail = { $0 == "change:dry" && api.changeBodies.count - before < 20 ? conflict("ly_do_moi") : nil }
-        await m.setDate("2026-12-28")
+        await m.setDate("2026-12-28")?.value
         #expect(api.changeBodies.count - before == 2)
         #expect(m.previewFailed)
         #expect(!m.previewing)
@@ -449,7 +524,7 @@ struct StudentChangeModelTests {
         await m.retryPreview()
         #expect(m.canSubmit)
         api.fail = { _ in http(404, "NOT_FOUND") }
-        await m.setDate("2026-12-28")
+        await m.setDate("2026-12-28")?.value
         #expect(m.result == .unknown)
     }
 
@@ -472,7 +547,7 @@ struct StudentChangeModelTests {
         pending.sessions = [WaitingSession(sessionId: "b1", className: "Toán 9A", date: "2026-12-27")]
         pending.clearsOnSend = false
         let m = await model()
-        await m.setDate("2026-12-28")
+        await m.setDate("2026-12-28")?.value
         #expect(m.waiting.isEmpty)
         #expect(m.missing == ["2026-12-27"])
         #expect(m.canSubmit)
@@ -484,6 +559,35 @@ struct StudentChangeModelTests {
         #expect(pending.sent == 1)
         #expect(api.changeBodies.count == 2)
         #expect(m.missing.isEmpty)
+    }
+
+    @Test func cancellingScreenLoadCancelsItsPreviewTask() async {
+        pending.sessions = [WaitingSession(sessionId: "b1", date: "2026-12-20")]
+        let gate = Gate()
+        api.changeResult = { _ in
+            await gate.wait()
+            return impact()
+        }
+        let m = StudentChangeModel(source: api, attendance: pending, studentId: "s1", kind: .pause)
+        let load = Task { await m.load() }
+        await gate.arrived(1)
+        load.cancel()
+        await gate.open()
+        await load.value
+        #expect(pending.sent == 0 && m.impact == nil)
+    }
+
+    @Test func closingFormWhileReadingOutboxPreventsAutomaticSend() async {
+        let m = await model(.pause)
+        pending.sessions = [WaitingSession(sessionId: "b1", date: "2026-12-20")]
+        let gate = Gate()
+        pending.hold = { await gate.wait() }
+        let next = m.setDate("2026-12-28")
+        await gate.arrived(1)
+        m.cancelWork()
+        await gate.open()
+        await next?.value
+        #expect(pending.sent == 0 && m.impact == nil)
     }
 
     @Test func planLimitedBatchCanOnlyBeDiscarded() async {
@@ -516,25 +620,44 @@ struct StudentChangeModelTests {
         let m = await model(.return)
         #expect(api.changeBodies.isEmpty)
         #expect(!m.canSubmit)
-        await m.pickClass("c4")
+        await m.pickClass("c4")?.value
         #expect(m.classId == nil)
-        await m.pickClass("c1")
+        await m.pickClass("c1")?.value
         #expect(api.changeBodies == [StudentChangeRequest(kind: .return, classId: "c1", dryRun: true)])
         await m.submit()
         #expect(sent == [StudentChangeRequest(kind: .return, effectiveOn: "2026-12-27", classId: "c1")])
     }
 
+    @Test func changingClassInvalidatesPreviewBeforeNextTaskRuns() async {
+        left()
+        let m = await model(.return)
+        await m.pickClass("c1")?.value
+        let gate = Gate()
+        api.changeResult = { body in
+            if body.dryRun { await gate.wait() }
+            return impact(body.effectiveOn!)
+        }
+        let next = m.pickClass("c2")
+        #expect(m.classId == "c2" && m.impact == nil && !m.canSubmit)
+        await m.submit()
+        #expect(sent.isEmpty)
+        await gate.open()
+        await next?.value
+        await m.submit()
+        #expect(sent.map(\.classId) == ["c2"])
+    }
+
     @Test func classSwitchWithInvalidDateFallsBackAndTells() async {
         left()
         let m = await model(.return)
-        await m.pickClass("c1")
+        await m.pickClass("c1")?.value
         api.changeResult = { r in
             if r.effectiveOn == "2026-12-27" {
                 throw dateError(#"{"earliestOn":"2026-12-28","latestOn":"2026-12-28","blockedBy":{"kind":"class_attendance","on":"2026-12-27"}}"#)
             }
             return impact("2026-12-28")
         }
-        await m.pickClass("c2")
+        await m.pickClass("c2")?.value
         #expect(m.dateMoved)
         #expect(m.date == "2026-12-28")
         #expect(m.canSubmit)

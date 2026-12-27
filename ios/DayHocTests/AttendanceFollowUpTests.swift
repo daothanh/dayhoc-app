@@ -149,6 +149,27 @@ struct AttendanceFollowUpTests {
         #expect(await outbox.snapshot().isEmpty)
     }
 
+    @Test func countedBatchSurvivesMoreThanFiftyOtherSuccessfulRemovals() async throws {
+        let saved = attendanceDto([item("s1", "Lê Chi")])
+        for i in 0...51 {
+            let key = i == 0 ? "k1" : "later-\(i)"
+            var batch = makeBatch(key, session: "sess-\(i + 1)")
+            batch.context = AttendanceBatchContext(saved, mutations: batch.mutations)
+            await outbox.enqueue(batch)
+        }
+        await outbox.setFailedRemovalKeys(["k1"])
+        service.setSync { Self.answer($0, $1) }
+        let engine = engine
+        #expect(try await engine.flush().result == .retry)
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k1"])
+        #expect(await store.items().count == 52)
+        await outbox.setFailedRemovalKeys([])
+        #expect(try await engine.flush().result == .done)
+        let first = await store.items().first { $0.sessionId == "sess-1" }
+        #expect(first?.shifts.map(\.amount) == [-200_000])
+        #expect(await outbox.snapshot().isEmpty)
+    }
+
     @Test func cardAtZeroDoesNotComeBackWhenOldBatchIsResent() async throws {
         let a = AttendanceFollowUp(sessionId: "sess-1", sessionDate: "2026-11-09", shifts: [shift(-200_000)])
         var b = a
@@ -220,5 +241,26 @@ struct AttendanceFollowUpTests {
         // Chỉ bỏ lô vượt gói của chính mình.
         try await pending.discard(["sess-2", "sess-3"])
         #expect(await outbox.snapshot().map(\.idempotencyKey) == ["k3"])
+    }
+
+    @Test func discardChecksReplacementKeyAfterConcurrentRetry() async throws {
+        var batch = makeBatch("k1", state: .failed, errorCode: readOnlyPlanLimit)
+        batch.context = AttendanceBatchContext(attendanceDto([item("s1", "Lê Chi")]), mutations: batch.mutations)
+        await outbox.enqueue(batch)
+        let gate = Gate()
+        service.setSync { _, req in
+            await gate.wait()
+            return FakeService.ok(req, results: FakeService.each(req, "rejected", code: readOnlyPlanLimit))
+        }
+        let engine = engine
+        async let retry = engine.resumeReadOnly()
+        await gate.arrived(1)
+        let replacement = try #require(await outbox.snapshot().single)
+        #expect(replacement.idempotencyKey != "k1" && replacement.context == batch.context)
+        async let discard: Void = pending(engine).discard(["sess-1"])
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        _ = try await (retry, discard)
+        #expect(await outbox.snapshot().isEmpty)
     }
 }

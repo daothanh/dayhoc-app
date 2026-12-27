@@ -29,6 +29,20 @@ struct OutboxMutation: Codable, Equatable, Sendable {
 
 enum OutboxState: String, Codable, Sendable { case pending, failed }
 
+/// Dữ liệu để báo kết quả khi bản chụp của buổi đã bị dọn; chỉ giữ tên các em thuộc lô.
+struct AttendanceBatchContext: Codable, Equatable, Sendable {
+    let sessionDate: String
+    let className: String
+    let names: [String: String]
+
+    init(_ roster: SessionAttendanceDTO, mutations: [OutboxMutation]) {
+        let ids = Set(mutations.map(\.studentId))
+        sessionDate = roster.sessionDate
+        className = roster.className
+        names = Dictionary(roster.items.filter { ids.contains($0.studentId) }.map { ($0.studentId, $0.fullName) }) { first, _ in first }
+    }
+}
+
 /// Một lô điểm danh của một buổi chưa gửi được. Lưu nguyên body đã dựng lần đầu (gồm `deviceId`, `deviceTime`):
 /// backend băm cả body vào khóa idempotency nên phát lại phải y nguyên. `failed` = server từ chối vĩnh viễn,
 /// giữ lại để giáo viên thấy và gửi lại (không tự xóa).
@@ -44,6 +58,7 @@ struct OutboxBatch: Equatable, Sendable {
     var attempts = 0
     var state = OutboxState.pending
     var errorCode: String?
+    var context: AttendanceBatchContext?
 
     var request: SyncRequestDTO {
         SyncRequestDTO(deviceId: deviceId, deviceTime: deviceTime, sessionId: sessionId,

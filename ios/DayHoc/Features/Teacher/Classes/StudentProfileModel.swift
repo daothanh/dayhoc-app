@@ -31,7 +31,7 @@ final class StudentProfileModel {
     let studentId: String
     private let source: any ClassesDataSource
     @ObservationIgnored private var keys = IdempotencyKeys()
-    /// Riêng với khóa mời vì phải còn sau khi tải lại.
+    /// shortcut: như Android, khóa hủy lịch giữ qua lần tải lại trong cùng màn, chỉ lưu trong bộ nhớ.
     @ObservationIgnored private let cancelKeys = IdempotencyKeys()
     /// Lần tải, hoặc lần đổi nhắc nợ, đang chạy.
     @ObservationIgnored private var task: Task<Void, Never>?

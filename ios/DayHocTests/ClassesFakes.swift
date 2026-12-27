@@ -18,7 +18,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     /// `impact` của `PUT schedule-rules`.
     var impact: ScheduleImpactDTO?
     var fail: (String) -> (any Error)? = { _ in nil }
-    /// Chờ trước khi trả lời `list`/`update` (vd `Gate.wait`): giữ lệnh đang chạy để thử ca chồng lệnh.
+    /// Chờ trước khi trả lời `list`/`update`/`studentProfile`: giữ lệnh đang chạy để thử ca chồng lệnh.
     var hold: @Sendable (String) async -> Void = { _ in }
     var detail: ClassEditDTO?
     var rosterResult = RosterDTO(items: [])
@@ -88,6 +88,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     }
 
     func studentProfile(_ studentId: String) async throws -> StudentProfileDTO {
+        await hold("profile:\(studentId)")
         try hit("profile:\(studentId)")
         guard let profile else { throw URLError(.badServerResponse) }
         return profile

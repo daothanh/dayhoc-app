@@ -28,7 +28,7 @@ struct AttendanceModelTests {
     }
 
     private func model(_ dto: SessionAttendanceDTO? = nil, load: Bool = true, manualCollapse: Bool = false, owner: OutboxOwner? = testOwner, undoKey: String? = nil,
-                       store: FollowUpStore? = nil) async -> AttendanceModel {
+                       store: FollowUpStore? = nil, engine: AttendanceSyncEngine? = nil) async -> AttendanceModel {
         let dto = dto ?? attendanceDto(students)
         service.setGet { dto }
         let box = box
@@ -40,7 +40,7 @@ struct AttendanceModelTests {
         }
         let m = AttendanceModel(
             sessionId: "sess-1", service: service, outbox: outbox, roster: roster, device: FixedDevice(),
-            engine: makeEngine(service, outbox, roster, owner: owner, store: store), connectivity: net, ownerProvider: { owner },
+            engine: engine ?? makeEngine(service, outbox, roster, owner: owner, store: store), connectivity: net, ownerProvider: { owner },
             notify: { box.notices.append($0) }, onEnqueued: { box.enqueued += 1 },
             now: { box.clock }, timeZone: vn, newId: { box.seq += 1; return "id-\(box.seq)" }, sleeper: sleeper, undoKey: undoKey,
             onFollowUpRead: { try? await store?.done($0) }
@@ -270,6 +270,25 @@ struct AttendanceModelTests {
         #expect(m.error == SaveError(code: AttendanceLocalError.discardFailed, retry: false))
         #expect(m.failedCode == readOnlyPlanLimit)
         #expect(!m.saving)
+    }
+
+    @Test func discardFailedFromAttendanceWaitsForReadOnlyRetryToSettle() async throws {
+        await outbox.enqueue(makeBatch("old", state: .failed, errorCode: readOnlyPlanLimit))
+        let engine = makeEngine(service, outbox, roster)
+        let m = await model(attendanceDto(students, canEdit: false), engine: engine)
+        let gate = Gate()
+        service.setSync { _, req in
+            await gate.wait()
+            return FakeService.ok(req, results: FakeService.each(req, "rejected", code: readOnlyPlanLimit))
+        }
+        async let retry = engine.resumeReadOnly()
+        await gate.arrived(1)
+        let discard = Task { await m.discardFailed() }
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        _ = try await retry
+        await discard.value
+        #expect(await outbox.snapshot().isEmpty)
     }
 
     @Test func staleResultAppliesServerValueStaysAndNotifies() async {
@@ -599,6 +618,33 @@ struct AttendanceModelTests {
         await m.save()
         let pending = OutboxPendingAttendance(outbox: outbox, roster: roster, engine: makeEngine(service, outbox, roster)) { testOwner }
         #expect(try await pending.of("s1").map(\.className) == ["Toán 9A"])
+    }
+
+    @Test func offlineBatchStillProducesNamedWarningsAfterRosterIsPurged() async throws {
+        let store = newStore()
+        let m = await model(store: store)
+        net.set(false)
+        await m.save()
+        let batch = try #require(await outbox.snapshot().single)
+        #expect(batch.context?.names == ["s1": "Nguyễn An", "s2": "Lê Chi", "s3": "Phạm Dũng"])
+        await roster.clear()
+        let engine = makeEngine(service, outbox, roster, store: store)
+        let pending = OutboxPendingAttendance(outbox: outbox, roster: roster, engine: engine) { testOwner }
+        #expect(try await pending.of("s1") == [WaitingSession(sessionId: "sess-1", className: "Toán 9A", date: "2026-11-09")])
+        service.setSync { _, req in
+            var response = FakeService.ok(req, results: req.mutations.map {
+                MutationResultDTO(clientMutationId: $0.clientMutationId, studentId: $0.studentId,
+                                  result: $0.studentId == "s2" ? "rejected" : "applied", errorCode: $0.studentId == "s2" ? "NOT_FOUND" : nil)
+            })
+            response.adjustments = [AttendanceAdjustmentDTO(studentId: "s1", amount: -200_000)]
+            return response
+        }
+        let report = try await engine.flush()
+        #expect(report.result == .done)
+        #expect(await outbox.snapshot().isEmpty)
+        let card = try #require(await store.items().single)
+        #expect(card.sessionDate == "2026-11-09" && card.notSaved == ["Lê Chi"])
+        #expect(card.byHand == [FeeShift(studentId: "s1", name: "Nguyễn An", amount: -200_000)])
     }
 
     @Test func offlineEnqueueWithoutOwnerReportsOwnerMissingNotGenericError() async {

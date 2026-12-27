@@ -6,10 +6,12 @@ struct InjectedError: Error {}
 
 actor InMemoryOutbox: OutboxStore {
     private var failRemove = false
+    private var failedRemovalKeys: Set<String> = []
     private var failAll = false
     private var cancelOnRemove = false
     func setCancelOnRemove(_ on: Bool) { cancelOnRemove = on }
     func setFailRemove(_ on: Bool) { failRemove = on }
+    func setFailedRemovalKeys(_ keys: Set<String>) { failedRemovalKeys = keys }
     func setFailAll(_ on: Bool) { failAll = on }
     private var list: [OutboxBatch]
     private var subs: [UUID: AsyncStream<[OutboxBatch]>.Continuation] = [:]
@@ -28,7 +30,7 @@ actor InMemoryOutbox: OutboxStore {
     }
     func remove(_ key: String) throws {
         if cancelOnRemove { throw CancellationError() }
-        if failRemove { throw InjectedError() }
+        if failRemove || failedRemovalKeys.contains(key) { throw InjectedError() }
         list.removeAll { $0.idempotencyKey == key }
         publish()
     }
@@ -166,5 +168,7 @@ func makeBatch(_ key: String, session: String = "sess-1", attempts: Int = 0, own
 
 func makeEngine(_ service: FakeService, _ outbox: InMemoryOutbox, _ roster: InMemoryRoster = InMemoryRoster(), owner: OutboxOwner? = testOwner,
                 store: FollowUpStore? = nil) -> AttendanceSyncEngine {
-    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster, record: { if let store { try await store.add($0, key: $1, $2) } else { $2 } }) { owner }
+    AttendanceSyncEngine(api: service, outbox: outbox, roster: roster, record: { o, key, item, queued in
+        if let store { try await store.add(o, key: key, item, queuedKeys: queued) } else { item }
+    }) { owner }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Buổi còn điểm danh của một em lưu trên máy, chưa lên server. `date` (`yyyy-MM-dd`), `className` `nil` = máy không còn bản chụp của buổi.
+/// Buổi còn điểm danh của một em lưu trên máy, chưa lên server. Lô cũ có thể thiếu ngày và tên lớp.
 struct WaitingSession: Equatable, Sendable {
     let sessionId: String
     var className: String?
@@ -36,20 +36,30 @@ struct OutboxPendingAttendance: PendingAttendance {
         let bySession = Dictionary(grouping: try await mine().filter { $0.mutations.contains { $0.studentId == studentId } }, by: \.sessionId)
         var out: [WaitingSession] = []
         for (id, batches) in bySession {
+            let context = batches.compactMap(\.context).last
             let saved = await roster.snapshot(sessionId: id, owner: batches[0].owner)
-            out.append(WaitingSession(sessionId: id, className: saved?.className, date: saved?.sessionDate, planLimited: batches.contains(where: planLimited)))
+            out.append(WaitingSession(
+                sessionId: id, className: saved?.className ?? context?.className, date: saved?.sessionDate ?? context?.sessionDate,
+                planLimited: batches.contains(where: planLimited)
+            ))
         }
         return out.sorted { ($0.date ?? "", $0.sessionId) < ($1.date ?? "", $1.sessionId) }
     }
 
     func send() async throws {
+        try Task.checkCancellation()
         // Giáo viên chủ động gửi nên lô đã lỗi cũng thử lại; lô vượt gói thì để giáo viên quyết.
         for id in Set(try await mine().filter { $0.state == .failed && !planLimited($0) }.map(\.sessionId)) { try await engine.retryFailed(sessionId: id) }
         _ = try await engine.flush()
     }
 
     func discard(_ sessionIds: Set<String>) async throws {
-        try await engine.remove(keys: try await mine().filter { sessionIds.contains($0.sessionId) && planLimited($0) }.map(\.idempotencyKey))
+        try await engine.exclusive {
+            try Task.checkCancellation()
+            for batch in try await mine() where sessionIds.contains(batch.sessionId) && planLimited(batch) {
+                try await outbox.remove(batch.idempotencyKey)
+            }
+        }
     }
 
     private func planLimited(_ b: OutboxBatch) -> Bool { b.state == .failed && b.errorCode == readOnlyPlanLimit }

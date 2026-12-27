@@ -229,6 +229,53 @@ struct ParentModelTests {
         #expect(m.selectedId == "a")
     }
 
+    @Test func foregroundRefreshDropsExpiredChildAndSelectsTheRemainingChild() async {
+        let source = FakeParentSource()
+        var left = child("a"), paused = child("b")
+        left.status = "left"
+        paused.status = "paused"
+        let expired = left, remaining = paused
+        source.students = { [expired, remaining] }
+        let remembered = OSAllocatedUnfairLock<String?>(initialState: "a")
+        let m = model(source, remembered: remembered)
+        await m.load()
+        #expect(m.selectedId == "a" && m.selected?.away == true)
+        source.students = { [remaining] }
+        await m.refreshOnForeground()
+        #expect(m.children.map(\.id) == ["b"] && m.selectedId == "b")
+        #expect(remembered.withLock { $0 } == "b")
+        #expect(m.week == nil && source.calls == ["students", "students"])
+    }
+
+    @Test func childReturningWhileAppIsInBackgroundKeepsSelectionAndLoadsWeek() async {
+        let source = FakeParentSource()
+        var left = child("a"), paused = child("b")
+        left.status = "left"
+        paused.status = "paused"
+        paused.statusEffectiveOn = "2026-12-15"
+        let first = left, returning = paused
+        source.students = { [first, returning] }
+        source.attendance = { familyWeek($0, [familySession(15, attendance: "present")]) }
+        let m = model(source, remembered: .init(initialState: "b"))
+        await m.load()
+        #expect(m.selected?.away == true && m.week == nil)
+        source.students = { [first, child("b")] }
+        await m.refreshOnForeground()
+        #expect(m.selectedId == "b" && m.selected?.away == false)
+        #expect(m.week != nil && source.calls == ["students", "students", "attendance:b"])
+    }
+
+    @Test func foregroundRefreshOfflineKeepsLastChildSelection() async {
+        let source = FakeParentSource()
+        source.students = { [child("a"), child("b")] }
+        let m = model(source, remembered: .init(initialState: "b"))
+        await m.load()
+        source.students = { throw APIError(kind: .offline) }
+        await m.refreshOnForeground()
+        #expect(m.phase == .ready && m.offline)
+        #expect(m.children.map(\.id) == ["a", "b"] && m.selectedId == "b")
+    }
+
     @Test func consentRequiredThenAcceptReloads() async {
         let source = FakeParentSource()
         let consented = OSAllocatedUnfairLock(initialState: false)

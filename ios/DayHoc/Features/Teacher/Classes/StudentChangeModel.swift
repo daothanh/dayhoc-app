@@ -56,6 +56,7 @@ final class StudentChangeModel {
     /// Hộp xác nhận đang mở.
     private(set) var confirming = false
     private(set) var saving = false
+    private var reloading = false
     /// Có lần gửi mất phản hồi: lệnh có thể đã vào server.
     private(set) var unsure = false
     private(set) var problem: ChangeProblem?
@@ -66,21 +67,26 @@ final class StudentChangeModel {
     var leavingName: String? { profile?.enrollments.first { $0.enrollmentId == enrollmentId }?.className }
     var reasonRequired: Bool { kind == .leave }
     var reasonMissing: Bool { reasonRequired && (reason == nil || (reason == .other && reasonText.isBlank)) }
-    var locked: Bool { saving || sending || result != nil }
+    var locked: Bool { saving || reloading || sending || result != nil }
     var dirty: Bool { datePicked || classId != nil || reason != nil || !reasonText.isBlank }
     var unsaved: Bool { dirty || unsure }
     /// Số xem trước đúng với ngày đang chọn và không còn điểm danh chặn.
-    var ready: Bool { impact != nil && !previewing && waiting.isEmpty && dateBlock == nil }
+    var ready: Bool {
+        guard let impact else { return false }
+        return impact.effectiveOn == date && previewedClassId == classId && !previewing && waiting.isEmpty && dateBlock == nil
+    }
     var canSubmit: Bool { !locked && lockedClass == nil && ready && problem != .planLimit && problem != .readOnlyClass }
 
     private let source: any ClassesDataSource
     private let attendance: any PendingAttendance
     private let studentId: String
+    // shortcut: như Android, khóa chỉ sống theo form; đóng form hoặc tắt app thì tải lại hồ sơ.
     @ObservationIgnored private let keys = IdempotencyKeys()
     /// Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi").
     @ObservationIgnored private var lost: StudentChangeRequest?
     /// Xem trước vừa bị 409 và đã tải lại hồ sơ: bị lần nữa thì dừng, chờ "Thử lại", không lặp mãi.
     @ObservationIgnored private var reloaded = false
+    private var previewedClassId: String?
     /// Tải hồ sơ hoặc xem trước; lần mới hủy lần cũ nên kết quả muộn không ghi đè.
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -92,27 +98,39 @@ final class StudentChangeModel {
         self.enrollmentId = enrollmentId
     }
 
-    private func replace(_ work: @escaping @MainActor () async -> Void) async {
+    private func start(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         task?.cancel()
-        let t = Task { await work() }
+        let t = Task {
+            guard !Task.isCancelled else { return }
+            await work()
+        }
         task = t
-        await t.value
+        return t
     }
 
-    func load() async { await load(conflict: false) }
+    private func replace(_ work: @escaping @MainActor () async -> Void) async {
+        guard !Task.isCancelled else { return }
+        let t = start(work)
+        await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
+    }
 
-    private func load(conflict: Bool) async {
-        guard !saving else { return }
+    func cancelWork() { task?.cancel() }
+
+    func load() async {
+        guard !locked, !Task.isCancelled else { return }
+        impact = nil
+        await replace { [self] in await loadProfile(conflict: false) }
+    }
+
+    private func loadProfile(conflict: Bool) async {
         loadFailed = false
         previewing = false
-        await replace { [self] in
-            do {
-                try await reload(conflict: conflict)
-            } catch {
-                if Task.isCancelled || gone(error) { return }
-                profile = nil
-                loadFailed = true
-            }
+        do {
+            try await reload(conflict: conflict)
+        } catch {
+            if Task.isCancelled || gone(error) { return }
+            profile = nil
+            loadFailed = true
         }
     }
 
@@ -176,6 +194,7 @@ final class StudentChangeModel {
     /// Hỏi server cho `on` (`nil` = ngày mặc định). `fallback`: ngày không hợp lệ thì về mặc định. Chạy trong `task`.
     private func preview(_ on: String?, fallback: Bool = false) async {
         if classes != nil, classId == nil { return }
+        let targetClass = classId
         previewing = true
         previewFailed = false
         impact = nil
@@ -201,6 +220,7 @@ final class StudentChangeModel {
             var left = try await attendance.of(studentId)
             // Buổi cũ hơn ngày hiệu lực: tự gửi rồi tính lại, vì số của tháng gồm cả buổi đó.
             if left.contains(where: { !$0.blocks(day) && !$0.planLimited }) {
+                try Task.checkCancellation()
                 try await attendance.send()
                 let after = try await attendance.of(studentId)
                 if after != left {
@@ -211,6 +231,7 @@ final class StudentChangeModel {
             try Task.checkCancellation()
             reloaded = false
             previewing = false
+            previewedClassId = targetClass
             impact = fresh
             earliestOn = fresh.earliestOn
             latestOn = fresh.latestOn
@@ -228,29 +249,37 @@ final class StudentChangeModel {
     }
 
     private func dryRun(_ date: String?) async throws -> StudentChangeImpactDTO {
+        try Task.checkCancellation()
         let impact = try await source.changeStudent(studentId, request(date, dryRun: true), key: nil).impact
         try Task.checkCancellation()
         return impact
     }
 
     func retryPreview() async {
+        guard !locked else { return }
         reloaded = false
-        if !locked { await replace { [self] in await preview(date) } }
+        await replace { [self] in await preview(date) }
     }
 
-    func setDate(_ day: String) async {
-        guard !locked, !confirming, day != date else { return }
+    @discardableResult
+    func setDate(_ day: String) -> Task<Void, Never>? {
+        guard !locked, !confirming, day != date else { return nil }
+        impact = nil
+        waiting = []
         date = day
         datePicked = true
         problem = nil
-        await replace { [self] in await preview(day) }
+        return start { [self] in await preview(day) }
     }
 
-    func pickClass(_ id: String) async {
-        guard !locked, classId != id, classes?.contains(where: { $0.id == id && !$0.readOnly }) == true else { return }
+    @discardableResult
+    func pickClass(_ id: String) -> Task<Void, Never>? {
+        guard !locked, !confirming, classId != id, classes?.contains(where: { $0.id == id && !$0.readOnly }) == true else { return nil }
+        impact = nil
+        waiting = []
         classId = id
         problem = nil
-        await replace { [self] in await preview(date, fallback: true) }
+        return start { [self] in await preview(date, fallback: true) }
     }
 
     func setReason(_ r: LeaveReason) { if !locked { reason = r } }
@@ -305,6 +334,7 @@ final class StudentChangeModel {
         let (name, className) = (name, leavingName)
         saving = true
         problem = nil
+        var posted = false
         do {
             // Lô vừa lưu trên máy sau lần xem trước vẫn phải gửi trước.
             if body != lost, let on = body.effectiveOn {
@@ -316,13 +346,23 @@ final class StudentChangeModel {
                     return
                 }
             }
+            try Task.checkCancellation()
             let (source, id) = (source, studentId)
-            let impact = try await keys.run("change", body) { try await source.changeStudent(id, body, key: $0) }.impact
+            let impact = try await keys.run("change", body) {
+                posted = true
+                return try await source.changeStudent(id, body, key: $0)
+            }.impact
             saving = false
             confirming = false
             result = .done(doneText(kind, name, className: className, impact))
-        } catch let e as APIError {
+        } catch let e as APIError where posted {
             await failed(e, saving: true, sent: body)
+        } catch is CancellationError where posted {
+            lost = body
+            unsure = true
+            saving = false
+            confirming = false
+            problem = .unsure
         } catch {
             saving = false
             confirming = false
@@ -337,11 +377,23 @@ final class StudentChangeModel {
         let lostReply = wasSaving && e.retryable && !blocked
         if lostReply { lost = sent }
         if e.code == "CONFLICT_STALE", wasSaving || !reloaded {
+            if wasSaving {
+                lost = nil
+                unsure = false
+            }
             if !wasSaving { reloaded = true }
             saving = false
             confirming = false
-            previewing = false
-            return await load(conflict: true)
+            impact = nil
+            let alreadyReloading = reloading
+            reloading = true
+            defer { reloading = alreadyReloading }
+            if wasSaving {
+                await replace { [self] in await loadProfile(conflict: true) }
+            } else {
+                await loadProfile(conflict: true)
+            }
+            return
         }
         // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
         if wasSaving, !lostReply, !blocked { lost = nil }
