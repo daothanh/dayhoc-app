@@ -43,7 +43,7 @@ android {
             version = release(37)
         }
         versionCode = appVersionCode
-        versionName = "0.1.0"
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
