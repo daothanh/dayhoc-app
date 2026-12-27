@@ -42,6 +42,21 @@ final class LargeTextSheetUITests: XCTestCase {
         reach(app, version)
     }
 
+    /// App bar và thẻ buổi của Hôm nay không tràn ngang; ẩn chữ chip đồng bộ nhưng VoiceOver vẫn đọc.
+    func testTodayFitsWidth() {
+        let app = launch("attendance-note")
+        let bell = app.buttons["Thông báo"], sync = app.images["Đã đồng bộ"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 20))
+        XCTAssertTrue(sync.waitForExistence(timeout: 20))
+        let chip = app.staticTexts["Đang dạy"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        let width = app.windows.firstMatch.frame
+        let role = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Giáo viên'")).firstMatch
+        for (name, e) in [("chuông", bell), ("đồng bộ", sync), ("chip buổi", chip), ("chip vai trò", role), ("nút Điểm danh", app.buttons["Điểm danh"].firstMatch)] {
+            XCTAssertTrue(e.frame.minX >= 0 && e.frame.maxX <= width.maxX, "\(name) tràn ngang: \(e.frame)")
+        }
+    }
+
     private func launch(_ mode: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-uiTestMode", mode, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

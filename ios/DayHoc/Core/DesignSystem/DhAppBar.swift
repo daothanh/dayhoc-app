@@ -2,7 +2,7 @@ import SwiftUI
 
 /// App Bar `Root` (Figma Navigation/App Bar, A01): `leading` (chip vai trò), `title` H2 tuỳ chọn,
 /// `trailing` bên phải. Biến thể `Detail` (A03): `onBack` thêm nút quay lại 44 ở đầu, `subtitle` là dòng Caption
-/// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
+/// dưới tiêu đề; `backIcon` đổi sang ✕ cho biến thể `Modal`. Cao ít nhất 56, nền surface, viền dưới outlineVariant 1.5. Tiêu đề co trước, chip không co.
 struct DhAppBar<Leading: View, Trailing: View>: View {
     private let title: Text?
     private let subtitle: String?
@@ -76,7 +76,8 @@ struct DhAppBar<Leading: View, Trailing: View>: View {
         }
         .padding(.leading, onBack == nil ? TeachHubTokens.Dimens.spacingPage : TeachHubTokens.Dimens.spacingInline)
         .padding(.trailing, TeachHubTokens.Dimens.spacingInline)
-        .frame(height: 56)
+        // Chữ cỡ trợ năng thì cao thêm, không cắt dòng phụ đề.
+        .frame(minHeight: 56)
         .background(colors.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(colors.outlineVariant).frame(height: 1.5) }
     }

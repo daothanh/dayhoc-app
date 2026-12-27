@@ -6,19 +6,27 @@ struct TeacherAppBarActions: View {
     let model: TodayModel
     let onBell: () -> Void
 
+    @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         HStack(spacing: TeachHubTokens.Dimens.spacingInline) {
-            DhChip(text: syncText, style: .dashed)
+            if typeSize.isAccessibilitySize {
+                // Chip không co: chữ cỡ trợ năng đẩy cả màn tràn ngang, chỉ giữ biểu tượng và nhãn VoiceOver.
+                Image(systemName: sync.icon).font(.system(size: 20)).foregroundStyle(colors.onSurface).accessibilityLabel(Text(verbatim: sync.text))
+            } else {
+                DhChip(text: sync.text, style: .dashed)
+            }
             DhBellButton(unread: model.data?.unread ?? 0, label: "today.notifications", action: onBell)
         }
     }
 
-    private var syncText: String {
+    private var sync: (text: String, icon: String) {
         // Số buổi còn chờ đồng bộ đọc từ outbox (Figma A25): hiện cả khi mất mạng.
         let waiting = model.pendingSessions.subtracting(model.failedSessions).subtracting(model.awaitingUpgradeSessions).count
-        if waiting > 0 { return String(localized: "today.sync.pending \(waiting)") }
-        if model.offline { return String(localized: "today.sync.offline") }
-        if model.syncing { return String(localized: "today.sync.busy") }
-        return String(localized: "today.sync.done")
+        if waiting > 0 { return (String(localized: "today.sync.pending \(waiting)"), "icloud.and.arrow.up") }
+        if model.offline { return (String(localized: "today.sync.offline"), "icloud.slash") }
+        if model.syncing { return (String(localized: "today.sync.busy"), "arrow.triangle.2.circlepath") }
+        return (String(localized: "today.sync.done"), "checkmark.icloud")
     }
 }

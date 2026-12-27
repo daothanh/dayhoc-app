@@ -54,7 +54,7 @@ private struct RoleChip: View {
                 }
                 .padding(.leading, 4)
                 .padding(.trailing, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .fixedSize()
                 .overlay(Capsule().stroke(colors.outlineVariant, lineWidth: 1.5))
                 .foregroundStyle(colors.onSurface)

@@ -216,72 +216,73 @@ private struct TeacherInvoiceBody: View {
         let groups = groupLines(invoice.lines)
         // Nháp thường không có phát sinh: không có thanh nút nên lý do nằm dưới thẻ tổng.
         let explainZero = isDraftInvoice(invoice) && !isReplacement && issueMode(invoice) == .blocked
-        ScrollViewReader { proxy in ScrollView {
-            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                if status == .void {
-                    let parts = [
-                        invoice.voidedAt.flatMap(parseInstant).map { String(localized: "fees.void.bannerAt \(formatTime($0, timeZone)) \(invoiceDayMonthYear(dayString($0, timeZone)))") },
-                        invoice.voidReason.flatMap { $0.isEmpty ? nil : String(localized: "fees.void.bannerReason \($0)") },
-                        invoice.replacementInvoiceId == nil ? String(localized: "fees.void.noReplacement") : nil,
-                    ].compactMap { $0 }
-                    DhInfoBanner(title: "fees.void.bannerTitle", description: parts.joined(separator: "\n"), warning: true)
-                    if let id = invoice.replacementInvoiceId {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                    if status == .void {
+                        let parts = [
+                            invoice.voidedAt.flatMap(parseInstant).map { String(localized: "fees.void.bannerAt \(formatTime($0, timeZone)) \(invoiceDayMonthYear(dayString($0, timeZone)))") },
+                            invoice.voidReason.flatMap { $0.isEmpty ? nil : String(localized: "fees.void.bannerReason \($0)") },
+                            invoice.replacementInvoiceId == nil ? String(localized: "fees.void.noReplacement") : nil,
+                        ].compactMap { $0 }
+                        DhInfoBanner(title: "fees.void.bannerTitle", description: parts.joined(separator: "\n"), warning: true)
+                        if let id = invoice.replacementInvoiceId {
+                            DhListGroup {
+                                DhListRow(title: "fees.replacement", subtitle: String(localized: "fees.replacement.linkSub \(invoicePeriod(invoice.periodMonth))"),
+                                          onTap: { onOpenInvoice(id) }) { DhChevron() }
+                                    .accessibilityIdentifier("invoice.replacement")
+                            }
+                        }
+                    }
+                    DhCard {
+                        Text("fees.invoice.total").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                        Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
+                            .accessibilityIdentifier("invoice.total")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: TeachHubTokens.Dimens.spacingControl) { chips(status) }
+                            VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { chips(status) }
+                        }
+                        ForEach(moneyRows(invoice).filter { $0.row != .total }, id: \.row) { line in
+                            HStack {
+                                Text(moneyLabel(line.row)).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
+                                Spacer()
+                                Text(verbatim: formatVnd(line.amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                            }
+                        }
+                        Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .id(Self.top)
+                    if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
+                    if let id = debtStudentId(invoice) {
                         DhListGroup {
-                            DhListRow(title: "fees.replacement", subtitle: String(localized: "fees.replacement.linkSub \(invoicePeriod(invoice.periodMonth))"),
-                                      onTap: { onOpenInvoice(id) }) { DhChevron() }
-                                .accessibilityIdentifier("invoice.replacement")
+                            DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }
+                                .accessibilityIdentifier("invoice.debt")
                         }
                     }
-                }
-                DhCard {
-                    Text("fees.invoice.total").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                    Text(verbatim: formatVnd(invoice.totalAmount)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
-                        .accessibilityIdentifier("invoice.total")
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: TeachHubTokens.Dimens.spacingControl) { chips(status) }
-                        VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { chips(status) }
+                    // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
+                    if isReplacement {
+                        CompareSection(invoice: invoice, model: model, onOpenInvoice: onOpenInvoice)
+                        if isDraftInvoice(invoice), !model.missing.isEmpty { MissingBanner(missing: model.missing) }
+                        adjustSection(groups.adjustments)
                     }
-                    ForEach(moneyRows(invoice).filter { $0.row != .total }, id: \.row) { line in
-                        HStack {
-                            Text(moneyLabel(line.row)).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
-                            Spacer()
-                            Text(verbatim: formatVnd(line.amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+                    if !groups.sessions.isEmpty {
+                        SectionLabel(key: "fees.section.sessions")
+                        DhListGroup {
+                            ForEach(visibleSessions(groups.sessions, expanded: model.sessionsExpanded)) { SessionRow(line: $0) }
                         }
+                        let hidden = hiddenSessions(groups.sessions, expanded: model.sessionsExpanded)
+                        if hidden > 0 { DhTextButton(title: "fees.sessions.more \(hidden)") { model.sessionsExpanded = true } }
                     }
-                    Text(verbatim: meta).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                }
-                .id(Self.top)
-                if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
-                if let id = debtStudentId(invoice) {
-                    DhListGroup {
-                        DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }
-                            .accessibilityIdentifier("invoice.debt")
+                    if !groups.other.isEmpty {
+                        SectionLabel(key: "fees.section.other")
+                        DhListGroup { ForEach(groups.other) { LineRow(line: $0, invoice: invoice) } }
                     }
+                    if !isReplacement { adjustSection(groups.adjustments) }
                 }
-                // Hóa đơn thay thế: Điều chỉnh đứng ngay dưới các khoản chưa thêm lại.
-                if isReplacement {
-                    CompareSection(invoice: invoice, model: model, onOpenInvoice: onOpenInvoice)
-                    if isDraftInvoice(invoice), !model.missing.isEmpty { MissingBanner(missing: model.missing) }
-                    adjustSection(groups.adjustments)
-                }
-                if !groups.sessions.isEmpty {
-                    SectionLabel(key: "fees.section.sessions")
-                    DhListGroup {
-                        ForEach(visibleSessions(groups.sessions, expanded: model.sessionsExpanded)) { SessionRow(line: $0) }
-                    }
-                    let hidden = hiddenSessions(groups.sessions, expanded: model.sessionsExpanded)
-                    if hidden > 0 { DhTextButton(title: "fees.sessions.more \(hidden)") { model.sessionsExpanded = true } }
-                }
-                if !groups.other.isEmpty {
-                    SectionLabel(key: "fees.section.other")
-                    DhListGroup { ForEach(groups.other) { LineRow(line: $0, invoice: invoice) } }
-                }
-                if !isReplacement { adjustSection(groups.adjustments) }
+                .padding(TeachHubTokens.Dimens.spacingPage)
             }
-            .padding(TeachHubTokens.Dimens.spacingPage)
-        }
-        // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
-        .onChange(of: explainZero && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
+            // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
+            .onChange(of: explainZero && model.totalChanged) { _, gone in if gone { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
         }
     }
 
@@ -417,6 +418,7 @@ private struct IssueBar: View {
             if model.totalChanged, model.newTotalFailed || mode != .blocked { changedBanner }
             ForEach([explain, offline].compactMap { $0 }, id: \.self) {
                 Text(verbatim: $0).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
             }
@@ -439,6 +441,7 @@ private struct IssueBar: View {
             title: "fees.one.changedTitle", description: text, actionTitle: failed ? "retry" : nil,
             onAction: { Task { await model.loadNewTotal() } }, warning: true, actionEnabled: !model.checkingIssue
         )
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.bottom, TeachHubTokens.Dimens.spacingContent)
         .announced("\(String(localized: "fees.one.changedTitle")). \(text)")
         // Chữ đổi thì đọc lại.

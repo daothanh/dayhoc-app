@@ -14,27 +14,28 @@ struct DhInfoBanner: View {
     var actionEnabled = true
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let tone = warning ? colors.warning : colors.onSurface
-        HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
-                .font(.system(size: 20))
-                .foregroundStyle(tone)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .dhText(TeachHubTokens.Typo.bodyBold)
-                    .foregroundStyle(colors.onSurface)
-                Text(description)
-                    .dhText(TeachHubTokens.Typo.caption)
-                    .foregroundStyle(colors.onSurfaceVariant)
+        VStack(alignment: .trailing, spacing: TeachHubTokens.Dimens.spacingControl) {
+            HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
+                Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(tone)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .dhText(TeachHubTokens.Typo.bodyBold)
+                        .foregroundStyle(colors.onSurface)
+                    Text(description)
+                        .dhText(TeachHubTokens.Typo.caption)
+                        .foregroundStyle(colors.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !typeSize.isAccessibilitySize { actionButton }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let actionTitle {
-                DhSecondaryButton(title: actionTitle, fullWidth: false, small: true, action: onAction)
-                    .disabled(!actionEnabled)
-                    .accessibilityLabel(actionDescription.map { Text(verbatim: $0) } ?? Text(actionTitle))
-            }
+            // Cỡ chữ trợ năng: nút xuống dòng để chữ còn chỗ.
+            if typeSize.isAccessibilitySize { actionButton }
         }
         .padding(TeachHubTokens.Dimens.spacingContent)
         .background(warning ? colors.warning.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius))
@@ -42,6 +43,14 @@ struct DhInfoBanner: View {
             RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius)
                 .strokeBorder(tone, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
         )
+    }
+
+    @ViewBuilder private var actionButton: some View {
+        if let actionTitle {
+            DhSecondaryButton(title: actionTitle, fullWidth: false, small: true, action: onAction)
+                .disabled(!actionEnabled)
+                .accessibilityLabel(actionDescription.map { Text(verbatim: $0) } ?? Text(actionTitle))
+        }
     }
 }
 
