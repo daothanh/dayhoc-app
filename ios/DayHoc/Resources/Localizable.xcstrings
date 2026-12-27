@@ -17843,6 +17843,39 @@
         }
       }
     },
+    "class.transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển sang lớp khác"
+          }
+        }
+      }
+    },
+    "class.transferSub %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rời %@ và vào lớp mới cùng một ngày"
+          }
+        }
+      }
+    },
+    "class.transferPaused": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho em học lại trước"
+          }
+        }
+      }
+    },
     "class.until %@": {
       "extractionState": "manual",
       "localizations": {
@@ -18037,6 +18070,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rời lớp từ %@"
+          }
+        }
+      }
+    },
+    "change.transferFromButton %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển từ %@"
           }
         }
       }
@@ -18327,6 +18371,28 @@
         }
       }
     },
+    "change.titleTransfer %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển lớp cho %@"
+          }
+        }
+      }
+    },
+    "change.transferNow %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ đang học %2$@"
+          }
+        }
+      }
+    },
     "change.dateLeave": {
       "extractionState": "manual",
       "localizations": {
@@ -18360,6 +18426,17 @@
         }
       }
     },
+    "change.dateTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển từ ngày"
+          }
+        }
+      }
+    },
     "change.dateFirstOff": {
       "extractionState": "manual",
       "localizations": {
@@ -18367,6 +18444,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ngày đầu tiên không học."
+          }
+        }
+      }
+    },
+    "change.dateFirstNew": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngày đầu tiên học lớp mới."
           }
         }
       }
@@ -18657,6 +18745,17 @@
         }
       }
     },
+    "change.whenTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi chuyển lớp"
+          }
+        }
+      }
+    },
     "change.rowLeaveN %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -18719,6 +18818,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn tự hoàn cho phụ huynh ngoài app"
+          }
+        }
+      }
+    },
+    "change.rowKept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ nguyên"
           }
         }
       }
@@ -18833,6 +18943,94 @@
         }
       }
     },
+    "change.noteOwnPrice %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giá riêng %1$@ ở %2$@ không mang sang."
+          }
+        }
+      }
+    },
+    "change.noteOwnRules %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cách tính buổi vắng riêng ở %@ không mang sang."
+          }
+        }
+      }
+    },
+    "change.noteDiscounts %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giảm trừ ở %@ không mang sang."
+          }
+        }
+      }
+    },
+    "change.noteOneMonthly %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng %@ chỉ thu một lớp theo tháng, lớp kia thu từ tháng sau."
+          }
+        }
+      }
+    },
+    "change.noteBySessionNow %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ thu theo tháng, tháng này tính theo số buổi %2$@ học."
+          }
+        }
+      }
+    },
+    "change.noteBySession %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ thu theo tháng, tháng %2$@ tính theo số buổi %3$@ học."
+          }
+        }
+      }
+    },
+    "change.noteCourseTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiền trọn khóa đã thu không tự hoàn."
+          }
+        }
+      }
+    },
+    "change.noteParentTold": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh nhận một thông báo đổi lớp."
+          }
+        }
+      }
+    },
     "change.noteMissing %@": {
       "extractionState": "manual",
       "localizations": {
@@ -18939,6 +19137,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gửi xong mới cho học lại được."
+          }
+        }
+      }
+    },
+    "change.waitingTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi xong mới chuyển lớp được."
           }
         }
       }
@@ -19097,6 +19306,61 @@
         }
       }
     },
+    "change.confirmTransferTitle %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển %1$@ sang %2$@?"
+          }
+        }
+      }
+    },
+    "change.confirmTransfer %@ %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từ %1$@, %2$@ rời %3$@ và học %4$@."
+          }
+        }
+      }
+    },
+    "change.confirmTransferMonth %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng %1$@ dự kiến %2$@ cho mọi lớp."
+          }
+        }
+      }
+    },
+    "change.confirmTransferTold": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh nhận một thông báo."
+          }
+        }
+      }
+    },
+    "change.confirmTransferAction": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển lớp"
+          }
+        }
+      }
+    },
     "change.doneLeave %@ %@": {
       "extractionState": "manual",
       "localizations": {
@@ -19137,6 +19401,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã cho %1$@ rời %3$@ từ %2$@"
+          }
+        }
+      }
+    },
+    "change.doneTransfer %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chuyển %1$@ sang %3$@ từ %2$@"
           }
         }
       }
@@ -19185,6 +19460,17 @@
         }
       }
     },
+    "change.plannedTransfer %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đặt lịch chuyển %1$@ sang %3$@ từ %2$@"
+          }
+        }
+      }
+    },
     "change.conflict %@": {
       "extractionState": "manual",
       "localizations": {
@@ -19225,6 +19511,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chọn lớp"
+          }
+        }
+      }
+    },
+    "change.pickClassTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sang lớp"
           }
         }
       }
@@ -19291,6 +19588,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chỉ xem vì vượt gói, chưa nhận thêm em"
+          }
+        }
+      }
+    },
+    "change.classStudying": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang học lớp này"
+          }
+        }
+      }
+    },
+    "change.classFull %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đủ %1$lld/%2$lld học sinh"
+          }
+        }
+      }
+    },
+    "change.classNoFee": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đặt học phí"
+          }
+        }
+      }
+    },
+    "change.classNoFeeDiscount": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đặt học phí nên chưa giữ được giảm trừ"
+          }
+        }
+      }
+    },
+    "change.classChanged %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vừa thay đổi. Chọn lại lớp."
+          }
+        }
+      }
+    },
+    "change.keepDiscounts": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ giảm trừ"
+          }
+        }
+      }
+    },
+    "change.keepDiscountsCap %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khoản giảm theo số tiền chỉ trừ tổng %@ cho cả hai lớp trong tháng chuyển."
+          }
+        }
+      }
+    },
+    "change.keepDiscountsPercent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giảm theo % vẫn tính riêng."
           }
         }
       }

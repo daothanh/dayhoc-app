@@ -4,7 +4,7 @@ import Testing
 
 private func enrolled(_ id: String, _ name: String, leftOn: String? = nil, feeType: String = "per_session") -> StudentProfileEnrollmentDTO {
     StudentProfileEnrollmentDTO(enrollmentId: "e\(id)", className: name, subject: "Toán", classStatus: "active", leftOn: leftOn, feeType: feeType,
-                                classFeeAmount: 200_000, classId: "c\(id)", joinedOn: "2026-09-07")
+                                classFeeAmount: 200_000, classId: "c\(id)", joinedOn: "2026-09-07", classFeeRules: FeeRulesDTO())
 }
 
 private func student(
@@ -44,6 +44,10 @@ private func dateError(_ details: String) -> APIError {
 }
 
 private func conflict(_ reason: String = "invalid_state") -> APIError { http(409, "CONFLICT_STALE", #","details":{"reason":"\#(reason)"}"#) }
+
+private func noFeeError() -> APIError {
+    http(422, "VALIDATION_FAILED", #","errors":{"keepDiscounts":["Lớp mới chưa có học phí nên chưa giữ được giảm trừ."]}"#)
+}
 
 private func with<T>(_ value: T, _ change: (inout T) -> Void) -> T {
     var copy = value
@@ -238,6 +242,123 @@ struct StudentChangeRulesTests {
         let c = try #require(try JSONDecoder().decode(StudentProfileDTO.self, from: Data(fresh.utf8)).changes?.single)
         #expect(historyLine(c, pendingId: nil, zone: vnZone).title == "Đổi trạng thái từ 28/12")
     }
+
+    private let own = FeeOverrideDTO(feeAmount: 150_000, discounts: [FeeDiscountDTO(kind: "percent", description: "Anh em cùng học", percent: 20)])
+    private var moving: StudentProfileDTO { student("active", [with(enrolled("1", "Toán 9A")) { $0.feeOverride = own }, enrolled("2", "Lý 9")]) }
+
+    private func to(_ feeType: String? = "per_session", past: PastEnrollmentDTO? = nil) -> ReturnClass {
+        ReturnClass(
+            id: "c5", name: "Toán 9B", readOnly: false, past: past,
+            detail: ClassEditDTO(id: "c5", name: "Toán 9B", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-09-01",
+                                 feeType: feeType, feeAmount: feeType == nil ? nil : 200_000, feeRules: FeeRulesDTO()),
+            noFee: feeType == nil
+        )
+    }
+
+    @Test func transferAllowedOnlyWhenActiveAndClassNotArchived() {
+        #expect(changeAllowed(moving, .transfer, "e1"))
+        // Lớp duy nhất vẫn chuyển được.
+        #expect(changeAllowed(student("active", [enrolled("1", "Toán 9A")]), .transfer, "e1"))
+        #expect(!changeAllowed(moving, .transfer, "e9"))
+        #expect(!changeAllowed(student("paused"), .transfer, "e1"))
+        #expect(!changeAllowed(student(pending: change(.transfer)), .transfer, "e1"))
+        #expect(!changeAllowed(student("active", [with(enrolled("1", "Toán 9A")) { $0.classStatus = "archived" }]), .transfer, "e1"))
+    }
+
+    @Test func transferTargetClassesLockStudyingAndReadOnlyFullStillSelectable() {
+        func cls(_ id: String, _ name: String, readOnly: Bool = false, n: Int = 5) -> ClassListItemDTO {
+            ClassListItemDTO(id: id, name: name, subject: "Toán", grade: 9, mode: "offline", capacity: 20, enrolledCount: n,
+                             scheduleRules: [ClassRuleDTO(weekday: 2, startTime: "17:30", durationMin: 90), ClassRuleDTO(weekday: 4, startTime: "17:30", durationMin: 90)],
+                             readOnly: readOnly)
+        }
+        let all = [cls("c1", "Toán 9A"), cls("c5", "Toán 9B", n: 20), cls("c2", "Lý 9"), cls("c4", "Văn 9", readOnly: true), cls("c6", "Hóa 9")]
+        let list = returnClasses(all, past: [PastEnrollmentDTO(enrollmentId: "e6", classId: "c6", className: "Hóa 9", feeOverride: own)],
+                                 leaving: "c1", studying: ["c1", "c2"])
+        #expect(list.map(\.name) == ["Hóa 9", "Toán 9B", "Lý 9", "Văn 9"])
+        #expect(list.map(\.open) == [true, true, false, false])
+        let fee = to().detail
+        #expect(transferClassText(with(list[1]) { $0.detail = fee }, discounted: true) == "T3-T5 · 17:30–19:00 · 200.000 đ/buổi · Đã đủ 20/20 học sinh")
+        #expect(transferClassText(list[2], discounted: true) == "Đang học lớp này")
+        #expect(transferClassText(list[3], discounted: true) == "Chỉ xem vì vượt gói, chưa nhận thêm em")
+        #expect(transferClassText(list[0], discounted: true) == "T3-T5 · 17:30–19:00 · Đã từng học. Dùng lại học phí riêng cũ")
+        let noFee = with(list[1]) { $0.noFee = true; $0.enrolled = 3 }
+        #expect(transferClassText(noFee, discounted: true) == "T3-T5 · 17:30–19:00 · Chưa đặt học phí nên chưa giữ được giảm trừ")
+        #expect(transferClassText(noFee, discounted: false) == "T3-T5 · 17:30–19:00 · Chưa đặt học phí")
+    }
+
+    /// D2-27.
+    @Test func transferImpactRowsShowMonthsBeforeBalancesAndDropZeroBalances() {
+        let i = impact("2026-12-28", credit: 50_000, months: [ImpactMonthDTO(month: "2026-11", amount: 500_000, state: "draft"), ImpactMonthDTO(month: "2026-12", amount: 1_100_000)])
+        #expect(impactRows(.transfer, moving, enrollmentId: "e1", className: "Toán 9B", i) == [
+            ImpactRow(title: "Tháng 11, dự kiến", subtitle: "Hóa đơn nháp", amount: 500_000),
+            ImpactRow(title: "Tháng 12, dự kiến", subtitle: "Chưa chốt, gồm mọi lớp", amount: 1_100_000),
+            ImpactRow(title: "Còn nợ", subtitle: "Giữ nguyên", amount: 1_200_000),
+            ImpactRow(title: "Đang dư", subtitle: "Giữ nguyên", amount: 50_000),
+        ])
+        #expect(impactRows(.transfer, moving, enrollmentId: "e1", className: "Toán 9B", impact(debt: 0)).count == 1)
+    }
+
+    private func transferNotes(_ from: String, _ target: ReturnClass, on: String = "2026-12-28", o: FeeOverrideDTO? = nil) -> [String] {
+        let p = student("active", [with(enrolled("1", "Toán 9A", feeType: from)) { $0.feeOverride = o }])
+        return impactNotes(.transfer, p, enrollmentId: "e1", effectiveOn: on, returning: target, missing: [], today: "2026-12-27")
+    }
+
+    /// D2-15, D2-27, D2-57.
+    @Test func transferMonthExplanationNotes() {
+        let told = "Phụ huynh nhận một thông báo đổi lớp."
+        #expect(transferNotes("monthly", to("monthly")) == ["Tháng 12 chỉ thu một lớp theo tháng, lớp kia thu từ tháng sau.", told])
+        // Ngày 1: chỉ có lớp mới trong tháng.
+        #expect(transferNotes("monthly", to("monthly"), on: "2027-01-01") == [told])
+        #expect(transferNotes("monthly", to("per_session")) == ["Toán 9A thu theo tháng, tháng này tính theo số buổi Trần Bình học.", told])
+        #expect(transferNotes("per_session", to("monthly")) == ["Toán 9B thu theo tháng, tháng này tính theo số buổi Trần Bình học.", told])
+        // Ngày chuyển ở tháng khác thì không nói "tháng này".
+        #expect(transferNotes("monthly", to("per_session"), on: "2027-01-02") == ["Toán 9A thu theo tháng, tháng 01/2027 tính theo số buổi Trần Bình học.", told])
+        #expect(transferNotes("monthly", to("per_session"), on: "2026-11-30") == ["Toán 9A thu theo tháng, tháng 11/2026 tính theo số buổi Trần Bình học.", told])
+        #expect(transferNotes("course", to("monthly")) == ["Toán 9B thu theo tháng, tháng này tính theo số buổi Trần Bình học.", "Tiền trọn khóa đã thu không tự hoàn.", told])
+        #expect(transferNotes("per_session", to("per_session")) == [told])
+        // Lớp đích chưa có học phí, hoặc chưa tải được: không đoán.
+        #expect(transferNotes("monthly", to(nil)) == [told])
+        #expect(transferNotes("monthly", with(to()) { $0.detail = nil }) == [told])
+    }
+
+    /// D2-17.
+    @Test func transferNotesOwnPriceRulesAndDiscountsNotCarried() {
+        #expect(transferNotes("per_session", to(), o: own).first == "Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang.")
+        #expect(transferNotes("per_session", to(), o: FeeOverrideDTO(chargeExcused: false)).first == "Cách tính buổi vắng riêng ở Toán 9A không mang sang.")
+        // Lớp từng học hoặc chưa có học phí: giảm trừ cũng không theo.
+        let gone = "Giảm trừ ở Toán 9A không mang sang."
+        #expect(transferNotes("per_session", to(past: PastEnrollmentDTO(enrollmentId: "e5", classId: "c5", className: "Toán 9B")), o: own).contains(gone))
+        #expect(transferNotes("per_session", to(nil), o: own).contains(gone))
+        #expect(!transferNotes("per_session", to(), o: own).contains(gone))
+        // Trùng với lớp thì không phải mức riêng.
+        #expect(transferNotes("per_session", to(), o: FeeOverrideDTO(chargeExcused: true)).count == 1)
+    }
+
+    /// D2-39.
+    @Test func keepDiscountsNamesAndCap() {
+        let amount = FeeDiscountDTO(kind: "amount", description: "Hỗ trợ", amount: 200_000)
+        let ownList = own.discounts ?? []
+        #expect(discountNames(ownList + [amount], feeType: "per_session") == "Anh em cùng học · 20%, Hỗ trợ · 200.000 đ/tháng")
+        let on = "2026-12-28"
+        let cap = "Khoản giảm theo số tiền chỉ trừ tổng 200.000 đ cho cả hai lớp trong tháng chuyển."
+        #expect(discountCap([amount], effectiveOn: on) == cap)
+        #expect(discountCap(ownList + [amount], effectiveOn: on) == "\(cap) Giảm theo % vẫn tính riêng.")
+        #expect(discountCap(ownList, effectiveOn: on) == nil)
+        #expect(discountCap([amount], effectiveOn: "2027-01-01") == nil)
+    }
+
+    @Test func transferConfirmBodyDoneTextDateHelperAndWaitingText() {
+        let i = impact("2026-12-28", months: [ImpactMonthDTO(month: "2026-12", amount: 2_440_000)])
+        #expect(confirmBody(.transfer, moving, enrollmentId: "e1", i, to: to())
+            == "Từ 28/12, Trần Bình rời Toán 9A và học Toán 9B. Tháng 12 dự kiến 2.440.000 đ cho mọi lớp. Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang. Phụ huynh nhận một thông báo.")
+        #expect(confirmBody(.transfer, student(), enrollmentId: "e1", impact(months: []), to: to())
+            == "Từ 27/12, Trần Bình rời Toán 9A và học Toán 9B. Phụ huynh nhận một thông báo.")
+        #expect(confirmBody(.transfer, moving, enrollmentId: "e1", i, to: to(), keepDiscounts: false).contains("Giảm trừ ở Toán 9A không mang sang."))
+        #expect(doneText(.transfer, "Trần Bình", className: "Toán 9B", i) == "Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12")
+        #expect(doneText(.transfer, "Trần Bình", className: "Toán 9B", impact()) == "Đã chuyển Trần Bình sang Toán 9B từ 27/12")
+        #expect(dateHelper(.transfer, earliestOn: "2026-12-26", latestOn: "2026-12-28") == "Ngày đầu tiên học lớp mới. Chọn từ 26/12 đến 28/12.")
+        #expect(waitingText(.transfer, [WaitingSession(sessionId: "a")]) == "1 buổi còn lưu trên máy này. Gửi xong mới chuyển lớp được.")
+    }
 }
 
 private final class FakePending: PendingAttendance, @unchecked Sendable {
@@ -246,12 +367,14 @@ private final class FakePending: PendingAttendance, @unchecked Sendable {
     var discarded: [Set<String>] = []
     var clearsOnSend = true
     var hold: @Sendable () async throws -> Void = {}
+    var holdSend: @Sendable () async -> Void = {}
     func of(_ studentId: String) async throws -> [WaitingSession] {
         try await hold()
         return sessions
     }
     func send() async throws {
         sent += 1
+        await holdSend()
         if clearsOnSend { sessions = [] }
     }
     func discard(_ sessionIds: Set<String>) async throws {
@@ -686,6 +809,346 @@ struct StudentChangeModelTests {
         await m.confirm()
         #expect(sent == [StudentChangeRequest(kind: .leaveClass, effectiveOn: "2026-12-27", enrollmentId: "e1")])
         #expect(m.result == .done("Đã cho Trần Bình rời Toán 9A từ 27/12"))
+    }
+
+    /// Trần Bình học Toán 9A (giảm 20%) và Lý 9; còn Toán 9B, Hóa 9 (từng học), Văn 9 chỉ đọc.
+    private func transferring(_ discounts: [FeeDiscountDTO] = [FeeDiscountDTO(kind: "percent", description: "Anh em", percent: 20)]) {
+        api.profile = student(
+            "active",
+            [with(enrolled("1", "Toán 9A")) { $0.feeOverride = FeeOverrideDTO(feeAmount: 150_000, discounts: discounts) }, enrolled("2", "Lý 9")],
+            past: [PastEnrollmentDTO(enrollmentId: "e6", classId: "c6", className: "Hóa 9")]
+        )
+        api.detail = ClassEditDTO(id: "c5", name: "Toán 9B", subject: "Toán", grade: 9, mode: "offline", startDate: "2026-09-01",
+                                  feeType: "per_session", feeAmount: 200_000)
+        let items = [("c1", "Toán 9A"), ("c5", "Toán 9B"), ("c2", "Lý 9"), ("c4", "Văn 9"), ("c6", "Hóa 9")].map { id, n in
+            ClassListItemDTO(id: id, name: n, subject: "Toán", grade: 9, mode: "offline", readOnly: id == "c4")
+        }
+        api.page = { _ in ClassPageDTO(items: items, total: 5) }
+    }
+
+    private func transferModel(_ pick: String? = "c5") async -> StudentChangeModel {
+        let m = await model(.transfer, "e1")
+        await m.awaitFees()
+        if let pick { await m.pickClass(pick)?.value }
+        return m
+    }
+
+    private func transfer(_ m: StudentChangeModel) async {
+        await m.submit()
+        async let first: Void = m.confirm()
+        async let second: Void = m.confirm()
+        _ = await (first, second)
+    }
+
+    @Test func transferPicksClassPreviewsConfirmsThenSends() async {
+        transferring()
+        let m = await transferModel(nil)
+        // Chưa chọn lớp: chưa hỏi server. Lớp đang học và chỉ đọc không chọn được.
+        await m.pickClass("c2")?.value
+        await m.pickClass("c4")?.value
+        await m.pickClass("c1")?.value
+        #expect(api.changeBodies.isEmpty)
+        #expect(!m.canSubmit)
+        await m.pickClass("c5")?.value
+        #expect(api.changeBodies == [StudentChangeRequest(kind: .transfer, enrollmentId: "e1", toClassId: "c5", keepDiscounts: true, dryRun: true)])
+        #expect(m.asksDiscounts)
+        await m.submit()
+        #expect(m.confirming)
+        #expect(sent.isEmpty)
+        async let first: Void = m.confirm()
+        async let second: Void = m.confirm()
+        _ = await (first, second)
+        #expect(sent == [StudentChangeRequest(kind: .transfer, effectiveOn: "2026-12-27", enrollmentId: "e1", toClassId: "c5", keepDiscounts: true)])
+        #expect(m.result == .done("Đã chuyển Trần Bình sang Toán 9B từ 27/12"))
+    }
+
+    /// D2-17.
+    @Test func transferKeepDiscountsSwitchFollowsTargetClass() async {
+        transferring()
+        let m = await transferModel()
+        await m.setKeepDiscounts(false)?.value
+        // Đổi công tắc là tính lại.
+        #expect(api.changeBodies.map(\.keepDiscounts) == [true, false])
+        // Lớp từng học dùng lại mức cũ: không hỏi.
+        await m.pickClass("c6")?.value
+        #expect(!m.asksDiscounts)
+        #expect(api.changeBodies.last?.keepDiscounts == false)
+        // Không có giảm trừ thì không hỏi.
+        transferring([])
+        let none = await transferModel()
+        #expect(!none.asksDiscounts)
+        #expect(api.changeBodies.last?.keepDiscounts == nil)
+    }
+
+    @Test func transferTargetWithoutFeeDoesNotKeepDiscounts() async {
+        transferring()
+        api.detail = with(api.detail!) { $0.feeType = nil; $0.feeAmount = nil }
+        let m = await transferModel()
+        #expect(!m.asksDiscounts)
+        #expect(api.changeBodies.last?.keepDiscounts == false)
+    }
+
+    @Test func transferSameDayLeftClassStillAsksToKeepDiscounts() async {
+        func past(_ leftOn: String) -> StudentProfileDTO {
+            with(api.profile!) { $0.enrollments.append(enrolled("6", "Hóa 9", leftOn: leftOn)) }
+        }
+        transferring()
+        // Vào 07/09 rời 07/09: chưa học ngày nào.
+        api.profile = past("2026-09-07")
+        let m = await transferModel("c6")
+        #expect(m.asksDiscounts)
+        #expect(api.changeBodies.last?.keepDiscounts == true)
+        // Có học thì dùng lại mức cũ.
+        transferring()
+        api.profile = past("2026-10-01")
+        let studied = await transferModel("c6")
+        #expect(!studied.asksDiscounts)
+        #expect(api.changeBodies.last?.keepDiscounts == false)
+    }
+
+    @Test func transferTargetFeeArrivingBefore422StillRetriesWithoutDiscounts() async {
+        transferring()
+        api.detail = with(api.detail!) { $0.feeType = nil; $0.feeAmount = nil }
+        let fee = Gate()
+        let preview = Gate()
+        api.holdGet = { await fee.wait() }
+        api.changeResult = { r in
+            if r.keepDiscounts == true {
+                await preview.wait()
+                throw noFeeError()
+            }
+            return impact(r.effectiveOn ?? "2026-12-27")
+        }
+        let m = await model(.transfer, "e1")
+        let task = m.pickClass("c5")
+        await preview.arrived(1)
+        await fee.open()
+        await m.awaitFees()
+        await preview.open()
+        await task?.value
+        #expect(api.changeBodies.map(\.keepDiscounts) == [true, false])
+        #expect(m.canSubmit)
+    }
+
+    /// Học phí lớp đích còn đang tải; `noFee`: khi về thì lớp chưa có học phí.
+    private func transferWithLateFee(noFee: Bool = true) async -> (StudentChangeModel, Gate) {
+        transferring()
+        if noFee { api.detail = with(api.detail!) { $0.feeType = nil; $0.feeAmount = nil } }
+        let fee = Gate()
+        api.holdGet = { await fee.wait() }
+        let m = await model(.transfer, "e1")
+        await m.pickClass("c5")?.value
+        return (m, fee)
+    }
+
+    @Test func transferOldFeeAfter422DoesNotTurnDiscountsBackOn() async {
+        api.changeResult = { r in
+            if r.keepDiscounts == true { throw noFeeError() }
+            return impact(r.effectiveOn ?? "2026-12-27")
+        }
+        let (m, fee) = await transferWithLateFee(noFee: false)
+        #expect(m.picked?.noFee == true)
+        await m.submit()
+        #expect(m.confirming)
+        await fee.open()
+        await m.awaitFees()
+        #expect(m.picked?.noFee == true && !m.asksDiscounts)
+        await m.confirm()
+        #expect(sent.map(\.keepDiscounts) == [false])
+    }
+
+    @Test func transferLateFeeChangingTheRequestClosesOldConfirm() async {
+        let (m, fee) = await transferWithLateFee()
+        await m.submit()
+        #expect(m.confirming)
+        await fee.open()
+        await m.awaitFees()
+        #expect(!m.confirming && m.canSubmit)
+        #expect(api.changeBodies.last?.keepDiscounts == false)
+        await m.confirm()
+        #expect(sent.isEmpty)
+        await transfer(m)
+        #expect(sent.map(\.keepDiscounts) == [false])
+    }
+
+    @Test func transferLateFeeWaitsForAttendanceBeingSent() async {
+        let sending = Gate()
+        pending.sessions = [WaitingSession(sessionId: "b1", className: "Toán 9A", date: "2026-12-27")]
+        pending.holdSend = { await sending.wait() }
+        let (m, fee) = await transferWithLateFee()
+        let work = Task { await m.sendWaiting() }
+        await sending.arrived(1)
+        await fee.open()
+        await m.awaitFees()
+        #expect(!m.asksDiscounts && m.sending)
+        #expect(api.changeBodies.map(\.keepDiscounts) == [true])
+        await sending.open()
+        await work.value
+        #expect(!m.sending && m.waiting.isEmpty && m.canSubmit)
+        #expect(api.changeBodies.map(\.keepDiscounts) == [true, false])
+    }
+
+    @Test func transferLateFeeAfterLostReplyResendsTheSameRequestAndKey() async {
+        let (m, fee) = await transferWithLateFee()
+        api.failAfter = { $0 == "change" ? APIError(kind: .timeout) : nil }
+        await transfer(m)
+        let original = sent
+        #expect(original.map(\.keepDiscounts) == [true] && m.problem == .unsure)
+        let previews = api.changeBodies.filter(\.dryRun).count
+        await fee.open()
+        await m.awaitFees()
+        #expect(!m.asksDiscounts && m.canSubmit)
+        await m.submit()
+        #expect(m.unsure)
+        api.failAfter = { _ in nil }
+        await m.submit()
+        #expect(api.changeBodies.filter(\.dryRun).count == previews)
+        #expect(sent == original + original + original)
+        #expect(Set(sentKeys).count == 1)
+        if case .done = m.result {} else { Issue.record("Phải hoàn tất khi gửi lại cùng khóa") }
+    }
+
+    @Test func transferTargetChangedClearsUnsureState() async {
+        for e in [conflict("already_in_class"), http(402, readOnlyPlanLimit)] {
+            api.fail = { _ in nil }
+            transferring()
+            let m = await transferModel()
+            fail("change", APIError(kind: .timeout))
+            await transfer(m)
+            #expect(m.unsure)
+            fail("change", e)
+            await m.submit()
+            #expect(m.problem == .classChanged("Toán 9B"))
+            #expect(!m.unsure)
+        }
+    }
+
+    @Test func transferDropsKeepDiscountsOn422WhenTargetFeeFailedToLoad() async {
+        transferring()
+        fail("get", APIError(kind: .offline))
+        api.changeResult = { r in
+            if r.keepDiscounts == true { throw noFeeError() }
+            return impact(r.effectiveOn ?? "2026-12-27")
+        }
+        let m = await transferModel()
+        #expect(api.changeBodies.map(\.keepDiscounts) == [true, false])
+        #expect(!m.asksDiscounts)
+        #expect(m.canSubmit)
+    }
+
+    @Test func transferSave422OnKeepDiscountsExplainsRetriesPreviewAndWaits() async {
+        transferring()
+        let m = await transferModel()
+        api.changeResult = { r in
+            if r.keepDiscounts == true && !r.dryRun { throw noFeeError() }
+            return impact(r.effectiveOn ?? "2026-12-27")
+        }
+        await transfer(m)
+        #expect(m.problem == .rejected("Lớp mới chưa có học phí nên chưa giữ được giảm trừ."))
+        #expect(sent.count == 1)
+        #expect(api.changeBodies.last?.keepDiscounts == false)
+        #expect(m.canSubmit)
+        await transfer(m)
+        #expect(Set(sentKeys).count == 2)
+        if case .done = m.result {} else { Issue.record("Phải hoàn tất sau lần xác nhận thứ hai") }
+    }
+
+    @Test func transferTargetChangedReloadsClearsSelectionAndNamesClass() async {
+        let errors = [conflict("already_in_class"), conflict("class_archived"), http(402, readOnlyPlanLimit)]
+        for step in ["change:dry", "change"] {
+            for e in errors {
+                api.fail = { _ in nil }
+                transferring()
+                let m = await transferModel()
+                fail(step, e)
+                if step == "change" { await transfer(m) } else { await m.setDate("2026-12-28")?.value }
+                #expect(m.problem == .classChanged("Toán 9B"))
+                #expect(m.classId == nil)
+                #expect(!m.confirming && !m.saving && !m.canSubmit)
+                api.fail = { _ in nil }
+                await m.pickClass("c5")?.value
+                #expect(m.problem == nil)
+                #expect(m.canSubmit)
+            }
+        }
+    }
+
+    @Test func transferOther409BehavesLikeOtherChanges() async {
+        transferring()
+        let m = await transferModel()
+        // Lý do lạ của server mới hơn: tải lại, giữ lớp đang chọn.
+        fail("change", conflict("ly_do_moi"))
+        await transfer(m)
+        #expect(m.problem == .conflict)
+        #expect(m.classId == "c5")
+        // Vừa bị cho tạm nghỉ, hoặc vừa có lịch chờ ở máy khác: về hồ sơ kèm câu báo.
+        for (reason, p) in [("student_paused", student("paused")), ("pending_change", student(pending: change(.leave)))] {
+            api.fail = { _ in nil }
+            transferring()
+            let other = await transferModel()
+            fail("change:dry", conflict(reason))
+            api.profile = p
+            await other.setDate("2026-12-28")?.value
+            #expect(other.result == .done("Hồ sơ của Trần Bình vừa thay đổi ở máy khác"))
+        }
+    }
+
+    /// D2-16.
+    @Test func transferLostReplyResendsSameKeyAndInputChangeUsesNewKey() async {
+        transferring()
+        let m = await transferModel()
+        fail("change", APIError(kind: .timeout))
+        await transfer(m)
+        #expect(m.problem == .unsure)
+        await m.submit()
+        #expect(Set(sentKeys).count == 1)
+        // Mỗi lần đổi công tắc, lớp hay ngày là một lệnh mới.
+        await m.setKeepDiscounts(false)?.value
+        await transfer(m)
+        await m.pickClass("c6")?.value
+        await transfer(m)
+        await m.setDate("2026-12-28")?.value
+        await transfer(m)
+        #expect(sentKeys.count == 5)
+        #expect(Set(sentKeys).count == 4)
+    }
+
+    @Test func transferLostReplyThenSwitchingClassReturnsUnknown() async {
+        transferring()
+        let m = await transferModel()
+        api.failAfter = { $0 == "change" ? APIError(kind: .timeout) : nil }
+        await transfer(m)
+        api.failAfter = { _ in nil }
+        api.profile = student(pending: change(.transfer, from: "Toán 9A", to: "Toán 9B"))
+        fail("change:dry", conflict("pending_change"))
+        await m.pickClass("c6")?.value
+        #expect(m.result == .unknown)
+    }
+
+    @Test func transferFastClassSwitchDoesNotOverwriteWithEarlierResult() async {
+        transferring()
+        let m = await transferModel(nil)
+        let slow = Gate()
+        api.changeResult = { r in
+            if r.toClassId == "c5" { await slow.wait() }
+            return impact(debt: r.toClassId == "c5" ? 1 : 2)
+        }
+        let first = m.pickClass("c5")
+        await slow.arrived(1)
+        await m.pickClass("c6")?.value
+        await slow.open()
+        await first?.value
+        #expect(m.impact?.outstandingAmount == 2)
+    }
+
+    @Test func transferWaitsForPendingAttendance() async {
+        transferring()
+        pending.sessions = [WaitingSession(sessionId: "b1", className: "Toán 9A", date: "2026-12-27")]
+        let m = await transferModel()
+        #expect(m.waiting.count == 1)
+        #expect(!m.canSubmit)
+        await m.sendWaiting()
+        #expect(m.canSubmit)
     }
 
     private func profileModel() async -> StudentProfileModel {

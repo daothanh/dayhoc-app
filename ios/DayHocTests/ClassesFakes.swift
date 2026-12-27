@@ -20,6 +20,8 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     var fail: (String) -> (any Error)? = { _ in nil }
     /// Chờ trước khi trả lời `list`/`update`/`studentProfile`: giữ lệnh đang chạy để thử ca chồng lệnh.
     var hold: @Sendable (String) async -> Void = { _ in }
+    /// Chặn riêng `get(_:)`.
+    var holdGet: @Sendable () async -> Void = {}
     var detail: ClassEditDTO?
     var rosterResult = RosterDTO(items: [])
     /// Học sinh và phụ huynh của các lệnh mời đã gọi.
@@ -41,6 +43,7 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
     }
 
     func get(_ id: String) async throws -> ClassEditDTO {
+        await holdGet()
         try hit("get")
         guard let detail else { throw URLError(.badServerResponse) }
         return detail

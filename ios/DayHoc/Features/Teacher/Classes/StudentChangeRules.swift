@@ -1,6 +1,6 @@
 import Foundation
 
-// Nghỉ, học lại, rời lớp (Đợt 2 phần C). Mọi số tiền và khoảng ngày lấy từ server; ở đây chỉ dựng câu. Ngày là chuỗi `yyyy-MM-dd`.
+// Nghỉ, học lại, rời lớp, chuyển lớp (Đợt 2 phần C, D). Mọi số tiền và khoảng ngày lấy từ server; ở đây chỉ dựng câu. Ngày là chuỗi `yyyy-MM-dd`.
 // Cùng ca kiểm thử với `StudentChangeRulesTest` bên Android.
 
 enum ChangeKind: String, Encodable, Sendable {
@@ -11,9 +11,21 @@ enum ChangeKind: String, Encodable, Sendable {
 func dayMonth(_ iso: String) -> String { dayMonth(iso, adding: 0) }
 
 private func dayMonth(_ iso: String, adding days: Int) -> String {
-    guard let d = parseIsoDate(iso), let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: days, to: d) else { return iso }
-    let p = isoDate(day).split(separator: "-")
+    guard let shifted = shiftIsoDate(iso, by: days) else { return iso }
+    let p = shifted.split(separator: "-")
     return "\(p[2])/\(p[1])"
+}
+
+/// `yyyy-MM-dd` cộng thêm `days` ngày; sai định dạng thì trả `nil`.
+func shiftIsoDate(_ iso: String, by days: Int) -> String? {
+    guard let d = parseIsoDate(iso), let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: days, to: d) else { return nil }
+    return isoDate(day)
+}
+
+private func isoParts(_ iso: String) -> (year: String, month: String, day: Int)? {
+    let p = iso.split(separator: "-")
+    guard p.count == 3, p[0].count == 4, p[1].count == 2, let day = Int(p[2]) else { return nil }
+    return (String(p[0]), String(p[1]), day)
 }
 
 /// "Toán 9A và Lý 9"; từ ba lớp: "A, B và C".
@@ -47,7 +59,8 @@ func changeAllowed(_ p: StudentProfileDTO, _ kind: ChangeKind, _ enrollmentId: S
     case .leaveClass:
         let list = currentEnrollments(p)
         return p.status != "left" && list.count > 1 && list.contains { $0.enrollmentId == enrollmentId }
-    case .transfer: return false
+    case .transfer:
+        return p.status == "active" && currentEnrollments(p).contains { $0.enrollmentId == enrollmentId && $0.classStatus != "archived" }
     }
 }
 
@@ -195,7 +208,11 @@ func blockText(_ b: DateBlock, date: String?, className: String?) -> String {
 
 /// Dòng gợi ý dưới ô ngày.
 func dateHelper(_ kind: ChangeKind, earliestOn: String?, latestOn: String?) -> String? {
-    var parts = kind == .return ? [] : [String(localized: "change.dateFirstOff")]
+    var parts: [String] = switch kind {
+    case .return: []
+    case .transfer: [String(localized: "change.dateFirstNew")]
+    default: [String(localized: "change.dateFirstOff")]
+    }
     if let to = latestOn {
         let last = dayMonth(to)
         let range = if let from = earliestOn {
@@ -235,13 +252,15 @@ func impactRows(_ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String
         rows.append(ImpactRow(title: String(localized: "status.returnSub \(classNames(current))")))
     default: break
     }
+    let transfer = kind == .transfer
+    var balance: [ImpactRow] = []
     if i.outstandingAmount > 0 {
-        rows.append(ImpactRow(title: String(localized: "change.rowDebt"), subtitle: String(localized: "change.rowDebtSub"), amount: i.outstandingAmount))
+        balance.append(ImpactRow(title: String(localized: "change.rowDebt"), subtitle: String(localized: transfer ? "change.rowKept" : "change.rowDebtSub"), amount: i.outstandingAmount))
     }
     if i.creditAmount > 0 {
-        rows.append(ImpactRow(title: String(localized: "change.rowCredit"), subtitle: String(localized: "change.rowCreditSub"), amount: i.creditAmount))
+        balance.append(ImpactRow(title: String(localized: "change.rowCredit"), subtitle: String(localized: transfer ? "change.rowKept" : "change.rowCreditSub"), amount: i.creditAmount))
     }
-    return rows + i.months.map { m in
+    let months = i.months.map { m in
         let sub = if m.state == "draft" {
             String(localized: "change.rowMonthDraft")
         } else if kind == .return, let className {
@@ -251,6 +270,7 @@ func impactRows(_ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String
         }
         return ImpactRow(title: String(localized: "change.rowMonth \(monthNo(m.month))"), subtitle: sub, amount: m.amount)
     }
+    return transfer ? months + balance : rows + balance + months
 }
 
 /// `2026-12`, `2026-12-01` → "12"; sai định dạng thì giữ nguyên.
@@ -259,11 +279,85 @@ func monthNo(_ month: String) -> String {
     return p.count >= 2 && p[1].count == 2 ? String(p[1]) : month
 }
 
-/// Các câu dưới khối "KHI…". `missing`: ngày các buổi cũ chưa gửi được.
-func impactNotes(_ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String?, effectiveOn: String, returning: ReturnClass?, missing: [String]) -> [String] {
-    let course = classNames(currentEnrollments(p).filter { $0.feeType == FeeTypes.course && (kind != .leaveClass || $0.enrollmentId == enrollmentId) })
+private func overrideOf(_ e: StudentProfileEnrollmentDTO) -> FeeOverrideDTO {
+    e.feeOverride ?? FeeOverrideDTO(feeAmount: e.feeOverrideAmount)
+}
+
+/// Kỳ giảm số tiền: tháng, hoặc đợt với lớp trọn khóa.
+private func discountUnit(_ feeType: String?) -> String {
+    feeType == FeeTypes.course ? String(localized: "feeOverride.unitInstallment") : feeUnitText(FeeTypes.monthly)
+}
+
+private func ruleParts(_ e: StudentProfileEnrollmentDTO, _ o: FeeOverrideDTO) -> [String] {
+    guard e.feeType == FeeTypes.perSession, let c = e.classFeeRules else { return [] }
+    var parts: [String] = []
+    if let on = o.chargeExcused, on != c.chargeExcused {
+        parts.append(on ? String(localized: "feeOverride.excusedOn") : String(localized: "feeOverride.excusedOff"))
+    }
+    if let on = o.chargeUnexcused, on != c.chargeUnexcused {
+        parts.append(on ? String(localized: "feeOverride.unexcusedOn") : String(localized: "feeOverride.unexcusedOff"))
+    }
+    return parts
+}
+
+/// Mức riêng ở lớp cũ không theo em sang lớp mới (D4): giá, cách tính buổi vắng, và giảm trừ khi `to` không giữ được hoặc giáo viên tắt `keep`.
+func notCarried(_ from: StudentProfileEnrollmentDTO, to: ReturnClass?, keep: Bool) -> [String] {
+    let own = overrideOf(from)
+    var list: [String] = []
+    if let amount = own.feeAmount {
+        let price = formatVnd(amount) + "/" + feeUnitText(from.feeType ?? FeeTypes.perSession)
+        list.append(String(localized: "change.noteOwnPrice \(price) \(from.className)"))
+    }
+    if !ruleParts(from, own).isEmpty {
+        list.append(String(localized: "change.noteOwnRules \(from.className)"))
+    }
+    let discounts = own.discounts ?? []
+    if !discounts.isEmpty, let to, !(keep && to.keepsDiscounts) {
+        list.append(String(localized: "change.noteDiscounts \(from.className)"))
+    }
+    return list
+}
+
+/// Luật thu của tháng chuyển (D3), chỉ nói khi biết kiểu học phí của cả hai lớp; số tiền là của server.
+private func transferMonthNotes(_ p: StudentProfileDTO, from: StudentProfileEnrollmentDTO, target: ReturnClass?, effectiveOn: String, today: String?) -> [String] {
+    guard let fromType = from.feeType, let toType = target?.detail?.feeType, let parts = isoParts(effectiveOn) else { return [] }
+    let types: Set<String> = [fromType, toType]
     var notes: [String] = []
-    if !missing.isEmpty { notes.append(String(localized: "change.noteMissing \(missing.map { dayMonth($0) }.joined(separator: ", "))")) }
+    if types.contains(FeeTypes.monthly) {
+        if types.count > 1 {
+            let monthly = toType == FeeTypes.monthly ? (target?.name ?? "") : from.className
+            if let today, today.prefix(7) == effectiveOn.prefix(7) {
+                notes.append(String(localized: "change.noteBySessionNow \(monthly) \(p.fullName)"))
+            } else {
+                let ym = "\(parts.month)/\(parts.year)"
+                notes.append(String(localized: "change.noteBySession \(monthly) \(ym) \(p.fullName)"))
+            }
+        } else if parts.day != 1 {
+            // Từ ngày 1 thì cả tháng chỉ có lớp mới.
+            notes.append(String(localized: "change.noteOneMonthly \(parts.month)"))
+        }
+    }
+    if types.contains(FeeTypes.course) {
+        notes.append(String(localized: "change.noteCourseTransfer"))
+    }
+    return notes
+}
+
+/// Các câu dưới khối "KHI…". `returning`: lớp học lại hoặc lớp chuyển tới; `missing`: ngày các buổi cũ chưa gửi được.
+func impactNotes(
+    _ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String?, effectiveOn: String,
+    returning: ReturnClass?, missing: [String], today: String? = nil
+) -> [String] {
+    let course = classNames(currentEnrollments(p).filter { $0.feeType == FeeTypes.course && (kind != .leaveClass || $0.enrollmentId == enrollmentId) })
+    let notSent = missing.isEmpty ? nil : String(localized: "change.noteMissing \(missing.map { dayMonth($0) }.joined(separator: ", "))")
+    if kind == .transfer {
+        guard let from = p.enrollments.first(where: { $0.enrollmentId == enrollmentId }) else { return [notSent].compactMap { $0 } }
+        return [notSent].compactMap { $0 }
+            + notCarried(from, to: returning, keep: true)
+            + transferMonthNotes(p, from: from, target: returning, effectiveOn: effectiveOn, today: today)
+            + [String(localized: "change.noteParentTold")]
+    }
+    var notes = [notSent].compactMap { $0 }
     switch kind {
     case .pause:
         notes.append(String(localized: "change.notePause \(dayMonth(effectiveOn, adding: 1))"))
@@ -279,9 +373,41 @@ func impactNotes(_ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: Strin
     return notes
 }
 
-/// Thân hộp xác nhận nghỉ hẳn, rời lớp: chỉ nêu vế có tiền.
-func confirmBody(_ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String?, _ i: StudentChangeImpactDTO) -> String {
+/// "Anh em cùng học · 20%, Hỗ trợ · 200.000 đ/tháng".
+func discountNames(_ discounts: [FeeDiscountDTO], feeType: String?) -> String {
+    discounts.map { d in
+        let value: String? = d.percent.map { "\($0)%" } ?? d.amount.map { formatVnd($0) + "/" + discountUnit(feeType) }
+        return [d.description, value].compactMap { $0 }.joined(separator: " · ")
+    }.joined(separator: ", ")
+}
+
+/// Giảm số tiền cố định chỉ trừ một lần cho cả hai lớp trong tháng chuyển (D4); `nil` = không có gì phải nói.
+func discountCap(_ discounts: [FeeDiscountDTO], effectiveOn: String) -> String? {
+    let total = discounts.reduce(0) { $0 + ($1.amount ?? 0) }
+    guard total > 0, let parts = isoParts(effectiveOn), parts.day > 1 else { return nil }
+    var sentences = [String(localized: "change.keepDiscountsCap \(formatVnd(total))")]
+    if discounts.contains(where: { $0.percent != nil }) {
+        sentences.append(String(localized: "change.keepDiscountsPercent"))
+    }
+    return sentences.joined(separator: " ")
+}
+
+/// Thân hộp xác nhận nghỉ hẳn, rời lớp, chuyển lớp: chỉ nêu vế có tiền. `to`: lớp chuyển tới.
+func confirmBody(
+    _ kind: ChangeKind, _ p: StudentProfileDTO, enrollmentId: String?, _ i: StudentChangeImpactDTO,
+    to: ReturnClass? = nil, keepDiscounts: Bool = true
+) -> String {
     let on = dayMonth(i.effectiveOn)
+    if kind == .transfer {
+        let from = p.enrollments.first { $0.enrollmentId == enrollmentId }
+        var parts = [String(localized: "change.confirmTransfer \(on) \(p.fullName) \(from?.className ?? "") \(to?.name ?? "")")]
+        parts += i.months.filter { $0.amount > 0 }.map {
+            String(localized: "change.confirmTransferMonth \(monthNo($0.month)) \(formatVnd($0.amount))")
+        }
+        if let from { parts += notCarried(from, to: to, keep: keepDiscounts) }
+        parts.append(String(localized: "change.confirmTransferTold"))
+        return parts.joined(separator: " ")
+    }
     let leaving = i.leavingClasses.map(\.className)
     let what = if kind == .leaveClass {
         String(localized: "change.confirmLeaveClass \(on) \(p.fullName) \(joinNames(currentEnrollments(p).filter { $0.enrollmentId != enrollmentId }.map(\.className)))")
@@ -306,6 +432,8 @@ func doneText(_ kind: ChangeKind, _ name: String, className: String?, _ i: Stude
     return switch kind {
     case .pause: planned ? String(localized: "change.plannedPause \(name) \(on)") : String(localized: "change.donePause \(name) \(on)")
     case .return: planned ? String(localized: "change.plannedReturn \(name) \(on)") : String(localized: "change.doneReturn \(name) \(on)")
+    case .transfer:
+        planned ? String(localized: "change.plannedTransfer \(name) \(on) \(className ?? "")") : String(localized: "change.doneTransfer \(name) \(on) \(className ?? "")")
     case .leaveClass:
         planned ? String(localized: "change.plannedLeaveClass \(name) \(on) \(className ?? "")") : String(localized: "change.doneLeaveClass \(name) \(on) \(className ?? "")")
     default: planned ? String(localized: "change.plannedLeave \(name) \(on)") : String(localized: "change.doneLeave \(name) \(on)")
@@ -328,19 +456,67 @@ enum LeaveReason: CaseIterable {
 
 let changeReasonMax = 300
 
-/// Một lớp để học lại sau khi nghỉ hẳn. `past`: đã từng học; `detail` `nil` = chưa tải được học phí của lớp.
+/// Một lớp để học lại sau khi nghỉ hẳn, hoặc để chuyển tới. `past`: đã từng học; `detail` `nil` = chưa tải được học phí của lớp.
 struct ReturnClass: Equatable, Identifiable {
     let id: String
     let name: String
     let readOnly: Bool
     var past: PastEnrollmentDTO?
     var detail: ClassEditDTO?
+    /// Em đang học lớp này.
+    var studying = false
+    var schedule: String?
+    var enrolled = 0
+    var capacity: Int?
+    /// Lớp chưa đặt học phí nên chưa giữ được giảm trừ.
+    var noFee = false
+
+    var open: Bool { !readOnly && !studying }
+
+    /// Lớp từng học dùng lại mức cũ, lớp chưa có học phí chưa giữ được giảm trừ (D4).
+    var keepsDiscounts: Bool { past == nil && !noFee }
 }
 
-/// Lớp từng học lên trước, còn lại giữ thứ tự của server.
-func returnClasses(_ classes: [ClassListItemDTO], past: [PastEnrollmentDTO]) -> [ReturnClass] {
-    let all = classes.map { c in ReturnClass(id: c.id, name: c.name, readOnly: c.readOnly, past: past.first { $0.classId == c.id }) }
+/// Lớp từng học lên trước, còn lại giữ thứ tự của server. `leaving`: lớp đang rời, không có trong danh sách.
+func returnClasses(
+    _ classes: [ClassListItemDTO], past: [PastEnrollmentDTO],
+    leaving: String? = nil, studying: Set<String> = []
+) -> [ReturnClass] {
+    let all = classes.filter { $0.id != leaving }.map { c in
+        ReturnClass(
+            id: c.id, name: c.name, readOnly: c.readOnly, past: past.first { $0.classId == c.id },
+            studying: studying.contains(c.id), schedule: scheduleLine(c.scheduleRules), enrolled: c.enrolledCount, capacity: c.capacity
+        )
+    }
     return all.filter { $0.past != nil } + all.filter { $0.past == nil }
+}
+
+/// Lớp em đã học thật, để chuyển tới: vào rồi rời ngay trong ngày thì server coi là lớp mới. Thiếu ghi danh cũ (server cũ) thì tin `pastEnrollments`.
+func studiedClasses(_ p: StudentProfileDTO) -> [PastEnrollmentDTO] {
+    (p.pastEnrollments ?? []).filter { past in
+        let ended = p.enrollments.filter { $0.classId == past.classId && $0.leftOn != nil }
+        let last = ended.max { lhs, rhs in
+            (lhs.leftOn ?? "", lhs.joinedOn ?? "") < (rhs.leftOn ?? "", rhs.joinedOn ?? "")
+        }
+        guard let last, let left = last.leftOn, let joined = last.joinedOn else { return true }
+        return left > joined
+    }
+}
+
+/// Phụ đề của một lớp chuyển tới (W18, D6). `discounted`: em đang có giảm trừ ở lớp cũ.
+func transferClassText(_ c: ReturnClass, discounted: Bool) -> String? {
+    if c.studying { return String(localized: "change.classStudying") }
+    if c.readOnly { return returnClassText(c) }
+    let fee: String? = if c.past != nil || !c.noFee {
+        returnClassText(c)
+    } else if discounted {
+        String(localized: "change.classNoFeeDiscount")
+    } else {
+        String(localized: "change.classNoFee")
+    }
+    let full = c.capacity.flatMap { c.enrolled >= $0 ? String(localized: "change.classFull \(c.enrolled) \($0)") : nil }
+    let joined = [c.schedule, fee, full].compactMap { $0 }.joined(separator: " · ")
+    return joined.isEmpty ? nil : joined
 }
 
 func returnClassText(_ c: ReturnClass) -> String? {
@@ -364,8 +540,7 @@ private func feeText(_ c: ClassEditDTO, own: FeeOverrideDTO?) -> String? {
     if discounts.count == 1, let percent = discounts[0].percent {
         parts.append(String(localized: "feeOverride.offPercent \(percent)"))
     } else if discounts.count == 1, let amount = discounts[0].amount {
-        let unit = type == FeeTypes.course ? String(localized: "feeOverride.unitInstallment") : feeUnitText(FeeTypes.monthly)
-        parts.append(String(localized: "feeOverride.offAmount \(formatVnd(amount)) \(unit)"))
+        parts.append(String(localized: "feeOverride.offAmount \(formatVnd(amount)) \(discountUnit(type))"))
     } else if !discounts.isEmpty {
         parts.append(String(localized: "feeOverride.offCount \(discounts.count)"))
     }
@@ -393,6 +568,7 @@ func waitingText(_ kind: ChangeKind, _ waiting: [WaitingSession]) -> String {
         switch kind {
         case .leaveClass: String(localized: "change.waitingLeaveClass")
         case .return: String(localized: "change.waitingReturn")
+        case .transfer: String(localized: "change.waitingTransfer")
         default: String(localized: "change.waitingLeave")
         }
     }

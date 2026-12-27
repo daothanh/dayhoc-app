@@ -388,12 +388,24 @@ struct StudentProfileView: View {
     }
 
     /// [T07g] Việc của em ở một lớp (W02).
-    /// shortcut: mới có rời lớp; thêm học phí riêng (phần B) và chuyển lớp (phần D) khi các phần đó lên iOS.
+    /// shortcut: chưa có học phí riêng (phần B).
     private func classSheet(_ p: StudentProfileDTO, _ e: StudentProfileEnrollmentDTO) -> some View {
         let others = currentEnrollments(p).filter { $0.enrollmentId != e.enrollmentId }.map(\.className)
+        let paused = p.status == "paused"
         return ActionSheet(title: e.className, onClose: { openClass = nil }) {
             if let joined = e.joinedOn { caption("class.actionsSince \(p.fullName) \(formatDay(joined))") }
             DhListGroup {
+                if paused || changeAllowed(p, .transfer, e.enrollmentId) {
+                    DhListRow(
+                        title: "class.transfer",
+                        subtitle: paused ? String(localized: "class.transferPaused") : String(localized: "class.transferSub \(e.className)"),
+                        onTap: paused ? nil : {
+                            openClass = nil
+                            onChangeStatus(.transfer, e.enrollmentId)
+                        }
+                    ) { if !paused { DhChevron() } }
+                        .accessibilityIdentifier("class.transfer")
+                }
                 DhListRow(
                     title: others.isEmpty ? "status.leave" : "class.leave",
                     subtitle: others.isEmpty ? String(localized: "class.leaveOnly") : String(localized: "class.leaveSub \(others.joined(separator: ", "))"),

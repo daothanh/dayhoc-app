@@ -129,6 +129,77 @@ final class StudentChangeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["studentProfile.class.e1"].exists)
     }
 
+    func testTransferFromProfileToPendingAndCancel() {
+        let app = openTransfer("change-transfer", target: nil)
+        app.see("Chọn lớp để xem ngày và học phí.")
+        app.see("Trần Bình đang học Toán 9A")
+        let studying = app.buttons["change.class.c2"]
+        XCTAssertTrue(studying.waitUntil("label CONTAINS %@", "Đang học lớp này"))
+        XCTAssertFalse(studying.isEnabled)
+        let locked = app.buttons["change.class.c4"]
+        XCTAssertTrue(locked.waitUntil("label CONTAINS %@", "Chỉ xem vì vượt gói, chưa nhận thêm em"))
+        XCTAssertFalse(locked.isEnabled)
+        // Đủ sĩ số vẫn chọn được (D6).
+        let target = app.buttons["change.class.c5"]
+        XCTAssertTrue(target.waitUntil("label CONTAINS %@", "T3-T5 · 17:30–19:00 · 200.000 đ/buổi · Đã đủ 20/20 học sinh"))
+        app.press(target)
+        app.seePart("2.440.000 đ")
+        app.see("Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang.")
+        app.see("Phụ huynh nhận một thông báo đổi lớp.")
+        app.see("Khoản giảm theo số tiền chỉ trừ tổng 200.000 đ cho cả hai lớp trong tháng chuyển. Giảm theo % vẫn tính riêng.")
+        // Tắt "Giữ giảm trừ": server tính lại.
+        let keep = app.descendants(matching: .any)["change.keepDiscounts"].firstMatch
+        app.press(keep)
+        app.seePart("2.520.000 đ")
+        app.press(keep)
+        app.seePart("2.440.000 đ")
+        XCTAssertTrue(submit(app).waitUntil("label == %@", "Chuyển từ 28/12"))
+        app.press(submit(app))
+        app.see("Chuyển Trần Bình sang Toán 9B?")
+        app.press(app.buttons["dialog.confirm"])
+        app.see("Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12")
+        app.seePart("Chuyển sang Toán 9B từ 28/12")
+        app.press(app.buttons["Hủy lịch"])
+        app.see("Trần Bình vẫn học Toán 9A như cũ. Phụ huynh nhận tin báo hủy.")
+        app.press(app.buttons["dialog.confirm"])
+        app.see("Đã hủy lịch")
+    }
+
+    /// D2-16.
+    func testTransferLostReplyResendsSameKey() {
+        let app = openTransfer("change-transfer-lost")
+        XCTAssertTrue(submit(app).waitUntil("label == %@", "Chuyển từ 28/12"))
+        app.press(submit(app))
+        app.press(app.buttons["dialog.confirm"])
+        app.see("Chưa rõ đã lưu chưa do lỗi kết nối. Bấm lại để kiểm tra.")
+        app.press(submit(app))
+        app.see("Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12")
+    }
+
+    func testTransferReadOnlyTargetForcesRepick() {
+        let app = openTransfer("change-transfer-readonly")
+        XCTAssertTrue(submit(app).waitUntil("label == %@", "Chuyển từ 28/12"))
+        app.press(submit(app))
+        app.press(app.buttons["dialog.confirm"])
+        app.see("Toán 9B vừa thay đổi. Chọn lại lớp.")
+        app.see("Chọn lớp để xem ngày và học phí.")
+        // Chưa chọn lớp thì nút không còn ghi ngày cũ.
+        XCTAssertTrue(submit(app).waitUntil("label == %@ AND enabled == false", "Chuyển lớp"))
+    }
+
+    func testTransferNoOtherClassShowsEmptyState() {
+        let app = openTransfer("change-transfer-empty", target: nil)
+        app.see("Chưa có lớp khác để chọn")
+        XCTAssertFalse(submit(app).exists)
+    }
+
+    func testPausedStudentMustReturnBeforeTransfer() {
+        let app = openProfile("change-transfer-paused")
+        app.press(app.buttons["studentProfile.class.e1"])
+        app.seePart("Cho em học lại trước")
+        XCTAssertFalse(app.buttons["class.transfer"].exists)
+    }
+
     // MARK: - Tiện ích
 
     private func submit(_ app: XCUIApplication) -> XCUIElement { app.buttons["change.submit"] }
@@ -145,6 +216,15 @@ final class StudentChangeUITests: XCTestCase {
         app.press(app.buttons["studentProfile.status"])
         app.press(app.buttons["status.leave"])
         XCTAssertTrue(submit(app).waitForExistence(timeout: 15))
+        return app
+    }
+
+    private func openTransfer(_ scenario: String, target: String? = "change.class.c5") -> XCUIApplication {
+        let app = openProfile(scenario)
+        app.press(app.buttons["studentProfile.class.e1"])
+        app.press(app.buttons["class.transfer"])
+        app.see("Chuyển lớp cho Trần Bình")
+        if let target { app.press(app.buttons[target]) }
         return app
     }
 

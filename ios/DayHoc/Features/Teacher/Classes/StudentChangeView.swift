@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Màn đẩy [T07h], [T07i]. `enrollmentId` khi rời một lớp.
+/// Màn đẩy [T07h], [T07i], [T07d]. `enrollmentId` khi rời một lớp hoặc chuyển lớp.
 struct StudentChangeRoute: Identifiable, Hashable {
     let id = UUID()
     let kind: ChangeKind
@@ -33,7 +33,7 @@ struct StudentChangeHost: View {
     }
 }
 
-/// [T07h] cho nghỉ hẳn, tạm nghỉ, rời lớp (W07–W10) và [T07i] học lại (W14). Cùng màn với `StudentChangeScreen` bên Android.
+/// [T07h] cho nghỉ hẳn, tạm nghỉ, rời lớp (W07–W10), [T07i] học lại (W14) và [T07d] chuyển lớp (W18, W19). Cùng màn với `StudentChangeScreen` bên Android.
 struct StudentChangeView: View {
     let model: StudentChangeModel
     let online: Bool
@@ -52,7 +52,7 @@ struct StudentChangeView: View {
     @AccessibilityFocusState private var dateFocused: Bool
     @Environment(\.dhColors) private var colors
 
-    private var noClass: Bool { model.classes?.isEmpty == true }
+    private var noClass: Bool { model.classes?.allSatisfy(\.studying) == true }
 
     private func close() {
         if model.saving || model.result != nil { return }
@@ -87,6 +87,7 @@ struct StudentChangeView: View {
         case .leave: String(localized: "change.titleLeave \(model.name)")
         case .pause: String(localized: "change.titlePause \(model.name)")
         case .leaveClass: String(localized: "change.titleLeaveClass \(model.name) \(model.leavingName ?? "")")
+        case .transfer: String(localized: "change.titleTransfer \(model.name)")
         default: String(localized: "change.titleReturn \(model.name)")
         }
     }
@@ -137,14 +138,42 @@ struct StudentChangeView: View {
     }
 
     @ViewBuilder private func fields(_ p: StudentProfileDTO) -> some View {
+        let transfer = model.kind == .transfer
         if !model.waiting.isEmpty { waitingBanner }
-        if let classes = model.classes { classPicker(classes) }
+        if transfer {
+            DebtCaption(text: String(localized: "change.transferNow \(model.name) \(model.leavingName ?? "")"))
+        }
+        if let classes = model.classes { classPicker(classes, transfer: transfer) }
         if model.classes != nil, model.classId == nil {
             muted("change.pickClassHint")
         } else {
             dateField.id(Anchor.date)
-            if model.kind != .return { reasonField }
+            if model.asksDiscounts { keepDiscounts }
+            if model.kind != .return, !transfer { reasonField }
             impact(p)
+        }
+    }
+
+    /// Chuyển lớp: mang giảm trừ sang lớp mới (D4).
+    @ViewBuilder private var keepDiscounts: some View {
+        let names = discountNames(model.discounts, feeType: model.leaving?.feeType)
+        DhListGroup {
+            Toggle(isOn: Binding(get: { model.keepDiscounts }, set: { _ = model.setKeepDiscounts($0) })) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("change.keepDiscounts").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+                    if !names.isEmpty { DebtCaption(text: names) }
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .toggleStyle(DhSwitchStyle(colors: colors))
+            .padding(TeachHubTokens.Dimens.spacingControl)
+            .frame(minHeight: 56)
+            .background(colors.surface)
+            .accessibilityIdentifier("change.keepDiscounts")
+            .disabled(model.locked)
+        }
+        if model.keepDiscounts, let date = model.date, let cap = discountCap(model.discounts, effectiveOn: date) {
+            DebtCaption(text: cap)
         }
     }
 
@@ -173,15 +202,16 @@ struct StudentChangeView: View {
         }
     }
 
-    // MARK: Lớp để học lại
+    // MARK: Lớp để học lại hoặc chuyển tới
 
-    @ViewBuilder private func classPicker(_ classes: [ReturnClass]) -> some View {
-        SectionLabel(key: "change.pickClass")
+    @ViewBuilder private func classPicker(_ classes: [ReturnClass], transfer: Bool) -> some View {
+        SectionLabel(key: transfer ? "change.pickClassTransfer" : "change.pickClass")
         DhListGroup {
             ForEach(classes) { c in
-                RadioRow(title: c.name, subtitle: returnClassText(c), selected: c.id == model.classId) { model.pickClass(c.id) }
+                let sub = transfer ? transferClassText(c, discounted: !model.discounts.isEmpty) : returnClassText(c)
+                RadioRow(title: c.name, subtitle: sub, selected: c.id == model.classId) { model.pickClass(c.id) }
                     .accessibilityIdentifier("change.class.\(c.id)")
-                    .disabled(model.locked || c.readOnly)
+                    .disabled(model.locked || !c.open)
             }
         }
     }
@@ -192,6 +222,7 @@ struct StudentChangeView: View {
         let label: LocalizedStringKey = switch model.kind {
         case .pause: "change.datePause"
         case .return: "change.dateReturn"
+        case .transfer: "change.dateTransfer"
         default: "change.dateLeave"
         }
         // Chưa chọn được ngày nào mà server chưa nói vì sao: dòng gợi ý đã đủ.
@@ -279,6 +310,7 @@ struct StudentChangeView: View {
         case .pause: SectionLabel(key: "change.whenPause \(model.name)")
         case .leaveClass: SectionLabel(key: "change.whenLeaveClass \(model.name)")
         case .return: SectionLabel(key: "change.whenReturn \(model.name)")
+        case .transfer: SectionLabel(key: "change.whenTransfer")
         default: SectionLabel(key: "change.whenLeave \(model.name)")
         }
         if model.previewing {
@@ -297,7 +329,10 @@ struct StudentChangeView: View {
             if !rows.isEmpty {
                 DhListGroup { ForEach(Array(rows.enumerated()), id: \.offset) { ImpactLine(row: $1) } }
             }
-            let notes = impactNotes(model.kind, p, enrollmentId: model.enrollmentId, effectiveOn: i.effectiveOn, returning: model.picked, missing: model.missing)
+            let notes = impactNotes(
+                model.kind, p, enrollmentId: model.enrollmentId, effectiveOn: i.effectiveOn,
+                returning: model.picked, missing: model.missing, today: shiftIsoDate(i.latestOn, by: -1)
+            )
             ForEach(notes, id: \.self) { DebtCaption(text: $0) }
         }
     }
@@ -317,13 +352,14 @@ struct StudentChangeView: View {
         }
     }
 
-    /// "Nghỉ hẳn từ 27/12"; chưa có ngày dùng được thì bỏ ngày.
+    /// "Nghỉ hẳn từ 27/12"; chưa chọn lớp hoặc chưa có ngày dùng được thì bỏ ngày.
     private var buttonText: String {
-        let on = model.dateBlock == nil ? model.date.map { dayMonth($0) } : nil
+        let on = model.dateBlock == nil && (model.classes == nil || model.classId != nil) ? model.date.map { dayMonth($0) } : nil
         return switch model.kind {
         case .leave: on.map { String(localized: "change.leaveFrom \($0)") } ?? String(localized: "status.leave")
         case .pause: on.map { String(localized: "change.pauseFrom \($0)") } ?? String(localized: "status.pause")
         case .leaveClass: on.map { String(localized: "change.leaveClassFromButton \($0)") } ?? String(localized: "change.confirmLeaveClassAction")
+        case .transfer: on.map { String(localized: "change.transferFromButton \($0)") } ?? String(localized: "change.confirmTransferAction")
         default: on.map { String(localized: "change.returnFrom \($0)") } ?? String(localized: "status.return")
         }
     }
@@ -339,6 +375,7 @@ struct StudentChangeView: View {
             case .rateLimited: banner(String(localized: "invite.rateLimited"))
             case .planLimit: banner(String(localized: "students.errorLimit"))
             case .readOnlyClass: banner(String(localized: "classSettings.readOnly"))
+            case .classChanged(let name): banner(String(localized: "change.classChanged \(name)"))
             case .saveFailed: banner(String(localized: "onboarding.errorGeneric"))
             case .rejected(let message): banner(message)
             }
@@ -372,19 +409,26 @@ struct StudentChangeView: View {
                 }
             )
         } else if model.confirming, let p = model.profile, let i = model.impact {
-            // Hộp W09: số vừa tính lại.
-            let leaveClass = model.kind == .leaveClass
+            // Hộp W09, W19: số vừa tính lại.
+            let title: String = switch model.kind {
+            case .transfer: String(localized: "change.confirmTransferTitle \(model.name) \(model.picked?.name ?? "")")
+            case .leaveClass: String(localized: "change.confirmLeaveClassTitle \(model.name) \(model.leavingName ?? "")")
+            default: String(localized: "change.confirmLeaveTitle \(model.name)")
+            }
+            let action: LocalizedStringKey = switch model.kind {
+            case .transfer: "change.confirmTransferAction"
+            case .leaveClass: "change.confirmLeaveClassAction"
+            default: "status.leave"
+            }
             DhDialog(onDismiss: model.dismissConfirm, buttons: {
                 DhDialogButtons(
                     dismissTitle: "change.review", onDismiss: model.dismissConfirm,
-                    confirmTitle: leaveClass ? "change.confirmLeaveClassAction" : "status.leave", onConfirm: { Task { await model.confirm() } },
+                    confirmTitle: action, onConfirm: { Task { await model.confirm() } },
                     loading: model.saving, loadingTitle: "onboarding.saving", dismissIdentifier: "dialog.stay", confirmIdentifier: "dialog.confirm"
                 )
             }) {
-                DialogTitle(text: leaveClass
-                    ? "\(String(localized: "change.confirmLeaveClassTitle \(model.name) \(model.leavingName ?? "")"))"
-                    : "\(String(localized: "change.confirmLeaveTitle \(model.name)"))")
-                DialogText(text: confirmBody(model.kind, p, enrollmentId: model.enrollmentId, i))
+                DialogTitle(text: "\(title)")
+                DialogText(text: confirmBody(model.kind, p, enrollmentId: model.enrollmentId, i, to: model.picked, keepDiscounts: model.keepDiscounts))
             }
         }
     }

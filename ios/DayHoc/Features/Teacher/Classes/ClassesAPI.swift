@@ -431,8 +431,10 @@ struct FeeOverrideDTO: Decodable, Equatable, Sendable {
     }
 }
 
-/// `percent`, hoặc `amount` (đồng, mỗi tháng hoặc mỗi đợt).
+/// `kind` `percent` có `percent`; `amount` có `amount` (đồng, mỗi tháng hoặc mỗi đợt).
 struct FeeDiscountDTO: Decodable, Equatable, Sendable {
+    var kind: String?
+    var description: String?
     var percent: Int?
     var amount: Int?
 }
@@ -441,10 +443,14 @@ struct StudentChangeRequest: Encodable, Equatable, Sendable {
     let kind: ChangeKind
     var effectiveOn: String?
     var reason: String?
-    /// Lớp muốn rời.
+    /// Lớp muốn rời, khi rời lớp hoặc chuyển lớp.
     var enrollmentId: String?
     /// Lớp học lại, khi đã nghỉ hẳn.
     var classId: String?
+    /// Lớp chuyển tới.
+    var toClassId: String?
+    /// Chỉ khi chuyển lớp; `nil` = không có gì để hỏi.
+    var keepDiscounts: Bool?
     var dryRun = false
 }
 
@@ -516,6 +522,10 @@ struct StudentProfileEnrollmentDTO: Decodable, Equatable, Sendable {
     var feeOverrideAmount: Int?
     var classId: String?
     var joinedOn: String?
+    /// `nil` = lớp chưa có học phí, hoặc server cũ chưa trả (khi đó `feeOverride` cũng thiếu).
+    var classFeeRules: FeeRulesDTO?
+    /// Mức riêng đầy đủ; `nil` = như lớp.
+    var feeOverride: FeeOverrideDTO?
 }
 
 struct StudentStatusChangeDTO: Decodable, Equatable, Sendable {
