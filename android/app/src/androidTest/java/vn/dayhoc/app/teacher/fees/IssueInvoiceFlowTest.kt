@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,12 +19,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -60,10 +64,11 @@ class IssueInvoiceFlowTest {
     private val api = OneIssueApi()
     private val online = MutableStateFlow(true)
 
-    private fun open(name: String) {
+    private fun open(name: String, fontScale: Float? = null) {
         compose.setContent {
             TeachHubTheme {
-                CompositionLocalProvider(LocalTenantZone provides ZONE) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalTenantZone provides ZONE, LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                     val nav = rememberNavController()
                     val changes = remember { MutableStateFlow<List<InvoiceDto>>(emptyList()) }
                     NavHost(nav, startDestination = "fees") {
@@ -139,6 +144,29 @@ class IssueInvoiceFlowTest {
         waitFor(hasText("Đã gửi hóa đơn của Học viên 00"))
         assertEquals(listOf(1_000_000L, 900_000L), api.bodies.map { it.expectedTotalAmount })
         assertNotEquals(api.keys[0], api.keys[1])
+    }
+
+    @Test
+    fun chu_200_banner_so_vua_doi_nam_trong_phan_cuon() {
+        open("Học viên 00", fontScale = 2f)
+        api.beforeIssue = { api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 900_000)) }
+        confirm(body = "Học viên 00 · 1.000.000 đ")
+        val banner = hasText("Chưa gửi vì số tiền vừa đổi")
+        waitFor(banner)
+        compose.onNode(banner and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
+        compose.onNode(hasText(SEND) and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun chu_200_cau_giai_thich_nam_trong_phan_cuon() {
+        api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 700_000), InvoiceLineDto("c", "carry_over", "Trả thừa kỳ trước", -700_000))
+        online.value = false
+        open("Học viên 00", fontScale = 2f)
+        listOf("Cần có mạng để gửi hóa đơn.", "Phải thu 700.000 đ, đã trừ hết").forEach {
+            waitFor(hasText(it, substring = true))
+            compose.onNode(hasText(it, substring = true) and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
+        }
+        compose.onNode(hasText("Chốt hóa đơn này") and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test
