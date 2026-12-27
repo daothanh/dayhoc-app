@@ -59,12 +59,6 @@ func invoiceBadge(_ status: InvoiceStatus?, dueDate: String, remaining: Int, tod
 /// Số tiền dòng hóa đơn (có dấu): âm → "− 100.000 đ", còn lại như `formatVnd`.
 func signedVnd(_ amount: Int) -> String { amount < 0 ? "− \(formatVnd(-amount))" : formatVnd(amount) }
 
-/// Ngân hàng nhận: tên tra từ BIN, thiếu thì hiện BIN.
-func bankLabel(_ p: PayoutDTO) -> String {
-    if let name = p.bankName, !name.isEmpty { return name }
-    return p.bankBin
-}
-
 /// Mô tả dòng hóa đơn để hiện: dòng buổi server ghi "Buổi 2026-12-19 (không tính)" → "Buổi 19/12 (không tính)".
 /// Dòng khác giữ nguyên vì mô tả có thể do giáo viên gõ.
 /// shortcut: sửa trong chuỗi vì `FamilyInvoiceLine` chưa có `sessionDate`; có thì định dạng theo trường đó.
@@ -73,7 +67,7 @@ func lineDescription(kind: String, _ description: String) -> String {
     return description.replacing(/\b\d{4}-(\d{2})-(\d{2})\b/) { "\($0.output.2)/\($0.output.1)" }
 }
 
-/// `bankName` `nil` khi BIN không có trong bảng của server: hiện BIN.
+/// `bankName` `nil`: hóa đơn cũ hoặc BIN không có trong bảng của server, xem `payoutBankName`.
 struct PayoutDTO: Decodable, Equatable, Sendable {
     let bankBin: String
     var bankName: String?

@@ -21,6 +21,9 @@ struct DhTextField: View {
     /// > 1: ô nhiều dòng (ghi chú), cao tới `maxLines` dòng rồi cuộn trong ô.
     var maxLines = 1
 
+    /// VoiceOver đọc khi form tự đặt nhãn phía trên (`label` `nil`).
+    var spokenLabel: LocalizedStringKey?
+
     @Environment(\.dhColors) private var colors
 
     var body: some View {
@@ -35,7 +38,8 @@ struct DhTextField: View {
                 if let leadingIcon {
                     Image(systemName: leadingIcon).font(.system(size: 18)).foregroundStyle(colors.onSurfaceVariant)
                 }
-                TextField(label ?? "", text: $text, prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) },
+                TextField(label ?? spokenLabel ?? "", text: $text,
+                          prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) } ?? spokenLabel.map { _ in Text(verbatim: "") },
                           axis: maxLines > 1 ? .vertical : .horizontal)
                     .lineLimit(1...maxLines)
                     .foregroundStyle(colors.onSurface)

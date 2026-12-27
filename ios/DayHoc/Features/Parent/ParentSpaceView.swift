@@ -202,7 +202,8 @@ private struct InvoiceHost: View {
 
     var body: some View {
         InvoiceDetailView(
-            model: model, claim: claim, timeZone: timeZone, testReceipt: UITestLaunch.receipt, onToast: { app.toast = $0 }, onClose: onClose
+            model: model, claim: claim, timeZone: timeZone, testReceipt: UITestLaunch.receipt, loadBanks: app.banks.get,
+            onToast: { app.toast = $0 }, onClose: onClose
         )
     }
 }

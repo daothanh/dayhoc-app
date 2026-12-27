@@ -4,10 +4,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,8 +23,10 @@ import vn.dayhoc.app.core.push.PushTap
 
 /** F4, F5, F6 ở mức app: chạm push hoặc dòng thông báo thì mở đúng vai trò, đúng màn, đúng em. */
 class PushTapFlowTest : AppFlowHarness() {
-    /** Vai trò server đang biết: tin trả theo vai trò này. */
+    /** Vai trò server lưu, máy khác đổi được: chỉ dùng khi lời gọi không nói vai trò. */
     @Volatile private var serverRole = "m1"
+    @Volatile private var revoked: String? = null
+    @Volatile private var invoiceFilter: String? = null
     @Volatile private var kids = listOf("s1" to "Trần Bình", "s2" to "Trần An")
     private val read = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -40,18 +46,21 @@ class PushTapFlowTest : AppFlowHarness() {
         item("p3", "weekly_digest", """{"studentId":"s9","studentName":"Lê Khôi","sessionsTotal":3,"sessionsPresent":3}"""),
         item("p4", "homework_v9", """{"a":1}"""),
         item("p5", "schedule_changed", """{"className":"Toán 9A","sessionId":"b1","change":"cancelled","sessionStartsAt":"2026-12-28T10:30:00Z"}"""),
+        item("p6", "schedule_changed", """{"className":"Lý 9","sessionId":"b2","change":"rescheduled","sessionStartsAt":"2099-03-04T10:30:00Z","studentId":"s2"}"""),
     )
 
     private fun answer(r: RecordedRequest): String? = when (r.url.encodedPath.removePrefix("/v1/")) {
         "me/active-membership" -> {
-            // Chậm hơn lượt tải tin: app phải chờ.
+            // Chậm hơn lượt tải tin: app không được phụ thuộc vào nó.
             Thread.sleep(400)
             serverRole = if ("m2" in r.body!!.utf8()) "m2" else "m1"
             "{}"
         }
-        "notifications" -> (if (serverRole == "m1") teacherItems else parentItems).let { """{"items":[${it.joinToString(",")}],"nextCursor":null,"unreadCount":${it.size}}""" }
+        "notifications" -> (r.url.queryParameter("membershipId") ?: serverRole).takeIf { it != revoked }?.let { if (it == "m1") teacherItems else parentItems }?.let { """{"items":[${it.joinToString(",")}],"nextCursor":null,"unreadCount":${it.size}}""" }
         "notifications/read" -> {
-            read += Regex("[tp][0-9]").findAll(r.body!!.utf8().substringAfter("ids")).map { it.value }
+            // Tin của vai trò khác vai trò lời gọi nói thì server bỏ qua.
+            val prefix = if ("m1" in r.body!!.utf8().substringAfter("membershipId", "")) "t" else "p"
+            read += Regex("$prefix[0-9]").findAll(r.body!!.utf8().substringAfter("ids")).map { it.value }
             """{"updated":1,"unreadCount":0}"""
         }
         "sessions/b1/attendance" ->
@@ -60,8 +69,15 @@ class PushTapFlowTest : AppFlowHarness() {
             """{"year":$it,"cumulativeAmount":412350000,"monthly":[],"thresholds":[{"thresholdAmount":500000000,"warnAmount":400000000,"progressPercent":82.4,"status":"warning"},{"thresholdAmount":1000000000,"warnAmount":800000000,"progressPercent":41.2,"status":"below"}],"alerts":[],"entries":{"items":[{"id":"e1","kind":"reversal","invoiceId":"i1","invoiceCode":"HD-1","studentName":"Học viên Một","method":"cash","entryDate":"$it-11-05","amount":-600000}],"total":1,"page":1,"pageSize":1,"totalAmount":412350000}}"""
         }
         "compliance/checklist" -> """{"items":[{"itemKey":"business_registration","title":"Đăng ký hộ kinh doanh","description":"Mô tả","status":"todo","auto":false,"data":null}]}"""
+        "family/students/s2/attendance", "family/students/s1/attendance" -> {
+            val start = if (r.url.queryParameter("week") == "2099-03-04") "2099-03-02" else "2026-12-21"
+            """{"studentId":"s2","weekStart":"$start","weekEnd":"$start","summary":{},"sessions":[]}"""
+        }
         "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
-        "family/invoices" -> """{"items":[]}"""
+        "family/invoices" -> {
+            invoiceFilter = r.url.queryParameter("studentId")
+            """{"items":[]}"""
+        }
         else -> null
     }
 
@@ -166,6 +182,71 @@ class PushTapFlowTest : AppFlowHarness() {
         push("t1", "session_reminder")
         waitForText("Trần Bình")
         waitRead("t1")
+    }
+
+    /** Không có push: chỉ mở tab. Server đang giữ vai trò kia vì máy khác vừa đổi. */
+    @Test
+    fun may_khac_doi_vai_tro_thi_tab_thong_bao_van_dung_vai_tro() {
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        serverRole = "m1"
+        compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
+        waitForText("Trần An chuyển sang Toán 9B")
+        compose.waitForIdle()
+        assertEquals("không giành vai trò của máy kia", "m1", serverRole)
+        assertFalse(shown("Gói Pro còn 7 ngày"))
+        // Tin đổi buổi mở đúng em, đúng tuần có buổi; về lại tuần này được.
+        compose.onAllNodes(hasText("Lý 9", substring = true))[0].performClick()
+        waitForText("Tuần 02/03 – 08/03")
+        waitForText("Trần An ▾")
+        compose.onNodeWithText("Về tuần này").performScrollTo().performClick()
+        waitForText("Tuần này")
+        waitGone("Về tuần này")
+    }
+
+    @Test
+    fun may_khac_go_lien_ket_thi_tab_Con_cap_nhat_khi_hien_lai() {
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        kids = listOf("s1" to "Trần Bình")
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        waitForText("Chưa có hóa đơn")
+        compose.onNode(hasText("Con") and hasClickAction()).performClick()
+        waitForText("Trần Bình ▾")
+        waitForText("Không còn xem được thông tin của Trần An")
+        // App trở lại từ nền, tab Học phí đang lọc em vừa bị gỡ.
+        kids = listOf("s1" to "Trần Bình", "s2" to "Trần An", "s3" to "Trần Chi")
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        compose.onNode(hasText("Con") and hasClickAction()).performClick()
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        waitForText("Trần Bình")
+        tap("Trần Bình")
+        compose.waitUntil(TIMEOUT_MS) { invoiceFilter == "s1" }
+        kids = listOf("s2" to "Trần An", "s3" to "Trần Chi")
+        val scenario = ((compose as AndroidComposeTestRule<*, *>).activityRule as ActivityScenarioRule<*>).scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        waitGone("Trần Bình")
+        compose.waitUntil(TIMEOUT_MS) { invoiceFilter == null }
+        compose.onNode(hasText("Con") and hasClickAction()).performClick()
+        waitForText("Trần An ▾")
+    }
+
+    @Test
+    fun vai_tro_bi_thu_hoi_thi_roi_vai_tro_do() {
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        revoked = "m2"
+        api.roles = listOf(AppServer.TEACHER)
+        compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
+        waitTeacher()
+        assertEquals("m1", container.membershipStore.state.value.active?.id)
     }
 
     @Test

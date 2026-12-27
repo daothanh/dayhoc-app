@@ -25,7 +25,7 @@ interface TodayApi {
     suspend fun receivables(@Query("pageSize") pageSize: Int = 1): ReceivablesDto
 
     @GET("notifications")
-    suspend fun notifications(@Query("limit") limit: Int = 1): NotificationInfo
+    suspend fun notifications(@Query("membershipId") membershipId: String?, @Query("limit") limit: Int = 1): NotificationInfo
 
     @GET("sessions/{id}/attendance")
     suspend fun attendance(@Path("id") sessionId: String): AttendanceInfo

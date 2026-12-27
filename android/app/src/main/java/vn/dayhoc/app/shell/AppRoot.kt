@@ -554,7 +554,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     store = container.membershipStore,
                     onboardingApi = container.onboardingApi,
                     today = viewModel {
-                        TodayViewModel(container.todayApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged)
+                        TodayViewModel(container.todayApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged, container.membershipStore.state.value.active?.id, container.membershipStore::onRoleError)
                     },
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
                     schedule = viewModel {
@@ -709,7 +709,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             teacherInvoice(nav, container.feesApi, container.claimDone, container.payoutAdded, container.connectivity.online, invoiceChanged)
             studentDebt(nav, container.receivablesApi, container.claimDone, container.localStore, container.connectivity.online, container.classesApi::transferOn, container::currentOwner)
             transferClaim(nav, container.transferClaimApi, container.signedImages, container.claimDone, invoiceChanged)
-            teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone, container.teacherLanding, container.membershipStore::awaitReported)
+            teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone, container.teacherLanding, { container.membershipStore.state.value.active?.id }, container.membershipStore::onRoleError)
             composable<ClassFormRoute> { entry ->
                 val route = entry.toRoute<ClassFormRoute>()
                 val vm = viewModel { ClassFormViewModel(container.classesApi, container.planClient(), route.classId, route.section) }
@@ -798,7 +798,13 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
-                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError, container.membershipStore::awaitReported) },
+                    notifications = viewModel {
+                        val onError = { e: ApiError ->
+                            parentVm.onApiError(e)
+                            container.membershipStore.onRoleError(e)
+                        }
+                        NotificationsViewModel(container.notificationsApi, parentVm.zone, onError, container.membershipStore.state.value.active?.id)
+                    },
                     pushTap = container.push.tap,
                     bellRefresh = container.push.bellRefresh,
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
@@ -1078,11 +1084,12 @@ internal fun NavGraphBuilder.teacherNotifications(
     pushedId: MutableStateFlow<String?>,
     claimDone: MutableStateFlow<ClaimDone?>,
     landing: MutableStateFlow<TeacherLanding?>,
-    ready: suspend (pushed: Boolean) -> Unit = {},
+    membershipId: () -> String? = { null },
+    onError: (ApiError) -> Unit = {},
 ) {
     composable<NotificationsRoute> { entry ->
         val zone = LocalTenantZone.current
-        val vm = viewModel { NotificationsViewModel(api, zone, ready = ready) }
+        val vm = viewModel { NotificationsViewModel(api, zone, onError, membershipId()) }
         val snackbar = remember { SnackbarHostState() }
         ClaimDoneEffect(claimDone, snackbar)
         val pushed by pushedId.collectAsState()

@@ -19,6 +19,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -98,6 +100,17 @@ class InviteAllFlowTest {
         press(hasContentDescription("Quay lại"))
         press(hasText("Rời màn"))
         compose.waitForText("Tìm học sinh")
+    }
+
+    @Test
+    fun em_da_nghi_gia_dinh_het_quyen_xem_thi_bo_qua_va_bao_o_ket_qua() {
+        open()
+        val ended = ApiError.Http(ApiError.CONFLICT_STALE, 409, JsonObject(mapOf("reason" to JsonPrimitive("family_access_ended"))))
+        api.fail = { if (it == "invite:s1") ended else null }
+        press(hasText("Tạo 5 link mời"))
+        compose.waitForText("ĐÃ CHIA SẺ 0/4 LINK")
+        compose.onNode(hasText("Lê Chi đã nghỉ và gia đình không còn quyền xem. Cho em học lại rồi mời.")).assertExists()
+        compose.onNode(hasContentDescription("Tạo lại link cho phụ huynh Lê Chi")).assertDoesNotExist()
     }
 
     @Test
