@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.formatVnd
@@ -61,7 +60,7 @@ fun followUpTexts(f: AttendanceFollowUp, str: (Int, List<Any>) -> String): List<
             str(if (one.amount < 0) R.string.followup_one_minus else R.string.followup_one_plus, listOf(day, formatVnd(abs(one.amount)))),
         )
         else -> FollowUpText(
-            str(R.string.followup_many_title, listOf(f.shifts.size)),
+            str(R.string.followup_many_title, listOf(f.shifts.distinctBy { it.studentId }.size)),
             (
                 f.shifts.map { s ->
                     val amount = formatVnd(abs(s.amount))
@@ -80,45 +79,50 @@ fun followUpTexts(f: AttendanceFollowUp, str: (Int, List<Any>) -> String): List<
     return listOfNotNull(dropped, shift)
 }
 
+/** [counted]: khóa các lô gần nhất đã cộng vào [items]; để riêng vì thẻ về 0 hay đã đọc thì không còn chỗ giữ. */
+@Serializable
+private data class FollowUpBook(val items: List<AttendanceFollowUp> = emptyList(), val counted: List<String> = emptyList())
+
 /** Việc cần báo của các buổi vừa gửi, giữ tới khi giáo viên đọc xong hộp ở T04 hoặc bấm "Đã hiểu" ở Hôm nay. */
 class FollowUpStore(private val cache: JsonCache, private val owner: StateFlow<OutboxOwner?>) {
     private val mutex = Mutex()
     private val version = MutableStateFlow(0)
     private val json = Json { ignoreUnknownKeys = true }
-    private val list = ListSerializer(AttendanceFollowUp.serializer())
 
-    val items: Flow<List<AttendanceFollowUp>> = combine(owner, version) { o, _ -> o?.let { read(it) }.orEmpty() }
+    val items: Flow<List<AttendanceFollowUp>> = combine(owner, version) { o, _ -> o?.let { read(it).items }.orEmpty() }
 
-    private suspend fun read(o: OutboxOwner): List<AttendanceFollowUp> =
-        cache.cached(KIND, o.userId, o.tenantId)?.json?.let { runCatching { json.decodeFromString(list, it) }.getOrNull() }.orEmpty()
+    /** Dữ liệu không đọc được (dạng cũ) thì coi như trống. */
+    private suspend fun read(o: OutboxOwner): FollowUpBook =
+        cache.cached(KIND, o.userId, o.tenantId)?.json?.let { runCatching { json.decodeFromString(FollowUpBook.serializer(), it) }.getOrNull() } ?: FollowUpBook()
 
-    private suspend fun change(o: OutboxOwner, f: (List<AttendanceFollowUp>) -> List<AttendanceFollowUp>) = mutex.withLock {
-        cache.cache(KIND, o.userId, o.tenantId, json.encodeToString(list, f(read(o))))
+    private suspend fun write(o: OutboxOwner, book: FollowUpBook) {
+        cache.cache(KIND, o.userId, o.tenantId, json.encodeToString(FollowUpBook.serializer(), book))
         version.value++
     }
 
     /**
-     * Cộng vào việc chưa đọc của cùng buổi: server trả chênh lệch theo từng lô, sửa đi rồi sửa lại thì về 0.
-     * Trả bản đã cộng; `null` = không còn gì phải báo, việc cũ cũng bỏ.
+     * Cộng lô [key] vào việc chưa đọc của cùng buổi: server trả chênh lệch theo từng lô, sửa đi rồi sửa lại thì về 0.
+     * Lô đã cộng thì không cộng nữa. Trả việc đang lưu của buổi; `null` = không còn gì phải báo.
      */
-    suspend fun add(o: OutboxOwner, item: AttendanceFollowUp): AttendanceFollowUp? {
-        var merged: AttendanceFollowUp? = null
-        change(o) { all ->
-            val (same, others) = all.partition { it.sessionId == item.sessionId }
-            merged = (same + item).reduce { a, b ->
-                val shifts = (a.shifts + b.shifts).groupBy { it.studentId to it.month }.values.map { g -> g.last().copy(amount = g.sumOf { it.amount }) }
-                b.copy(shifts = shifts.filter { it.amount != 0L }, notSaved = (a.notSaved + b.notSaved).distinct())
-            }.takeIf { it.shifts.isNotEmpty() || it.notSaved.isNotEmpty() }
-            others + listOfNotNull(merged)
-        }
-        return merged
+    suspend fun add(o: OutboxOwner, key: String, item: AttendanceFollowUp): AttendanceFollowUp? = mutex.withLock {
+        val book = read(o)
+        val (same, others) = book.items.partition { it.sessionId == item.sessionId }
+        if (key in book.counted) return same.firstOrNull()
+        val merged = (same + item).reduce { a, b ->
+            val shifts = (a.shifts + b.shifts).groupBy { it.studentId to it.month }.values.map { g -> g.last().copy(amount = g.sumOf { it.amount }) }
+            b.copy(shifts = shifts.filter { it.amount != 0L }, notSaved = (a.notSaved + b.notSaved).distinct())
+        }.takeIf { it.shifts.isNotEmpty() || it.notSaved.isNotEmpty() }
+        write(o, FollowUpBook(others + listOfNotNull(merged), (book.counted + key).takeLast(COUNTED_MAX)))
+        merged
     }
 
     suspend fun done(item: AttendanceFollowUp) {
-        owner.value?.let { o -> change(o) { it - item } }
+        val o = owner.value ?: return
+        mutex.withLock { read(o).let { write(o, it.copy(items = it.items - item)) } }
     }
 
     private companion object {
         const val KIND = "attendance_follow_ups"
+        const val COUNTED_MAX = 50
     }
 }

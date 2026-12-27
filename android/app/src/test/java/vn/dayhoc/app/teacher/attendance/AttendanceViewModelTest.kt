@@ -966,7 +966,7 @@ class AttendanceViewModelTest {
     @Test
     fun `sua lai o T04 bu het the chua doc thi khong hien hop, bao thoang qua thi khong de lai the`() = runTest {
         val store = FollowUpStore(MemoryCache(), kotlinx.coroutines.flow.MutableStateFlow(OWNER))
-        store.add(OWNER, AttendanceFollowUp("sess-1", "2026-11-09", listOf(FeeShift("s3", "Phạm Dũng", 200_000))))
+        store.add(OWNER, "k0", AttendanceFollowUp("sess-1", "2026-11-09", listOf(FeeShift("s3", "Phạm Dũng", 200_000))))
         val vm = stored(store)
         shifted(null)
         vm.save()

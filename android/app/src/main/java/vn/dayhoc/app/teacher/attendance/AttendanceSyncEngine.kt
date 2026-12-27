@@ -74,8 +74,8 @@ class AttendanceSyncEngine(
     private val roster: RosterCache,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    /** Lưu việc cần báo sau khi buổi đã ghi, trả bản đã gộp với việc chưa đọc của cùng buổi; `null` = không còn gì phải báo. */
-    private val record: suspend (OutboxOwner, AttendanceFollowUp) -> AttendanceFollowUp? = { _, f -> f },
+    /** Lưu việc cần báo sau khi buổi đã ghi, trả bản đã gộp với việc chưa đọc của cùng buổi; `key` = khóa lô, mỗi khóa chỉ cộng một lần; `null` = không còn gì phải báo. */
+    private val record: suspend (OutboxOwner, key: String, AttendanceFollowUp) -> AttendanceFollowUp? = { _, _, f -> f },
     private val owner: () -> OutboxOwner?,
 ) {
     private val mutex = Mutex()
@@ -216,10 +216,12 @@ class AttendanceSyncEngine(
                         BatchVerdict.Done -> {
                             val saved = savedRoster(b)
                             // Lỗi DB sau 200 không tính lần thử và giữ lô pending: gửi lại cùng khóa sẽ ra `duplicate`.
+                            // Ghi việc cần báo trước khi xóa lô: dừng giữa chừng thì gửi lại, khóa đã cộng không cộng nữa.
+                            val followUp = followUpOf(b, saved, result)
+                            val shown = followUp?.let { record(b.owner, b.idempotencyKey, it) }
                             releaseRoster(b, saved, result)
                             outbox.remove(b.idempotencyKey)
-                            val followUp = followUpOf(b, saved, result)
-                            outcomes[b.idempotencyKey] = BatchOutcome.Synced(result, followUp?.let { recorded(b, it) })
+                            outcomes[b.idempotencyKey] = BatchOutcome.Synced(result, shown)
                             // Lô của chính T04 thì T04 tự báo; thẻ ở Hôm nay nêu tên thì không báo thêm "n học sinh không ghi được".
                             val rejected = if (b.idempotencyKey == own || followUp?.notSaved?.isNotEmpty() == true) 0 else rejectedStudentIds(result.results).size
                             _events.emit(SyncEvent.Synced(b.sessionId, rejected))
@@ -264,15 +266,6 @@ class AttendanceSyncEngine(
 
     private fun followUpOf(b: OutboxBatch, saved: SessionAttendanceDto?, result: SyncResultDto) =
         saved?.let { r -> followUpOf(r.sessionDate, result) { id -> r.items.firstOrNull { it.studentId == id }?.fullName } }
-
-    /** Không ghi được thì vẫn báo phần của lô này: điểm danh đã lên server, không coi là lỗi gửi. */
-    private suspend fun recorded(b: OutboxBatch, f: AttendanceFollowUp): AttendanceFollowUp? = try {
-        record(b.owner, f)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        f
-    }
 
     /** Buổi còn lô khác thì giữ bản chụp (lô sau cần tên em, ngày buổi) và ghi vào đó phần lô [b] đã lên server. */
     private suspend fun releaseRoster(b: OutboxBatch, saved: SessionAttendanceDto?, result: SyncResultDto?) {

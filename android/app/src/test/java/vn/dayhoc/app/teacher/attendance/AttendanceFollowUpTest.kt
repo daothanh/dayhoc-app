@@ -104,12 +104,12 @@ class AttendanceFollowUpTest {
     @Test
     fun `da doc the cua lo dau roi thi lo sau bao phan moi, khac thang thi khong bu`() = runTest {
         val first = AttendanceFollowUp("sess-1", "2026-11-09", listOf(FeeShift("s1", "Lê Chi", -200_000)))
-        store.add(OWNER, first)
+        store.add(OWNER, "k1", first)
         store.done(first)
         val back = first.copy(shifts = listOf(FeeShift("s1", "Lê Chi", 200_000)))
-        assertEquals(back, store.add(OWNER, back))
+        assertEquals(back, store.add(OWNER, "k2", back))
         val later = first.copy(shifts = listOf(FeeShift("s1", "Lê Chi", -200_000, "2026-12")))
-        assertEquals(2, store.add(OWNER, later)!!.shifts.size)
+        assertEquals(2, store.add(OWNER, "k3", later)!!.shifts.size)
     }
 
     @Test
@@ -126,6 +126,56 @@ class AttendanceFollowUpTest {
         assertEquals(-200_000L, store.items.first().single().shifts.single().amount)
     }
 
+    /** Thẻ đã ghi mà xóa lô lỗi: gửi lại cùng khóa, server trả y như cũ. */
+    @Test
+    fun `xoa lo loi roi gui lai thi khong mat va khong cong hai lan`() = runTest {
+        twoBatches()
+        outbox.remove("k2")
+        api.syncHandler = ::answer
+        outbox.failRemove = true
+        assertEquals(FlushResult.Retry, engine.flush().result)
+        assertEquals(-200_000L, store.items.first().single().shifts.single().amount)
+        val saved = Json.encodeToString(SessionAttendanceDto.serializer(), attendanceDto(listOf(item("s1", "Lê Chi"))))
+        roster.map["sess-1"] = saved
+        engine.flush()
+        assertEquals(-200_000L, store.items.first().single().shifts.single().amount)
+        // Đã đọc thẻ rồi mới gửi lại được: không hiện lại.
+        store.done(store.items.first().single())
+        roster.map["sess-1"] = saved
+        outbox.failRemove = false
+        engine.flush()
+        assertTrue(store.items.first().isEmpty())
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
+    fun `the da ve 0 thi gui lai lo cu khong lam the hien lai`() = runTest {
+        val a = AttendanceFollowUp("sess-1", "2026-11-09", listOf(FeeShift("s1", "Lê Chi", -200_000)))
+        store.add(OWNER, "k1", a)
+        val b = a.copy(shifts = listOf(FeeShift("s1", "Lê Chi", 200_000)))
+        assertNull(store.add(OWNER, "k2", b))
+        assertNull(store.add(OWNER, "k2", b))
+        assertNull(store.add(OWNER, "k1", a))
+        assertTrue(store.items.first().isEmpty())
+    }
+
+    @Test
+    fun `du lieu may dang cu thi bo qua, van ghi tiep duoc`() = runTest {
+        val cache = MemoryCache()
+        val old = FollowUpStore(cache, MutableStateFlow(OWNER))
+        cache.cache("attendance_follow_ups", OWNER.userId, OWNER.tenantId, """[{"sessionId":"b0","sessionDate":"2026-11-01"}]""")
+        old.items.first()
+        val item = AttendanceFollowUp("b1", "2026-11-30", listOf(FeeShift("s1", "Lê Chi", -200_000)))
+        old.add(OWNER, "k1", item)
+        assertTrue(item in old.items.first())
+    }
+
+    @Test
+    fun `tieu de dem so em, khong dem so dong`() {
+        val list = texts(FeeShift("s1", "Lê Chi", -200_000), FeeShift("s1", "Lê Chi", 200_000, "2026-12"), FeeShift("s2", "Trần Bình", 100_000))
+        assertEquals("Đã lưu. Học phí 2 em bị lệch", list.single().title)
+    }
+
     @Test
     fun `lo sau bi bo thi giu so cua lo dau`() = runTest {
         twoBatches()
@@ -140,7 +190,7 @@ class AttendanceFollowUpTest {
         val cache = MemoryCache()
         val owner = MutableStateFlow<OutboxOwner?>(ME)
         val item = AttendanceFollowUp("b1", "2026-11-30", listOf(FeeShift("s1", "Lê Chi", -200_000)))
-        FollowUpStore(cache, owner).add(ME, item)
+        FollowUpStore(cache, owner).add(ME, "k1", item)
         // Mở lại app vẫn còn.
         val store = FollowUpStore(cache, owner)
         assertEquals(listOf(item), store.items.first())
