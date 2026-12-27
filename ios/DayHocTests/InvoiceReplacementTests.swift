@@ -92,8 +92,8 @@ struct InvoiceReplacementRulesTests {
         #expect(incurred(negative) == -50_000)
         #expect(issueMode(negative) == .settle)
         #expect(issueMode(replacementInvoice(line("s", "session", 100_000), line("p", "prev_adjustment", -100_000))) == .blocked)
-        // Chỉ có nợ kỳ trước: tổng > 0 nhưng server vẫn trả ZERO_AMOUNT.
-        #expect(issueMode(replacementInvoice(line("c", "carry_over", 300_000))) == .blocked)
+        // Chỉ có nợ kỳ trước: server trả tổng 0 và không chốt.
+        #expect(issueMode(with(replacementInvoice(line("c", "carry_over", 300_000))) { $0.totalAmount = 0 }) == .blocked)
     }
 
     @Test func p3MissingAdjustmentsMatchLineByKindAndAmount() {
@@ -108,11 +108,10 @@ struct InvoiceReplacementRulesTests {
         #expect(missingAdjustments(original: twice, replacement: replacementInvoice(line("1", "manual_adjustment", -50_000))).count == 1)
     }
 
-    @Test func p4IssueButtonOnlyOnDraftReplacement() {
+    @Test func p4IssueButtonWhenDraftWithKnownPeriod() {
         let b = replacementInvoice()
         #expect(showIssue(b))
         #expect(!showIssue(with(b) { $0.status = "issued" }))
-        #expect(!showIssue(with(b) { $0.replacesInvoiceId = nil }))
         #expect(!showIssue(with(b) { $0.periodId = nil }))
     }
 
@@ -146,7 +145,7 @@ struct InvoiceReplacementModelTests {
     private let changed = Changed()
 
     private func model(replaced: Bool = false) -> TeacherInvoiceModel {
-        TeacherInvoiceModel(source: source, invoiceId: "i0", replaced: replaced) { [changed] in changed.ids.append($0.id) }
+        TeacherInvoiceModel(source: source, invoiceId: "i0", replaced: replaced, connectivity: FakeOnline()) { [changed] in changed.ids.append($0.id) }
     }
 
     private func voiding(_ choice: VoidChoice? = .replace, reason: String = "Sai số buổi") async -> TeacherInvoiceModel {
@@ -395,8 +394,8 @@ struct InvoiceReplacementModelTests {
         gate.release()
         await send.value
         #expect(source.issuePeriods == ["p-old"])
-        #expect(source.issueBodies == [IssueRequest(invoiceIds: ["i0"])])
-        #expect(m.notice == .replacementSent)
+        #expect(source.issueBodies == [IssueRequest(invoiceIds: ["i0"], expectedTotalAmount: 700_000)])
+        #expect(m.notice == .issueSent)
         #expect(m.invoice?.code == "TH-25K7Q9")
         #expect(changed.ids == ["i0"])
     }
@@ -421,7 +420,7 @@ struct InvoiceReplacementModelTests {
         #expect(source.invoiceCalls == calls)
         gate.release()
         await send.value
-        #expect(m.notice == .replacementSent)
+        #expect(m.notice == .issueSent)
         await m.reload()
         #expect(source.invoiceCalls > calls)
     }
@@ -464,7 +463,7 @@ struct InvoiceReplacementModelTests {
         source.issueQueue = [.success(IssueResultDTO(issuedCount: 1, totalAmount: 0))]
         source.failInvoice = APIError(kind: .offline)
         await m.issue()
-        #expect(m.notice == .replacementSettled)
+        #expect(m.notice == .issueSettled)
         #expect(m.invoice?.status == "paid")
     }
 
@@ -547,7 +546,7 @@ struct InvoiceReplacementModelTests {
         source.issueQueue = [.success(IssueResultDTO(issuedCount: 1, totalAmount: 750_000))]
         await m.issue()
         #expect(source.issueKeys[2] != source.issueKeys[3])
-        #expect(m.notice == .replacementSent)
+        #expect(m.notice == .issueSent)
     }
 
     @Test func reloadSeesNewLinesTellsT10() async {

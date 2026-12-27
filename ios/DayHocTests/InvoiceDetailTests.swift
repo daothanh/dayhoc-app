@@ -185,7 +185,7 @@ struct TeacherInvoiceModelTests {
     private final class Changed { var ids: [String] = [] }
 
     private func loaded(_ source: FakeFeesSource, _ changed: Changed = Changed()) async -> TeacherInvoiceModel {
-        let model = TeacherInvoiceModel(source: source, invoiceId: "i0") { changed.ids.append($0.id) }
+        let model = TeacherInvoiceModel(source: source, invoiceId: "i0", connectivity: FakeOnline()) { changed.ids.append($0.id) }
         await model.load()
         return model
     }

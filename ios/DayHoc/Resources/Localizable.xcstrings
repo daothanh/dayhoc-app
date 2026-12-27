@@ -9098,6 +9098,17 @@
         }
       }
     },
+    "fees.payout.addedSettle %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thêm tài khoản nhận tiền. Bấm %@ để tiếp tục."
+          }
+        }
+      }
+    },
     "fees.error.stale": {
       "extractionState": "manual",
       "localizations": {
@@ -10484,6 +10495,17 @@
         }
       }
     },
+    "fees.replacement.settleAdjusted": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các khoản của kỳ này và điều chỉnh kỳ trước cộng lại bằng 0 đ. Phụ huynh không phải trả gì."
+          }
+        }
+      }
+    },
     "fees.replacement.covered %@": {
       "extractionState": "manual",
       "localizations": {
@@ -10556,7 +10578,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ · %2$@, gửi kèm mã VietQR tới phụ huynh. Sau khi gửi không sửa được nữa."
+            "value": "%1$@ · %2$@, gửi kèm mã VietQR tới phụ huynh. Sau khi gửi không sửa được nữa và không hoàn tác được."
           }
         }
       }
@@ -10612,6 +10634,105 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chốt"
+          }
+        }
+      }
+    },
+    "fees.one.sent %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi hóa đơn của %@"
+          }
+        }
+      }
+    },
+    "fees.one.settled %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chốt hóa đơn của %@. Phụ huynh không phải trả thêm."
+          }
+        }
+      }
+    },
+    "fees.one.changedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi vì số tiền vừa đổi"
+          }
+        }
+      }
+    },
+    "fees.one.changedBody %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trước là %1$@, nay là %2$@. Kiểm tra lại rồi chốt."
+          }
+        }
+      }
+    },
+    "fees.one.changedFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được số mới."
+          }
+        }
+      }
+    },
+    "fees.one.zeroTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn 0 đ nên không gửi"
+          }
+        }
+      }
+    },
+    "fees.one.zeroChangedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hóa đơn vừa đổi thành 0 đ nên không gửi"
+          }
+        }
+      }
+    },
+    "fees.one.zeroBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kỳ này không có khoản phải thu. Cần thu thì thêm phụ thu ở mục Điều chỉnh."
+          }
+        }
+      }
+    },
+    "fees.one.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để gửi hóa đơn."
           }
         }
       }

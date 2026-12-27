@@ -136,14 +136,16 @@ final class FeesModel {
         if !Task.isCancelled { replacement?.studentName = name }
     }
 
-    /// Hóa đơn thay thế chốt được của kỳ. Tổng > 0 thì chắc chắn chốt được; chỉ còn bản 0 đ thì đọc từng hóa đơn, bỏ qua bản không có
-    /// phát sinh (mở nó thì banner không bao giờ hết).
+    /// Hóa đơn thay thế chốt được của kỳ, theo `issuable`; bỏ qua bản không chốt được (mở nó thì banner không bao giờ hết).
+    /// Server cũ không trả `issuable`: tổng > 0 thì chắc chắn chốt được, chỉ còn bản 0 đ thì đọc từng hóa đơn.
     /// shortcut: chỉ đọc 100 bản nháp đầu của kỳ, thêm phân trang khi có kỳ cũ còn hơn 100 bản nháp.
     private func findReplacement(_ periodId: String) async throws -> InvoiceSummaryDTO? {
         let page = try await source.invoices(periodId: periodId, page: 1, status: InvoiceStatus.draft.rawValue, pageSize: feesMaxPageSize)
         let drafts = page.items.filter { $0.replacesInvoiceId != nil }
-        if let found = drafts.first(where: { $0.totalAmount > 0 }) { return found }
-        for draft in drafts where issueMode(try await source.invoice(id: draft.id)) != .blocked { return draft }
+        if let found = drafts.first(where: { $0.issuable ?? ($0.totalAmount > 0) }) { return found }
+        for draft in drafts where draft.issuable == nil {
+            if issueMode(try await source.invoice(id: draft.id)) != .blocked { return draft }
+        }
         return nil
     }
 

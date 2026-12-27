@@ -87,17 +87,22 @@ struct InvoiceSummaryDTO: Decodable, Equatable, Sendable, Identifiable {
     let totalAmount: Int
     /// Khác `nil`: hóa đơn thay thế.
     var replacesInvoiceId: String?
+    /// Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `nil` = server cũ.
+    var issuable: Bool?
 }
 
 /// `invoiceIds` luôn có trong body (contract bắt buộc), `nil` = chốt mọi bản nháp của kỳ: mã hóa `null` tường minh.
+/// `expectedTotalAmount`: số giáo viên đã xác nhận, chỉ gửi khi chốt đúng một hóa đơn; server thấy khác thì từ chối (`totalChanged`).
 struct IssueRequest: Encodable, Equatable, Sendable {
     let invoiceIds: [String]?
+    var expectedTotalAmount: Int?
 
-    private enum CodingKeys: String, CodingKey { case invoiceIds }
+    private enum CodingKeys: String, CodingKey { case invoiceIds, expectedTotalAmount }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(invoiceIds, forKey: .invoiceIds)
+        try c.encodeIfPresent(expectedTotalAmount, forKey: .expectedTotalAmount)
     }
 }
 
@@ -138,6 +143,8 @@ struct TeacherInvoiceDTO: Decodable, Equatable, Sendable {
     var replacementInvoiceId: String?
     /// `nil` = server cũ: ẩn dòng mở Công nợ của học sinh.
     var studentId: String?
+    /// Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `nil` = server cũ (`issueMode` tự xét các dòng).
+    var issuable: Bool?
 }
 
 /// `amount` có dấu (giảm trừ âm, buổi không tính 0). `kind` lạ hiện như dòng thường (`LineKind.other`).
