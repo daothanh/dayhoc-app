@@ -175,6 +175,42 @@ class AddStudentViewModelTest {
         assertEquals(1, api.enrollRequests.size)
     }
 
+    /** Hồ sơ mới vừa tạo thì bị chặn ngày vào lớp, giáo viên chọn "Để sau". */
+    private fun TestScope.createdThenLater(): AddStudentViewModel {
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
+        api.enrollError = joinedOnError()
+        vm.adder.update(name = "Lê Chi", phone = "0912345678")
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        vm.adder.dismissBlocked()
+        api.enrollError = null
+        return vm
+    }
+
+    @Test
+    fun `de sau o hop ngay roi luu lai cung ten va so thi chi ghi danh, khong tao trung`() = runTest {
+        val vm = createdThenLater()
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        val id = api.studentCalls.single().id
+        assertEquals(listOf(id, id), api.enrollRequests.map { it.second.studentId })
+        assertEquals(listOf("Lê Chi"), vm.state.value.form.added.map { it.name })
+    }
+
+    @Test
+    fun `de sau o hop ngay roi doi ten hoac so thi la em khac`() = runTest {
+        for (edit in listOf<(AddStudentViewModel) -> Unit>({ it.adder.update(phone = "0912345679") }, { it.adder.update(name = "Lê Chi B") })) {
+            api.studentCalls.clear()
+            api.enrollRequests.clear()
+            val vm = createdThenLater()
+            edit(vm)
+            vm.adder.add("Phụ huynh của Lê Chi")
+            advanceUntilIdle()
+            assertEquals(2, api.studentCalls.map { it.id }.distinct().size)
+            assertEquals(2, api.enrollRequests.map { it.second.studentId }.distinct().size)
+        }
+    }
+
     @Test
     fun `gui lai van bi chan thi chi hien cau server, khong hoi lai`() = runTest {
         val vm = blockedVm()

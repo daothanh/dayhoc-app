@@ -172,10 +172,21 @@ class StudentAdder(
         scope.launch { enroll() }
     }
 
-    /** "Để sau": thôi em này, phần đã nhập còn nguyên. */
+    /** "Để sau": thôi em này, phần đã nhập còn nguyên; lưu lại đúng tên và số thì chỉ ghi danh hồ sơ đã có. */
     fun dismissBlocked() {
-        forgetPending()
+        keepLimited()
         setForm { it.copy(blocked = null) }
+    }
+
+    /** Hồ sơ đã có mà chưa vào được lớp: nhớ theo form hiện tại để [add] dùng lại, không tạo trùng. */
+    private fun keepLimited() {
+        val classId = classId()
+        val studentId = pendingStudentId
+        if (classId != null && studentId != null) {
+            val f = form()
+            limitedEnrollment = LimitedEnrollment(classId, f.name, f.phone, studentId, pendingStudent, pendingJoinedOn)
+        }
+        forgetPending()
     }
 
     private suspend fun overLimit(e: ApiError, again: () -> Job?) {
@@ -219,9 +230,7 @@ class StudentAdder(
                 val from = if (pendingJoinedOn == null) earliestJoin(dateError, today()) else null
                 setForm { it.copy(busy = false, enrollFailed = false, blocked = EnrollBlock(dateError, from)) }
             } else if (isPlanLimit(e)) {
-                val f = form()
-                limitedEnrollment = LimitedEnrollment(classId, f.name, f.phone, studentId, pendingStudent, pendingJoinedOn)
-                forgetPending()
+                keepLimited()
                 overLimit(e) { add(guardianName) }
             } else {
                 // Server từ chối hẳn (lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.

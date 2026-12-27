@@ -263,6 +263,123 @@ class StudentChangeRulesTest {
         val fresh = old.dropLast(1) + ""","changes":[{"id":"x","kind":"loai_moi","effectiveOn":"2026-12-28","createdAt":"2026-12-27T03:00:00Z"}],"pendingChange":null,"pastEnrollments":[{"enrollmentId":"e1","classId":"c1","className":"Toán 9A"}]}"""
         assertEquals("Đổi trạng thái từ 28/12", historyLine(j.decodeFromString(StudentProfileDto.serializer(), fresh).changes!!.single(), null, VN, STR).first)
     }
+
+    private val own = FeeOverrideDto(150_000, discounts = listOf(FeeDiscountDto(PERCENT, "Anh em cùng học", percent = 20)))
+    private val moving = student(classes = listOf(enrolled("1", "Toán 9A").copy(feeOverride = own), enrolled("2", "Lý 9")))
+
+    private fun to(feeType: String? = "per_session", past: PastEnrollmentDto? = null) = ReturnClass(
+        "c5", "Toán 9B", false, past, ClassDetailDto("c5", "Toán 9B", "Toán", 9, "offline", startDate = "2026-09-01", feeType = feeType, feeAmount = feeType?.let { 200_000 }, feeRules = FeeRulesDto()),
+        noFee = feeType == null,
+    )
+
+    @Test
+    fun `chuyen lop chi khi dang hoc va lop chua luu tru`() {
+        assertTrue(changeAllowed(moving, ChangeKind.TRANSFER, "e1"))
+        // Lớp duy nhất vẫn chuyển được.
+        assertTrue(changeAllowed(student(classes = listOf(enrolled("1", "Toán 9A"))), ChangeKind.TRANSFER, "e1"))
+        assertFalse(changeAllowed(moving, ChangeKind.TRANSFER, "e9"))
+        assertFalse(changeAllowed(student("paused"), ChangeKind.TRANSFER, "e1"))
+        assertFalse(changeAllowed(student(pending = change(ChangeKind.TRANSFER)), ChangeKind.TRANSFER, "e1"))
+        assertFalse(changeAllowed(student(classes = listOf(enrolled("1", "Toán 9A").copy(classStatus = "archived"))), ChangeKind.TRANSFER, "e1"))
+    }
+
+    @Test
+    fun `lop dich, khoa lop dang hoc va chi doc, du si so van chon duoc`() {
+        fun cls(id: String, name: String, readOnly: Boolean = false, n: Int = 5) =
+            ClassDto(id, name, "Toán", 9, "offline", 20, n, listOf(ClassRuleDto(2, "17:30", 90), ClassRuleDto(4, "17:30", 90)), readOnly)
+        val all = listOf(cls("c1", "Toán 9A"), cls("c5", "Toán 9B", n = 20), cls("c2", "Lý 9"), cls("c4", "Văn 9", true), cls("c6", "Hóa 9"))
+        val list = returnClasses(all, listOf(PastEnrollmentDto("e6", "c6", "Hóa 9", feeOverride = own)), leaving = "c1", studying = setOf("c1", "c2"))
+        assertEquals(listOf("Hóa 9", "Toán 9B", "Lý 9", "Văn 9"), list.map { it.name })
+        assertEquals(listOf(true, true, false, false), list.map { it.open })
+        val fee = to().detail
+        assertEquals("T3-T5 · 17:30–19:00 · 200.000 đ/buổi · Đã đủ 20/20 học sinh", transferClassText(list[1].copy(detail = fee), true, STR))
+        assertEquals("Đang học lớp này", transferClassText(list[2], true, STR))
+        assertEquals("Chỉ xem vì vượt gói, chưa nhận thêm em", transferClassText(list[3], true, STR))
+        assertEquals("T3-T5 · 17:30–19:00 · Đã từng học. Dùng lại học phí riêng cũ", transferClassText(list[0], true, STR))
+        val noFee = list[1].copy(noFee = true, enrolled = 3)
+        assertEquals("T3-T5 · 17:30–19:00 · Chưa đặt học phí nên chưa giữ được giảm trừ", transferClassText(noFee, true, STR))
+        assertEquals("T3-T5 · 17:30–19:00 · Chưa đặt học phí", transferClassText(noFee, false, STR))
+    }
+
+    @Test
+    fun `D2_27 chuyen lop hien so cua server, thang truoc no, khong no thi bo`() {
+        val i = impact("2026-12-28", credit = 50_000, months = listOf(ImpactMonthDto("2026-11", 500_000, "draft"), ImpactMonthDto("2026-12", 1_100_000)))
+        assertEquals(
+            listOf(
+                ImpactRow("Tháng 11, dự kiến", "Hóa đơn nháp", 500_000),
+                ImpactRow("Tháng 12, dự kiến", "Chưa chốt, gồm mọi lớp", 1_100_000),
+                ImpactRow("Còn nợ", "Giữ nguyên", 1_200_000),
+                ImpactRow("Đang dư", "Giữ nguyên", 50_000),
+            ),
+            impactRows(ChangeKind.TRANSFER, moving, "e1", "Toán 9B", i, STR),
+        )
+        assertEquals(1, impactRows(ChangeKind.TRANSFER, moving, "e1", "Toán 9B", impact(debt = 0), STR).size)
+    }
+
+    private fun notes(from: String, target: ReturnClass, on: String = "2026-12-28", o: FeeOverrideDto? = null) = impactNotes(
+        ChangeKind.TRANSFER, student(classes = listOf(enrolled("1", "Toán 9A", feeType = from).copy(feeOverride = o))), "e1", LocalDate.parse(on), target, emptyList(), STR,
+        today = LocalDate.parse("2026-12-27"),
+    )
+
+    @Test
+    fun `D2_15 D2_27 D2_57 cau giai thich tien thang chuyen`() {
+        val told = "Phụ huynh nhận một thông báo đổi lớp."
+        assertEquals(listOf("Tháng 12 chỉ thu một lớp theo tháng, lớp kia thu từ tháng sau.", told), notes("monthly", to("monthly")))
+        // Ngày 1: chỉ có lớp mới trong tháng.
+        assertEquals(listOf(told), notes("monthly", to("monthly"), "2027-01-01"))
+        assertEquals(listOf("Toán 9A thu theo tháng, tháng này tính theo số buổi Trần Bình học.", told), notes("monthly", to("per_session")))
+        assertEquals(listOf("Toán 9B thu theo tháng, tháng này tính theo số buổi Trần Bình học.", told), notes("per_session", to("monthly")))
+        // Ngày chuyển ở tháng khác thì không nói "tháng này".
+        assertEquals(listOf("Toán 9A thu theo tháng, tháng 01/2027 tính theo số buổi Trần Bình học.", told), notes("monthly", to("per_session"), "2027-01-02"))
+        assertEquals(listOf("Toán 9A thu theo tháng, tháng 11/2026 tính theo số buổi Trần Bình học.", told), notes("monthly", to("per_session"), "2026-11-30"))
+        assertEquals(listOf("Toán 9B thu theo tháng, tháng này tính theo số buổi Trần Bình học.", "Tiền trọn khóa đã thu không tự hoàn.", told), notes("course", to("monthly")))
+        assertEquals(listOf(told), notes("per_session", to("per_session")))
+        // Lớp đích chưa có học phí, hoặc chưa tải được: không đoán.
+        assertEquals(listOf(told), notes("monthly", to(null)))
+        assertEquals(listOf(told), notes("monthly", to().copy(detail = null)))
+    }
+
+    @Test
+    fun `D2_17 noi truoc gia rieng va cach tinh vang rieng khong mang sang`() {
+        assertEquals("Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang.", notes("per_session", to(), o = own).first())
+        assertEquals("Cách tính buổi vắng riêng ở Toán 9A không mang sang.", notes("per_session", to(), o = FeeOverrideDto(chargeExcused = false)).first())
+        // Lớp từng học hoặc chưa có học phí: giảm trừ cũng không theo.
+        val gone = "Giảm trừ ở Toán 9A không mang sang."
+        assertTrue(gone in notes("per_session", to(past = PastEnrollmentDto("e5", "c5", "Toán 9B")), o = own))
+        assertTrue(gone in notes("per_session", to(null), o = own))
+        assertFalse(gone in notes("per_session", to(), o = own))
+        // Trùng với lớp thì không phải mức riêng.
+        assertEquals(1, notes("per_session", to(), o = FeeOverrideDto(chargeExcused = true)).size)
+    }
+
+    @Test
+    fun `D2_39 giu giam tru`() {
+        val amount = FeeDiscountDto("amount", "Hỗ trợ", amount = 200_000)
+        assertEquals("Anh em cùng học · 20%, Hỗ trợ · 200.000 đ/tháng", discountNames(own.discounts + amount, "per_session", STR))
+        val on = LocalDate.parse("2026-12-28")
+        val cap = "Khoản giảm theo số tiền chỉ trừ tổng 200.000 đ cho cả hai lớp trong tháng chuyển."
+        assertEquals(cap, discountCap(listOf(amount), on, STR))
+        assertEquals("$cap Giảm theo % vẫn tính riêng.", discountCap(own.discounts + amount, on, STR))
+        assertNull(discountCap(own.discounts, on, STR))
+        assertNull(discountCap(listOf(amount), LocalDate.parse("2027-01-01"), STR))
+    }
+
+    @Test
+    fun `hop xac nhan va cau bao chuyen lop`() {
+        val i = impact("2026-12-28", months = listOf(ImpactMonthDto("2026-12", 2_440_000)))
+        assertEquals(
+            "Từ 28/12, Trần Bình rời Toán 9A và học Toán 9B. Tháng 12 dự kiến 2.440.000 đ cho mọi lớp. Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang. Phụ huynh nhận một thông báo.",
+            confirmBody(ChangeKind.TRANSFER, moving, "e1", i, STR, to()),
+        )
+        assertEquals("Từ 27/12, Trần Bình rời Toán 9A và học Toán 9B. Phụ huynh nhận một thông báo.", confirmBody(ChangeKind.TRANSFER, student(), "e1", impact(months = emptyList()), STR, to()))
+        assertTrue("Giảm trừ ở Toán 9A không mang sang." in confirmBody(ChangeKind.TRANSFER, moving, "e1", i, STR, to(), keepDiscounts = false))
+        val planned = doneSnack(ChangeKind.TRANSFER, "Trần Bình", "Toán 9B", i)
+        assertEquals("Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12", STR(planned.res!!, planned.args))
+        val now = doneSnack(ChangeKind.TRANSFER, "Trần Bình", "Toán 9B", impact())
+        assertEquals("Đã chuyển Trần Bình sang Toán 9B từ 27/12", STR(now.res!!, now.args))
+        assertEquals("Ngày đầu tiên học lớp mới. Chọn từ 26/12 đến 28/12.", dateHelper(ChangeKind.TRANSFER, "2026-12-26", "2026-12-28", STR))
+        assertEquals("1 buổi còn lưu trên máy này. Gửi xong mới chuyển lớp được.", waitingText(ChangeKind.TRANSFER, listOf(WaitingSession("a")), STR))
+    }
 }
 
 private class FakePending(var sessions: List<WaitingSession> = emptyList()) : PendingAttendance {
@@ -674,6 +791,290 @@ class StudentChangeViewModelTest {
         advanceUntilIdle()
         assertEquals(StudentChangeRequest("leave_class", "2026-12-27", enrollmentId = "e1"), sent.single())
         assertEquals(listOf("Trần Bình", "27/12", "Toán 9A"), (vm.state.value.result as EditResult.Done).snack.args)
+    }
+
+    /** Trần Bình học Toán 9A (giảm 20%) và Lý 9; còn Toán 9B, Hóa 9 (từng học), Văn 9 chỉ đọc. */
+    private fun transferring(discounts: List<FeeDiscountDto> = listOf(FeeDiscountDto(PERCENT, "Anh em", percent = 20))) {
+        api.profile = student(
+            classes = listOf(enrolled("1", "Toán 9A").copy(feeOverride = FeeOverrideDto(150_000, discounts = discounts)), enrolled("2", "Lý 9")),
+            past = listOf(PastEnrollmentDto("e6", "c6", "Hóa 9")),
+        )
+        api.detail = ClassDetailDto("c5", "Toán 9B", "Toán", 9, "offline", startDate = "2026-09-01", feeType = "per_session", feeAmount = 200_000)
+        api.page = {
+            ClassPageDto(listOf("c1" to "Toán 9A", "c5" to "Toán 9B", "c2" to "Lý 9", "c4" to "Văn 9", "c6" to "Hóa 9").map { (id, n) -> ClassDto(id, n, "Toán", 9, "offline", readOnly = id == "c4") }, 5)
+        }
+    }
+
+    private fun TestScope.transferVm(pick: String? = "c5") = vm(ChangeKind.TRANSFER, "e1").also {
+        if (pick != null) it.pickClass(pick)
+        advanceUntilIdle()
+    }
+
+    private fun TestScope.transfer(vm: StudentChangeViewModel) {
+        vm.submit()
+        advanceUntilIdle()
+        vm.confirm()
+        vm.confirm()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `chuyen lop, chon lop roi xem truoc, xac nhan roi moi gui`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm(pick = null)
+        // Chưa chọn lớp: chưa hỏi server. Lớp đang học và chỉ đọc không chọn được.
+        vm.pickClass("c2")
+        vm.pickClass("c4")
+        vm.pickClass("c1")
+        advanceUntilIdle()
+        assertTrue(api.changeBodies.isEmpty())
+        assertFalse(vm.state.value.canSubmit)
+        vm.pickClass("c5")
+        advanceUntilIdle()
+        assertEquals(StudentChangeRequest("transfer", enrollmentId = "e1", toClassId = "c5", keepDiscounts = true, dryRun = true), api.changeBodies.single())
+        assertTrue(vm.state.value.asksDiscounts)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirming)
+        assertTrue(sent.isEmpty())
+        vm.confirm()
+        vm.confirm()
+        advanceUntilIdle()
+        assertEquals(StudentChangeRequest("transfer", "2026-12-27", enrollmentId = "e1", toClassId = "c5", keepDiscounts = true), sent.single())
+        assertEquals(listOf("Trần Bình", "27/12", "Toán 9B"), (vm.state.value.result as EditResult.Done).snack.args)
+    }
+
+    @Test
+    fun `chuyen lop vuot goi cung qua hop thoai goi, bat thu xong tu gui lai`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        api.fail = { if (it == "change" && planApi.granted == 0) limit402(20, 20) else null }
+        transfer(vm)
+        assertEquals(LimitKind.Return, vm.gate.state.value.dialog?.limit?.kind)
+        assertFalse(vm.state.value.confirming)
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertEquals(2, sent.size)
+        assertEquals(1, sent.distinct().size)
+        // Câu "đã lưu lịch học lại" không hợp chuyển lớp: báo như chuyển lớp thường.
+        assertEquals(listOf("Trần Bình", "27/12", "Toán 9B"), (vm.state.value.result as EditResult.Done).snack.args)
+    }
+
+    @Test
+    fun `D2_17 cong tac giu giam tru theo lop dich`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        vm.setKeepDiscounts(false)
+        advanceUntilIdle()
+        // Đổi công tắc là tính lại.
+        assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
+        // Lớp từng học dùng lại mức cũ: không hỏi.
+        vm.pickClass("c6")
+        advanceUntilIdle()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+        // Không có giảm trừ thì không hỏi.
+        transferring(emptyList())
+        val none = transferVm()
+        assertFalse(none.state.value.asksDiscounts)
+        assertNull(api.changeBodies.last().keepDiscounts)
+    }
+
+    @Test
+    fun `lop dich chua co hoc phi thi khong giu giam tru`() = runTest(dispatcher) {
+        transferring()
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val vm = transferVm()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+    }
+
+    @Test
+    fun `lop them nham roi roi ngay khong phai lop tung hoc, van hoi giu giam tru`() = runTest(dispatcher) {
+        fun past(leftOn: String) = api.profile!!.let { p -> p.copy(enrollments = p.enrollments + enrolled("6", "Hóa 9", leftOn = leftOn)) }
+        transferring()
+        // Vào 07/09 rời 07/09: chưa học ngày nào.
+        api.profile = past("2026-09-07")
+        val vm = transferVm("c6")
+        assertTrue(vm.state.value.asksDiscounts)
+        assertEquals(true, api.changeBodies.last().keepDiscounts)
+        // Có học thì dùng lại mức cũ.
+        transferring()
+        api.profile = past("2026-10-01")
+        val studied = transferVm("c6")
+        assertFalse(studied.state.value.asksDiscounts)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+    }
+
+    @Test
+    fun `hoc phi lop dich ve truoc loi 422 van tu tinh lai`() = runTest(dispatcher) {
+        transferring()
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val fee = CompletableDeferred<Unit>()
+        val preview = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.changeResult = { r -> if (r.keepDiscounts == true) { preview.await(); throw noFeeError() } else impact(r.effectiveOn ?: "2026-12-27") }
+        val vm = transferVm()
+        fee.complete(Unit)
+        advanceUntilIdle()
+        preview.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `may chu tu choi ro vi lop dich doi thi khong con la chua ro da luu`() = runTest(dispatcher) {
+        for (e in listOf(conflict("already_in_class"), ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402))) {
+            transferring()
+            val vm = transferVm()
+            api.fail = { if (it == "change") ApiError.Timeout else null }
+            transfer(vm)
+            assertTrue(vm.state.value.unsure)
+            api.fail = { if (it == "change") e else null }
+            vm.submit()
+            advanceUntilIdle()
+            assertEquals(ChangeProblem.ClassChanged("Toán 9B"), vm.state.value.problem)
+            assertFalse(vm.state.value.unsure)
+            api.fail = { null }
+        }
+    }
+
+    private fun noFeeError() = ApiError.Http(ApiError.VALIDATION_FAILED, 422, errors = json("""{"keepDiscounts":["Lớp mới chưa có học phí nên chưa giữ được giảm trừ."]}"""))
+
+    @Test
+    fun `chua tai duoc hoc phi lop dich, server bao 422 thi tu bo giu giam tru`() = runTest(dispatcher) {
+        transferring()
+        api.fail = { if (it == "get") ApiError.Network else null }
+        api.changeResult = { r -> if (r.keepDiscounts == true) throw noFeeError() else impact(r.effectiveOn ?: "2026-12-27") }
+        val vm = transferVm()
+        assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
+        assertFalse(vm.state.value.asksDiscounts)
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `luc luu moi bi 422 giam tru thi noi ro, tinh lai, chua gui lai`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        api.changeResult = { r -> if (r.keepDiscounts == true && !r.dryRun) throw noFeeError() else impact(r.effectiveOn ?: "2026-12-27") }
+        transfer(vm)
+        assertEquals(ChangeProblem.Rejected("Lớp mới chưa có học phí nên chưa giữ được giảm trừ."), vm.state.value.problem)
+        assertEquals(1, sent.size)
+        assertEquals(false, api.changeBodies.last().keepDiscounts)
+        assertTrue(vm.state.value.canSubmit)
+        transfer(vm)
+        assertEquals(2, sentKeys.toSet().size)
+        assertTrue(vm.state.value.result is EditResult.Done)
+    }
+
+    @Test
+    fun `lop dich vua doi thi tai lai, bo chon, noi ten lop`() = runTest(dispatcher) {
+        val errors = listOf(conflict("already_in_class"), conflict("class_archived"), ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402))
+        for (step in listOf("change:dry", "change")) for (e in errors) {
+            api.fail = { null }
+            transferring()
+            val vm = transferVm()
+            api.fail = { if (it == step) e else null }
+            if (step == "change") transfer(vm) else vm.setDate(LocalDate.parse("2026-12-28"))
+            advanceUntilIdle()
+            val s = vm.state.value
+            assertEquals(ChangeProblem.ClassChanged("Toán 9B"), s.problem)
+            assertNull(s.classId)
+            assertFalse(s.confirming || s.saving || s.canSubmit)
+            api.fail = { null }
+            vm.pickClass("c5")
+            advanceUntilIdle()
+            assertNull(vm.state.value.problem)
+            assertTrue(vm.state.value.canSubmit)
+        }
+    }
+
+    @Test
+    fun `chuyen lop gap 409 khac thi nhu cac lenh khac`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        // Lý do lạ của server mới hơn: tải lại, giữ lớp đang chọn.
+        api.fail = { if (it == "change") conflict("ly_do_moi") else null }
+        transfer(vm)
+        assertEquals(ChangeProblem.Conflict, vm.state.value.problem)
+        assertEquals("c5", vm.state.value.classId)
+        // Vừa bị cho tạm nghỉ, hoặc vừa có lịch chờ ở máy khác: về hồ sơ kèm câu báo.
+        for ((reason, p) in listOf("student_paused" to student("paused"), "pending_change" to student(pending = change(ChangeKind.LEAVE)))) {
+            transferring()
+            val other = transferVm()
+            api.fail = { if (it == "change:dry") conflict(reason) else null }
+            api.profile = p
+            other.setDate(LocalDate.parse("2026-12-28"))
+            advanceUntilIdle()
+            assertEquals(R.string.change_conflict, (other.state.value.result as EditResult.Done).snack.res)
+            api.fail = { null }
+        }
+    }
+
+    @Test
+    fun `D2_16 chuyen lop mat phan hoi thi gui lai cung khoa, doi noi dung thi khoa moi`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        api.fail = { if (it == "change") ApiError.Timeout else null }
+        transfer(vm)
+        assertEquals(ChangeProblem.Unsure, vm.state.value.problem)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(1, sentKeys.toSet().size)
+        // Mỗi lần đổi công tắc, lớp hay ngày là một lệnh mới.
+        vm.setKeepDiscounts(false)
+        advanceUntilIdle()
+        transfer(vm)
+        vm.pickClass("c6")
+        advanceUntilIdle()
+        transfer(vm)
+        vm.setDate(LocalDate.parse("2026-12-28"))
+        advanceUntilIdle()
+        transfer(vm)
+        assertEquals(5, sentKeys.size)
+        assertEquals(4, sentKeys.toSet().size)
+    }
+
+    @Test
+    fun `chuyen lop da vao server ma mat phan hoi, doi lop roi bam tiep thi ve ho so`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm()
+        api.failAfter = { if (it == "change") ApiError.Timeout else null }
+        transfer(vm)
+        api.failAfter = { null }
+        api.profile = student(pending = change(ChangeKind.TRANSFER, from = "Toán 9A", to = "Toán 9B"))
+        api.fail = { if (it == "change:dry") conflict("pending_change") else null }
+        vm.pickClass("c6")
+        advanceUntilIdle()
+        assertEquals(EditResult.Unknown, vm.state.value.result)
+    }
+
+    @Test
+    fun `bam nhanh hai lop thi ket qua lop truoc khong ghi de`() = runTest(dispatcher) {
+        transferring()
+        val vm = transferVm(pick = null)
+        val slow = CompletableDeferred<Unit>()
+        api.changeResult = { r -> if (r.toClassId == "c5") slow.await(); impact(debt = if (r.toClassId == "c5") 1 else 2) }
+        vm.pickClass("c5")
+        advanceUntilIdle()
+        vm.pickClass("c6")
+        advanceUntilIdle()
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, vm.state.value.impact!!.outstandingAmount)
+    }
+
+    @Test
+    fun `chuyen lop cung cho gui diem danh truoc`() = runTest(dispatcher) {
+        transferring()
+        pending.sessions = listOf(WaitingSession("b1", "Toán 9A", LocalDate.parse("2026-12-27")))
+        val vm = transferVm()
+        assertEquals(1, vm.state.value.waiting.size)
+        assertFalse(vm.state.value.canSubmit)
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSubmit)
     }
 
     private fun TestScope.profileVm() = StudentProfileViewModel(api, "s1").also { advanceUntilIdle() }

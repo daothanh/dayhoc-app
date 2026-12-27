@@ -22,12 +22,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.DhTextButton
@@ -107,9 +109,16 @@ class StudentEditFlowTest {
         type("0900000004", "0900 000 014")
         compose.waitForText("Link đã gửi sẽ hết hiệu lực khi lưu")
         compose.onNode(hasText("Bạn đổi số điện thoại nên cần mời lại Trần Văn Mẫu.")).assertExists()
+        // Ngay dưới ô vừa gõ, trên ô Email.
+        val top = { m: SemanticsMatcher -> compose.onAllNodes(m).fetchSemanticsNodes().last().positionInRoot.y }
+        assertTrue(top(hasText("Link đã gửi sẽ hết hiệu lực khi lưu")) in top(hasSetTextAction() and hasText("0900 000 014"))..top(hasText("Email")))
         type("0900 000 014", "0900 000 004")
         compose.waitGone("Link đã gửi sẽ hết hiệu lực khi lưu")
+        // Bàn phím đang mở: cảnh báo hiện ra vẫn nằm trong phần nhìn thấy.
         type("0900 000 004", "0900 000 014")
+        val warning = hasText("Link đã gửi sẽ hết hiệu lực khi lưu")
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(warning).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+        compose.onNode(warning).assertIsDisplayed()
         press(save)
         compose.waitForText("Đã lưu hồ sơ. Hãy mời lại Trần Văn Mẫu.")
         compose.waitForText("Chưa mời")
@@ -190,6 +199,36 @@ class StudentEditFlowTest {
         compose.waitForText("PHỤ HUYNH (1/2)")
         compose.onNode(hasSetTextAction() and hasText("Lớp 10")).assertExists()
         compose.onNode(hasSetTextAction() and hasText("Trần Thị Mẫu")).assertExists()
+    }
+
+    @Test
+    fun D2_44_go_email_thi_canh_bao_chen_vao_khong_day_o_dang_go_khoi_man() {
+        api.profile = editableStudent().let { p -> p.copy(guardians = p.guardians.map { if (it.phone == "0900000004") it.copy(email = "me@example.com") else it }) }
+        open()
+        openForm()
+        val email = hasSetTextAction() and hasText("me@example.com")
+        compose.onNode(email).performScrollTo().performTextReplacement("me@example.com")
+        // Bàn phím mở xong rồi mới đổi, như khi gõ thật.
+        compose.waitForIdle()
+        Thread.sleep(1_000)
+        compose.onNode(email).performTextReplacement("ba@example.com")
+        compose.waitForText("Link đã gửi sẽ hết hiệu lực khi lưu")
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText("ba@example.com")).assertIsDisplayed()
+    }
+
+    @Test
+    fun dang_mo_form_sua_thi_khoa_dong_cong_no() {
+        open()
+        val debt = hasContentDescription("Công nợ hiện tại", substring = true)
+        compose.onNode(debt).assertIsEnabled()
+        val gate = CompletableDeferred<Unit>()
+        api.profileGate = { gate.await() }
+        press(hasText("Sửa"))
+        compose.waitForIdle()
+        compose.onNode(debt).assertIsNotEnabled()
+        gate.complete(Unit)
+        compose.waitForText("Sửa hồ sơ học sinh")
     }
 
     @Test
