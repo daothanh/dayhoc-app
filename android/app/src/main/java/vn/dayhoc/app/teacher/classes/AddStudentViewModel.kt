@@ -2,6 +2,7 @@ package vn.dayhoc.app.teacher.classes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +32,7 @@ data class AddStudentUiState(
 }
 
 /** [T06a] Nhập thủ công / chọn từ danh bạ: thêm học sinh vào lớp [classId], cùng luồng với onboarding bước 2. */
-class AddStudentViewModel(api: OnboardingApi, classId: String) : ViewModel() {
+class AddStudentViewModel(api: OnboardingApi, classId: String, today: () -> LocalDate = LocalDate::now) : ViewModel() {
     private val _state = MutableStateFlow(AddStudentUiState())
     val state: StateFlow<AddStudentUiState> = _state.asStateFlow()
 
@@ -44,6 +45,7 @@ class AddStudentViewModel(api: OnboardingApi, classId: String) : ViewModel() {
         form = { _state.value.form },
         setForm = { change -> _state.update { it.copy(form = change(it.form)) } },
         snack = { s -> _state.update { it.copy(snack = s) } },
+        today = today,
     )
 
     fun snackShown() = _state.update { it.copy(snack = null) }

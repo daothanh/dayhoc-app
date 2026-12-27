@@ -130,6 +130,15 @@ internal class FakeAttendanceApi : AttendanceApi {
     }
     override suspend fun sync(key: String, body: SyncRequestDto): SyncResultDto { syncCalls++; return syncHandler(body) }
     override suspend fun classDetail(classId: String) = ClassDetailDto()
+
+    /** Trang lịch sử sửa theo cursor. */
+    var historyPages: (String?) -> AttendanceHistoryDto = { AttendanceHistoryDto() }
+    val historyCursors = mutableListOf<String?>()
+
+    override suspend fun history(sessionId: String, cursor: String?, limit: Int): AttendanceHistoryDto {
+        historyCursors += cursor
+        return historyPages(cursor)
+    }
 }
 
 /** Server cho Hôm nay và Lịch: một buổi `planned` của lớp [CLASS_NAME] hôm nay. */
@@ -143,7 +152,7 @@ private object FakeTodayApi : TodayApi {
     override suspend fun classes(status: String, pageSize: Int) = classPage()
     override suspend fun onboarding(): OnboardingDto = throw ApiError.Network
     override suspend fun receivables(pageSize: Int): ReceivablesDto = throw ApiError.Network
-    override suspend fun notifications(limit: Int) = NotificationInfo()
+    override suspend fun notifications(membershipId: String?, limit: Int) = NotificationInfo()
     override suspend fun attendance(sessionId: String): AttendanceInfo = throw ApiError.Network
 }
 
@@ -166,6 +175,10 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     private val notice = MutableStateFlow<AttendanceNotice?>(null)
     private var undoKey: String? = null
 
+    /** Thẻ ở Hôm nay của các buổi gửi nền. */
+    val followUps = MutableStateFlow<List<AttendanceFollowUp>>(emptyList())
+    val openedDebts = mutableListOf<AttendanceFollowUp>()
+
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
     fun Harness(start: String) = TeachHubTheme {
@@ -181,7 +194,11 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                     nav.navigate("attendance")
                 }
                 Box {
-                    TodayContent(s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {})
+                    val cards by followUps.collectAsStateWithLifecycle()
+                    TodayContent(
+                        s, ZONE, vm::refresh, {}, { nav.navigate("attendance") }, { nav.navigate("attendance") }, {}, {},
+                        followUps = cards, onFollowUpRead = { f -> followUps.value -= f }, onFollowUpDebts = { openedDebts += it },
+                    )
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
             }
@@ -198,7 +215,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                         undoKey = undoKey.also { undoKey = null },
                     )
                 }
-                AttendanceScreen(vm, null, ZONE, onClose = { nav.popBackStack() })
+                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onClose = { nav.popBackStack() })
             }
         }
     }

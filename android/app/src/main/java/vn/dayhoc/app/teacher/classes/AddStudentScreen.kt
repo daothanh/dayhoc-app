@@ -46,6 +46,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -58,6 +59,7 @@ import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.DuplicateDialog
+import vn.dayhoc.app.teacher.onboarding.JoinBlockedDialog
 import vn.dayhoc.app.teacher.onboarding.Notice
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.StudentEntryFields
@@ -95,7 +97,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     val form = s.form
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
+    val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r, *it.args.toTypedArray()) } }
     LaunchedEffect(s.snack) {
         if (snackText != null) {
             snackbar.currentSnackbarData?.dismiss()
@@ -144,6 +146,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
     // Còn nháp hoặc ô đang gõ dở: hỏi trước khi bỏ (Figma J07).
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = { if (s.unsaved && !locked) confirmDiscard = true else if (!locked) onDone() }
+    UnsavedChanges.Report(form.enrollFailed || s.unsaved, saving = form.busy || s.savingAll)
     BackHandler(enabled = locked || s.unsaved) { leave() }
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }) {
@@ -205,6 +208,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
         }
     }
     form.duplicates?.let { DuplicateDialog(it, viewModel.adder) }
+    form.blocked?.let { JoinBlockedDialog(it, viewModel.adder) }
     if (picker) {
         ContactsPickerSheet(
             onPicked = { picked ->

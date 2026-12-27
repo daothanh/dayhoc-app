@@ -59,12 +59,13 @@ fun DhSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
 
 /** Ô tick của DS: tick = nền lime, dấu mực; chưa tick = viền outline. Dùng `onCheckedChange = null` trong hàng `toggleable(role = Role.Checkbox)`. */
 @Composable
-fun DhCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+fun DhCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Checkbox(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
+        enabled = enabled,
         colors = CheckboxDefaults.colors(checkedColor = c.primary, checkmarkColor = c.onPrimary, uncheckedColor = c.outline),
     )
 }
@@ -118,8 +119,11 @@ fun DhConfirmDialog(
     }
 }
 
-/** Từ cỡ chữ này hai nút hộp thoại xếp dọc. */
-private const val STACKED_BUTTONS_FONT_SCALE = 1.3f
+/** Từ cỡ chữ này hai nút hộp thoại, hai ô cạnh nhau của form xếp dọc, nút của [DhInfoBanner] xuống dưới chữ. */
+internal const val STACKED_BUTTONS_FONT_SCALE = 1.3f
+
+@Composable
+internal fun stackedText(): Boolean = LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE
 
 /**
  * Hai nút cuối hộp thoại: [dismissText] (phụ) và [confirmText] (chính), chia đôi chiều ngang.

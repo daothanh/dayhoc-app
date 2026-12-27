@@ -53,6 +53,8 @@ class ParentNoticesFlowTest {
         compose.onNode(hasText("Thông báo cho phụ huynh") and hasClickAction()).performScrollTo().performClick()
         compose.waitFor(hasContentDescription("Xem trước Vắng học"))
 
+        // Giờ yên lặng theo cài đặt của giáo viên, không ghi cứng.
+        compose.onNode(hasText("Giờ yên lặng 22:00–06:30", substring = true)).performScrollTo().assertIsDisplayed()
         // Tắt Bài tập: đổi ngay, PATCH chỉ gửi khóa đổi.
         row("Bài tập").toggle()
         row("Bài tập").assertIsOff()

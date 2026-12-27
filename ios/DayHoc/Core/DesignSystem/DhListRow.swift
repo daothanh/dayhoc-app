@@ -7,24 +7,29 @@ struct DhListRow<Leading: View, Trailing: View>: View {
     var subtitle: String?
     var onTap: (() -> Void)?
     var highlighted = false
-    /// Dưới phụ đề; dùng khi chữ lớn làm phần cuối không đủ chỗ.
+    /// Nội dung bổ sung dưới phụ đề, trong khi phần cuối vẫn ở cạnh bên.
     var below: AnyView?
+    /// Từ cỡ chữ này, phần cuối xuống dưới phụ đề.
+    var stackTrailingAt: DynamicTypeSize?
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
+        let row = DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, below: below,
+                                stackTrailingAt: stackTrailingAt, leading: leading, trailing: trailing)
         if let onTap {
-            Button(action: onTap) { DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, below: below, leading: leading, trailing: trailing) }
+            Button(action: onTap) { row }
                 .buttonStyle(DhPressableStyle())
         } else {
-            DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, below: below, leading: leading, trailing: trailing)
+            row
         }
     }
 }
 
 extension DhListRow where Leading == EmptyView {
-    init(title: LocalizedStringKey, subtitle: String? = nil, onTap: (() -> Void)? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
-        self.init(title: title, subtitle: subtitle, onTap: onTap, leading: { EmptyView() }, trailing: trailing)
+    init(title: LocalizedStringKey, subtitle: String? = nil, onTap: (() -> Void)? = nil,
+         stackTrailingAt: DynamicTypeSize? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.init(title: title, subtitle: subtitle, onTap: onTap, stackTrailingAt: stackTrailingAt, leading: { EmptyView() }, trailing: trailing)
     }
 }
 
@@ -33,13 +38,16 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
     let subtitle: String?
     let highlighted: Bool
     let below: AnyView?
+    let stackTrailingAt: DynamicTypeSize?
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     @Environment(\.dhColors) private var colors
     @Environment(\.isPressedByParentButton) private var pressed
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let stacked = stackTrailingAt.map { typeSize >= $0 } ?? false
         HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
             leading()
             VStack(alignment: .leading, spacing: 0) {
@@ -48,9 +56,10 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
                     Text(subtitle).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 }
                 below
+                if stacked { trailing().padding(.top, TeachHubTokens.Dimens.spacingInline) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
+            if !stacked { trailing() }
         }
         .padding(TeachHubTokens.Dimens.spacingControl)
         .frame(minHeight: 56)

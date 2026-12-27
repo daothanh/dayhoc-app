@@ -200,6 +200,14 @@ struct ClassFormModelTests {
         #expect(api.jsonBodies.last?["feeType"] == .string("monthly"))
     }
 
+    /// Đồng hồ máy chậm hơn ngày phát hành hóa đơn: ngày thu sớm nhất nằm sau "hôm nay" của máy, mở lịch không được làm app dừng.
+    @Test func dateRangeSurvivesMinAfterMax() {
+        let early = Date(timeIntervalSince1970: 0), late = Date(timeIntervalSince1970: 86_400)
+        #expect(selectableDates(from: late, to: early) == late...late)
+        #expect(selectableDates(from: early, to: late) == early...late)
+        #expect(selectableDates(from: nil, to: nil) == .distantPast ... .distantFuture)
+    }
+
     @Test func feeFieldTakesPastedAmountRefusesOverMaxAndZeroIsStillAnError() async {
         let api = FakeClassesAPI()
         api.detail = ClassEditDTO(id: "c1", name: "Toán 9A", subject: "Toán", grade: 9, mode: "online", startDate: "2026-12-01")

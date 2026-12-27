@@ -92,11 +92,16 @@ data class InvoiceSummaryDto(
     val hasOverride: Boolean = false,
     /** Khác `null`: hóa đơn thay thế. */
     val replacesInvoiceId: String? = null,
+    /** Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `null` = server cũ. */
+    val issuable: Boolean? = null,
 )
 
-/** [invoiceIds] luôn có trong body (contract bắt buộc), `null` = chốt mọi bản nháp của kỳ. */
+/**
+ * [invoiceIds] luôn có trong body (contract bắt buộc), `null` = chốt mọi bản nháp của kỳ.
+ * [expectedTotalAmount]: số giáo viên đã xác nhận, chỉ gửi khi chốt đúng một hóa đơn; server thấy khác thì từ chối ([totalChanged]).
+ */
 @Serializable
-data class IssueRequest(val invoiceIds: List<String>?)
+data class IssueRequest(val invoiceIds: List<String>?, val expectedTotalAmount: Long? = null)
 
 @Serializable
 data class IssueResultDto(val issuedCount: Int, val skipped: List<IssueSkippedDto> = emptyList(), val totalAmount: Long)
@@ -132,7 +137,15 @@ data class InvoiceDto(
     val studentId: String? = null,
     /** Lúc phát hành (ISO); `null` = bản nháp hoặc server cũ. */
     val issuedAt: String? = null,
+    /** Bản nháp chốt được ngay, kể cả khi tổng 0 đ. `null` = server cũ ([issueMode] tự xét các dòng). */
+    val issuable: Boolean? = null,
+    /** Lớp có điểm danh sửa sau khi hóa đơn cũ đã gửi mà server không tính được chênh lệch; chỉ ở bản nháp. */
+    val unresolvedAdjustments: List<UnresolvedAdjustmentDto> = emptyList(),
 )
+
+/** [month] `YYYY-MM`; [sessionDates] `YYYY-MM-DD`. */
+@Serializable
+data class UnresolvedAdjustmentDto(val month: String, val className: String, val sessionDates: List<String> = emptyList())
 
 /** [amount] có dấu (giảm trừ âm, buổi không tính 0). [kind] lạ hiện như dòng thường ([LineKind.Other]). */
 @Serializable

@@ -14,6 +14,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
+import vn.dayhoc.app.teacher.attendance.PendingAttendance
+import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.settings.QuietHoursDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 
 /*
@@ -81,6 +84,7 @@ internal fun ClassesHarness(
     notice: MutableStateFlow<ClassFormDone?>,
     onArchived: () -> Unit = {},
     onFormVm: (ClassFormViewModel) -> Unit = {},
+    online: MutableStateFlow<Boolean> = MutableStateFlow(true),
 ) = TeachHubTheme {
     val nav = rememberNavController()
     NavHost(nav, startDestination = start) {
@@ -102,13 +106,18 @@ internal fun ClassesHarness(
                 onArchived = onArchived,
                 onOpenStudent = {},
                 onNotices = { nav.navigate("notices") },
+                onInviteAll = { nav.navigate("invites") },
             )
+        }
+        composable("invites") {
+            val vm = viewModel { InviteAllViewModel(api, CLASS_ID, { online.value }) }
+            InviteAllScreen(vm, "Toán 9A", online, onBack = { nav.popBackStack() }, onOpenStudent = {})
         }
         composable("notices") { entry ->
             // Như AppRoot: dùng chung ViewModel của chi tiết lớp nằm dưới trong back stack.
             val parent = remember(entry) { nav.getBackStackEntry("detail") }
             val vm = viewModel(parent) { ClassDetailViewModel(api, CLASS_ID) }
-            ParentNoticesScreen(vm, onBack = { nav.popBackStack() })
+            ParentNoticesScreen(vm, QuietHoursDto("22:00", "06:30"), onBack = { nav.popBackStack() })
         }
         composable("form/{section}") { entry ->
             val section = ClassSection.valueOf(entry.arguments!!.getString("section")!!)
@@ -120,4 +129,11 @@ internal fun ClassesHarness(
             })
         }
     }
+}
+
+/** Máy không còn điểm danh chờ gửi. */
+internal object NoPendingAttendance : PendingAttendance {
+    override suspend fun of(studentId: String) = emptyList<WaitingSession>()
+    override suspend fun send() = Unit
+    override suspend fun discard(sessionIds: Set<String>) = Unit
 }

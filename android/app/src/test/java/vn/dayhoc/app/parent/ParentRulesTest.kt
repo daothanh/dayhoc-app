@@ -8,6 +8,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ParentRulesTest {
+    @Test
+    fun `em mo theo thong bao`() {
+        val kids = listOf(child("a"), child("b"), child("c"))
+        // Server cũ không nói em nào: giữ em đang chọn.
+        assertEquals("b", childToOpen(emptyList(), kids, "b"))
+        assertEquals("a", childToOpen(emptyList(), kids, "x"))
+        assertEquals("c", childToOpen(listOf("c"), kids, "a"))
+        // Nhiều em: em đang chọn nếu có trong danh sách, không thì em đầu tiên còn xem được.
+        assertEquals("c", childToOpen(listOf("b", "c"), kids, "c"))
+        assertEquals("b", childToOpen(listOf("x", "b", "c"), kids, "a"))
+        assertNull(childToOpen(listOf("x"), kids, "a"))
+        assertNull(childToOpen(listOf("x"), kids, "x"))
+        assertNull(childToOpen(emptyList(), emptyList(), null))
+    }
+
     private val now = Instant.parse("2026-12-17T12:00:00Z") // T5 17/12 19:00 giờ VN
 
     @Test

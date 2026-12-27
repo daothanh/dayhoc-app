@@ -36,15 +36,27 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.session.AccountSection
+import vn.dayhoc.app.teacher.compliance.TaxLevel
+import vn.dayhoc.app.teacher.compliance.level
+import vn.dayhoc.app.teacher.compliance.shortVnd
 import vn.dayhoc.app.teacher.payout.bankTitle
 import vn.dayhoc.app.teacher.payout.maskedNumber
 import vn.dayhoc.app.teacher.payout.maskedSpoken
+import vn.dayhoc.app.teacher.settings.quietRange
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /** [T15] Tab Thêm (Figma M01): chỉ mục chạy được. */
 @Composable
-fun MoreContent(vm: MoreViewModel, onPayout: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+fun MoreContent(
+    vm: MoreViewModel,
+    onPayout: () -> Unit,
+    onDunning: () -> Unit,
+    onQuietHours: () -> Unit,
+    onCompliance: () -> Unit,
+    onLogout: suspend () -> Unit,
+    onDeleteAccount: () -> Unit,
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
     Column(
@@ -52,7 +64,21 @@ fun MoreContent(vm: MoreViewModel, onPayout: () -> Unit, onLogout: suspend () ->
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
         Block(stringResource(R.string.more_plan_section)) { PlanRow(state, vm::refresh) }
-        Block(stringResource(R.string.nav_fees)) { PayoutAccountRow(state.payout, onPayout) }
+        Block(stringResource(R.string.nav_fees)) {
+            PayoutAccountRow(state.payout, onPayout)
+            SettingLine(stringResource(R.string.debt_auto_dunning), state.dunning, onDunning) {
+                if (it.enabled) stringResource(R.string.more_dunning_on, it.offsetsDays.size) else stringResource(R.string.debt_auto_dunning_off)
+            }
+            DhListRow(
+                stringResource(R.string.tax_title),
+                subtitle = state.tax?.let { stringResource(if (it.level == TaxLevel.Exceeded) R.string.more_tax_reached else R.string.more_tax_near, shortVnd(it.thresholdAmount)) },
+                onClick = onCompliance,
+                trailing = { DhChevron() },
+            )
+        }
+        Block(stringResource(R.string.notif_title)) {
+            SettingLine(stringResource(R.string.quiet_title), state.quiet, onQuietHours) { quietRange(it) }
+        }
         Block(stringResource(R.string.more_about_section)) {
             DhListRow(stringResource(R.string.login_terms_link_terms), onClick = { uri.open(DayHocLinks.TERMS) }, trailing = { DhChevron() })
             DhListRow(stringResource(R.string.login_terms_link_privacy), onClick = { uri.open(DayHocLinks.PRIVACY) }, trailing = { DhChevron() })
@@ -97,16 +123,24 @@ private fun PlanRow(state: MoreUiState, onRetry: () -> Unit) {
     }
 }
 
+@Composable
+private fun LoadingRow(title: String) = Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+    Text(title, style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurface)
+    DhSkeletonBar(140.dp, 9.dp)
+}
+
+/** Lỗi thì bỏ phụ đề, dòng vẫn mở được. */
+@Composable
+private fun <T> SettingLine(title: String, row: SettingRow<T>, onOpen: () -> Unit, subtitle: @Composable (T) -> String) {
+    if (row == SettingRow.Loading) return LoadingRow(title)
+    DhListRow(title, subtitle = (row as? SettingRow.Loaded)?.let { subtitle(it.value) }, onClick = onOpen, trailing = { DhChevron() })
+}
+
 /** Lỗi thì bỏ phụ đề, dòng vẫn mở được T17. */
 @Composable
 private fun PayoutAccountRow(row: PayoutRow, onOpen: () -> Unit) {
     val title = stringResource(R.string.payout_title)
-    if (row == PayoutRow.Loading) {
-        return Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            Text(title, style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurface)
-            DhSkeletonBar(140.dp, 9.dp)
-        }
-    }
+    if (row == PayoutRow.Loading) return LoadingRow(title)
     val bank = (row as? PayoutRow.Primary)?.let { bankTitle(it.bank, it.bin) }
     val missing = stringResource(R.string.payout_missing)
     val spoken = listOfNotNull(title, bank, (row as? PayoutRow.Primary)?.let { maskedSpoken(it.last4) }, missing.takeIf { row == PayoutRow.Missing }).joinToString(", ")

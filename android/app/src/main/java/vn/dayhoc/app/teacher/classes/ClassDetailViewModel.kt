@@ -41,9 +41,14 @@ data class ClassDetailUiState(
     val archiving: Boolean = false,
     /** Lưu trữ xong: màn rời về danh sách lớp. */
     val archived: Boolean = false,
+    /** "Sửa lớp" ở hộp Thông tư 29: màn mở J02. */
+    val editInfo: Boolean = false,
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
+
+    /** Lối vào "Mời phụ huynh cả lớp": 0 = ẩn. Lớp chỉ đọc không mời được. */
+    val inviteAllCount get() = if (detail?.readOnly != false || query.isNotBlank()) 0 else rows.sumOf { it.pendingGuardians }
 }
 
 /**
@@ -53,12 +58,35 @@ data class ClassDetailUiState(
 class ClassDetailViewModel(
     private val api: ClassesApi,
     private val classId: String,
+    /** Vừa hỏi ở màn tạo lớp: lần mở này không hỏi lại. */
+    warned: Boolean = false,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ClassDetailUiState())
     val state: StateFlow<ClassDetailUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var inviteKeys = IdempotencyKeys()
+
+    /** Thông tư 29 (E3): mỗi lần mở lớp hỏi một lần; hỏi lại khi khối, môn vừa đổi hoặc vừa chọn "Sửa lớp". */
+    val warning = WarningAsk(viewModelScope, api::acknowledgeWarning)
+    private var skipFirst = warned
+    private var askedFor: Pair<Int, String>? = null
+
+    private fun askWarning(d: ClassDetailDto) {
+        val now = d.grade to d.subject
+        val skip = skipFirst || askedFor == now
+        skipFirst = false
+        askedFor = now
+        if (skip || d.readOnly || d.status == "archived" || !needsAcknowledge(d.warnings)) return
+        warning.ask(WarningPrompt(d.id, d.name, created = false)) { answer ->
+            if (answer != WarningAnswer.Edit) return@ask
+            askedFor = null
+            _state.update { it.copy(editInfo = true) }
+        }
+    }
+
+    fun editInfoShown() = _state.update { it.copy(editInfo = false) }
 
     /** PATCH lần lượt (thứ tự trên server = thứ tự bấm). Chỉ đọc/ghi trên luồng chính. */
     private val patchLock = Mutex()
@@ -85,6 +113,8 @@ class ClassDetailViewModel(
                     val r = async { apiCall { api.roster(classId) } }
                     d.await() to r.await()
                 }
+                // Đã thấy trạng thái mời mới nhất: khóa cũ có thể trả lại link đã bị thu hồi vì vừa sửa SĐT ở T07.
+                inviteKeys = IdempotencyKeys()
                 val t = now()
                 // Cài đặt vừa đổi trong lúc tải (PATCH đang chạy hoặc mới xong): bản tải về có thể cũ, giữ cài đặt trên màn.
                 val stale = patching > 0 || gen != settingsGen
@@ -102,6 +132,7 @@ class ClassDetailViewModel(
                     }
                     it.copy(detail = fresh, rows = roster.items.map { r -> toStudentRow(r, t) }, loading = false, refreshing = false)
                 }
+                askWarning(detail)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,7 +181,7 @@ class ClassDetailViewModel(
         viewModelScope.launch {
             try {
                 // Thử lại sau lỗi mạng dùng lại khóa: server trả link đã tạo, không tạo link thứ hai.
-                val created = keys.run("invite-${row.id}", action) { key ->
+                val created = inviteKeys.run("invite-${row.id}", action) { key ->
                     apiCall {
                         when (action) {
                             is InviteAction.Create -> api.createInvite(row.id, key, CreateInviteRequest(action.guardianId))
@@ -172,11 +203,12 @@ class ClassDetailViewModel(
                 val stale = e is ApiError.Http && e.code == ApiError.CONFLICT_STALE
                 val res = when {
                     e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
+                    familyAccessEnded(e) -> R.string.invite_family_ended
                     stale -> R.string.class_detail_invite_stale
                     e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
                     else -> R.string.onboarding_error_generic
                 }
-                _state.update { it.copy(inviting = it.inviting - row.id, snack = Snack(res)) }
+                _state.update { it.copy(inviting = it.inviting - row.id, snack = Snack(res, args = if (familyAccessEnded(e)) listOf(row.name) else emptyList())) }
                 if (stale) refresh()
             }
         }

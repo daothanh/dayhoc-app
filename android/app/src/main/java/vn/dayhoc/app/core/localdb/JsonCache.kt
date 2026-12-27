@@ -4,7 +4,8 @@ package vn.dayhoc.app.core.localdb
 data class CachedJson(val json: String, val cachedAt: Long)
 
 /**
- * Bản lưu JSON trong CSDL mã hóa, khóa theo loại, người dùng và tenant (rỗng = không gắn tenant). Không lưu số nợ hay tiền.
+ * Bản lưu JSON trong CSDL mã hóa, khóa theo loại, người dùng và tenant (rỗng = không gắn tenant). Không lưu số nợ hay tiền, trừ câu báo
+ * lệch học phí sau khi điểm danh (`FollowUpStore`): đó là việc đã xảy ra, không phải số dư có thể cũ.
  * Chỉ để xem khi mất mạng nên lỗi đọc, ghi CSDL được bỏ qua: đọc lỗi như chưa có.
  */
 interface JsonCache {

@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,6 +43,7 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceNoticeEffect
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
 import vn.dayhoc.app.teacher.attendance.SessionSheet
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
@@ -58,12 +60,22 @@ import vn.dayhoc.app.teacher.fees.FeesViewModel
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ClaimDone
 import vn.dayhoc.app.teacher.fees.ClaimDoneEffect
+import vn.dayhoc.app.teacher.fees.OverviewContent
+import vn.dayhoc.app.teacher.fees.OverviewViewModel
 import vn.dayhoc.app.teacher.fees.PendingClaimsViewModel
 import vn.dayhoc.app.teacher.fees.ReceivablesContent
 import vn.dayhoc.app.teacher.fees.ReceivablesViewModel
 import vn.dayhoc.app.teacher.today.TodayContent
 import vn.dayhoc.app.teacher.today.TodaySession
 import vn.dayhoc.app.teacher.today.TodayViewModel
+
+internal const val TAB_TODAY = 0
+internal const val TAB_CLASSES = 2
+internal const val TAB_FEES = 3
+internal const val TAB_MORE = 4
+
+/** Tab mở theo yêu cầu từ ngoài; [periodId] = kỳ ở tab Học phí, [section] = mục của tab đó, [notice] = câu báo một lần. */
+data class TeacherLanding(val tab: Int, val periodId: String? = null, @StringRes val notice: Int? = null, val section: Int = 0)
 
 /**
  * Không gian giáo viên: 5 tab Hôm nay · Lịch · Lớp · Học phí · Thêm (Figma C02 `Teacher`).
@@ -82,21 +94,26 @@ fun TeacherSpace(
     fees: FeesViewModel,
     debts: ReceivablesViewModel,
     claims: PendingClaimsViewModel,
+    overview: OverviewViewModel,
     more: MoreViewModel,
-    /** `true` = mở tab Lớp (xóa tài khoản bị chặn vì còn lớp); mở rồi đặt lại `false`. */
-    openClassesTab: MutableStateFlow<Boolean>,
+    /** Tab phải mở; mở rồi đặt lại `null`. */
+    landing: MutableStateFlow<TeacherLanding?>,
     /** Hóa đơn vừa đổi ở T10a: tô dòng ở T10 và tải lại. */
     invoiceChanged: MutableStateFlow<List<InvoiceDto>>,
     onOpenInvoice: (invoiceId: String) -> Unit,
+    /** T12b: khoản thu của tháng `YYYY-MM`. */
+    onOpenPayments: (month: String) -> Unit,
     onOpenClaim: (invoiceId: String, claimId: String) -> Unit,
     /** T11c mở từ mục báo chuyển khoản vừa xử lý xong: báo một lần. */
     claimDone: MutableStateFlow<ClaimDone?>,
     onOpenStudentDebt: (studentId: String, name: String) -> Unit,
     online: StateFlow<Boolean>,
     attendanceNotice: MutableStateFlow<AttendanceNotice?>,
+    followUps: FollowUpStore,
     loadRepeat: suspend (classId: String) -> String?,
     /** [undoKey]: "Hoàn tác" lô vừa lưu trên máy, T04 bỏ lô khi tải xong (chỉ khi lô chưa gửi). */
     onOpenAttendance: (sessionId: String, endsAt: String, undoKey: String?) -> Unit,
+    onOpenHistory: (TodaySession) -> Unit,
     onOpenNotifications: () -> Unit,
     classNotice: MutableStateFlow<ClassFormDone?>,
     /** `null` = tạo lớp mới. */
@@ -106,6 +123,9 @@ fun TeacherSpace(
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
     onOpenPayout: () -> Unit,
+    onOpenDunning: () -> Unit,
+    onOpenQuietHours: () -> Unit,
+    onOpenCompliance: () -> Unit,
     /** Mở thẳng màn thêm tài khoản nhận tiền (M18); thêm xong thì [payoutAdded] là `true`. */
     onAddPayout: () -> Unit,
     payoutAdded: MutableStateFlow<Boolean>,
@@ -165,8 +185,6 @@ fun TeacherSpace(
             }
         }
     }
-    val openClasses by openClassesTab.collectAsStateWithLifecycle()
-    LaunchedEffect(openClasses) { if (openClassesTab.compareAndSet(expect = true, update = false)) tab = 2 }
     val changedInvoices by invoiceChanged.collectAsStateWithLifecycle()
     LaunchedEffect(changedInvoices) {
         invoiceChanged.getAndUpdate { emptyList() }.takeIf { it.isNotEmpty() }?.let(fees::markChanged)
@@ -174,8 +192,25 @@ fun TeacherSpace(
     val classesState by classes.state.collectAsStateWithLifecycle()
     val scheduleState by schedule.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val isOnline by online.collectAsStateWithLifecycle()
     ClaimDoneEffect(claimDone, snackbar)
     val comingSoon = stringResource(R.string.coming_soon)
+    val land by landing.collectAsStateWithLifecycle()
+    val landNotice = land?.notice?.let { stringResource(it) }
+    LaunchedEffect(land) {
+        val to = land ?: return@LaunchedEffect
+        landing.value = null
+        tab = to.tab
+        if (to.tab == TAB_FEES) {
+            feesSection.intValue = to.section
+            fees.showPeriod(to.periodId)
+        }
+        // Đặt lại `null` đổi khóa của effect này: báo ở scope của màn.
+        if (landNotice != null) scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(landNotice)
+        }
+    }
     val showComingSoon: () -> Unit = {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -263,8 +298,20 @@ fun TeacherSpace(
         actions = { TeacherAppBarActions(todayState, onOpenNotifications) },
     ) {
         if (tab == 0) {
+            val pendingFollowUps by followUps.items.collectAsStateWithLifecycle(emptyList())
             TodayContent(
                 state = todayState,
+                followUps = pendingFollowUps,
+                onFollowUpRead = { scope.launch { followUps.done(it) } },
+                onFollowUpDebts = { f ->
+                    val one = f.byHand.singleOrNull()
+                    if (one != null) {
+                        onOpenStudentDebt(one.studentId, one.name)
+                    } else {
+                        feesSection.intValue = DEBTS_SECTION
+                        tab = TAB_FEES
+                    }
+                },
                 zone = zone,
                 onRefresh = today::refresh,
                 onOverdue = {
@@ -295,9 +342,11 @@ fun TeacherSpace(
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
-            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, onOpenInvoice)
+            FeesContent(fees, zone, snackbar, feesSection, { ReceivablesContent(debts, claims, zone, snackbar, onOpenStudentDebt, onOpenClaim) }, onAddPayout, payoutAdded, { list, onOpenPeriod, onOpenDebts ->
+                OverviewContent(overview, list, snackbar, onOpenPeriod, onOpenPayments, onOpenDebts, onOpenClass)
+            }, onOpenInvoice)
         } else {
-            MoreContent(more, onOpenPayout, onLogout, onDeleteAccount)
+            MoreContent(more, onOpenPayout, onOpenDunning, onOpenQuietHours, onOpenCompliance, onLogout, onDeleteAccount)
         }
         sheet?.let { session ->
             SessionSheet(
@@ -309,6 +358,11 @@ fun TeacherSpace(
                     onOpenAttendance(session.id, session.end.toString(), null)
                 },
                 onDismiss = { sheet = null },
+                online = isOnline,
+                onHistory = {
+                    sheet = null
+                    onOpenHistory(session)
+                },
                 usingSaved = if (tab == 1) scheduleState.usingSaved else todayState.usingSaved,
                 onReschedule = {
                     sheet = null
@@ -344,7 +398,14 @@ fun TeacherSpace(
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DhBottomNavHeight))
-        DhBottomNav(items, tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
+        DhBottomNav(
+            items, tab,
+            {
+                // Tự mở tab thì về kỳ mới nhất, không giữ kỳ của thông báo cũ.
+                if (it == TAB_FEES && tab != TAB_FEES) fees.showPeriod(null)
+                tab = it
+            },
+            Modifier.align(Alignment.BottomCenter))
     }
 }
 

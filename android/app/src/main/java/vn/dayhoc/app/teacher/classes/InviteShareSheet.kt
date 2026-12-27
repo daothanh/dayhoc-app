@@ -44,16 +44,25 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 private const val ZALO = "com.zing.zalo"
 private const val MESSENGER = "com.facebook.orca"
 
+/** Cách giáo viên đã chọn để đưa link đi. App không biết tin đã gửi thật hay chưa. */
+enum class ShareWay { Sent, Copied }
+
 /**
  * [T06b] Sheet chia sẻ link mời (Figma D15): Zalo · Messenger · Sao chép · Khác. Zalo, Messenger gửi thẳng vào app
  * đó; máy chưa cài thì báo [onMessage] và giữ sheet. Chọn xong (gửi đi, sao chép, mở bảng chia sẻ) thì đóng.
+ * [onShared] chỉ gọi khi đã chọn xong một cách: ✕, vuốt đóng, app chưa cài thì không gọi.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InviteShareSheet(invite: ShareInvite, onMessage: (String) -> Unit, onDismiss: () -> Unit) {
+fun InviteShareSheet(
+    invite: ShareInvite,
+    onMessage: (String) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = stringResource(R.string.class_detail_share_title, invite.studentName),
+    onShared: (ShareWay) -> Unit = {},
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val title = stringResource(R.string.class_detail_share_title, invite.studentName)
     val text = stringResource(R.string.class_detail_share_text, invite.studentName, invite.url, invite.shortCode)
     val notInstalled = stringResource(R.string.invite_share_not_installed)
     val copied = stringResource(R.string.invite_share_copied)
@@ -64,6 +73,7 @@ fun InviteShareSheet(invite: ShareInvite, onMessage: (String) -> Unit, onDismiss
     fun sendTo(pkg: String, app: String) {
         try {
             context.startActivity(Intent(send).setPackage(pkg))
+            onShared(ShareWay.Sent)
             onDismiss()
         } catch (e: ActivityNotFoundException) {
             note = notInstalled.format(app)
@@ -91,10 +101,12 @@ fun InviteShareSheet(invite: ShareInvite, onMessage: (String) -> Unit, onDismiss
                         copyText(context, title, text)
                         // Android 13+ tự hiện xác nhận khi chép; máy cũ thì app báo.
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onMessage(copied)
+                        onShared(ShareWay.Copied)
                         onDismiss()
                     }
                     ShareTarget(R.drawable.ic_dots_three, stringResource(R.string.invite_share_more)) {
                         context.startActivity(Intent.createChooser(send, title))
+                        onShared(ShareWay.Sent)
                         onDismiss()
                     }
                 }

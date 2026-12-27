@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Những thứ T10a, T11d và T11c cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
 struct FeesContext {
+    let app: AppModel
     let fees: any FeesDataSource
     let receivables: any ReceivablesDataSource
     let claims: any TransferClaimDataSource
@@ -20,6 +21,7 @@ struct FeesContext {
 
     @MainActor
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
+        self.app = app
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
         let classes = ClassesAPI(api: app.api)
@@ -163,8 +165,8 @@ struct StudentDebtView: View {
         .sheet(item: Binding(get: { model.record }, set: { if $0 == nil { Task { await model.dismissRecord() } } }), onDismiss: {
             if viewPaymentsOnClose { toPayments += 1 }
             viewPaymentsOnClose = false
-        }) { form in
-            if let debt = model.debt {
+        }) { _ in
+            if let form = model.record, let debt = model.debt {
                 RecordPaymentSheet(form: form, debt: debt, model: model, timeZone: timeZone) {
                     viewPaymentsOnClose = true
                     Task { await model.dismissRecord() }
@@ -174,7 +176,7 @@ struct StudentDebtView: View {
         .task(id: coverCloses) { await model.refresh() }
         // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
         .reportUnsaved(
-            model.voiding != nil && !model.voidReason.isBlank || model.record.map { model.attemptFor($0.invoice.id) == nil } == true,
+            model.voiding != nil && !model.voidReason.isBlank || model.hasUnsavedRecord,
             saving: model.dunning.busy || model.sending || model.record?.sending == true || model.resending != nil,
             model.voiding != nil && model.writeError?.unsure == true ? .sent : .form
         )
@@ -444,12 +446,12 @@ private struct UnsureActions: View {
         let sending = model.resending == id
         LiveBanner(title: refused ? "unsure.refused.title" : "unsure.card.title \(formatVnd(attempt.body.amount))", text: text(refused))
         if attempt.resendable, !refused {
-            ResendButton(sending: sending) { Task { await model.resend(id) } }
+            ResendButton(identifier: "unsure.resend.\(id)", sending: sending) { Task { await model.resend(id) } }
         } else {
-            DhPrimaryButton(title: "unsure.view.payments", loadingTitle: "unsure.resending", isLoading: sending, identifier: "unsure.viewPayments", action: onViewPayments)
+            DhPrimaryButton(title: "unsure.view.payments", loadingTitle: "unsure.resending", isLoading: sending, identifier: "unsure.viewPayments.\(id)", action: onViewPayments)
             if attempt.resendable {
                 DhTextButton(title: "unsure.resend") { Task { await model.resend(id) } }.frame(maxWidth: .infinity).disabled(sending)
-                    .accessibilityIdentifier("unsure.resend")
+                    .accessibilityIdentifier("unsure.resend.\(id)")
             }
         }
     }
@@ -475,7 +477,7 @@ private struct ReconcileCard: View {
         DhCard {
             if !listed {
                 if let problem = attempt.problem { DialogText(text: problemReason(problem)).announced(problemReason(problem)).id(problemReason(problem)) }
-                if attempt.resendable { ResendButton(sending: model.resending == id) { Task { await model.resend(id) } } }
+                if attempt.resendable { ResendButton(identifier: "unsure.resend.\(id)", sending: model.resending == id) { Task { await model.resend(id) } } }
             }
             Text("unsure.question \(formatVnd(attempt.body.amount)) \(attempt.mark.invoiceCode ?? "")")
                 .dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)

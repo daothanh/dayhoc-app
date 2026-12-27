@@ -9,8 +9,8 @@ enum TeacherInvoiceNotice: Equatable {
     case failed(InvoiceWriteError)
     /// Vừa hủy hóa đơn cũ, màn này là hóa đơn thay thế.
     case replaced
-    case replacementSent
-    case replacementSettled
+    case issueSent
+    case issueSettled
     case issueZeroAmount
     case issueNotDraft
     /// Chưa rõ đã chốt chưa; `settle` = hóa đơn 0 đ.
@@ -20,9 +20,9 @@ enum TeacherInvoiceNotice: Equatable {
 }
 
 /// [T10a] Chi tiết hóa đơn của giáo viên: các dòng, thêm giảm trừ / phụ thu (bản nháp), hủy hóa đơn (đã phát hành, chưa có khoản thu).
-/// Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so, chốt riêng. `replaced` = vừa mở ra sau khi hủy hóa đơn cũ.
+/// Bản nháp chốt riêng được. Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so. `replaced` = vừa mở ra sau khi hủy hóa đơn cũ.
 /// `onChanged` báo T10 sau khi lưu điều chỉnh, hủy, chốt, hoặc tải lại thấy trạng thái hay các dòng đã đổi: tô dòng và tải lại kỳ.
-/// Cùng ca kiểm thử với `InvoiceDetailViewModelTest`, `InvoiceReplacementViewModelTest` bên Android.
+/// Cùng ca kiểm thử với `InvoiceDetailViewModelTest`, `InvoiceReplacementViewModelTest`, `IssueInvoiceViewModelTest` bên Android.
 @Observable @MainActor
 final class TeacherInvoiceModel {
     private(set) var invoice: TeacherInvoiceDTO?
@@ -58,15 +58,26 @@ final class TeacherInvoiceModel {
     private(set) var checkingIssue = false
     private(set) var confirmingIssue = false
     private(set) var issuing = false
+    /// Tổng giáo viên đã xem trước khi server báo số khác; còn tới khi chốt lại hoặc giáo viên tự điều chỉnh.
+    private(set) var changedFrom: Int?
+    /// Biết số đã đổi nhưng chưa tải được số mới: khóa nút chốt tới khi `loadNewTotal()` xong.
+    private(set) var newTotalFailed = false
+    private(set) var offline: Bool
     private(set) var notice: TeacherInvoiceNotice?
 
     var originalPending: Bool { invoice?.replacesInvoiceId != nil && original == nil && !originalFailed }
+
+    var totalChanged: Bool {
+        if newTotalFailed { return true }
+        guard let changedFrom, let invoice else { return false }
+        return invoice.totalAmount != changedFrom
+    }
 
     var canIssue: Bool {
         guard let invoice, showIssue(invoice), issueMode(invoice) != .blocked else { return false }
         // Sheet điều chỉnh đang mở thì không chốt; tải lại thấy hết điều chỉnh được thì sheet đã tự ẩn, không khóa nút.
         let adjustOpen = adjusting != nil && canAdjust(invoice)
-        return !originalPending && !checkingIssue && !issuing && !saving && !adjustOpen
+        return !originalPending && !checkingIssue && !issuing && !saving && !adjustOpen && !newTotalFailed && !offline
     }
 
     /// Khoản tay của hóa đơn cũ chưa thêm lại; rỗng khi chưa tải được hóa đơn cũ.
@@ -85,17 +96,27 @@ final class TeacherInvoiceModel {
     private let source: any FeesDataSource
     private let invoiceId: String
     private let replaced: Bool
+    private let connectivity: any ConnectivityMonitor
     @ObservationIgnored private let onChanged: (TeacherInvoiceDTO) -> Void
     /// Một khóa cho mỗi nội dung gửi: thử lại sau lỗi mạng / đang xử lý dùng lại khóa, server trả lời hẳn thì khóa mới.
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var originalTask: Task<Void, Never>?
 
-    init(source: any FeesDataSource, invoiceId: String, replaced: Bool = false, onChanged: @escaping (TeacherInvoiceDTO) -> Void = { _ in }) {
+    init(
+        source: any FeesDataSource, invoiceId: String, replaced: Bool = false, connectivity: any ConnectivityMonitor,
+        onChanged: @escaping (TeacherInvoiceDTO) -> Void = { _ in }
+    ) {
         self.source = source
         self.invoiceId = invoiceId
         self.replaced = replaced
+        self.connectivity = connectivity
+        offline = !connectivity.isOnline
         self.onChanged = onChanged
+    }
+
+    func watchConnectivity() async {
+        for await online in connectivity.updates() { offline = !online }
     }
 
     /// Lần đầu, Thử lại, tải lại sau khi ghi lỗi. Đang tải thì chờ lần đang chạy.
@@ -108,9 +129,14 @@ final class TeacherInvoiceModel {
         await load(notify: true)
     }
 
-    private func load(notify: Bool) async {
+    /// "Thử lại" khi chưa tải được số mới.
+    func loadNewTotal() async { await load(notify: false, seen: changedFrom) }
+
+    /// `seen`: tổng server vừa từ chối; nút chốt khóa tới khi có số mới.
+    private func load(notify: Bool, seen: Int? = nil) async {
         if let loadTask { return await loadTask.value }
-        await runLoad { await self.fetch(notify: notify) }
+        checkingIssue = seen != nil
+        await runLoad { await self.fetch(notify: notify, seen: seen) }
     }
 
     private func runLoad(_ work: @escaping @MainActor () async -> Void) async {
@@ -127,7 +153,7 @@ final class TeacherInvoiceModel {
         checkingIssue = false
     }
 
-    private func fetch(notify: Bool) async {
+    private func fetch(notify: Bool, seen: Int?) async {
         if invoice == nil { loading = true }
         failed = false
         notFound = false
@@ -135,11 +161,23 @@ final class TeacherInvoiceModel {
             let fresh = try await source.invoice(id: invoiceId)
             if Task.isCancelled { return }
             accept(fresh)
+            if let seen {
+                changedFrom = seen
+                if !isDraftInvoice(fresh) {
+                    notice = .issueNotDraft
+                } else if fresh.totalAmount == seen {
+                    // Tải lại vẫn ra số cũ: không có số mới để hiện.
+                    notice = .issueFailed(.stale)
+                }
+            }
         } catch {
             if Task.isCancelled { return }
             if (error as? APIError)?.status == 404 {
                 notFound = true
                 invoice = nil
+            } else if let seen {
+                changedFrom = seen
+                newTotalFailed = true
             } else if invoice == nil {
                 failed = true
             } else if notify {
@@ -147,12 +185,14 @@ final class TeacherInvoiceModel {
             }
         }
         loading = false
+        if seen != nil { checkingIssue = false }
     }
 
     /// Hóa đơn vừa tải: hộp thoại hủy tự đóng khi không còn hủy được, báo T10 khi trạng thái hoặc các dòng đã đổi (vd. lệnh trước mất phản hồi).
     private func accept(_ fresh: TeacherInvoiceDTO) {
         let before = invoice
         invoice = fresh
+        newTotalFailed = false
         if voidAction(fresh) != .enabled { confirmingVoid = false }
         if replaced, before == nil, isDraftInvoice(fresh) { notice = .replaced }
         if let before, before.status != fresh.status || before.lines != fresh.lines { onChanged(fresh) }
@@ -229,6 +269,8 @@ final class TeacherInvoiceModel {
             invoice = updated
             saving = false
             adjusting = nil
+            changedFrom = nil
+            newTotalFailed = false
             notice = .adjusted
             onChanged(updated)
         } catch {
@@ -324,7 +366,7 @@ final class TeacherInvoiceModel {
 
     func replacementOpened() { openReplacement = nil }
 
-    /// Chạm nút chốt hóa đơn thay thế: tải lại rồi mới mở hộp thoại, vì nợ chuyển kỳ và điều chỉnh có thể vừa đổi.
+    /// Chạm nút chốt riêng: tải lại rồi mới mở hộp thoại, vì nợ chuyển kỳ và điều chỉnh có thể vừa đổi.
     func askIssue() async {
         guard canIssue else { return }
         cancelLoad()
@@ -333,12 +375,14 @@ final class TeacherInvoiceModel {
     }
 
     private func checkIssue() async {
+        let seen = invoice?.totalAmount
         do {
             let fresh = try await source.invoice(id: invoiceId)
             if Task.isCancelled { return }
             accept(fresh)
             confirmingIssue = isDraftInvoice(fresh) && issueMode(fresh) != .blocked
-            if !isDraftInvoice(fresh) { notice = .issueNotDraft }
+            // Nút sắp biến mất: màn nói vì sao.
+            if !isDraftInvoice(fresh) { notice = .issueNotDraft } else if issueMode(fresh) == .blocked { changedFrom = seen }
         } catch {
             if Task.isCancelled { return }
             notice = .refreshFailed
@@ -348,18 +392,19 @@ final class TeacherInvoiceModel {
 
     func dismissIssue() { confirmingIssue = false }
 
-    /// Chốt riêng hóa đơn thay thế, kể cả khi kỳ đã `closed`.
+    /// Chốt riêng hóa đơn này, kể cả khi kỳ đã `closed`.
     func issue() async {
         guard let inv = invoice, let periodId = inv.periodId, confirmingIssue, !issuing else { return }
         let settle = issueMode(inv) == .settle
-        let body = IssueRequest(invoiceIds: [invoiceId])
+        let body = IssueRequest(invoiceIds: [invoiceId], expectedTotalAmount: inv.totalAmount)
         let source = source
         cancelLoad()
         confirmingIssue = false
         issuing = true
+        changedFrom = nil
         do {
             // Khóa gắn với các khoản đang chốt: thêm phụ thu rồi chốt lại không được nhận kết quả cũ của khóa trước.
-            let result = try await keys.run("issue:\(invoiceId)", inv.lines.map { "\($0.kind) \($0.amount)" }) {
+            let result = try await keys.run("issue:\(invoiceId)", (body, inv.lines.map { "\($0.kind) \($0.amount)" })) {
                 try await source.issue(periodId: periodId, body, key: $0)
             }
             let outcome = issueOutcome(result)
@@ -367,8 +412,8 @@ final class TeacherInvoiceModel {
             cancelLoad()
             issuing = false
             notice = switch outcome {
-            case .sent: .replacementSent
-            case .settled: .replacementSettled
+            case .sent: .issueSent
+            case .settled: .issueSettled
             case .zeroAmount: .issueZeroAmount
             case .notDraft: .issueNotDraft
             case .failed: .issueFailed(.generic)
@@ -386,7 +431,9 @@ final class TeacherInvoiceModel {
         } catch {
             cancelLoad()
             issuing = false
-            let e = issueError(error as? APIError ?? APIError(kind: .invalidResponse))
+            let apiError = error as? APIError ?? APIError(kind: .invalidResponse)
+            if DayHoc.totalChanged(apiError) { return await load(notify: false, seen: inv.totalAmount) }
+            let e = issueError(apiError)
             notice = e == .network ? .issueUnknown(settle: settle) : .issueFailed(e)
             if e == .network || e == .stale || e == .notFound { await load() }
         }

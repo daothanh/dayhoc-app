@@ -24,8 +24,8 @@ sealed interface InvoiceNotice {
 
     /** Vừa hủy hóa đơn cũ, màn này là hóa đơn thay thế. */
     data object Replaced : InvoiceNotice
-    data object ReplacementSent : InvoiceNotice
-    data object ReplacementSettled : InvoiceNotice
+    data object IssueSent : InvoiceNotice
+    data object IssueSettled : InvoiceNotice
     data object IssueZeroAmount : InvoiceNotice
     data object IssueNotDraft : InvoiceNotice
     /** Chưa rõ đã chốt chưa; [settle] = hóa đơn 0 đ. */
@@ -68,14 +68,21 @@ data class InvoiceDetailUiState(
     val checkingIssue: Boolean = false,
     val confirmingIssue: Boolean = false,
     val issuing: Boolean = false,
+    /** Tổng giáo viên đã xem trước khi server báo số khác; còn tới khi chốt lại hoặc giáo viên tự điều chỉnh. */
+    val changedFrom: Long? = null,
+    /** Biết số đã đổi nhưng chưa tải được số mới: khóa nút chốt tới khi [InvoiceDetailViewModel.loadNewTotal] xong. */
+    val newTotalFailed: Boolean = false,
+    val offline: Boolean = false,
     val notice: InvoiceNotice? = null,
 ) {
     val originalPending: Boolean get() = invoice?.replacesInvoiceId != null && original == null && !originalFailed
 
+    val totalChanged: Boolean get() = newTotalFailed || changedFrom != null && invoice != null && invoice.totalAmount != changedFrom
+
     /** Đang mở sheet điều chỉnh thì không chốt: lưu điều chỉnh hủy lượt tải của [InvoiceDetailViewModel.askIssue], nút chốt sẽ treo. */
     val canIssue: Boolean
         get() = invoice != null && showIssue(invoice) && issueMode(invoice) != IssueMode.Blocked &&
-            !originalPending && !checkingIssue && !issuing && !saving && adjusting == null
+            !originalPending && !checkingIssue && !issuing && !saving && adjusting == null && !newTotalFailed && !offline
 
     /** Khoản tay của hóa đơn cũ chưa thêm lại; rỗng khi chưa tải được hóa đơn cũ. */
     val missing: List<InvoiceLineDto>
@@ -84,16 +91,17 @@ data class InvoiceDetailUiState(
 
 /**
  * [T10a] Chi tiết hóa đơn của giáo viên: các dòng, thêm giảm trừ / phụ thu (bản nháp), hủy hóa đơn (đã phát hành, chưa có khoản thu).
- * Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so, chốt riêng. [replaced] = vừa mở ra sau khi hủy hóa đơn cũ.
+ * Bản nháp chốt riêng được. Hóa đơn thay thế: tải thêm hóa đơn đã hủy để so. [replaced] = vừa mở ra sau khi hủy hóa đơn cũ.
  * [onChanged] báo T10 sau khi lưu điều chỉnh, hủy, chốt, hoặc tải lại thấy trạng thái hay các dòng đã đổi: tô dòng và tải lại kỳ.
  */
 class InvoiceDetailViewModel(
     private val api: FeesApi,
     private val invoiceId: String,
     private val replaced: Boolean = false,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
     private val onChanged: (InvoiceDto) -> Unit = {},
 ) : ViewModel() {
-    private val _state = MutableStateFlow(InvoiceDetailUiState())
+    private val _state = MutableStateFlow(InvoiceDetailUiState(offline = !online.value))
     val state: StateFlow<InvoiceDetailUiState> = _state.asStateFlow()
 
     /** Một khóa cho mỗi nội dung gửi: thử lại sau lỗi mạng / đang xử lý dùng lại khóa, server trả lời hẳn thì khóa mới. */
@@ -102,24 +110,42 @@ class InvoiceDetailViewModel(
     private var originalJob: Job? = null
 
     init {
+        viewModelScope.launch { online.collect { on -> _state.update { it.copy(offline = !on) } } }
         load()
     }
 
     /** Lần đầu, Thử lại, tải lại sau khi ghi lỗi. */
     fun load() = load(reportFailure = false)
 
-    private fun load(reportFailure: Boolean) {
+    /** [seen]: tổng server vừa từ chối; nút chốt khóa tới khi có số mới. */
+    private fun load(reportFailure: Boolean, seen: Long? = null) {
         if (job?.isActive == true) return
-        _state.update { it.copy(loading = it.invoice == null, failed = false, notFound = false) }
+        _state.update { it.copy(loading = it.invoice == null, failed = false, notFound = false, checkingIssue = seen != null) }
         job = viewModelScope.launch {
             try {
-                accept(apiCall { api.invoice(invoiceId) })
+                val fresh = apiCall { api.invoice(invoiceId) }
+                accept(fresh)
+                if (seen != null) {
+                    _state.update {
+                        it.copy(
+                            checkingIssue = false,
+                            changedFrom = seen,
+                            notice = when {
+                                !isDraft(fresh) -> InvoiceNotice.IssueNotDraft
+                                // Tải lại vẫn ra số cũ: không có số mới để hiện.
+                                fresh.totalAmount == seen -> InvoiceNotice.IssueFailed(IssueError.Stale)
+                                else -> it.notice
+                            },
+                        )
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
                 _state.update {
                     when {
-                        (e as? ApiError.Http)?.httpStatus == 404 -> it.copy(loading = false, notFound = true, invoice = null)
+                        (e as? ApiError.Http)?.httpStatus == 404 -> it.copy(loading = false, checkingIssue = false, notFound = true, invoice = null)
+                        seen != null -> it.copy(checkingIssue = false, changedFrom = seen, newTotalFailed = true)
                         it.invoice != null -> it.copy(loading = false, notice = if (reportFailure) InvoiceNotice.RefreshFailed else it.notice)
                         else -> it.copy(loading = false, failed = true)
                     }
@@ -127,6 +153,9 @@ class InvoiceDetailViewModel(
             }
         }
     }
+
+    /** "Thử lại" khi chưa tải được số mới. */
+    fun loadNewTotal() = load(reportFailure = false, seen = _state.value.changedFrom)
 
     /** Màn hiện lại (quay về từ T11d). Đang ghi hoặc sắp chốt thì thôi: bản đọc trước lúc ghi về sau sẽ đè kết quả. */
     fun reload() {
@@ -141,6 +170,7 @@ class InvoiceDetailViewModel(
             it.copy(
                 invoice = invoice,
                 loading = false,
+                newTotalFailed = false,
                 confirmingVoid = it.confirmingVoid && voidAction(invoice) == VoidAction.Enabled,
                 // [replaced] nằm trong route nên còn sau khi tiến trình bị thu hồi: đã gửi rồi thì không nhắc "xem lại rồi gửi" nữa.
                 notice = if (replaced && before == null && isDraft(invoice)) InvoiceNotice.Replaced else it.notice,
@@ -214,7 +244,7 @@ class InvoiceDetailViewModel(
         viewModelScope.launch {
             try {
                 val invoice = keys.run("adjust:$invoiceId", body) { key -> apiCall { api.adjust(invoiceId, key, body) } }
-                _state.update { it.copy(invoice = invoice, saving = false, adjusting = null, notice = InvoiceNotice.Adjusted) }
+                _state.update { it.copy(invoice = invoice, saving = false, adjusting = null, changedFrom = null, newTotalFailed = false, notice = InvoiceNotice.Adjusted) }
                 onChanged(invoice)
             } catch (e: ApiError) {
                 val error = invoiceWriteError(e)
@@ -303,9 +333,10 @@ class InvoiceDetailViewModel(
 
     fun replacementOpened() = _state.update { it.copy(openReplacement = null) }
 
-    /** Chạm nút chốt hóa đơn thay thế: tải lại rồi mới mở hộp thoại, vì nợ chuyển kỳ và điều chỉnh có thể vừa đổi. */
+    /** Chạm nút chốt riêng: tải lại rồi mới mở hộp thoại, vì nợ chuyển kỳ và điều chỉnh có thể vừa đổi. */
     fun askIssue() {
         if (!_state.value.canIssue) return
+        val seen = _state.value.invoice?.totalAmount
         job?.cancel()
         _state.update { it.copy(checkingIssue = true) }
         job = viewModelScope.launch {
@@ -316,6 +347,8 @@ class InvoiceDetailViewModel(
                     it.copy(
                         checkingIssue = false,
                         confirmingIssue = isDraft(fresh) && issueMode(fresh) != IssueMode.Blocked,
+                        // Nút sắp biến mất: màn nói vì sao.
+                        changedFrom = if (isDraft(fresh) && issueMode(fresh) == IssueMode.Blocked) seen else it.changedFrom,
                         notice = if (isDraft(fresh)) it.notice else InvoiceNotice.IssueNotDraft,
                     )
                 }
@@ -329,15 +362,15 @@ class InvoiceDetailViewModel(
 
     fun dismissIssue() = _state.update { it.copy(confirmingIssue = false) }
 
-    /** Chốt riêng hóa đơn thay thế, kể cả khi kỳ đã `closed`. */
+    /** Chốt riêng hóa đơn này, kể cả khi kỳ đã `closed`. */
     fun issue() {
         val s = _state.value
         val inv = s.invoice ?: return
         val periodId = inv.periodId ?: return
         if (!s.confirmingIssue || s.issuing) return
         val settle = issueMode(inv) == IssueMode.Settle
-        val body = IssueRequest(listOf(invoiceId))
-        _state.update { it.copy(confirmingIssue = false, issuing = true) }
+        val body = IssueRequest(listOf(invoiceId), expectedTotalAmount = inv.totalAmount)
+        _state.update { it.copy(confirmingIssue = false, issuing = true, changedFrom = null) }
         viewModelScope.launch {
             try {
                 // Khóa gắn với các khoản đang chốt: thêm phụ thu rồi chốt lại không được nhận kết quả cũ của khóa trước.
@@ -350,8 +383,8 @@ class InvoiceDetailViewModel(
                         invoice = issued ?: it.invoice,
                         issuing = false,
                         notice = when (outcome) {
-                            IssueOutcome.Sent -> InvoiceNotice.ReplacementSent
-                            IssueOutcome.Settled -> InvoiceNotice.ReplacementSettled
+                            IssueOutcome.Sent -> InvoiceNotice.IssueSent
+                            IssueOutcome.Settled -> InvoiceNotice.IssueSettled
                             IssueOutcome.ZeroAmount -> InvoiceNotice.IssueZeroAmount
                             IssueOutcome.NotDraft -> InvoiceNotice.IssueNotDraft
                             IssueOutcome.Failed -> InvoiceNotice.IssueFailed(IssueError.Generic)
@@ -361,6 +394,13 @@ class InvoiceDetailViewModel(
                 issued?.let(onChanged)
                 load()
             } catch (e: ApiError) {
+                if (totalChanged(e)) {
+                    _state.update { it.copy(issuing = false) }
+                    // Lượt tải trước lúc bị từ chối có thể mang số cũ.
+                    job?.cancel()
+                    load(reportFailure = false, seen = inv.totalAmount)
+                    return@launch
+                }
                 val error = issueError(e)
                 _state.update {
                     it.copy(issuing = false, notice = if (error == IssueError.Network) InvoiceNotice.IssueUnknown(settle) else InvoiceNotice.IssueFailed(error))

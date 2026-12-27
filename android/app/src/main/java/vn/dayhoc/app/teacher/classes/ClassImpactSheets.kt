@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -116,12 +118,13 @@ internal fun FeeImpactSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ImpactSheet(
+internal fun ImpactSheet(
     title: String,
     confirmText: String,
     saving: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     // Đang gửi thật thì chưa cho đóng (như form J07).
@@ -134,8 +137,9 @@ private fun ImpactSheet(
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             SheetHeader(title) { if (!saving) onDismiss() }
-            content()
-            DhPrimaryButton(confirmText, onConfirm, Modifier.fillMaxWidth(), loading = saving)
+            // Chữ lớn, nhiều dòng: cuộn phần giữa, nút luôn thấy.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) { content() }
+            DhPrimaryButton(confirmText, onConfirm, Modifier.fillMaxWidth(), enabled = enabled, loading = saving)
         }
     }
 }

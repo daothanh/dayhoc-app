@@ -20,23 +20,25 @@ struct DhInfoBanner: View {
         // Chữ lớn: nút xuống dưới, không ép chữ thành cột hẹp.
         let stacked = typeSize >= .xxxLarge
         let tone = warning ? colors.warning : colors.onSurface
-        HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
-            Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
-                .font(.system(size: 20))
-                .foregroundStyle(tone)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .dhText(TeachHubTokens.Typo.bodyBold)
-                    .foregroundStyle(colors.onSurface)
-                if let description {
-                    Text(description)
-                        .dhText(TeachHubTokens.Typo.caption)
-                        .foregroundStyle(colors.onSurfaceVariant)
+        VStack(alignment: .trailing, spacing: TeachHubTokens.Dimens.spacingControl) {
+            HStack(alignment: .top, spacing: TeachHubTokens.Dimens.spacingContent) {
+                Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(tone)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .dhText(TeachHubTokens.Typo.bodyBold)
+                        .foregroundStyle(colors.onSurface)
+                    if let description {
+                        Text(description)
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
                 }
-                if stacked { action.padding(.top, TeachHubTokens.Dimens.spacingControl) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !stacked { action }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !stacked { action }
+            if stacked { action }
         }
         .padding(TeachHubTokens.Dimens.spacingContent)
         .background(warning ? colors.warning.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.cardRadius))

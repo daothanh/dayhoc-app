@@ -35,6 +35,10 @@ interface ClassesApi {
     @PUT("classes/{id}/schedule-rules")
     suspend fun putRules(@Path("id") id: String, @Header("Idempotency-Key") key: String?, @Body body: RulesRequest): ScheduleRulesResultDto
 
+    /** Gửi lại an toàn; 422 khi lớp không còn cảnh báo này. */
+    @POST("classes/{id}/warning-acknowledgements")
+    suspend fun acknowledgeWarning(@Path("id") id: String, @Header("Idempotency-Key") key: String, @Body body: AcknowledgeRequest)
+
     @POST("classes/{id}/archive")
     suspend fun archive(@Path("id") id: String, @Header("Idempotency-Key") key: String)
 
@@ -46,7 +50,33 @@ interface ClassesApi {
     @GET("students/{id}")
     suspend fun studentProfile(@Path("id") studentId: String): StudentProfileDto
 
-    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
+    /**
+     * [T07f] Sửa hồ sơ. Có `guardians` thì server thay CẢ danh sách: người có `id` được sửa, không có `id` là thêm mới, thiếu trong
+     * danh sách là bị gỡ; thiếu `phone`, `email` là xóa. Đổi SĐT, email thì lời mời đang chờ bị thu hồi.
+     */
+    @PATCH("students/{id}")
+    suspend fun updateStudent(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: JsonObject)
+
+    /** Bật/tắt nhắc nợ của một ghi danh đang mở; theo học sinh thì gọi cho từng ghi danh. Gọi lặp cùng giá trị vô hại, không có khóa. */
+    @PUT("enrollments/{id}/dunning")
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
+
+    /**
+     * [T07e] Thay CẢ mức riêng của một ghi danh: trường thiếu là như lớp. Body có `dryRun: true` thì chỉ xem trước; [key] `null` = không
+     * gửi header (chỉ khi xem trước).
+     */
+    @PUT("enrollments/{id}/fee-override")
+    suspend fun putFeeOverride(@Path("id") enrollmentId: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): FeeOverrideResultDto
+
+    /** Tạm nghỉ, nghỉ hẳn, học lại, rời lớp. `dryRun` thì không ghi, không gửi [key]; bỏ trống ngày thì server chọn ngày mặc định. */
+    @POST("students/{id}/changes")
+    suspend fun changeStudent(@Path("id") studentId: String, @Header("Idempotency-Key") key: String?, @Body body: StudentChangeRequest): StudentChangeResultDto
+
+    /** Hủy lịch chưa tới ngày; đã hủy rồi gọi lại vẫn thành công. */
+    @POST("student-changes/{id}/cancel")
+    suspend fun cancelStudentChange(@Path("id") changeId: String, @Header("Idempotency-Key") key: String): StudentChangeDto
+
+    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. 409 `CONFLICT_STALE`: đã kích hoạt, hoặc [familyAccessEnded]. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
 
@@ -128,6 +158,9 @@ data class ClassDetailDto(
     /** Lớp chỉ đọc vì vượt giới hạn gói sau khi hết Pro (D35, I22); [readOnlyReason] `plan_limit` | `null`. */
     val readOnly: Boolean = false,
     val readOnlyReason: String? = null,
+    /** `active` | `archived`. */
+    val status: String = "active",
+    val warnings: List<ClassWarningDto> = emptyList(),
     /** Chỉ có trong phản hồi `PATCH` (`ClassUpdated`) khi body có trường học phí; `null` ở mọi chỗ khác. */
     val feeChange: FeeChangeDto? = null,
 )
@@ -183,7 +216,14 @@ data class NotificationSettingsDto(
 data class LatestInviteDto(val id: String, val expiresAt: String)
 
 @Serializable
-data class RosterGuardianDto(val id: String, val fullName: String, val inviteStatus: String, val latestInvite: LatestInviteDto? = null)
+data class RosterGuardianDto(
+    val id: String,
+    val fullName: String,
+    val inviteStatus: String,
+    val latestInvite: LatestInviteDto? = null,
+    /** `father` | `mother` | `guardian`. */
+    val relation: String = "guardian",
+)
 
 @Serializable
 data class RosterItemDto(
@@ -200,6 +240,9 @@ data class RosterItemDto(
 
 @Serializable
 data class RosterDto(val items: List<RosterItemDto>)
+
+@Serializable
+data class DunningRequest(val enabled: Boolean)
 
 @Serializable
 data class CreateInviteRequest(val guardianId: String)
@@ -224,7 +267,18 @@ data class StudentImportResultDto(
 
 /** [status]: `new` · `existing` (dùng lại hồ sơ có sẵn) · `already_enrolled` (bỏ qua) · `invalid`. */
 @Serializable
-data class ImportRowResult(val row: Int, val status: String, val errors: List<ImportRowError> = emptyList(), val studentId: String? = null)
+data class ImportRowResult(
+    val row: Int,
+    val status: String,
+    val errors: List<ImportRowError> = emptyList(),
+    val studentId: String? = null,
+    /** Em đã nghỉ học lại bằng hồ sơ cũ; `null` = không phải, hoặc server cũ. */
+    val returning: ImportReturningDto? = null,
+)
+
+/** [leftOn]: ngày nghỉ gần nhất. */
+@Serializable
+data class ImportReturningDto(val leftOn: String? = null, val effectiveOn: String? = null)
 
 @Serializable
 data class ImportRowError(val field: String, val code: String, val message: String)
@@ -253,7 +307,73 @@ data class StudentProfileDto(
     /** Lịch sử đổi trạng thái; mới nhất trước. */
     val statusHistory: List<StudentStatusChangeDto> = emptyList(),
     val receivables: StudentReceivableHistoryDto,
+    /** Lịch đổi trạng thái chưa tới ngày. */
+    val pendingChange: StudentChangeDto? = null,
+    /** Mọi lần đổi, gồm lịch chờ và đã hủy; mới nhất trước. `null` = server cũ, chưa đổi được trạng thái. */
+    val changes: List<StudentChangeDto>? = null,
+    /** Lớp đã rời; trống ở server cũ. */
+    val pastEnrollments: List<PastEnrollmentDto> = emptyList(),
 )
+
+/** [kind] theo [ChangeKind]; [effectiveOn] của nghỉ, rời là ngày đầu tiên KHÔNG học. */
+@Serializable
+data class StudentChangeDto(
+    val id: String,
+    val kind: String,
+    val effectiveOn: String,
+    val reason: String? = null,
+    val changedByName: String? = null,
+    val createdAt: String = "",
+    val cancelledAt: String? = null,
+    val cancelledByName: String? = null,
+    val fromClassName: String? = null,
+    val toClassName: String? = null,
+)
+
+/** Lớp đã rời; vào lại thì dùng [feeOverride] cũ. */
+@Serializable
+data class PastEnrollmentDto(
+    val enrollmentId: String,
+    val classId: String,
+    val className: String,
+    val classStatus: String = "active",
+    val leftOn: String? = null,
+    val feeOverride: FeeOverrideDto? = null,
+)
+
+@Serializable
+data class StudentChangeRequest(
+    val kind: String,
+    val effectiveOn: String? = null,
+    val reason: String? = null,
+    /** Lớp muốn rời. */
+    val enrollmentId: String? = null,
+    /** Lớp học lại, khi đã nghỉ hẳn. */
+    val classId: String? = null,
+    val dryRun: Boolean = false,
+)
+
+@Serializable
+data class StudentChangeResultDto(val change: StudentChangeDto? = null, val impact: StudentChangeImpactDto)
+
+/** [earliestOn] `null` = không gì chặn, sau [latestOn] = chưa chọn được ngày nào; [latestOn] = ngày mai theo giờ của giáo viên. */
+@Serializable
+data class StudentChangeImpactDto(
+    val effectiveOn: String,
+    val earliestOn: String? = null,
+    val latestOn: String,
+    val outstandingAmount: Long = 0,
+    val creditAmount: Long = 0,
+    val months: List<ImpactMonthDto> = emptyList(),
+    val leavingClasses: List<LeavingClassDto> = emptyList(),
+)
+
+/** Số của tháng `YYYY-MM` chưa chốt; [state] `draft` (đã có hóa đơn nháp) | `projected`. */
+@Serializable
+data class ImpactMonthDto(val month: String, val amount: Long, val state: String = "projected")
+
+@Serializable
+data class LeavingClassDto(val classId: String, val className: String)
 
 /** `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`. */
 @Serializable
@@ -284,7 +404,33 @@ data class StudentProfileEnrollmentDto(
     val feeType: String? = null,
     val classFeeAmount: Long? = null,
     val feeOverrideAmount: Long? = null,
+    /** `null` = lớp chưa có học phí, hoặc server cũ chưa trả (khi đó [feeOverride] cũng thiếu). */
+    val classFeeRules: FeeRulesDto? = null,
+    /** Mức riêng đầy đủ; `null` = như lớp. */
+    val feeOverride: FeeOverrideDto? = null,
 )
+
+/** Mức riêng của một ghi danh; trường `null` = theo lớp. */
+@Serializable
+data class FeeOverrideDto(
+    val feeAmount: Long? = null,
+    val chargeExcused: Boolean? = null,
+    val chargeUnexcused: Boolean? = null,
+    val deductCancelled: Boolean? = null,
+    val installments: Int? = null,
+    val discounts: List<FeeDiscountDto> = emptyList(),
+)
+
+/** [kind] `percent` có [percent]; `amount` có [amount] (đồng, mỗi tháng hoặc mỗi đợt). */
+@Serializable
+data class FeeDiscountDto(val kind: String, val description: String, val percent: Int? = null, val amount: Long? = null)
+
+/**
+ * [refreshedPeriods]: các kỳ `YYYY-MM` có nháp vừa tính lại; [appliesFromMonth]: tháng sớm nhất chưa chốt mà mức mới áp vào, trống =
+ * server cũ.
+ */
+@Serializable
+data class FeeOverrideResultDto(val refreshedPeriods: List<String> = emptyList(), val appliesFromMonth: String = "")
 
 @Serializable
 data class StudentStatusChangeDto(val fromStatus: String, val toStatus: String, val changedAt: String)

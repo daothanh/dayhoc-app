@@ -20,9 +20,15 @@ import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.classes.DunningChange
+import vn.dayhoc.app.teacher.classes.DunningOutcome
+import vn.dayhoc.app.teacher.classes.DunningSwitch
 import vn.dayhoc.app.teacher.classes.ReceivableInvoiceDto
 import vn.dayhoc.app.teacher.classes.ReceivablePaymentDto
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
+import vn.dayhoc.app.teacher.classes.dunningOutcome
+import vn.dayhoc.app.teacher.classes.sendDunning
+import vn.dayhoc.app.teacher.classes.withDunning
 import vn.dayhoc.app.teacher.onboarding.IdempotencyKeys
 
 data class StudentDebtUiState(
@@ -60,6 +66,9 @@ data class StudentDebtUiState(
     val resending: String? = null,
     /** Hộp "Bỏ lần ghi" (TR67). */
     val discarding: UnsureAttempt? = null,
+    val dunning: DunningSwitch = DunningSwitch(),
+    /** Ngày của lịch chuyển lớp đang chờ: khóa công tắc nhắc nợ. */
+    val transferOn: String? = null,
 ) {
     fun attemptFor(invoiceId: String): UnsureAttempt? = attempts.firstOrNull { it.mark.invoiceId == invoiceId }
 
@@ -68,6 +77,8 @@ data class StudentDebtUiState(
 }
 
 sealed interface DebtNotice {
+    data class DunningChanged(val on: Boolean) : DebtNotice
+    data object DunningFailed : DebtNotice
     data class PaymentVoided(val amount: Long) : DebtNotice
     data object PaymentGone : DebtNotice
     data object ReminderSent : DebtNotice
@@ -93,6 +104,9 @@ class StudentDebtViewModel(
     private val owner: suspend () -> OutboxOwner?,
     /** Theo múi giờ tenant. */
     private val clock: Clock,
+    val online: StateFlow<Boolean> = MutableStateFlow(true),
+    /** Ngày chuyển lớp đang chờ của em, từ hồ sơ (công nợ không trả). */
+    private val transferOn: suspend () -> String? = { null },
 ) : ViewModel() {
     private val _state = MutableStateFlow(StudentDebtUiState())
     val state: StateFlow<StudentDebtUiState> = _state.asStateFlow()
@@ -112,6 +126,9 @@ class StudentDebtViewModel(
     /** Lần gửi lại vừa thành công (mã khoản thu, số tiền): báo sau khi tải lại, vì khoản đó có thể đã bị hủy. */
     private var resent: Pair<String, Long>? = null
 
+    /** Lần đổi nhắc nợ chờ dữ liệu mới để kết luận. */
+    private var dunningChange: DunningChange? = null
+
     /** Màn gọi mỗi lần hiện ra (mở, quay về từ T10a) và khi Thử lại. Bỏ lượt đang bay: số trong đó có thể đã cũ. */
     fun refresh() {
         job?.cancel()
@@ -119,6 +136,15 @@ class StudentDebtViewModel(
         job = viewModelScope.launch {
             // Dấu trước, số sau: không lúc nào hiện nút ghi thu mà chưa biết hóa đơn có lần ghi treo không.
             loadAttempts()
+            launch {
+                // Lỗi thì giữ như cũ: server vẫn từ chối khi đang chờ chuyển lớp.
+                val on = try {
+                    transferOn()
+                } catch (e: ApiError) {
+                    return@launch
+                }
+                _state.update { it.copy(transferOn = on) }
+            }
             try {
                 val debt = apiCall { api.studentDebt(studentId) }
                 accept(debt)
@@ -126,14 +152,16 @@ class StudentDebtViewModel(
                 throw e
             } catch (e: ApiError) {
                 val recorded = takeResent(null)
+                val change = dunningChange
+                if (change?.clean == true) dunningChange = null
                 _state.update { s ->
-                    val it = s.copy(loading = false, notice = recorded ?: s.notice)
+                    val it = s.copy(loading = false, notice = recorded ?: s.notice).notReloaded(change)
                     when {
                         (e as? ApiError.Http)?.httpStatus == 404 ->
-                            it.copy(debt = null, notFound = true, voiding = null, reminding = null, record = null, discarding = null)
+                            it.copy(debt = null, notFound = true, dunning = DunningSwitch(), voiding = null, reminding = null, record = null, discarding = null)
                         // Sheet tự báo và có nút Tải lại.
                         it.record?.reload == Reload.Loading -> it.copy(record = it.record.copy(reload = Reload.Failed))
-                        it.debt != null -> it.copy(refreshError = true)
+                        it.debt != null -> it.copy(refreshError = change == null)
                         else -> it.copy(failed = true)
                     }
                 }
@@ -147,7 +175,44 @@ class StudentDebtViewModel(
         val reminded = if (_state.value.sending) emptySet() else unsureReminds.filter { (id, before) -> (manualReminderTimes(debt, id) - before).isNotEmpty() }.keys.toSet()
         reminded.forEach(::settleRemind)
         val recorded = takeResent(debt)
-        _state.update { it.accepted(debt, reminded).rebased(debt).copy(loading = false, fresh = true).let { s -> if (recorded == null) s else s.copy(notice = recorded) } }
+        val change = dunningChange
+        dunningChange = null
+        val outcome = change?.let { dunningOutcome(it, debt) }
+        _state.update { it.accepted(debt, reminded).rebased(debt).copy(loading = false, fresh = true).let { s -> if (recorded == null) s else s.copy(notice = recorded) }.concluded(debt, change, outcome) }
+    }
+
+    private fun StudentDebtUiState.concluded(debt: StudentReceivableHistoryDto, change: DunningChange?, outcome: DunningOutcome?) = copy(
+        dunning = dunning.concluded(change, outcome, debt),
+        notice = when (outcome) {
+            DunningOutcome.Done -> DebtNotice.DunningChanged(change!!.on)
+            DunningOutcome.Failed -> DebtNotice.DunningFailed
+            is DunningOutcome.Partial, null -> notice
+        },
+    )
+
+    /** Tải lại lỗi sau khi đổi nhắc nợ: mọi lớp đã báo lưu thì vẫn là xong, còn lại thì chưa rõ. */
+    private fun StudentDebtUiState.notReloaded(change: DunningChange?): StudentDebtUiState = when {
+        change == null || debt == null -> this
+        change.clean -> copy(
+            debt = debt.withDunning(change.targets, change.on),
+            dunning = DunningSwitch(),
+            notice = DebtNotice.DunningChanged(change.on),
+        )
+        else -> copy(dunning = DunningSwitch(unknown = true))
+    }
+
+    /** Bật hoặc tắt nhắc nợ của em: gọi lần lượt từng ghi danh chưa đúng, rồi luôn tải lại mới kết luận. */
+    fun setDunning(on: Boolean) {
+        val s = _state.value
+        val targets = s.dunning.targets(on, s.debt)
+        if (targets.isEmpty() || !online.value || s.transferOn != null) return
+        // Lượt tải đang bay mang trạng thái trước khi đổi.
+        job?.cancel()
+        _state.update { it.copy(loading = false, dunning = it.dunning.started(on)) }
+        viewModelScope.launch {
+            dunningChange = sendDunning(on, targets, api::setDunning)
+            refresh()
+        }
     }
 
     private fun takeResent(debt: StudentReceivableHistoryDto?): DebtNotice? {

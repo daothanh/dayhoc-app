@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.auth.AuthRepository
+import vn.dayhoc.app.core.format.isValidEmail
 import vn.dayhoc.app.core.network.ApiError
 
 sealed interface LoginFailure {
@@ -48,11 +49,7 @@ data class LoginUiState(
     val failure: LoginFailure? = null,
     val loggedIn: Boolean = false,
 ) {
-    val emailValid: Boolean get() = EMAIL_PATTERN.matches(email.trim().lowercase())
-
-    private companion object {
-        val EMAIL_PATTERN = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
-    }
+    val emailValid: Boolean get() = isValidEmail(email)
 }
 
 /** [T01] Đăng nhập + [T01a] Nhập mã OTP. */

@@ -268,44 +268,6 @@ struct FormField<Content: View>: View {
     }
 }
 
-/// Ô chọn (Select, Figma I05): chạm mở bộ chọn; icon đầu tùy chọn (lịch cho ô ngày) và mũi tên xuống.
-struct SelectBox: View {
-    let value: String?
-    var placeholder: LocalizedStringKey?
-    var invalid = false
-    /// Ký hiệu SF dẫn trước giá trị.
-    var icon: String?
-
-    @Environment(\.dhColors) private var colors
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
-        HStack(spacing: 6) {
-            if let icon {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(colors.onSurfaceVariant)
-            }
-            Group {
-                if let value {
-                    Text(value).foregroundStyle(isEnabled ? colors.onSurface : colors.onSurfaceVariant)
-                } else if let placeholder {
-                    Text(placeholder).foregroundStyle(colors.placeholder)
-                }
-            }
-            .dhText(TeachHubTokens.Typo.body)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.down").foregroundStyle(isEnabled ? colors.onSurface : colors.onSurfaceVariant)
-        }
-        .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .background(isEnabled ? colors.surface : colors.surfaceContainerLow, in: shape)
-        .overlay(shape.stroke(invalid ? colors.error : isEnabled ? colors.outline : colors.outlineVariant))
-        .contentShape(shape)
-    }
-}
-
 struct MenuSelect: View {
     let value: String?
     var placeholder: LocalizedStringKey?
@@ -367,7 +329,7 @@ struct DateSelect: View {
                 .frame(minHeight: 44)
                 .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
                 .padding(.top, TeachHubTokens.Dimens.spacingControl)
-                DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)...(maxDate ?? .distantFuture), displayedComponents: .date)
+                DatePicker("classForm.dateHint", selection: $draft, in: selectableDates(from: minDate, to: maxDate), displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
@@ -378,6 +340,12 @@ struct DateSelect: View {
             .presentationBackground(colors.surface)
         }
     }
+}
+
+/// Đồng hồ máy chậm thì "hôm nay" có thể trước `lower`; khoảng ngược làm app dừng.
+func selectableDates(from lower: Date?, to upper: Date?) -> ClosedRange<Date> {
+    let lower = lower ?? .distantPast
+    return lower...max(lower, upper ?? .distantFuture)
 }
 
 // MARK: - Khối Thông tin lớp (I05, I07)
@@ -556,13 +524,6 @@ private struct FeeBlock: View {
     ]
     private static let maxInstallments = 12
 
-    private var amountBinding: Binding<String> {
-        Binding(
-            get: { thousands(model.fields.amount) },
-            set: { model.setAmount(typedAmount($0, shown: thousands(model.fields.amount))) }
-        )
-    }
-
     private var amountLabel: LocalizedStringKey {
         switch model.fields.feeType {
         case FeeTypes.monthly: "onboarding.feeAmountMonthly"
@@ -607,15 +568,14 @@ private struct FeeBlock: View {
             error: model.errors.contains(.amount) ? .amount : nil,
             helper: amountHelper
         ) {
-            DhTextField(
+            DhMoneyField(
                 label: nil,
-                text: amountBinding,
+                digits: { model.fields.amount },
                 prompt: "0",
                 identifier: "classForm.amount",
-                suffix: "đ",
-                invalid: model.errors.contains(.amount)
+                invalid: model.errors.contains(.amount),
+                onInput: model.setAmount
             )
-            .keyboardType(.numberPad)
         }
         .id(FormError.amount)
         switch f.feeType {

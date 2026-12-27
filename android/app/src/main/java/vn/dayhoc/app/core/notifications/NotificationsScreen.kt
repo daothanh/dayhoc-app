@@ -55,16 +55,18 @@ fun NotificationsScreen(
     viewModel: NotificationsViewModel,
     zone: ZoneId,
     onBack: () -> Unit,
-    /** Chạm dòng, hoặc push vừa chạm có màn đích. */
+    /** Chạm dòng. */
     onOpen: (NotificationItem) -> Unit,
     snackbar: SnackbarHostState,
+    /** Push vừa chạm có màn đích. */
+    onOpenPushed: (NotificationItem) -> Unit = onOpen,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(s.open) {
         val item = s.open ?: return@LaunchedEffect
         viewModel.opened()
-        onOpen(item)
+        onOpenPushed(item)
     }
 
     Scaffold(
@@ -185,6 +187,11 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         NotificationKind.PaymentRecorded -> stringResource(R.string.notif_payment_recorded, t[0], t[1])
         NotificationKind.PaymentReminder -> stringResource(R.string.notif_payment_reminder, t[0])
         NotificationKind.PaymentClaimRejected -> stringResource(R.string.notif_claim_rejected)
+        NotificationKind.SessionReminder -> stringResource(R.string.notif_session_reminder, t[0])
+        NotificationKind.WeeklyDigest -> stringResource(R.string.notif_weekly_digest, t[0])
+        NotificationKind.ClassTransferred -> stringResource(R.string.notif_class_transferred, t[0], t[1])
+        NotificationKind.ClassTransferCancelled -> stringResource(R.string.notif_class_transfer_cancelled, t[0])
+        NotificationKind.Unknown -> t.firstOrNull() ?: stringResource(R.string.notif_unknown)
     }
     val reason = when (n.reason) {
         "sick" -> R.string.attendance_reason_sick
@@ -209,6 +216,11 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         n.kind == NotificationKind.PaymentRecorded ->
             if (u.isEmpty()) stringResource(R.string.notif_payment_paid, n.time) else stringResource(R.string.notif_payment_remaining, u[0], n.time)
         n.kind == NotificationKind.PaymentClaimRejected && u.isNotEmpty() -> stringResource(R.string.notif_absence_reason, u[0], n.time)
+        n.kind == NotificationKind.SessionReminder && u.isNotEmpty() -> u[0]
+        n.kind == NotificationKind.WeeklyDigest && u.isNotEmpty() -> stringResource(R.string.notif_weekly_digest_sub, u[0], u[1], n.time)
+        n.kind == NotificationKind.ClassTransferred && u.isNotEmpty() -> stringResource(R.string.notif_class_transferred_sub, u[0], u[1], n.time)
+        n.kind == NotificationKind.ClassTransferCancelled && u.isNotEmpty() -> stringResource(R.string.notif_class_transfer_cancelled_sub, u[0], n.time)
+        n.kind == NotificationKind.Unknown -> u.firstOrNull() ?: stringResource(R.string.notif_unknown_sub)
         else -> n.time
     }
     val fallback = stringResource(R.string.notif_avatar_fallback)
@@ -217,10 +229,13 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         subtitle = subtitle,
         onClick = onClick,
         highlighted = n.unread,
-        singleLine = true,
+        // Chữ của loại lạ là nguyên văn từ server, không cắt.
+        singleLine = n.kind != NotificationKind.Unknown,
         leading = { DhAvatar(n.avatarName ?: fallback) },
-        trailing = {
-            Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        trailing = if (n.target == null) {
+            null
+        } else {
+            { Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         },
     )
 }

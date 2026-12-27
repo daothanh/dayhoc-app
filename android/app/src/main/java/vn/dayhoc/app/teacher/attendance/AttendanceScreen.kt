@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import vn.dayhoc.app.core.DiscardPrompt
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -63,12 +65,13 @@ private val STAMP = DateTimeFormatter.ofPattern("HH:mm dd/MM")
 
 /** [T04] Điểm danh (Figma A03–A09, A26–A28). Màn đẩy, không có bottom nav. [endsAt] lấy từ thẻ buổi ở T03. */
 @Composable
-fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: ZoneId, onClose: () -> Unit) {
+fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: ZoneId, onOpenDebts: (AttendanceFollowUp) -> Unit = {}, onClose: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val canLeaveFreely = !s.dirty || s.readOnly != null
     // Đang lưu/bỏ: không rời màn (lô đang gửi hoặc đang xóa phải xong trước).
     val back = { if (s.saving) Unit else if (canLeaveFreely) onClose() else viewModel.askDiscard() }
+    UnsavedChanges.Report(!canLeaveFreely, saving = s.saving, DiscardPrompt.Attendance)
     BackHandler(enabled = s.saving || !canLeaveFreely) { back() }
     LaunchedEffect(s.done) { if (s.done) onClose() }
 
@@ -115,6 +118,12 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, endsAt: String?, zone: Zone
     }
 
     if (s.confirmDiscard) DiscardDialog(viewModel::stay, viewModel::discard)
+    s.followUp?.let { f ->
+        FollowUpDialog(f, viewModel::followUpRead) {
+            viewModel.followUpRead()
+            onOpenDebts(f)
+        }
+    }
 }
 
 @Composable

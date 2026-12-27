@@ -171,7 +171,10 @@ fun adjustmentRequest(type: AdjustType, amount: Long, description: String, reaso
  */
 enum class InvoiceWriteError {
     Network, Immutable, Stale, Validation, InProgress, RateLimited, NotFound, Generic,
-    NewerPeriod, NothingToBill, OverLimit, NotIssued, CarryOver, AlreadyVoid,
+    NewerPeriod, NothingToBill, OverLimit, NotIssued, CarryOver, AlreadyVoid;
+
+    /** Server có thể đã làm lệnh vừa gửi. */
+    val unsure: Boolean get() = this == Network || this == InProgress
 }
 
 fun invoiceWriteError(e: ApiError): InvoiceWriteError = when {
@@ -236,20 +239,25 @@ fun hasLockedSession(inv: InvoiceDto, today: LocalDate): Boolean = inv.lines.any
     LineKind.fromWire(l.kind) == LineKind.Session && parseDay(l.sessionDate)?.let { today.isAfter(it.plusDays(ATTENDANCE_EDIT_DAYS)) } == true
 }
 
-/** Phát sinh: tổng các dòng ngoài `carry_over`. Bằng 0 thì server không phát hành (`ZERO_AMOUNT`). */
+/** Phát sinh: tổng các dòng ngoài `carry_over`. */
 fun incurred(inv: InvoiceDto): Long = inv.lines.filter { LineKind.fromWire(it.kind) != LineKind.CarryOver }.sumOf { it.amount }
 
-/** [Send]: còn phải thu, gửi kèm VietQR. [Settle]: 0 đ do số dư trả đủ, chốt thành đã thanh toán. [Blocked]: không có phát sinh. */
+/** [Send]: còn phải thu, gửi kèm VietQR. [Settle]: 0 đ do số dư hoặc điều chỉnh kỳ trước, chốt thành đã thanh toán. [Blocked]: không có gì để chốt. */
 enum class IssueMode { Send, Settle, Blocked }
 
+/** Chốt được hay không theo `issuable` của server; server cũ không trả thì phát sinh 0 đ là không chốt được. */
 fun issueMode(inv: InvoiceDto): IssueMode = when {
-    incurred(inv) == 0L -> IssueMode.Blocked
+    !(inv.issuable ?: (incurred(inv) != 0L)) -> IssueMode.Blocked
     inv.totalAmount > 0 -> IssueMode.Send
     else -> IssueMode.Settle
 }
 
-/** Nút chốt riêng: chỉ ở hóa đơn thay thế còn nháp, không xét trạng thái kỳ. */
-fun showIssue(inv: InvoiceDto): Boolean = isDraft(inv) && inv.replacesInvoiceId != null && inv.periodId != null
+/** Nút chốt riêng ở bản nháp, không xét trạng thái kỳ. Không có phát sinh: nháp thường không có nút, hóa đơn thay thế có nút khóa. */
+fun showIssue(inv: InvoiceDto): Boolean =
+    isDraft(inv) && inv.periodId != null && (inv.replacesInvoiceId != null || issueMode(inv) != IssueMode.Blocked)
+
+/** Server không chốt vì tổng tính lại khác `expectedTotalAmount`. */
+fun totalChanged(e: ApiError): Boolean = e is ApiError.Http && e.code == ApiError.CONFLICT_STALE && e.detailString("reason") == "total_changed"
 
 /** Dòng tay của [original] chưa có ở [replacement]: khớp theo loại và số tiền, mỗi dòng chỉ khớp một lần. */
 fun missingAdjustments(original: InvoiceDto, replacement: InvoiceDto): List<InvoiceLineDto> {

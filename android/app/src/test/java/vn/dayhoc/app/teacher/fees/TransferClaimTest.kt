@@ -181,6 +181,25 @@ class TransferClaimViewModelTest {
     }
 
     @Test
+    fun `co sua so, ngay hay ly do moi la chua luu, gui xong thi het`() = runTest {
+        val vm = open(FakeTransferClaimApi())
+        assertFalse(vm.hasUnsavedChanges())
+        vm.setPaidOn(LocalDate.of(2026, 12, 1))
+        assertTrue(vm.hasUnsavedChanges())
+        vm.setPaidOn(CLAIMED_ON)
+        assertFalse(vm.hasUnsavedChanges())
+        vm.askReject()
+        vm.setRejectReason("Chưa thấy tiền")
+        assertTrue(vm.hasUnsavedChanges())
+        vm.setRejectReason("")
+        vm.dismissReject()
+        vm.setAmount("1000000")
+        assertTrue(vm.hasUnsavedChanges())
+        confirm(vm)
+        assertFalse(vm.hasUnsavedChanges())
+    }
+
+    @Test
     fun `TC-6 so sai thi khong mo hop xac nhan, khong gui`() = runTest {
         val api = FakeTransferClaimApi(claimed = 2_000_000, other = 300_000)
         val vm = open(api)
@@ -580,6 +599,7 @@ class TransferClaimViewModelTest {
         vm.confirm()
         advanceUntilIdle()
         assertTrue(vm.now.unsure)
+        assertTrue("chưa rõ kết quả thì rời màn phải hỏi", vm.hasUnsavedChanges())
         assertNull(vm.now.error)
         // Lệnh đầu tới server muộn: tải lại thấy kết quả thật.
         api.apply("c1", api.calls.first().third)
@@ -595,9 +615,11 @@ class TransferClaimViewModelTest {
         val vm = open(api)
         assertEquals(ClaimMode.Carried, vm.now.data?.mode)
         assertEquals("", vm.now.closeReason)
+        assertFalse(vm.hasUnsavedChanges())
         vm.askClose()
         assertEquals(FieldProblem.Required, vm.now.reasonProblem)
         vm.setCloseReason("Đã chuyển sang kỳ sau")
+        assertTrue(vm.hasUnsavedChanges())
         vm.askClose()
         vm.close()
         advanceUntilIdle()

@@ -64,6 +64,7 @@ struct RecordForm: Equatable, Identifiable {
     var id: String { invoice.id }
     var amount: Int { full ? invoice.remainingAmount : Int(typed) ?? 0 }
     var busy: Bool { sending || reload == .loading }
+    var claimPending: Bool { recordBlock(invoice.status) == .claimPending }
 }
 
 /// Câu dưới ô số tiền.

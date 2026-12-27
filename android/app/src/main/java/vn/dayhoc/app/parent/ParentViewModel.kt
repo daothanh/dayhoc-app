@@ -3,6 +3,7 @@ package vn.dayhoc.app.parent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -15,10 +16,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.notifications.NotificationTarget
 
 enum class ParentPhase { Loading, Consent, Failed, Ready }
 
-enum class ConsentError { Network, Stale, Generic }
+/** Thứ mở từ thông báo không còn xem được. */
+sealed interface Gone {
+    data class Child(val name: String?) : Gone
+
+    /** [studentId]: em của hóa đơn, để lọc tab Học phí. */
+    data class Invoice(val studentId: String?) : Gone
+}
 
 data class ParentUiState(
     val phase: ParentPhase = ParentPhase.Loading,
@@ -29,6 +37,8 @@ data class ParentUiState(
     val children: List<FamilyStudentDto> = emptyList(),
     val selectedId: String? = null,
     val week: WeekView? = null,
+    /** Một ngày trong tuần đang xem khi mở từ tin đổi lịch; `null` = tuần này. */
+    val weekDay: LocalDate? = null,
     val weekLoading: Boolean = false,
     val weekFailed: Boolean = false,
     /** Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng). */
@@ -41,13 +51,15 @@ data class ParentUiState(
     val cancelling: String? = null,
     /** Lỗi hủy báo vắng; màn báo một lần rồi gọi [ParentViewModel.noticeShown]. */
     val notice: AbsenceError? = null,
-    /** P05a đang gửi mã/link mời ("Đang kiểm tra…"). */
+    /** P05a đang gửi mã mời ("Đang kiểm tra…"). */
     val redeeming: Boolean = false,
     val inviteError: InviteError? = null,
     /** 429 `INVITE_CODE_LOCKED` (B29): khóa nhập tới lúc này, màn đếm ngược. */
     val lockedUntil: Instant? = null,
     /** Tên con vừa thêm bằng lời mời: màn báo "Đã thêm …" một lần rồi gọi [ParentViewModel.addedShown]. */
     val added: String? = null,
+    /** Màn báo một lần rồi gọi [ParentViewModel.goneShown]. */
+    val gone: Gone? = null,
 ) {
     val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
 }
@@ -68,15 +80,18 @@ class ParentViewModel(
     val state: StateFlow<ParentUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var childrenJob: Job? = null
     private var weekJob: Job? = null
     private var absencesJob: Job? = null
 
-    /** `Idempotency-Key` của lần đồng ý đang dở: giữ qua các lần thử lại sau lỗi mạng. */
-    private var consentKey: String? = null
+    private val consent = ConsentSender(api)
 
-    /** `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã/link đó sau lỗi có thể đã tới server. */
+    /** Em phải mở theo thông báo, chờ danh sách con tải xong. */
+    private var opening: NotificationTarget.Child? = null
+
+    /** `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server. */
     private var inviteKey: String? = null
-    private var lastInvite: InviteInput? = null
+    private var lastCode: String? = null
 
     init {
         load()
@@ -85,18 +100,23 @@ class ParentViewModel(
     /** Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản. */
     fun load() {
         if (job?.isActive == true) return
+        childrenJob?.cancel()
         _state.update { if (it.phase == ParentPhase.Failed && it.offline) it.copy(retrying = true) else it.copy(phase = ParentPhase.Loading) }
         job = viewModelScope.launch {
             try {
                 val children = apiCall { api.students() }.items
-                val keep = selectedChild.value?.takeIf { id -> children.any { it.id == id } }
-                val selected = keep ?: children.firstOrNull()?.id
+                val target = opening
+                opening = null
+                val wanted = target?.let { childToOpen(it.studentIds, children, selectedChild.value) }
+                val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
+                val day = target?.day.takeIf { wanted != null }
                 // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
                 ensureActive()
                 selectedChild.value = selected
                 _state.update {
-                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null)
+                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null, weekDay = otherWeek(day, today()))
                 }
+                if (target != null && wanted == null && target.studentIds.isNotEmpty()) _state.update { it.copy(gone = Gone.Child(target.name)) }
                 selected?.let(::loadWeek)
             } catch (e: CancellationException) {
                 throw e
@@ -107,11 +127,54 @@ class ParentViewModel(
         }
     }
 
+    /** Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ. */
+    fun openChild(target: NotificationTarget.Child) {
+        opening = target
+        load()
+    }
+
+    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
+    fun refreshChildren() {
+        if (_state.value.phase != ParentPhase.Ready || childrenJob?.isActive == true) return
+        childrenJob = viewModelScope.launch {
+            try {
+                val children = apiCall { api.students() }.items
+                val selected = childToOpen(emptyList(), children, selectedChild.value)
+                ensureActive()
+                selectedChild.value = selected
+                val before = _state.value.selected
+                val after = children.firstOrNull { it.id == selected }
+                _state.update { it.copy(children = children) }
+                if (after?.id == before?.id && after?.away == before?.away) return@launch
+                weekJob?.cancel()
+                absencesJob?.cancel()
+                val gone = before?.takeIf { b -> children.none { it.id == b.id } }?.let { Gone.Child(it.fullName) }
+                _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList(), gone = gone ?: it.gone) }
+                selected?.let(::loadWeek)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                toConsent(e)
+            }
+        }
+    }
+
+    /** Rời tuần của tin đổi lịch. */
+    fun showThisWeek() {
+        _state.update { it.copy(week = null, weekDay = null) }
+        retryWeek()
+    }
+
+    /** Hóa đơn mở từ thông báo trả 404. */
+    fun invoiceGone(studentId: String?) = _state.update { it.copy(gone = Gone.Invoice(studentId)) }
+
+    fun goneShown() = _state.update { it.copy(gone = null) }
+
     /** Chọn con ở sheet C18. */
     fun select(id: String) {
         if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
         selectedChild.value = id
-        _state.update { it.copy(selectedId = id, week = null, absences = emptyList()) }
+        _state.update { it.copy(selectedId = id, week = null, weekDay = null, absences = emptyList()) }
         loadWeek(id)
     }
 
@@ -122,7 +185,7 @@ class ParentViewModel(
     /** Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ. */
     fun refreshAbsences() {
         if (_state.value.phase != ParentPhase.Ready) return
-        val id = _state.value.selectedId ?: return
+        val id = _state.value.selected?.takeUnless { it.away }?.id ?: return
         absencesJob?.cancel()
         absencesJob = viewModelScope.launch {
             try {
@@ -161,29 +224,24 @@ class ParentViewModel(
     fun noticeShown() = _state.update { it.copy(notice = null) }
 
     /**
-     * P05a "Tiếp tục": mã → `redeem-code`, link → `accept`. Thành công thì tải lại danh sách con và chọn con mới.
+     * P05a "Tiếp tục" với mã ngắn (link đi qua thẻ lời mời, [InviteFlow]). Thành công thì tải lại danh sách con và chọn con mới.
      * Membership phụ huynh đã có sẵn (đang ở không gian phụ huynh) nên không cần tải lại danh sách vai trò.
      */
     fun redeem(raw: String) {
         val s = _state.value
         if (s.redeeming || s.lockedUntil?.isAfter(now()) == true) return
-        val input = parseInviteInput(raw)
-        if (input == null) {
+        val code = (parseInviteInput(raw) as? InviteInput.Code)?.code
+        if (code == null) {
             _state.update { it.copy(inviteError = InviteError.Format) }
             return
         }
-        val key = inviteKey?.takeIf { input == lastInvite } ?: UUID.randomUUID().toString()
+        val key = inviteKey?.takeIf { code == lastCode } ?: UUID.randomUUID().toString()
         inviteKey = key
-        lastInvite = input
+        lastCode = code
         _state.update { it.copy(redeeming = true, inviteError = null, lockedUntil = null) }
         viewModelScope.launch {
             try {
-                val accepted = apiCall {
-                    when (input) {
-                        is InviteInput.Code -> api.redeemCode(key, RedeemCodeRequest(input.code))
-                        is InviteInput.Token -> api.acceptInvite(key, InviteTokenRequest(input.token))
-                    }
-                }
+                val accepted = apiCall { api.redeemCode(key, RedeemCodeRequest(code)) }
                 inviteKey = null
                 selectedChild.value = accepted.studentId
                 _state.update { it.copy(redeeming = false, added = accepted.studentName) }
@@ -216,48 +274,39 @@ class ParentViewModel(
     /** Sửa ô nhập thì bỏ lỗi cũ. */
     fun clearInviteError() = _state.update { it.copy(inviteError = null) }
 
+    /** Vừa nhận lời mời qua thẻ rồi mở không gian này: báo "Đã thêm …". */
+    fun childAdded(name: String) = _state.update { it.copy(added = name) }
+
     fun addedShown() = _state.update { it.copy(added = null) }
 
     /** P01a "Đồng ý & tiếp tục". */
     fun accept() {
         val version = _state.value.termsVersion ?: return
         if (_state.value.accepting) return
-        val key = consentKey ?: UUID.randomUUID().toString().also { consentKey = it }
         _state.update { it.copy(accepting = true, consentError = null) }
         viewModelScope.launch {
-            try {
-                apiCall { api.acceptConsent(key, ConsentRequest(ParentApi.ROLE, version)) }
-                consentKey = null
-                _state.update { it.copy(accepting = false, termsVersion = null) }
-                load()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiError) {
-                if (!e.retryable) consentKey = null
-                if (e is ApiError.Http && e.code == ApiError.CONFLICT_STALE) {
-                    // Điều khoản vừa đổi bản: lấy bản mới để phụ huynh đồng ý đúng văn bản hiện hành.
-                    val fresh = try {
-                        apiCall { api.consentStatus() }.currentTermsVersion
-                    } catch (s: ApiError) {
-                        null
-                    }
-                    _state.update { it.copy(accepting = false, consentError = ConsentError.Stale, termsVersion = fresh ?: it.termsVersion) }
-                } else {
-                    _state.update {
-                        it.copy(accepting = false, consentError = if (e.isOffline()) ConsentError.Network else ConsentError.Generic)
-                    }
-                }
+            val failure = consent.send(version)
+            _state.update {
+                it.copy(accepting = false, consentError = failure?.error, termsVersion = if (failure == null) null else failure.termsVersion ?: version)
             }
+            if (failure == null) load()
         }
     }
 
     private fun loadWeek(id: String) {
-        refreshAbsences()
         weekJob?.cancel()
+        // Đang nghỉ: không có lịch, không có báo vắng để hỏi.
+        if (_state.value.selected?.away == true) {
+            absencesJob?.cancel()
+            _state.update { it.copy(week = null, weekLoading = false, weekFailed = false, absences = emptyList()) }
+            return
+        }
+        refreshAbsences()
         _state.update { it.copy(weekLoading = true, weekFailed = false) }
+        val day = _state.value.weekDay?.toString()
         weekJob = viewModelScope.launch {
             try {
-                val week = weekView(apiCall { api.attendance(id) }, now(), zone)
+                val week = weekView(apiCall { api.attendance(id, day) }, now(), zone)
                 _state.update { if (it.selectedId == id) it.copy(week = week, weekLoading = false, offline = false) else it }
             } catch (e: CancellationException) {
                 throw e
@@ -269,6 +318,8 @@ class ParentViewModel(
         }
     }
 
+    private fun today() = now().atZone(zone).toLocalDate()
+
     /** Lỗi từ màn khác của không gian phụ huynh (tab Thông báo): 403 `CONSENT_REQUIRED` → P01a, lỗi khác bỏ qua. */
     fun onApiError(e: ApiError) {
         viewModelScope.launch { toConsent(e) }
@@ -276,12 +327,7 @@ class ParentViewModel(
 
     /** 403 `CONSENT_REQUIRED` → P01a với phiên bản từ lỗi (thiếu thì hỏi `consents/status`). `false` nếu không phải lỗi này. */
     private suspend fun toConsent(e: ApiError): Boolean {
-        if (e !is ApiError.Http || e.httpStatus != 403 || e.code != ParentApi.CONSENT_REQUIRED) return false
-        val version = e.detailString("termsVersion") ?: try {
-            apiCall { api.consentStatus() }.currentTermsVersion
-        } catch (s: ApiError) {
-            null
-        }
+        val version = (consent.needed(e) ?: return false).termsVersion
         weekJob?.cancel()
         _state.update {
             if (version == null) {

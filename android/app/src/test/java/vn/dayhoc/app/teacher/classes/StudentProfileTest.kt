@@ -16,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
 
 private val NOW = Instant.parse("2026-12-10T02:00:00Z")
@@ -69,19 +70,6 @@ class StudentProfileRulesTest {
         assertEquals(InviteAction.Resend("inv9"), inviteActionFor(sampleGuardian("g3", "expired", "inv9")))
         assertNull(inviteActionFor(sampleGuardian("g4", "activated")))
         assertNull(inviteActionFor(sampleGuardian("g5", "invited")))
-    }
-
-    @Test
-    fun `muc rieng ghi de muc lop, chua dat thi null`() {
-        assertNull(feeLine(enrollment("e1", "Toán 9A")))
-        val overridden = feeLine(enrollment("e2", "Toán 9A", override = 180000, classFee = 200000, feeType = FeeTypes.MONTHLY))!!
-        assertEquals(180000L, overridden.amount)
-        assertEquals(FeeTypes.MONTHLY, overridden.feeType)
-        assertTrue(overridden.overridden)
-        val fromClass = feeLine(enrollment("e3", "Toán 9A", classFee = 200000, feeType = FeeTypes.COURSE))!!
-        assertEquals(200000L, fromClass.amount)
-        assertEquals(FeeTypes.COURSE, fromClass.feeType)
-        assertEquals(false, fromClass.overridden)
     }
 
     @Test
@@ -181,6 +169,11 @@ class StudentProfileViewModelTest {
         assertEquals(R.string.class_detail_invite_stale, vm.state.value.snack!!.res)
         assertNull(vm.state.value.share)
         assertEquals(2, api.calls.count { it == "profile:s1" })
+
+        api.fail = { if (it == "invite:s1") api.conflict("family_access_ended") else null }
+        vm.invite(vm.state.value.profile!!.guardians[0])
+        advanceUntilIdle()
+        assertEquals(Snack(R.string.invite_family_ended, args = listOf(vm.state.value.profile!!.fullName)), vm.state.value.snack)
     }
 
     @Test

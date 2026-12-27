@@ -6,9 +6,11 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.dayhoc.app.core.network.Network
+import vn.dayhoc.app.teacher.classes.DunningRequest
 import vn.dayhoc.app.teacher.classes.StudentReceivableHistoryDto
 
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (Receivables, StudentReceivableHistory).
@@ -44,6 +46,10 @@ interface ReceivablesApi {
     /** 201 = đã xếp hàng gửi, chưa chắc phụ huynh đã nhận. Từ chối: 409 `INVOICE_NOT_REMINDABLE`, `REMINDER_TOO_SOON` ([remindRejection]). */
     @POST("invoices/{id}/reminders")
     suspend fun remind(@Path("id") invoiceId: String, @Header("Idempotency-Key") key: String)
+
+    /** Lỗi 409 `CONFLICT_STALE`, 404: em vừa rời lớp. Đặt lại cùng giá trị là an toàn. */
+    @PUT("enrollments/{id}/dunning")
+    suspend fun setDunning(@Path("id") enrollmentId: String, @Body body: DunningRequest)
 
     /** Hóa đơn của khoản thu nằm ngoài [DEBT_INVOICES_MAX] hóa đơn của [studentDebt]. */
     @GET("invoices/{id}")

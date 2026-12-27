@@ -73,6 +73,13 @@ class FakeParentApi : ParentApi {
         return redeem(InviteInput.Code(body.code))
     }
 
+    var preview: suspend (String) -> InvitePreviewDto = { InvitePreviewDto("Cô Minh Hạnh", "Nam", "2026-12-30T10:30:00.000Z") }
+
+    override suspend fun previewInvite(body: InviteTokenRequest): InvitePreviewDto {
+        calls += "preview:${body.token}"
+        return preview(body.token)
+    }
+
     override suspend fun acceptInvite(key: String, body: InviteTokenRequest): InviteAcceptedDto {
         calls += "acceptInvite:${body.token}"
         inviteKeys += key

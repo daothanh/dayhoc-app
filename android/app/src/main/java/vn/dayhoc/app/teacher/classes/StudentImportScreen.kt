@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
 import vn.dayhoc.app.core.designsystem.DhBottomActionBar
@@ -95,6 +96,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
     val openFile = { pick.launch(arrayOf(XLSX, "text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain")) }
 
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    UnsavedChanges.Report(s.rows.isNotEmpty() && s.done == null, saving = s.saving)
     BackHandler(enabled = s.saving) {}
     val preview = s.preview
     val fileName = s.fileName
@@ -180,17 +182,32 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         )
                     }
                     section(R.string.import_section_valid, s.valid) { r ->
+                        val back = r.returning
                         DhListRow(
                             title = rowTitle(r.row, s.row(r.row)?.fullName),
-                            subtitle = schoolLine(s.row(r.row)),
+                            subtitle = when {
+                                back == null -> schoolLine(s.row(r.row))
+                                back.leftOn == null -> stringResource(R.string.import_returning_sub_no_date)
+                                else -> stringResource(R.string.import_returning_sub, formatDay(back.leftOn))
+                            },
                             trailing = {
-                                if (r.status == "existing") {
+                                if (back != null) {
+                                    DhChip(stringResource(R.string.status_return), style = DhChipStyle.Dashed)
+                                } else if (r.status == "existing") {
                                     DhChip(stringResource(R.string.import_tag_existing), style = DhChipStyle.Outline)
                                 } else {
                                     // Kiểu Success tự vẽ dấu ✓.
                                     DhChip(stringResource(R.string.import_tag_valid), style = DhChipStyle.Success)
                                 }
                             },
+                        )
+                    }
+                    if (s.valid.any { it.returning != null }) item {
+                        Text(
+                            stringResource(R.string.import_returning_note),
+                            Modifier.padding(horizontal = Dimens.spacingPage, vertical = Dimens.spacingControl),
+                            style = TeachHubText.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

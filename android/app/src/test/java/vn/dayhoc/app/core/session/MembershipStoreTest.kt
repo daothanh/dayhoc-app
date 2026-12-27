@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.launch
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
 
@@ -51,6 +52,39 @@ class MembershipStoreTest {
         // Mở lại app: máy nhớ vai trò đã chọn (ưu tiên hơn lần dùng gần nhất trên server).
         val reopened = MembershipStore(api, prefs, backgroundScope)
         assertEquals("m2", reopened.load().active?.id)
+    }
+
+    @Test
+    fun `vai tro bi thu hoi thi tai lai danh sach va roi vai tro do`() = runTest {
+        val teacher = MembershipDto("m1", Roles.TEACHER, "Giáo viên")
+        val parent = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
+        api.memberships = MembershipsResponse(listOf(teacher, parent), lastMembershipId = "m2")
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+        api.memberships = MembershipsResponse(listOf(teacher), lastMembershipId = "m1")
+        // Lỗi khác không nói gì về vai trò.
+        for (e in listOf(ApiError.Network, ApiError.Http("X", 500), ApiError.Http("X", 403))) store.onRoleError(e)
+        runCurrent()
+        assertNull(store.removed.value)
+        store.onRoleError(ApiError.Http("NOT_FOUND", 404))
+        runCurrent()
+        assertEquals("m1", store.state.value.active?.id)
+        assertEquals(parent, store.removed.value)
+    }
+
+    @Test
+    fun `chon vai tro vua bi thu hoi thi cung roi`() = runTest {
+        val teacher = MembershipDto("m1", Roles.TEACHER, "Giáo viên")
+        val parent = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
+        api.memberships = MembershipsResponse(listOf(teacher, parent), lastMembershipId = "m1")
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+        api.memberships = MembershipsResponse(listOf(teacher), lastMembershipId = "m1")
+        api.activeError = ApiError.Http("NOT_FOUND", 404)
+        store.select(parent)
+        runCurrent()
+        assertEquals("m1", store.state.value.active?.id)
+        assertEquals(parent, store.removed.value)
     }
 
     @Test
@@ -182,10 +216,14 @@ internal class FakeSessionApi : SessionApi {
     val roleCalls = mutableListOf<Pair<String, AddRoleRequest>>()
     val waitlistCalls = mutableListOf<Pair<String, CenterWaitlistRequest>>()
 
-    override suspend fun memberships() = memberships
+    var membershipsError: ApiError? = null
+    var activeError: ApiError? = null
+
+    override suspend fun memberships() = membershipsError?.let { throw it } ?: memberships
 
     override suspend fun setActive(body: ActiveMembershipRequest) {
         activeCalls += body.membershipId
+        activeError?.let { throw it }
     }
 
     override suspend fun createWorkspace(key: String, body: JsonObject) {

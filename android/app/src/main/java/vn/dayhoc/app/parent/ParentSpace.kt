@@ -45,10 +45,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -76,10 +76,14 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.LocalSuccessColor
 import vn.dayhoc.app.core.designsystem.LocalWarningColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.notifications.NotificationItem
+import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.NotificationsList
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.core.notifications.notificationRole
+import vn.dayhoc.app.core.push.PushTap
 import vn.dayhoc.app.core.session.AccountSection
 import vn.dayhoc.app.core.session.AccountTextButtons
 import vn.dayhoc.app.core.session.MembershipDto
@@ -103,31 +107,59 @@ fun ParentSpace(
     /** Mở P04 cho con đang xem. */
     onReportAbsence: (FamilyStudentDto) -> Unit,
     notifications: NotificationsViewModel,
-    /** Chạm push (`PushManager.openNotifications`): chuyển sang tab Thông báo rồi đặt lại `false`. */
-    openNotifications: MutableStateFlow<Boolean>,
-    /** `PushManager.openNotificationsType`: push của vai trò giáo viên thì không chuyển tab. */
-    openNotificationsType: StateFlow<String?> = MutableStateFlow(null),
+    /** `PushManager.tap`: mở tin ở tab Thông báo rồi đặt lại `null`. Push của giáo viên thì để gốc điều hướng đổi vai trò. */
+    pushTap: MutableStateFlow<PushTap?> = MutableStateFlow(null),
     /** `PushManager.bellRefresh`: có push lúc app đang mở thì tải lại cho huy hiệu. */
     bellRefresh: Flow<Unit> = emptyFlow(),
     /** Tab Học phí (P03). */
     invoices: InvoicesViewModel,
-    /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí, chạm thông báo về hóa đơn. */
+    /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí. */
     onOpenInvoice: (String) -> Unit = {},
+    /** Mở hóa đơn của thông báo; không còn xem được thì gọi [ParentViewModel.invoiceGone]. */
+    onOpenNotifiedInvoice: (NotificationTarget.Invoice) -> Unit = {},
+    /** Dán link ở P05a: mở thẻ lời mời với mã trong link ([InviteFlow]). */
+    onInviteLink: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notif by notifications.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(TAB_CHILD) }
-    val pushTap by openNotifications.collectAsStateWithLifecycle()
-    LaunchedEffect(pushTap) { tab = tabAfterPush(openNotifications, openNotificationsType.value, tab) }
     // Chờ biết đã đồng ý điều khoản; rồi tải một lần cho huy hiệu và tải lại mỗi lần mở tab Thông báo.
     val canLoad = state.phase == ParentPhase.Ready || state.phase == ParentPhase.Failed
+    LaunchedEffect(tab) { if (tab != TAB_NOTIFICATIONS) notifications.forgetPushed() }
+    val tapped by pushTap.collectAsStateWithLifecycle()
+    LaunchedEffect(tapped, canLoad) {
+        val tap = tapped?.takeIf { canLoad && notificationRole(it.type) != Roles.TEACHER } ?: return@LaunchedEffect
+        pushTap.value = null
+        tab = TAB_NOTIFICATIONS
+        notifications.openPushed(tap.id)
+    }
+    val openTarget: (NotificationItem) -> Unit = { n ->
+        when (val to = n.target) {
+            is NotificationTarget.Invoice -> onOpenNotifiedInvoice(to)
+            is NotificationTarget.Child -> {
+                tab = TAB_CHILD
+                vm.openChild(to)
+            }
+            // Màn của giáo viên: server lọc theo vai trò nên không tới đây.
+            else -> Unit
+        }
+    }
+    LaunchedEffect(notif.open) {
+        val item = notif.open ?: return@LaunchedEffect
+        notifications.opened()
+        openTarget(item)
+    }
     LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
+    LaunchedEffect(tab) { if (tab == TAB_CHILD) vm.refreshChildren() }
+    // Em đang lọc ở tab Học phí vừa bị gỡ: chip của em biến mất, bỏ lọc kẻo kẹt ở danh sách không gỡ được.
+    LaunchedEffect(state.phase, state.children) { if (state.phase == ParentPhase.Ready) invoices.select(invoiceFilter(invoices.state.value.studentId, state.children)) }
     LaunchedEffect(canLoad) { if (canLoad) bellRefresh.collect { notifications.refresh() } }
     // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
     LaunchedEffect(canLoad, tab) { if (canLoad && tab == TAB_FEES) invoices.refresh() }
     // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED) hoặc từ nền: tải lại báo vắng và số chưa đọc.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.refreshAbsences()
+        vm.refreshChildren()
         if (canLoad) notifications.refresh()
         if (canLoad && tab == TAB_FEES) invoices.refresh()
     }
@@ -146,6 +178,22 @@ fun ParentSpace(
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(addedText)
         vm.addedShown()
+    }
+    val goneText = when (val gone = state.gone) {
+        is Gone.Child -> gone.name?.let { stringResource(R.string.notif_child_gone, it) } ?: stringResource(R.string.notif_child_gone_unknown)
+        is Gone.Invoice -> stringResource(R.string.notif_invoice_gone)
+        null -> null
+    }
+    LaunchedEffect(state.gone) {
+        val gone = state.gone ?: return@LaunchedEffect
+        if (gone is Gone.Invoice) {
+            tab = TAB_FEES
+            invoices.select(invoiceFilter(gone.studentId, state.children))
+        }
+        snackbar.currentSnackbarData?.dismiss()
+        // Hiện trước rồi mới xóa: xóa trước đổi khóa của effect và hủy luôn snackbar đang hiện.
+        snackbar.showSnackbar(goneText.orEmpty())
+        vm.goneShown()
     }
     val items = listOf(
         DhNavItem(stringResource(R.string.nav_child), R.drawable.ic_person, R.drawable.ic_person),
@@ -169,7 +217,7 @@ fun ParentSpace(
         },
     ) {
         if (consent) {
-            ConsentContent(state, vm::accept, onLogout, onDeleteAccount)
+            ConsentContent(state.termsVersion, state.accepting, state.consentError, vm::accept) { AccountTextButtons(onLogout, onDeleteAccount) }
             return@RoleSpaceScaffold
         }
         if (tab == TAB_NOTIFICATIONS) {
@@ -181,7 +229,7 @@ fun ParentSpace(
                     Modifier.weight(1f),
                     bottomPadding = DhBottomNavHeight,
                     emptyBody = stringResource(R.string.notif_parent_empty_body),
-                    onOpen = { n -> n.invoiceId?.let(onOpenInvoice) },
+                    onOpen = openTarget,
                 )
             }
         } else if (tab == TAB_FEES) {
@@ -205,8 +253,20 @@ fun ParentSpace(
                     )
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
-                    InviteSheet(state, vm::redeem, vm::clearInviteError, onDismiss)
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, vm::showThisWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount, onOpenFees = { id ->
+                    tab = TAB_FEES
+                    invoices.select(invoiceFilter(id, state.children))
+                }) { onDismiss ->
+                    val redeem = { raw: String ->
+                        when (val input = parseInviteInput(raw)) {
+                            is InviteInput.Token -> {
+                                onDismiss()
+                                onInviteLink(input.token)
+                            }
+                            else -> vm.redeem(raw)
+                        }
+                    }
+                    InviteSheet(state, redeem, vm::clearInviteError, onDismiss)
                 }
             }
         }
@@ -219,16 +279,6 @@ internal const val TAB_CHILD = 0
 internal const val TAB_FEES = 2
 internal const val TAB_NOTIFICATIONS = 3
 
-/**
- * Có lần chạm push đang chờ thì tiêu thụ (đặt lại `false`) và trả tab Thông báo; không thì giữ [current].
- * Push của vai trò giáo viên ([type]) thì để nguyên cho không gian giáo viên mở khi người dùng chuyển vai trò.
- */
-internal fun tabAfterPush(open: MutableStateFlow<Boolean>, type: String?, current: Int): Int = when {
-    !open.value || notificationRole(type) == Roles.TEACHER -> current
-    open.compareAndSet(expect = true, update = false) -> TAB_NOTIFICATIONS
-    else -> current
-}
-
 @Composable
 private fun Skeleton() {
     Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
@@ -240,9 +290,9 @@ private fun Skeleton() {
 /** [P01a] Đồng ý xử lý dữ liệu (Figma C16): tick rồi mới bấm được "Đồng ý & tiếp tục". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout: suspend () -> Unit, onDeleteAccount: () -> Unit) {
+internal fun ConsentContent(termsVersion: String?, accepting: Boolean, error: ConsentError?, onAccept: () -> Unit, footer: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    var checked by rememberSaveable(state.termsVersion) { mutableStateOf(false) }
+    var checked by rememberSaveable(termsVersion) { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -267,7 +317,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 }
                 DhTextButton(stringResource(R.string.parent_consent_details), { details = true })
             }
-            state.consentError?.let { e ->
+            error?.let { e ->
                 Text(
                     stringResource(
                         when (e) {
@@ -285,8 +335,8 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
             Modifier.navigationBarsPadding().padding(Dimens.spacingPage),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl),
         ) {
-            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = state.accepting)
-            AccountTextButtons(onLogout, onDeleteAccount)
+            DhPrimaryButton(stringResource(R.string.parent_consent_accept), onAccept, enabled = checked, loading = accepting)
+            footer()
         }
     }
     if (details) {
@@ -298,7 +348,7 @@ private fun ConsentContent(state: ParentUiState, onAccept: () -> Unit, onLogout:
                 Text(stringResource(R.string.parent_consent_sheet_title), style = TeachHubText.h3, color = colors.onSurface)
                 // shortcut: tóm tắt cố định; thay bằng văn bản chính sách theo `termsVersion` khi backend có endpoint nội dung.
                 Text(stringResource(R.string.parent_consent_sheet_body), style = TeachHubText.body, color = colors.onSurface)
-                state.termsVersion?.let {
+                termsVersion?.let {
                     Text(stringResource(R.string.parent_consent_version, it), style = TeachHubText.caption, color = colors.onSurfaceVariant)
                 }
             }
@@ -313,10 +363,13 @@ private fun ChildContent(
     zone: ZoneId,
     onSelect: (String) -> Unit,
     onRetryWeek: () -> Unit,
+    onThisWeek: () -> Unit,
     onReportAbsence: (FamilyStudentDto) -> Unit,
     onCancelAbsence: (String) -> Unit,
     onLogout: suspend () -> Unit,
     onDeleteAccount: () -> Unit,
+    /** Tab Học phí của em đang nghỉ. */
+    onOpenFees: (studentId: String) -> Unit,
     /** P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18. */
     inviteSheet: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
@@ -343,7 +396,7 @@ private fun ChildContent(
             ChildHeader(child, canPick = true) { picker = true }
             // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
-            WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
+            if (child.away) AwayCard(child) { onOpenFees(child.id) } else WeekCard(state, zone, onRetryWeek, onThisWeek) { onReportAbsence(child) }
         }
         AccountSection(onLogout, onDeleteAccount)
     }
@@ -403,16 +456,44 @@ private fun ChildHeader(child: FamilyStudentDto, canPick: Boolean, onPick: () ->
             val line = classLine(child)
             if (line.isNotEmpty()) Text(line, style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
+        if (child.away) AwayChip(child)
+    }
+}
+
+private val AWAY_DAY = DateTimeFormatter.ofPattern("dd/MM")
+
+@Composable
+private fun AwayChip(child: FamilyStudentDto) =
+    DhChip(stringResource(if (child.status == "paused") R.string.student_status_paused else R.string.student_status_left), style = DhChipStyle.Dashed)
+
+/** Em tạm nghỉ hoặc đã nghỉ (W15, W16): thay thẻ tuần. */
+@Composable
+private fun AwayCard(child: FamilyStudentDto, onOpenFees: () -> Unit) {
+    val paused = child.status == "paused"
+    val since = child.statusEffectiveOn?.let { runCatching { AWAY_DAY.format(LocalDate.parse(it)) }.getOrNull() }
+    DhCard {
+        Text(
+            when {
+                since == null -> stringResource(if (paused) R.string.student_status_paused else R.string.student_status_left)
+                paused -> stringResource(R.string.status_paused_title, since)
+                else -> stringResource(R.string.status_left_title, since)
+            },
+            style = TeachHubText.h3,
+        )
+        Text(stringResource(if (paused) R.string.parent_paused_body else R.string.parent_left_body), style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DhSecondaryButton(stringResource(R.string.parent_open_fees), onOpenFees, small = true)
     }
 }
 
 @Composable
-private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, onReportAbsence: () -> Unit) {
+private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, onThisWeek: () -> Unit, onReportAbsence: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val week = state.week
     DhCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.parent_week_title), Modifier.weight(1f), style = TeachHubText.h3, color = colors.onSurface)
+            val title = state.weekDay?.let { stringResource(R.string.parent_week_other, weekRange(it)) }
+                ?: stringResource(R.string.parent_week_title)
+            Text(title, Modifier.weight(1f), style = TeachHubText.h3, color = colors.onSurface)
             if (week != null && week.recorded > 0) {
                 DhChip(
                     stringResource(R.string.parent_week_attended, week.attended, week.recorded),
@@ -437,6 +518,7 @@ private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, on
                 DhSkeletonBar(200.dp, 9.dp)
             }
         }
+        if (state.weekDay != null) DhTextButton(stringResource(R.string.parent_week_back), onThisWeek)
         DhSecondaryButton(stringResource(R.string.absence_report), onReportAbsence, small = true)
     }
 }
@@ -497,6 +579,7 @@ private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddC
             verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             Text(stringResource(R.string.parent_pick_child), style = TeachHubText.h3, color = MaterialTheme.colorScheme.onSurface)
+            val stacked = stackedText()
             state.children.forEach { c ->
                 val current = c.id == state.selectedId
                 DhListRow(
@@ -505,7 +588,12 @@ private fun ChildPickerSheet(state: ParentUiState, onDismiss: () -> Unit, onAddC
                     highlighted = current,
                     onClick = { if (current) onDismiss() else onSelect(c.id) },
                     leading = { DhAvatar(c.fullName) },
-                    trailing = { if (current) DhChip(stringResource(R.string.parent_viewing), style = DhChipStyle.Filled) else DhChevron() },
+                    // Chữ to: hai nhãn cạnh nhau ép tên thành cột một chữ.
+                    below = if (c.away && stacked) ({ AwayChip(c) }) else null,
+                    trailing = {
+                        if (c.away && !stacked) AwayChip(c)
+                        if (current) DhChip(stringResource(R.string.parent_viewing), style = DhChipStyle.Filled) else DhChevron()
+                    },
                 )
             }
             DhSecondaryButton(stringResource(R.string.parent_add_child), onAddChild, icon = painterResource(R.drawable.ic_plus))

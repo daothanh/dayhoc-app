@@ -62,6 +62,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.UnsavedChanges
 import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.billing.payoutBankName
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -346,6 +347,7 @@ fun InvoiceDetailScreen(
             }
         }
     }
+    UnsavedChanges.Report(c.open && (c.photo != null || c.note.isNotBlank()), saving = c.sending)
     if (c.open) PaymentClaimSheet(claim, pickPhoto)
 }
 

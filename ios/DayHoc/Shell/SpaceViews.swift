@@ -54,7 +54,7 @@ private struct RoleChip: View {
                 }
                 .padding(.leading, 4)
                 .padding(.trailing, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .fixedSize()
                 .overlay(Capsule().stroke(colors.outlineVariant, lineWidth: 1.5))
                 .foregroundStyle(colors.onSurface)
@@ -169,6 +169,8 @@ struct TeacherSpaceView: View {
     /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
     @State private var debtRoute: StudentDebtRoute?
+    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15, hoặc từ T10 khi chốt mà chưa có tài khoản).
+    @State private var payout: PayoutRoute?
     /// [T11c] Xử lý báo chuyển khoản (màn đẩy từ T11).
     @State private var claimRoute: TransferClaimRoute?
     @Environment(\.dhColors) private var colors
@@ -179,7 +181,9 @@ struct TeacherSpaceView: View {
         _classes = State(initialValue: ClassesModel(source: ClassesAPI(api: app.api), onAllWritable: app.attendance.resumeReadOnly))
         _schedule = State(initialValue: ScheduleModel(source: ScheduleAPI(api: app.api), timeZone: app.today.timeZone))
         _fees = State(initialValue: FeesModel(source: FeesAPI(api: app.api)))
-        _more = State(initialValue: MoreModel(timeZone: app.today.timeZone) { [api = app.api] in try await api.request("GET", "plan-usage") })
+        _more = State(initialValue: MoreModel(
+            timeZone: app.today.timeZone, loadPayouts: PayoutAPI(api: app.api).list, loadBanks: app.banks.get
+        ) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
         _claims = State(initialValue: PendingClaimsModel(source: TransferClaimAPI(api: app.api)))
     }
@@ -259,10 +263,13 @@ struct TeacherSpaceView: View {
                             // Chạm nhanh hai lần, hai dòng: giữ màn đang mở, không đổi route giữa chừng.
                             onOpenStudent: { if debtRoute == nil { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) } },
                             onOpenClaim: { if claimRoute == nil { claimRoute = TransferClaimRoute(invoiceId: $0.invoiceId, claimId: $0.id) } },
-                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
+                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } },
+                            onAddPayout: { payout = PayoutRoute(adding: true) }
                         )
                     } else {
-                        MoreView(model: more, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true })
+                        MoreView(
+                            model: more, onPayout: { payout = PayoutRoute() }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
+                        )
                     }
                 }
                 .task(id: tab) {
@@ -374,6 +381,12 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $debtRoute) { route in
                     StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
                 }
+                .navigationDestination(item: $payout) { route in
+                    PayoutHost(app: app, adding: route.adding, onClose: { added in
+                        payout = nil
+                        if added { app.toast = payoutAddedText(String(localized: "fees.issue.confirm")) }
+                    })
+                }
                 .navigationDestination(item: $claimRoute) { route in
                     TransferClaimHost(context: feesContext, route: route, onClose: { claimRoute = nil })
                 }
@@ -402,8 +415,9 @@ struct TeacherSpaceView: View {
                 .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.notice) { _, notice in
-                    guard let notice else { return }
-                    app.toast = feesNoticeText(notice)
+                    // Thiếu tài khoản nhận tiền: `FeesView` hỏi bằng hộp thoại.
+                    guard let notice, let text = feesNoticeText(notice) else { return }
+                    app.toast = text
                     fees.noticeShown()
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -422,6 +436,7 @@ struct TeacherSpaceView: View {
         guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
+            || payout != nil
         if pushed { notificationsOver = true } else { notifications = true }
     }
 

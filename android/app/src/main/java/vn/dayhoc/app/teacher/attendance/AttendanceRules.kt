@@ -238,6 +238,9 @@ fun sheetAction(status: String, pending: Boolean): SheetAction = when {
     else -> SheetAction.Attend
 }
 
+/** Server đã có điểm danh của buổi; lô còn chờ gửi thì chưa có gì để xem. */
+fun hasHistory(status: String): Boolean = status == "taught"
+
 /** "T2-T4-T6" từ thứ ISO của quy tắc lặp; không có quy tắc thì `null`. */
 fun repeatLabel(weekdays: List<Int>): String? =
     weekdays.filter { it in 1..7 }.distinct().sorted().takeIf { it.isNotEmpty() }

@@ -151,6 +151,22 @@ class PayoutViewModel(
         null
     }
 
+    /** Rời màn lúc này sẽ bỏ nội dung đang nhập, bước nhập mã, hoặc yêu cầu chưa rõ kết quả mà chỉ màn này gửi lại được. */
+    fun hasUnsavedChanges(): Boolean {
+        val s = _state.value
+        if (s.closed != null) return false
+        return resultUnknown() || s.step == PayoutStep.Code || s.step != PayoutStep.List && isDirty(s.form, s.editing)
+    }
+
+    /** Đang gửi lệnh. Thêm xong mà chờ đóng màn thì nút vẫn khóa ([PayoutUiState.submitting]) nhưng không còn gì đang gửi. */
+    fun sending(): Boolean = _state.value.let { it.submitting && it.closed == null }
+
+    /** Có lệnh đã gửi mà chưa rõ đã lưu chưa, kể cả khi đã lùi về danh sách. */
+    fun resultUnknown(): Boolean {
+        val name = pendingName?.second
+        return pending != null || _state.value.step == PayoutStep.Form && name?.maybeSent == true && name.op == _state.value.editing?.let(PayoutOp::Edit)
+    }
+
     fun openAdd() {
         val s = _state.value
         if (resumePending() || s.submitting || s.items == null || s.items.size >= MAX_PAYOUT_ACCOUNTS) return

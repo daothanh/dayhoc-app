@@ -20,6 +20,7 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.notifications.NotificationDto
+import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.toNotificationItem
 import vn.dayhoc.app.core.billing.InvoiceBadge
 import vn.dayhoc.app.core.billing.InvoiceStatus
@@ -326,16 +327,17 @@ class InvoicesTest {
     @Test
     fun `thong bao ve hoa don mang invoiceId de mo P03`() {
         fun dto(type: String, payload: String) = NotificationDto("n", type, "normal", Json.parseToJsonElement(payload) as JsonObject, null, "2026-11-09T08:05:00+07:00")
+        fun invoiceOf(d: NotificationDto) = (toNotificationItem(d, VN)!!.target as? NotificationTarget.Invoice)?.invoiceId
         val issued = """{"invoiceId":"i1","studentName":"Bảo","periodMonth":"2026-11-01","totalAmount":1200000,"dueDate":"2026-11-20"}"""
         val recorded = """{"invoiceId":"i2","studentName":"Bảo","amount":500000,"status":"paid"}"""
         val reminder = """{"invoiceId":"i3","studentName":"Bảo","remainingAmount":500000,"dueDate":"2026-11-20"}"""
         val rejected = """{"invoiceId":"i4","claimId":"c","reason":"Sai số tiền"}"""
-        assertEquals("i1", toNotificationItem(dto("invoice_issued", issued), VN)!!.invoiceId)
-        assertEquals("i2", toNotificationItem(dto("payment_recorded", recorded), VN)!!.invoiceId)
-        assertEquals("i3", toNotificationItem(dto("payment_reminder", reminder), VN)!!.invoiceId)
-        assertEquals("i4", toNotificationItem(dto("payment_claim_rejected", rejected), VN)!!.invoiceId)
+        assertEquals("i1", invoiceOf(dto("invoice_issued", issued)))
+        assertEquals("i2", invoiceOf(dto("payment_recorded", recorded)))
+        assertEquals("i3", invoiceOf(dto("payment_reminder", reminder)))
+        assertEquals("i4", invoiceOf(dto("payment_claim_rejected", rejected)))
         // Loại khác không mở hóa đơn (kể cả payment_claim_created của giáo viên có invoiceId).
-        assertNull(toNotificationItem(dto("payment_claim_created", """{"invoiceId":"i5","claimId":"c"}"""), VN)!!.invoiceId)
-        assertNull(toNotificationItem(dto("student_absent_correction", """{"studentName":"Bảo"}"""), VN)!!.invoiceId)
+        assertNull(invoiceOf(dto("payment_claim_created", """{"invoiceId":"i5","claimId":"c"}""")))
+        assertNull(invoiceOf(dto("student_absent_correction", """{"studentName":"Bảo"}""")))
     }
 }

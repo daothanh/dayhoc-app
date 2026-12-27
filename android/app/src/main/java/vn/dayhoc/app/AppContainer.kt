@@ -42,6 +42,7 @@ import vn.dayhoc.app.core.push.PushApi
 import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
+import vn.dayhoc.app.parent.InviteFlow
 import vn.dayhoc.app.parent.ParentApi
 import vn.dayhoc.app.shell.AccountApi
 import vn.dayhoc.app.shell.AccountDeletion
@@ -53,7 +54,10 @@ import vn.dayhoc.app.teacher.attendance.AttendanceSyncEngine
 import vn.dayhoc.app.teacher.attendance.AttendanceSyncWorker
 import vn.dayhoc.app.teacher.attendance.FlushResult
 import vn.dayhoc.app.teacher.attendance.OutboxOwner
+import vn.dayhoc.app.teacher.attendance.FollowUpStore
+import vn.dayhoc.app.teacher.attendance.OutboxPendingAttendance
 import vn.dayhoc.app.teacher.attendance.SyncEvent
+import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
 import vn.dayhoc.app.teacher.schedule.OfflineSchedule
@@ -62,13 +66,16 @@ import vn.dayhoc.app.teacher.payout.PayoutSender
 import vn.dayhoc.app.teacher.payout.PayoutWriteApi
 import vn.dayhoc.app.teacher.schedule.ScheduleApi
 import vn.dayhoc.app.teacher.fees.ClaimDone
+import vn.dayhoc.app.teacher.compliance.ComplianceApi
 import vn.dayhoc.app.teacher.fees.FeesApi
 import vn.dayhoc.app.teacher.fees.InvoiceDto
 import vn.dayhoc.app.teacher.fees.ReceivablesApi
 import vn.dayhoc.app.teacher.fees.TransferClaimApi
+import vn.dayhoc.app.teacher.fees.ReportsApi
 import vn.dayhoc.app.teacher.fees.receivablesApi
 import vn.dayhoc.app.teacher.fees.transferClaimApi
 import vn.dayhoc.app.core.notifications.NotificationsApi
+import vn.dayhoc.app.teacher.settings.SettingsApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
 import vn.dayhoc.app.teacher.today.outboxSessionsOf
 import vn.dayhoc.app.teacher.today.TodayApi
@@ -157,9 +164,20 @@ class AppContainer(
 
     /** Con phụ huynh đang xem (C18): nhớ trong phiên app, đổi vai trò rồi quay lại vẫn đúng con. */
     val parentSelectedChild = MutableStateFlow<String?>(null)
+
+    /** Lời mời từ link; chỉ trong bộ nhớ. */
+    val invites = InviteFlow(
+        network.noResendRetrofit.create(ParentApi::class.java), membershipStore, parentSelectedChild, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    )
+
+    /** Con vừa thêm qua lời mời: không gian phụ huynh báo một lần rồi đặt lại `null`. */
+    val childAdded = MutableStateFlow<String?>(null)
+
     val scheduleApi: ScheduleApi = network.retrofit.create(ScheduleApi::class.java)
 
     val feesApi: FeesApi = network.retrofit.create(FeesApi::class.java)
+
+    val reportsApi: ReportsApi = network.retrofit.create(ReportsApi::class.java)
 
     val receivablesApi: ReceivablesApi = receivablesApi(network)
 
@@ -170,14 +188,17 @@ class AppContainer(
 
     val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
 
+    val complianceApi: ComplianceApi = network.retrofit.create(ComplianceApi::class.java)
+
+    val settingsApi: SettingsApi = network.retrofit.create(SettingsApi::class.java)
     val payoutApi: PayoutApi = network.retrofit.create(PayoutApi::class.java)
     val payoutWriteApi: PayoutWriteApi = network.manualRetrofit.create(PayoutWriteApi::class.java)
     val payoutSender = PayoutSender(tokenStore, network.authenticator::refresh)
 
     val bankCatalog = BankCatalog(network.retrofit.create(BanksApi::class.java))
 
-    /** Mở tab Lớp ở không gian giáo viên (xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `false`. */
-    val openClassesTab = MutableStateFlow(false)
+    /** Tab phải mở ở không gian giáo viên (chạm thông báo; xóa tài khoản bị chặn vì còn lớp); không gian đó mở rồi đặt lại `null`. */
+    val teacherLanding = MutableStateFlow<TeacherLanding?>(null)
 
     /** Hóa đơn vừa điều chỉnh, chốt hoặc hủy ở T10a, cũ trước (có thể nhiều hóa đơn trước khi về T10): T10 tô dòng và tải lại, rồi làm rỗng. */
     val invoiceChanged = MutableStateFlow<List<InvoiceDto>>(emptyList())
@@ -200,7 +221,13 @@ class AppContainer(
     /** Lịch và danh sách học sinh lưu sẵn trên máy (D2, D3). */
     val offlineSchedule = OfflineSchedule(scheduleApi, attendanceApi, localStore, localStore, ::currentOwner) { membershipStore.state.value.stale }
 
-    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore) { localStore.owner.value }
+    /** Em không ghi được hoặc lệch học phí ở các buổi vừa gửi, hiện ở Hôm nay tới khi "Đã hiểu". */
+    val followUps = FollowUpStore(localStore, localStore.owner)
+
+    val syncEngine = AttendanceSyncEngine(attendanceApi, localStore, localStore, record = followUps::add) { localStore.owner.value }
+
+    /** Điểm danh của một em còn trên máy, phải gửi trước khi đổi trạng thái học. */
+    val pendingAttendance = OutboxPendingAttendance(localStore, localStore, syncEngine) { localStore.owner.value }
 
     /** Hôm nay và Lịch phải tải lại: vừa đồng bộ xong điểm danh, hoặc vai trò mới vừa thay bản lưu. */
     val lessonsChanged: Flow<Unit> = merge(syncEngine.events.filterIsInstance<SyncEvent.Synced>().map { }, membershipStore.refreshed)
@@ -333,7 +360,6 @@ class AppContainer(
             sessionExpired.value = false
             step("phiên") { forgetSession() }
             step("dữ liệu ngoại tuyến") { wipeUserData(userId) }
-            step("thông báo") { NotificationManagerCompat.from(appContext).cancelAll() }
         }
     }
 
@@ -343,8 +369,6 @@ class AppContainer(
         payoutAdded.value = false
         claimDone.value = null
         attendanceNotice.value = null
-        push.openNotifications.value = false
-        push.openNotificationId.value = null
         // Hủy việc đồng bộ nền trước.
         AttendanceSyncWorker.cancel(appContext)
         // Đợi lần gửi đang chạy xong rồi mới xóa; lần gửi sau thấy chưa có chủ nên không mở lại CSDL.
@@ -356,7 +380,13 @@ class AppContainer(
      * thì giữ: chỉ có id lớp và số tiền, đăng nhập lại vẫn ghi được ở bước 3.
      */
     suspend fun forgetSession() {
+        // Tin của người vừa rời đi: không còn trên khay, không mở ở tài khoản đăng nhập sau.
+        push.tap.value = null
+        push.openNotificationId.value = null
+        teacherLanding.value = null
+        NotificationManagerCompat.from(appContext).cancelAll()
         accountDeletion.reset()
+        invites.sessionEnded()
         membershipStore.clear()
         parentSelectedChild.value = null
         push.forgetToken()

@@ -41,7 +41,18 @@ import vn.dayhoc.app.core.notifications.NotificationPageDto
 import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.shell.NotificationsRoute
+import vn.dayhoc.app.shell.FakeSessionApi
+import vn.dayhoc.app.shell.MemoryDataStore
 import vn.dayhoc.app.shell.PushTapEffect
+import vn.dayhoc.app.core.push.PushTap
+import vn.dayhoc.app.core.session.MembershipDto
+import vn.dayhoc.app.core.session.MembershipStore
+import vn.dayhoc.app.core.session.MembershipsResponse
+import vn.dayhoc.app.core.session.Roles
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.getAndUpdate
 import vn.dayhoc.app.shell.TeacherInvoiceRoute
 import vn.dayhoc.app.shell.TeacherRoute
 import vn.dayhoc.app.shell.TransferClaimRoute
@@ -59,13 +70,17 @@ class TransferClaimEntryFlowTest {
 
     private val server = ClaimServer(claimed = 1_200_000)
     private val notifications = FlowNotifications()
-    private val pushOpen = MutableStateFlow(false)
+    private val tap = MutableStateFlow<PushTap?>(null)
+    private val store = MembershipStore(
+        FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.TEACHER, "Giáo viên")), "m1")), MemoryDataStore(), CoroutineScope(Dispatchers.IO),
+    )
     private val pushId = MutableStateFlow<String?>(null)
     private lateinit var nav: NavHostController
     private var debtTotal = 1_200_000L
     @Volatile private var debtFail = false
 
     private fun show() {
+        runBlocking { store.load() }
         val claimDone = MutableStateFlow<ClaimDone?>(null)
         val receivables = object : ReceivablesApi by unused() {
             override suspend fun receivables(page: Int, sortField: String, sortOrder: String, agingBucket: String?, overdue: String?, pageSize: Int): ReceivablesDto {
@@ -81,7 +96,7 @@ class TransferClaimEntryFlowTest {
             TeachHubTheme {
                 CompositionLocalProvider(LocalTenantZone provides ZONE) {
                     nav = rememberNavController()
-                    PushTapEffect(nav, pushOpen)
+                    PushTapEffect(nav, tap, pushId, store)
                     NavHost(nav, startDestination = TeacherRoute) {
                         composable<TeacherRoute> {
                             val snackbar = remember { SnackbarHostState() }
@@ -96,7 +111,7 @@ class TransferClaimEntryFlowTest {
                         }
                         teacherInvoice(nav, fees, claimDone) {}
                         transferClaim(nav, server, { ImageBitmap(40, 80) }, claimDone) {}
-                        teacherNotifications(nav, notifications, pushId, claimDone)
+                        teacherNotifications(nav, notifications, pushId, claimDone, MutableStateFlow(null))
                     }
                 }
             }
@@ -192,9 +207,9 @@ class TransferClaimEntryFlowTest {
         // Không gian giáo viên ở trên cùng: nó tự mở sau khi gắn chủ dữ liệu, PushTapEffect không giành.
         push("khac")
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(pushOpen.value) }
+        compose.runOnIdle { assertEquals("khac", tap.value?.id) }
         compose.runOnIdle {
-            pushOpen.value = false
+            pushId.value = tap.getAndUpdate { null }?.id
             nav.navigate(NotificationsRoute)
         }
         waitFor(hasText("Phụ huynh báo đã chuyển khoản"))
@@ -205,8 +220,7 @@ class TransferClaimEntryFlowTest {
     }
 
     private fun push(id: String) = compose.runOnIdle {
-        pushId.value = id
-        pushOpen.value = true
+        tap.value = PushTap(id, "payment_claim_created")
     }
 
     private fun back() = compose.onNode(hasContentDescription("Quay lại") and hasClickAction()).performClick()
@@ -230,7 +244,7 @@ private inline fun <reified T> unused(): T =
 private class FlowNotifications : NotificationsApi {
     val read = mutableListOf<String>()
 
-    override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+    override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
         val at = Instant.now().toString()
         val payload = JsonObject(mapOf("claimId" to JsonPrimitive("c1"), "invoiceId" to JsonPrimitive("i1")))
         return NotificationPageDto(listOf(NotificationDto("n1", "payment_claim_created", payload = payload, readAt = at.takeIf { "n1" in read }, createdAt = at)))

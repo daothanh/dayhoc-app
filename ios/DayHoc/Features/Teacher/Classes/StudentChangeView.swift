@@ -394,13 +394,14 @@ private struct ImpactLine: View {
     let row: ImpactRow
 
     @Environment(\.dhColors) private var colors
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let stacked = typeSize >= .xxxLarge
-        let money = row.amount.map { Text(verbatim: signedVnd($0)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface) }
-        DhListRow(title: "\(row.title)", subtitle: row.subtitle, below: stacked ? money.map { AnyView($0) } : nil, leading: { EmptyView() }, trailing: { if !stacked { money } })
-            .accessibilityElement(children: .combine)
+        DhListRow(title: "\(row.title)", subtitle: row.subtitle, stackTrailingAt: .xxxLarge) {
+            if let amount = row.amount {
+                Text(verbatim: signedVnd(amount)).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

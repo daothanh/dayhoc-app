@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.fees
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -125,6 +126,61 @@ class FeesViewModelTest {
         assertEquals(25, vm.state.value.invoices.size)
         assertFalse(vm.state.value.hasMore)
         assertEquals(listOf(1 to null, 2 to null), api.detailCalls)
+    }
+
+    @Test
+    fun `mo dung ky cua thong bao, ky khong con thi ky moi nhat, tu mo tab thi ve ky moi nhat`() = runTest {
+        api.periods = listOf(period(), period().copy(id = "p0"))
+        val vm = loaded()
+        advanceUntilIdle()
+        vm.showPeriod("p0")
+        assertTrue("không để lại số của kỳ khác", vm.state.value.loading)
+        advanceUntilIdle()
+        assertEquals("p0", vm.state.value.period?.id)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("p0", vm.state.value.period?.id)
+        vm.showPeriod(null)
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+        vm.showPeriod("da-mat")
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+    }
+
+    @Test
+    fun `mo ky cu hon 12 ky gan nhat, co duong ve ky moi nhat`() = runTest {
+        api.olderPeriods = listOf(period().copy(id = "cu", periodMonth = "2025-03-01"))
+        val vm = loaded()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.older)
+        vm.showPeriod("cu")
+        advanceUntilIdle()
+        assertEquals("2025-03-01", vm.state.value.period?.periodMonth)
+        assertTrue(vm.state.value.older)
+        vm.showPeriod(null)
+        advanceUntilIdle()
+        assertEquals("p1", vm.state.value.period?.id)
+        assertFalse(vm.state.value.older)
+
+        // Lỗi mạng khi lấy kỳ cũ: báo lỗi, không lặng lẽ hiện kỳ khác để chốt nhầm.
+        api.failTotals = ApiError.Network
+        vm.showPeriod("cu")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.failed)
+        assertNull(vm.state.value.period)
+    }
+
+    @Test
+    fun `he thong tat app roi mo lai thi van dung ky dang xem`() = runTest {
+        api.olderPeriods = listOf(period().copy(id = "cu", periodMonth = "2025-03-01"))
+        val saved = SavedStateHandle()
+        FeesViewModel(api, saved).showPeriod("cu")
+        advanceUntilIdle()
+        val restored = FeesViewModel(api, saved).also { it.refresh() }
+        advanceUntilIdle()
+        assertEquals("cu", restored.state.value.period?.id)
+        assertTrue(restored.state.value.older)
     }
 
     @Test

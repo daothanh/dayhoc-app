@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -162,11 +164,24 @@ class MembershipStore(
         return stateOf(res, _state.value.active?.id ?: savedId()).copy(stale = true)
     }
 
+    private val reporting = Mutex()
+
+    /** Lời gọi theo vai trò trả 404: vai trò đã bị thu hồi. Tải lại danh sách để rời nó ([removed]). */
+    fun onRoleError(e: ApiError) {
+        if (e is ApiError.Http && e.httpStatus == 404) appScope.launch { orNull { load() } }
+    }
+
     suspend fun select(membership: MembershipDto) {
         _state.update { it.copy(active = membership) }
         orNull { prefs.edit { it[ACTIVE_ID] = membership.id } }
-        // Chỉ để máy khác mở đúng vai trò; lỗi bỏ qua.
-        appScope.launch { orNull { apiCall { api.setActive(ActiveMembershipRequest(membership.id)) } } }
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, server chỉ dùng nó để mở app trên máy mới.
+        appScope.launch {
+            try {
+                reporting.withLock { _state.value.active?.let { apiCall { api.setActive(ActiveMembershipRequest(it.id)) } } }
+            } catch (e: ApiError) {
+                onRoleError(e)
+            }
+        }
     }
 
     /** Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`. */
