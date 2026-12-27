@@ -42,16 +42,29 @@ extension XCUIApplication {
     }
 
     func reveal(_ element: XCUIElement) {
-        for i in 0..<10 where !element.isHittable {
+        for i in 0..<10 {
+            settle(element)
+            if element.isHittable, !underTabBar(element) { return }
             // Kéo ở nửa trên màn: nửa dưới có thể là bàn phím.
             let (high, low) = (coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)), coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48)))
             if i < 4 { low.press(forDuration: 0.05, thenDragTo: high) } else { high.press(forDuration: 0.05, thenDragTo: low) }
         }
+        settle(element)
+    }
+
+    private func settle(_ element: XCUIElement) {
         var last = CGRect.null
         for _ in 0..<20 where element.frame != last {
             last = element.frame
             Thread.sleep(forTimeInterval: 0.2)
         }
+    }
+
+    /// Nội dung cuộn nằm sau thanh tab vẫn báo `isHittable`, chạm vào thì trúng tab.
+    private func underTabBar(_ element: XCUIElement) -> Bool {
+        let tab = buttons["nav.0"]
+        guard tab.exists, tab.isHittable, !element.identifier.hasPrefix("nav.") else { return false }
+        return element.frame.midY > tab.frame.minY
     }
 
     func replaceText(_ field: XCUIElement, _ text: String) {
