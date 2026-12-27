@@ -67,6 +67,8 @@ internal fun RevenueList(
     emptyText: String,
     onOpenInvoice: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Ghi chú cuối danh sách. */
+    note: String? = null,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
@@ -107,6 +109,7 @@ internal fun RevenueList(
                 item { DhListGroup { s.entries.forEach { EntryRow(it, onOpenInvoice) } } }
             }
             if (s.hasMore) item { More(s, vm::more) }
+            if (note != null) item { Caption(note) }
         }
     }
 }
