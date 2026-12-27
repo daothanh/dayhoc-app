@@ -174,11 +174,22 @@ class ParentViewModelTest {
         assertEquals("b", vm.state.value.selectedId)
         assertEquals("b", selected.value)
         assertEquals("attendance:b", api.familyCalls.last())
+        assertEquals("báo em vừa bị gỡ", Gone.Child("Con a"), vm.state.value.gone)
+        vm.goneShown()
+        // Em đang xem chuyển sang nghỉ rồi học lại: thẻ tuần theo kịp.
+        api.students = { FamilyStudentListDto(listOf(child("b").copy(status = "paused"))) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertNull(vm.state.value.week)
+        api.students = { FamilyStudentListDto(listOf(child("b"))) }
+        vm.refreshChildren(); advanceUntilIdle()
+        assertNotNull(vm.state.value.week)
+        assertNull(vm.state.value.gone)
         // Gỡ hết: P05.
         api.students = { FamilyStudentListDto(emptyList()) }
         vm.refreshChildren(); advanceUntilIdle()
         assertNull(vm.state.value.selected)
         assertNull(vm.state.value.week)
+        assertEquals(Gone.Child("Con b"), vm.state.value.gone)
         // Điều khoản đổi bản: P01a như mọi lời gọi gia đình.
         api.students = { throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403) }
         vm.refreshChildren(); advanceUntilIdle()
@@ -228,6 +239,15 @@ class ParentViewModelTest {
         // Em không còn xem được: em khác hiện tuần này.
         vm.openChild(NotificationTarget.Child(listOf("x"), null, day)); advanceUntilIdle()
         assertNull(vm.state.value.weekDay)
+    }
+
+    @Test
+    fun `loc hoc phi chi giu khi con em do va con chip de bo loc`() {
+        val two = listOf(child("a"), child("b"))
+        assertEquals("b", invoiceFilter("b", two))
+        assertNull(invoiceFilter("x", two))
+        assertNull(invoiceFilter("a", listOf(child("a"))))
+        assertNull(invoiceFilter(null, two))
     }
 
     @Test

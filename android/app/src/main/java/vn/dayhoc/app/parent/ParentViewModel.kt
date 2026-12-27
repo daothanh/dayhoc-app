@@ -133,7 +133,7 @@ class ParentViewModel(
         load()
     }
 
-    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần. */
+    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
     fun refreshChildren() {
         if (_state.value.phase != ParentPhase.Ready || childrenJob?.isActive == true) return
         childrenJob = viewModelScope.launch {
@@ -142,12 +142,14 @@ class ParentViewModel(
                 val selected = childToOpen(emptyList(), children, selectedChild.value)
                 ensureActive()
                 selectedChild.value = selected
-                val same = selected == _state.value.selectedId
+                val before = _state.value.selected
+                val after = children.firstOrNull { it.id == selected }
                 _state.update { it.copy(children = children) }
-                if (same) return@launch
+                if (after?.id == before?.id && after?.away == before?.away) return@launch
                 weekJob?.cancel()
                 absencesJob?.cancel()
-                _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList()) }
+                val gone = before?.takeIf { b -> children.none { it.id == b.id } }?.let { Gone.Child(it.fullName) }
+                _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList(), gone = gone ?: it.gone) }
                 selected?.let(::loadWeek)
             } catch (e: CancellationException) {
                 throw e

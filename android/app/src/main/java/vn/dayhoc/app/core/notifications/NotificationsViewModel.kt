@@ -42,10 +42,8 @@ class NotificationsViewModel(
     private val api: NotificationsApi,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val onError: (ApiError) -> Unit = {},
-    /** Vai trò (`Roles.*`) của không gian chứa danh sách: bỏ tin của vai trò kia. */
-    private val role: String? = null,
-    /** Server lọc tin theo vai trò nó đang giữ, máy khác đổi được: báo lại trước mỗi lần tải ([MembershipStore.awaitReported]). */
-    private val ready: suspend () -> Unit = {},
+    /** Vai trò của không gian chứa danh sách: máy khác mở vai trò khác thì tin và số chưa đọc ở đây không đổi theo. */
+    private val membershipId: String? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(NotificationsUiState())
     val state: StateFlow<NotificationsUiState> = _state.asStateFlow()
@@ -76,16 +74,14 @@ class NotificationsViewModel(
         _state.update { it.copy(loading = first, refreshing = !first, loadingMore = false, failed = false) }
         job = viewModelScope.launch {
             try {
-                ready()
-                var page = apiCall { api.list() }
-                val unread = page.unreadCount.takeUnless { hasOtherRole(page) }
+                var page = apiCall { api.list(membershipId) }
+                val unread = page.unreadCount
                 var dtos = page.items
                 var pages = 1
                 while (pushed != null && dtos.none { it.id == pushed } && page.nextCursor != null && pages++ < PUSH_PAGES) {
-                    page = apiCall { api.list(page.nextCursor) }
+                    page = apiCall { api.list(membershipId, page.nextCursor) }
                     dtos = (dtos + page.items).distinctBy { it.id }
                 }
-                dtos = dtos.filterNot(::ofOtherRole)
                 val items = dtos.mapNotNull { d -> toNotificationItem(d, zone) }
                 val tapped = items.firstOrNull { it.id == pushed }
                 val open = tapped?.takeIf { it.target != null }
@@ -97,7 +93,7 @@ class NotificationsViewModel(
                         open = open ?: it.open,
                         hiddenUnreadIds = hiddenUnread(dtos),
                         nextCursor = page.nextCursor,
-                        unreadCount = unread ?: it.unreadCount,
+                        unreadCount = unread,
                         loading = false,
                         loaded = true,
                     )
@@ -121,16 +117,14 @@ class NotificationsViewModel(
         _state.update { it.copy(loadingMore = true) }
         job = viewModelScope.launch {
             try {
-                ready()
-                val page = apiCall { api.list(cursor) }
-                val dtos = page.items.filterNot(::ofOtherRole)
+                val page = apiCall { api.list(membershipId, cursor) }
                 _state.update { cur ->
                     val known = cur.items.map { it.id }.toSet()
                     cur.copy(
-                        items = cur.items + dtos.mapNotNull { d -> toNotificationItem(d, zone) }.filter { it.id !in known },
-                        hiddenUnreadIds = cur.hiddenUnreadIds + hiddenUnread(dtos),
+                        items = cur.items + page.items.mapNotNull { d -> toNotificationItem(d, zone) }.filter { it.id !in known },
+                        hiddenUnreadIds = cur.hiddenUnreadIds + hiddenUnread(page.items),
                         nextCursor = page.nextCursor,
-                        unreadCount = if (hasOtherRole(page)) cur.unreadCount else page.unreadCount,
+                        unreadCount = page.unreadCount,
                         loadingMore = false,
                     )
                 }
@@ -153,8 +147,8 @@ class NotificationsViewModel(
         setRead(listOf(id), true)
         viewModelScope.launch {
             try {
-                val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(listOf(id))) }
-                _state.update { it.copy(unreadCount = r.unread(it)) }
+                val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(listOf(id), membershipId)) }
+                _state.update { it.copy(unreadCount = r.unreadCount) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -174,8 +168,8 @@ class NotificationsViewModel(
         viewModelScope.launch {
             for (chunk in ids.chunked(MAX_IDS)) {
                 try {
-                    val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(chunk)) }
-                    _state.update { it.copy(unreadCount = r.unread(it), hiddenUnreadIds = it.hiddenUnreadIds - chunk.toSet()) }
+                    val r = apiCall { api.markRead(UUID.randomUUID().toString(), MarkReadRequest(chunk, membershipId)) }
+                    _state.update { it.copy(unreadCount = r.unreadCount, hiddenUnreadIds = it.hiddenUnreadIds - chunk.toSet()) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -184,14 +178,6 @@ class NotificationsViewModel(
             }
         }
     }
-
-    /** Không tin nào được đánh dấu: server có thể đang giữ vai trò kia, số nó trả là của vai trò đó. Không báo vai trò trước vì màn thường đóng ngay sau cú chạm, hủy luôn lệnh đang chờ. */
-    private fun MarkReadResult.unread(now: NotificationsUiState) = if (updated > 0) unreadCount else now.unreadCount
-
-    /** Máy khác đổi vai trò ngay giữa lúc báo và lúc tải. Loại lạ thì giữ (không đoán vai trò). */
-    private fun ofOtherRole(d: NotificationDto) = role != null && notificationRole(d.type).let { it != null && it != role }
-
-    private fun hasOtherRole(page: NotificationPageDto) = page.items.any(::ofOtherRole)
 
     private fun hiddenUnread(dtos: List<NotificationDto>) =
         dtos.filter { it.readAt == null && toNotificationItem(it, zone) == null }.map { it.id }.toSet()

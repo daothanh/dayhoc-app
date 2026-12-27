@@ -55,53 +55,36 @@ class MembershipStoreTest {
     }
 
     @Test
-    fun `cho bao vai tro len server xong`() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val slow = object : SessionApi by api {
-            override suspend fun setActive(body: ActiveMembershipRequest) {
-                gate.await()
-            }
-        }
-        val store = MembershipStore(slow, prefs, backgroundScope)
-        store.awaitReported()
-        store.select(MembershipDto("m2", Roles.PARENT, "Phụ huynh"))
-        var done = false
-        val wait = launch { store.awaitReported(); done = true }
-        runCurrent()
-        assertFalse(done)
-        gate.complete(Unit)
-        wait.join()
-        assertTrue(done)
-    }
-
-    @Test
-    fun `lan bao vai tro truoc hong thi awaitReported gui lai`() = runTest {
-        val store = MembershipStore(api, prefs, backgroundScope)
-        api.activeError = ApiError.Network
-        store.select(MembershipDto("m2", Roles.PARENT, "Phụ huynh"))
-        runCurrent()
-        // Vẫn mất mạng: báo lỗi, không để tải tin của vai trò kia.
-        assertEquals(ApiError.Network, runCatching { store.awaitReported() }.exceptionOrNull())
-        api.activeError = null
-        store.awaitReported()
-        assertEquals(listOf("m2", "m2", "m2"), api.activeCalls)
-        store.awaitReported()
-        assertEquals("máy khác có thể vừa đổi: lần nào cũng báo lại", 4, api.activeCalls.size)
-        // Server từ chối hẳn cũng ném: tải tiếp là tải tin của vai trò kia.
-        api.activeError = ApiError.Http("NOT_FOUND", 404)
-        assertEquals(api.activeError, runCatching { store.awaitReported() }.exceptionOrNull())
-    }
-
-    @Test
-    fun `server dang giu vai tro khac thi bao lai vai tro dang mo`() = runTest {
+    fun `vai tro bi thu hoi thi tai lai danh sach va roi vai tro do`() = runTest {
         val teacher = MembershipDto("m1", Roles.TEACHER, "Giáo viên")
         val parent = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
-        prefs.updateData { androidx.datastore.preferences.core.preferencesOf(ACTIVE_ID to "m2") }
+        api.memberships = MembershipsResponse(listOf(teacher, parent), lastMembershipId = "m2")
+        val store = MembershipStore(api, prefs, backgroundScope)
+        store.load()
+        api.memberships = MembershipsResponse(listOf(teacher), lastMembershipId = "m1")
+        // Lỗi khác không nói gì về vai trò.
+        for (e in listOf(ApiError.Network, ApiError.Http("X", 500), ApiError.Http("X", 403))) store.onRoleError(e)
+        runCurrent()
+        assertNull(store.removed.value)
+        store.onRoleError(ApiError.Http("NOT_FOUND", 404))
+        runCurrent()
+        assertEquals("m1", store.state.value.active?.id)
+        assertEquals(parent, store.removed.value)
+    }
+
+    @Test
+    fun `chon vai tro vua bi thu hoi thi cung roi`() = runTest {
+        val teacher = MembershipDto("m1", Roles.TEACHER, "Giáo viên")
+        val parent = MembershipDto("m2", Roles.PARENT, "Phụ huynh")
         api.memberships = MembershipsResponse(listOf(teacher, parent), lastMembershipId = "m1")
         val store = MembershipStore(api, prefs, backgroundScope)
-        assertEquals("m2", store.load().active?.id)
-        store.awaitReported()
-        assertEquals(listOf("m2"), api.activeCalls)
+        store.load()
+        api.memberships = MembershipsResponse(listOf(teacher), lastMembershipId = "m1")
+        api.activeError = ApiError.Http("NOT_FOUND", 404)
+        store.select(parent)
+        runCurrent()
+        assertEquals("m1", store.state.value.active?.id)
+        assertEquals(parent, store.removed.value)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package vn.dayhoc.app.core.notifications
 
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -116,8 +117,10 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
     fun attendance() = p.str("sessionId")?.let(NotificationTarget::Attendance)
     fun dayTime(key: String) = p.str(key)?.let(::toInstantOrNull)?.let { "${formatShortDay(it.atZone(zone).toLocalDate())} ${formatTime(it, zone)}" }
 
-    fun sessionDate() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()
-    fun sessionDay() = sessionDate()?.let(::formatShortDay)
+    fun sessionDay() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()?.let(::formatShortDay)
+
+    /** Ngày theo giờ của lớp (độ lệch server gửi), như server chia tuần; không theo múi giờ máy. */
+    fun sessionDate() = p.str("sessionStartsAt")?.takeIf { toInstantOrNull(it) != null }?.let { OffsetDateTime.parse(it).toLocalDate() }
 
     return when (dto.type) {
         "student_absence_reported" -> {

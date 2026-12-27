@@ -23,8 +23,10 @@ import vn.dayhoc.app.core.push.PushTap
 
 /** F4, F5, F6 ở mức app: chạm push hoặc dòng thông báo thì mở đúng vai trò, đúng màn, đúng em. */
 class PushTapFlowTest : AppFlowHarness() {
-    /** Vai trò server đang biết: tin trả theo vai trò này. */
+    /** Vai trò server lưu, máy khác đổi được: chỉ dùng khi lời gọi không nói vai trò. */
     @Volatile private var serverRole = "m1"
+    @Volatile private var revoked: String? = null
+    @Volatile private var invoiceFilter: String? = null
     @Volatile private var kids = listOf("s1" to "Trần Bình", "s2" to "Trần An")
     private val read = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -49,14 +51,16 @@ class PushTapFlowTest : AppFlowHarness() {
 
     private fun answer(r: RecordedRequest): String? = when (r.url.encodedPath.removePrefix("/v1/")) {
         "me/active-membership" -> {
-            // Chậm hơn lượt tải tin: app phải chờ.
+            // Chậm hơn lượt tải tin: app không được phụ thuộc vào nó.
             Thread.sleep(400)
             serverRole = if ("m2" in r.body!!.utf8()) "m2" else "m1"
             "{}"
         }
-        "notifications" -> (if (serverRole == "m1") teacherItems else parentItems).let { """{"items":[${it.joinToString(",")}],"nextCursor":null,"unreadCount":${it.size}}""" }
+        "notifications" -> (r.url.queryParameter("membershipId") ?: serverRole).takeIf { it != revoked }?.let { if (it == "m1") teacherItems else parentItems }?.let { """{"items":[${it.joinToString(",")}],"nextCursor":null,"unreadCount":${it.size}}""" }
         "notifications/read" -> {
-            read += Regex("[tp][0-9]").findAll(r.body!!.utf8().substringAfter("ids")).map { it.value }
+            // Tin của vai trò khác vai trò lời gọi nói thì server bỏ qua.
+            val prefix = if ("m1" in r.body!!.utf8().substringAfter("membershipId", "")) "t" else "p"
+            read += Regex("$prefix[0-9]").findAll(r.body!!.utf8().substringAfter("ids")).map { it.value }
             """{"updated":1,"unreadCount":0}"""
         }
         "sessions/b1/attendance" ->
@@ -70,7 +74,10 @@ class PushTapFlowTest : AppFlowHarness() {
             """{"studentId":"s2","weekStart":"$start","weekEnd":"$start","summary":{},"sessions":[]}"""
         }
         "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
-        "family/invoices" -> """{"items":[]}"""
+        "family/invoices" -> {
+            invoiceFilter = r.url.queryParameter("studentId")
+            """{"items":[]}"""
+        }
         else -> null
     }
 
@@ -187,8 +194,8 @@ class PushTapFlowTest : AppFlowHarness() {
         serverRole = "m1"
         compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
         waitForText("Trần An chuyển sang Toán 9B")
-        compose.waitUntil(TIMEOUT_MS) { serverRole == "m2" }
         compose.waitForIdle()
+        assertEquals("không giành vai trò của máy kia", "m1", serverRole)
         assertFalse(shown("Gói Pro còn 7 ngày"))
         // Tin đổi buổi mở đúng em, đúng tuần có buổi; về lại tuần này được.
         compose.onAllNodes(hasText("Lý 9", substring = true))[0].performClick()
@@ -210,12 +217,36 @@ class PushTapFlowTest : AppFlowHarness() {
         waitForText("Chưa có hóa đơn")
         compose.onNode(hasText("Con") and hasClickAction()).performClick()
         waitForText("Trần Bình ▾")
-        // App trở lại từ nền.
-        kids = listOf("s2" to "Trần An")
+        waitForText("Không còn xem được thông tin của Trần An")
+        // App trở lại từ nền, tab Học phí đang lọc em vừa bị gỡ.
+        kids = listOf("s1" to "Trần Bình", "s2" to "Trần An", "s3" to "Trần Chi")
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        compose.onNode(hasText("Con") and hasClickAction()).performClick()
+        compose.onNode(hasText("Học phí") and hasClickAction()).performClick()
+        waitForText("Trần Bình")
+        tap("Trần Bình")
+        compose.waitUntil(TIMEOUT_MS) { invoiceFilter == "s1" }
+        kids = listOf("s2" to "Trần An", "s3" to "Trần Chi")
         val scenario = ((compose as AndroidComposeTestRule<*, *>).activityRule as ActivityScenarioRule<*>).scenario
         scenario.moveToState(Lifecycle.State.STARTED)
         scenario.moveToState(Lifecycle.State.RESUMED)
+        waitGone("Trần Bình")
+        compose.waitUntil(TIMEOUT_MS) { invoiceFilter == null }
+        compose.onNode(hasText("Con") and hasClickAction()).performClick()
         waitForText("Trần An ▾")
+    }
+
+    @Test
+    fun vai_tro_bi_thu_hoi_thi_roi_vai_tro_do() {
+        launch()
+        waitTeacher()
+        push("p1", "class_transferred")
+        waitForText("Trần An ▾")
+        revoked = "m2"
+        api.roles = listOf(AppServer.TEACHER)
+        compose.onNode(hasText("Thông báo") and hasClickAction()).performClick()
+        waitTeacher()
+        assertEquals("m1", container.membershipStore.state.value.active?.id)
     }
 
     @Test

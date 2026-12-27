@@ -166,20 +166,22 @@ class MembershipStore(
 
     private val reporting = Mutex()
 
-    /**
-     * Báo server vai trò đang mở, sau lần báo đang chạy. `/notifications` lọc theo vai trò server giữ chung cho cả tài khoản, máy khác
-     * đổi được bất cứ lúc nào: gọi trước mỗi lần đọc tin. Báo hỏng thì ném lỗi, đừng đọc kẻo ra tin của vai trò kia.
-     */
-    suspend fun awaitReported() = reporting.withLock {
-        val id = _state.value.active?.id ?: return@withLock
-        apiCall { api.setActive(ActiveMembershipRequest(id)) }
+    /** Lời gọi theo vai trò trả 404: vai trò đã bị thu hồi. Tải lại danh sách để rời nó ([removed]). */
+    fun onRoleError(e: ApiError) {
+        if (e is ApiError.Http && e.httpStatus == 404) appScope.launch { orNull { load() } }
     }
 
     suspend fun select(membership: MembershipDto) {
         _state.update { it.copy(active = membership) }
         orNull { prefs.edit { it[ACTIVE_ID] = membership.id } }
-        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, [awaitReported] báo lại.
-        appScope.launch { orNull { awaitReported() } }
+        // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, server chỉ dùng nó để mở app trên máy mới.
+        appScope.launch {
+            try {
+                reporting.withLock { _state.value.active?.let { apiCall { api.setActive(ActiveMembershipRequest(it.id)) } } }
+            } catch (e: ApiError) {
+                onRoleError(e)
+            }
+        }
     }
 
     /** Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`. */

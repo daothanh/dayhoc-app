@@ -64,6 +64,10 @@ fun classLine(student: FamilyStudentDto): String =
 /** Đang nghỉ thì không có buổi học để xem. Trạng thái lạ coi như đang học. */
 val FamilyStudentDto.away get() = status == "paused" || status == "left"
 
+/** Lọc tab Học phí theo em [id]: chỉ khi còn em đó và có chip để bỏ lọc (≥ 2 con). */
+fun invoiceFilter(id: String?, children: List<FamilyStudentDto>): String? =
+    id.takeIf { children.size > 1 && children.any { c -> c.id == id } }
+
 /** Em phải mở theo thông báo có [ids]: em đang chọn nếu có trong đó (hoặc server không nói em nào), không thì em đầu tiên; `null` = không còn xem được em nào. */
 fun childToOpen(ids: List<String>, children: List<FamilyStudentDto>, selected: String?): String? {
     val known = children.map { it.id }
