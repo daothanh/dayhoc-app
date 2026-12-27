@@ -38,29 +38,42 @@ sealed interface InviteInput {
 }
 
 /** Crockford base32 theo `RedeemInviteCodeRequest.code`: server tự đổi `I`/`L` → `1`, `O` → `0`, chỉ cấm `U`. */
-private val CODE = Regex("^[0-9A-TV-Z]{8}$")
+private val CODE = Regex("^[0-9A-TV-Z]{8}(?:[0-9A-TV-Z]{2})?$")
+
+/** Server đang phát mã 8 ký tự, sẽ đổi sang 10. */
+private val CODE_LENGTHS = setOf(8, 10)
 
 /** Token base64url trong link `https://dayhoc.app/i/#t=<token>` (link cũ thiếu `/` cuối), ở bất kỳ đâu trong chữ dán vào. */
 private val LINK_TOKEN = Regex("#(?:[^&\\s]*&)*t=([A-Za-z0-9_-]{1,128})")
 
-/** Một mã 8 ký tự đứng riêng trong câu; biên là chữ/số Unicode để không cắt giữa chữ có dấu. */
-private val LONE_CODE = Regex("(?<![\\p{L}\\p{N}])[0-9A-TV-Za-tv-z]{8}(?![\\p{L}\\p{N}])")
+/** Một mã 8 hoặc 10 ký tự đứng riêng trong câu; biên là chữ/số Unicode để không cắt giữa chữ có dấu. */
+private val LONE_CODE = Regex("(?<![\\p{L}\\p{N}])[0-9A-TV-Za-tv-z]{8}(?:[0-9A-TV-Za-tv-z]{2})?(?![\\p{L}\\p{N}])")
 
 /**
  * Đọc ô nhập, kể cả khi dán nguyên tin nhắn mời của giáo viên ("…: https://dayhoc.app/i/#t=… Hoặc nhập mã 7K3QZ9XM …"):
- * có link thì lấy token (link thắng); không thì cả ô là mã ("7k3q-z9xm" → "7K3QZ9XM", bỏ khoảng trắng và gạch);
- * không thì tìm đúng một mã đứng riêng trong câu. `null` = không đọc được: báo sai định dạng, không gọi server.
+ * có link thì lấy token (link thắng); không thì tìm đúng một mã đứng riêng trong câu; không thì cả ô là mã ("7k3q-z9xm" → "7K3QZ9XM",
+ * bỏ khoảng trắng và gạch). Tìm mã đứng riêng trước, kẻo "Ma 7K3QZ9XM" gộp thành một mã 10 ký tự. `null` = không đọc được: báo sai định dạng, không gọi server.
  */
 fun parseInviteInput(raw: String): InviteInput? {
     LINK_TOKEN.find(raw)?.let { return InviteInput.Token(it.groupValues[1]) }
-    val code = raw.filterNot { it.isWhitespace() || it == '-' }.uppercase()
-    if (CODE.matches(code)) return InviteInput.Code(code)
-    return LONE_CODE.findAll(raw).singleOrNull()?.value?.uppercase()?.let(InviteInput::Code)
+    LONE_CODE.findAll(raw).singleOrNull()?.let { return InviteInput.Code(it.value.uppercase()) }
+    return joined(raw).takeIf(CODE::matches)?.let(InviteInput::Code)
+}
+
+private fun joined(raw: String) = raw.filterNot { it.isWhitespace() || it == '-' }.uppercase()
+
+/**
+ * Nút "Tiếp tục": gõ mã thì phải đủ 8 hoặc 10 ký tự. Đủ dài mà sai ký tự, hoặc không phải mã (link, tin nhắn) thì vẫn bấm được để đọc lỗi.
+ * Ô không cắt ở 10 ký tự vì cũng nhận link và tin nhắn.
+ */
+fun canSubmitInvite(raw: String): Boolean {
+    val code = joined(raw)
+    return code.length in CODE_LENGTHS || code.any { !it.isLetterOrDigit() } || parseInviteInput(raw) != null
 }
 
 /** Lỗi nhập mã ở P05a. */
 enum class InviteError {
-    /** Ô nhập không phải mã 8 ký tự hay link mời. */
+    /** Ô nhập không phải mã 8 hoặc 10 ký tự hay link mời. */
     Format,
 
     /** 410 `INVITE_INVALID` (B28): sai, hết hạn, đã dùng, bị thu hồi. */

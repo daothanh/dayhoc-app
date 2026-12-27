@@ -41,7 +41,7 @@ interface ParentApi {
     @DELETE("family/absence-requests/{id}")
     suspend fun cancelAbsence(@Path("id") id: String)
 
-    /** Nhận lời mời bằng mã ngắn 8 ký tự. [key] giữ nguyên khi thử lại cùng mã sau lỗi mạng/5xx. */
+    /** Nhận lời mời bằng mã ngắn 8 hoặc 10 ký tự. [key] giữ nguyên khi thử lại cùng mã sau lỗi mạng/5xx. */
     @POST("invites/redeem-code")
     suspend fun redeemCode(@Header("Idempotency-Key") key: String, @Body body: RedeemCodeRequest): InviteAcceptedDto
 
