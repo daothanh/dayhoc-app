@@ -35,6 +35,8 @@ import vn.dayhoc.app.teacher.classes.ClassFormScreen
 import vn.dayhoc.app.teacher.classes.ClassFormViewModel
 import vn.dayhoc.app.teacher.classes.FakeClassesApi
 import vn.dayhoc.app.teacher.classes.ImportPlanDto
+import vn.dayhoc.app.teacher.classes.StudentImportRequest
+import vn.dayhoc.app.teacher.classes.StudentImportResultDto
 import vn.dayhoc.app.teacher.classes.StudentImportScreen
 import vn.dayhoc.app.teacher.classes.StudentImportViewModel
 import vn.dayhoc.app.teacher.classes.TODAY
@@ -152,6 +154,22 @@ class PlanFlowTest {
     }
 
     @Test
+    fun em_cuoi_tu_danh_ba_vuot_goi_thi_nut_day_van_luu_em_do() {
+        val students = FakeOnboardingApi().apply { createStudentError = limit402(20, 20) }
+        val vm = AddStudentViewModel(students, plan(api), CLASS_ID)
+        compose.setContent { TeachHubTheme { AddStudentScreen(vm, fromContacts = false, onDone = {}) } }
+        compose.runOnIdle { vm.addDrafts(listOf("Lê Chi" to null)) }
+        press(hasText("Lưu 1 học sinh"))
+        press(hasText("Để sau"))
+        compose.waitForText("Chưa lưu: vượt giới hạn gói Miễn phí")
+        absent("Xong")
+        compose.runOnIdle { students.createStudentError = null }
+        press(hasText("Lưu 1 học sinh"))
+        compose.waitForText("Xong", substring = true)
+        compose.runOnIdle { assertEquals(1, vm.state.value.form.added.size) }
+    }
+
+    @Test
     fun nhap_danh_sach_vuot_goi_nut_nhap_van_bam_duoc() {
         val base = classes.importResult
         classes.importResult = { base(it).copy(plan = ImportPlanDto(20, 19, 2, true)) }
@@ -166,6 +184,40 @@ class PlanFlowTest {
         press(hasText("Nhập 2 học sinh"))
         press(hasText(TRY))
         compose.waitForText("Đã nhập 2 học sinh", substring = true)
+    }
+
+    @Test
+    fun nhap_danh_sach_thu_lai_ban_xem_truoc_va_khoa_dong_khi_dang_nhap() {
+        val committing = CompletableDeferred<Unit>()
+        val slow = object : FakeClassesApi() {
+            override suspend fun importStudents(classId: String, key: String, body: StudentImportRequest): StudentImportResultDto {
+                if (body.commit) committing.await()
+                return super.importStudents(classId, key, body)
+            }
+        }
+        val vm = StudentImportViewModel(slow, plan(api), CLASS_ID)
+        compose.setContent { TeachHubTheme { StudentImportScreen(vm, onDone = {}) } }
+        compose.runOnIdle { vm.load("ds.csv") { "Họ tên,Ngày sinh\n,01/01/2014\nLê Chi,".toByteArray() } }
+        val invalidRow = hasText("Dòng 2 · (chưa có tên)")
+        compose.waitFor(invalidRow and hasClickAction())
+        compose.runOnIdle {
+            slow.fail = { if (it == "import:preview") ApiError.Network else null }
+            vm.edit(vm.state.value.row(2)!!)
+        }
+        compose.waitForText("Thử lại")
+        absent("Nhập 1 học sinh")
+        compose.runOnIdle { slow.fail = { null } }
+        press(hasText("Thử lại"))
+        compose.runOnIdle {
+            assertEquals(List(3) { "import:preview" }, slow.calls)
+        }
+
+        press(hasText("Nhập 1 học sinh"))
+        compose.waitForText("Đang lưu…")
+        compose.onNode(invalidRow).assertExists()
+        compose.onNode(invalidRow and hasClickAction()).assertDoesNotExist()
+        committing.complete(Unit)
+        compose.waitForText("Đã nhập 1 học sinh", substring = true)
     }
 
     // ───────────── Màn Gói ─────────────

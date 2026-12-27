@@ -63,7 +63,10 @@ class PlanClient(private val api: PlanApi, private val onPro: () -> Unit) {
         return try {
             active(
                 keys.run("trial", Unit) { key ->
-                    waitInProgress(onWait) {
+                    waitInProgress(onWait = {
+                        unsure = true
+                        onWait()
+                    }) {
                         apiCall {
                             try {
                                 api.startTrial(key)

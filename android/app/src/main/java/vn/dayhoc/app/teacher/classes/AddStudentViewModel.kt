@@ -24,22 +24,26 @@ data class StudentDraft(val key: Int, val name: String, val phone: String?)
 data class AddStudentUiState(
     val form: StudentsForm = StudentsForm(),
     val drafts: List<StudentDraft> = emptyList(),
+    /** Nháp từ danh bạ đang nằm trong form. */
+    val formSource: StudentDraft? = null,
     /** Đang lưu lần lượt danh sách nháp. */
     val savingAll: Boolean = false,
     val snack: Snack? = null,
     /** Số em đã thêm trước lượt "Lưu n học sinh" này. */
     val addedBefore: Int = 0,
 ) {
+    private val formFilled get() = form.name.isNotBlank() || form.phone.isNotBlank()
+
     /** Số em đã lưu trong lượt này. */
     val savedCount get() = form.added.size - addedBefore
 
     /** Số em sẽ lưu khi bấm "Lưu": các nháp + em đang nằm trong form (nháp bị dừng giữa chừng hoặc gõ tay). */
-    val pendingCount get() = drafts.size + if (form.name.isNotBlank()) 1 else 0
+    val pendingCount get() = drafts.size + if (formFilled) 1 else 0
 
-    val fromContacts get() = drafts.isNotEmpty()
+    val fromContacts get() = drafts.isNotEmpty() || (formSource != null && formFilled)
 
     /** Rời màn sẽ mất: còn nháp hoặc ô họ tên / SĐT đang có chữ. */
-    val unsaved get() = drafts.isNotEmpty() || form.name.isNotBlank() || form.phone.isNotBlank()
+    val unsaved get() = drafts.isNotEmpty() || formFilled
 }
 
 /** [T06a] Nhập thủ công / chọn từ danh bạ: thêm học sinh vào lớp [classId], cùng luồng với onboarding bước 2. */
@@ -59,7 +63,7 @@ class AddStudentViewModel(api: OnboardingApi, plan: PlanClient, classId: String,
         viewModelScope,
         classId = { classId },
         form = { _state.value.form },
-        setForm = { change -> _state.update { it.copy(form = change(it.form)) } },
+        setForm = { change -> _state.update { it.withForm(change(it.form)) } },
         snack = { s -> _state.update { it.copy(snack = s) } },
         gate = gate,
         today = today,
@@ -70,6 +74,12 @@ class AddStudentViewModel(api: OnboardingApi, plan: PlanClient, classId: String,
     fun snackShown() = _state.update { it.copy(snack = null) }
 
     fun notify(snack: Snack) = _state.update { it.copy(snack = snack) }
+
+    private fun AddStudentUiState.withForm(next: StudentsForm): AddStudentUiState {
+        // Liên hệ không có số thì xóa tên có thể chỉ là để gõ lại tên.
+        val cleared = next.name.isBlank() && next.phone.isBlank() && formSource?.phone != null
+        return copy(form = next, formSource = formSource.takeUnless { cleared || next.added.size > form.added.size })
+    }
 
     /** Liên hệ đã chọn (tên, số thô) thành nháp; số chuẩn hóa về 0xxx, số không đọc được thì bỏ. */
     fun addDrafts(contacts: List<Pair<String, String?>>) = edit { s ->
@@ -112,10 +122,14 @@ class AddStudentViewModel(api: OnboardingApi, plan: PlanClient, classId: String,
                 var again = first
                 while (true) {
                     val s = _state.value
-                    if (again == null && s.form.name.isBlank()) {
+                    if (again == null && s.form.name.isBlank() && s.form.phone.isBlank()) {
                         val next = s.drafts.firstOrNull() ?: break
                         _state.update {
-                            it.copy(drafts = it.drafts.drop(1), form = it.form.copy(name = next.name, phone = next.phone.orEmpty()))
+                            it.copy(
+                                drafts = it.drafts.drop(1),
+                                form = it.form.copy(name = next.name, phone = next.phone.orEmpty()),
+                                formSource = next,
+                            )
                         }
                     }
                     val before = _state.value.form.added.size

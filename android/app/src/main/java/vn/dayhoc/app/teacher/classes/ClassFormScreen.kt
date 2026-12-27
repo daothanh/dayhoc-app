@@ -104,6 +104,8 @@ fun ClassFormScreen(
     onClose: () -> Unit,
     /** Vừa tạo lớp bị Thông tư 29 hạn chế và đã trả lời hộp hỏi. */
     onOpenCreated: (CreatedClass) -> Unit = {},
+    /** Vào màn sửa ngay sau khi tạo lớp bằng Pro. */
+    pro: Boolean = false,
     onDone: (ClassFormDone) -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
@@ -122,6 +124,14 @@ fun ClassFormScreen(
     WarningDialog(viewModel.warning)
     PlanLimitDialog(viewModel.gate)
     val plan by viewModel.gate.state.collectAsStateWithLifecycle()
+    var showPro by rememberSaveable { mutableStateOf(pro) }
+    val proText = stringResource(R.string.plan_saved_class)
+    LaunchedEffect(Unit) {
+        if (showPro) {
+            showPro = false
+            snackbar.showSnackbar(proText)
+        }
+    }
     val snackText = s.snack?.let { it.text ?: it.res?.let { r -> stringResource(r) } }
     LaunchedEffect(s.snack) {
         if (snackText != null) {

@@ -176,6 +176,8 @@ class AttendanceViewModel(
             }
             loaded = dto.withMarks(batches.filter { it.state == OutboxState.Pending }.flatMap { it.mutations }.associate { it.studentId to CurrentDto(it.status, it.note) })
             val failedCode = batches.firstOrNull { b -> b.state == OutboxState.Failed }?.errorCode
+            val readOnly = readOnlyOf(dto, clock.instant(), fromCache)
+                ?: ReadOnly.PlanLimit.takeIf { fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT }
             _state.update {
                 it.copy(
                     loading = false,
@@ -184,7 +186,7 @@ class AttendanceViewModel(
                     rows = restoreEdits(overlayPending(rowsOf(dto.items), batches), restore),
                     editMode = dto.sessionStatus == "taught" || batches.any { b -> b.state == OutboxState.Pending } ||
                         (fromCache && dto.items.any { i -> i.status != null }),
-                    readOnly = readOnlyOf(dto, clock.instant(), fromCache),
+                    readOnly = readOnly,
                     lastEditedAt = lastEdit(dto.items)?.at,
                     lastEditedBy = lastEdit(dto.items)?.by,
                     failedCode = failedCode,
@@ -193,7 +195,7 @@ class AttendanceViewModel(
             }
             restore = emptyList()
             // Server vừa cho sửa lại (đã nâng cấp) mà lô còn chờ vì lớp chỉ đọc: gửi luôn.
-            if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && _state.value.readOnly == null) resend()
+            if (!fromCache && failedCode == ApiError.READONLY_PLAN_LIMIT && readOnly == null) resend()
         }
     }
 

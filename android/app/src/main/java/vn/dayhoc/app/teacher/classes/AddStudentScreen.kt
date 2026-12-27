@@ -175,7 +175,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             DhBottomActionBar {
-                if (s.drafts.isNotEmpty()) {
+                if (s.fromContacts) {
                     val saveAll = stringResource(R.string.add_student_save_all, s.pendingCount)
                     PlanNoteLine(plan.note, SaveSubject.Student, saveAll, Modifier.padding(bottom = Dimens.spacingContent), s.savedCount, s.pendingCount)
                     DhPrimaryButton(
@@ -202,7 +202,7 @@ fun AddStudentScreen(viewModel: AddStudentViewModel, fromContacts: Boolean, onDo
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                StudentEntryFields(form, viewModel.adder, plan.note.takeIf { s.drafts.isEmpty() })
+                StudentEntryFields(form, viewModel.adder, plan.note.takeUnless { s.fromContacts })
                 if (s.drafts.isNotEmpty()) {
                     Text(
                         stringResource(R.string.add_student_drafts, s.drafts.size),

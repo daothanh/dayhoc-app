@@ -258,7 +258,7 @@ data class StudentChangeRoute(val kind: String, val enrollmentId: String? = null
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa một khối [section] của lớp (J02, J03, J05). */
 @Serializable
-data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null)
+data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null, val pro: Boolean = false)
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. [notified] = mở từ thông báo. */
 @Serializable
@@ -718,13 +718,13 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     if (nav.currentBackStackEntry?.id == entry.id) {
                         if (!edit) container.classNotice.value = if (pro) ClassFormDone.CreatedWithPro else ClassFormDone.Created
                         nav.navigate(ClassDetailRoute(id, warned = !edit)) { popUpTo<ClassFormRoute> { inclusive = true } }
-                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info))
+                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info, pro = pro))
                     }
                 }, onDone = { done ->
                     // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi". Từ onboarding thì không có T06 để báo.
                     if (nav.previousBackStackEntry?.destination?.hasRoute<OnboardingRoute>() != true) container.classNotice.value = done
                     close()
-                })
+                }, pro = route.pro)
             }
             composable<ClassDetailRoute> { entry ->
                 val route = entry.toRoute<ClassDetailRoute>()

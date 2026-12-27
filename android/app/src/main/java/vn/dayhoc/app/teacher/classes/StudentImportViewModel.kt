@@ -95,6 +95,7 @@ class StudentImportViewModel(
 
     /** Sửa một dòng lỗi rồi kiểm tra lại cả danh sách. */
     fun edit(updated: ImportRow) {
+        if (_state.value.saving) return
         _state.update { s -> s.copy(rows = s.rows.map { if (it.row == updated.row) updated else it }) }
         preview()
     }
@@ -123,9 +124,10 @@ class StudentImportViewModel(
     /** "Nhập n học sinh": gửi các dòng hợp lệ; thử lại cùng nội dung dùng lại khóa (không nhập hai lần). */
     fun commit() {
         val s = _state.value
+        if (s.saving || s.loading || s.previewFailed) return
         val keep = s.valid.map { it.row }.toSet()
         val body = StudentImportRequest(true, s.rows.filter { it.row in keep })
-        if (s.saving || s.loading || body.rows.isEmpty()) return
+        if (body.rows.isEmpty()) return
         gate.edited()
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {

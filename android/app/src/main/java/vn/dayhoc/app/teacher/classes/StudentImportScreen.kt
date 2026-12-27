@@ -141,9 +141,13 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         )
                     }
                     DhPrimaryButton(
-                        text = if (s.saving) stringResource(R.string.onboarding_saving) else if (plan.note == SaveNote.Unsure) stringResource(R.string.retry) else commit,
-                        onClick = viewModel::commit,
-                        enabled = n > 0 && !s.saving && !s.loading,
+                        text = when {
+                            s.saving -> stringResource(R.string.onboarding_saving)
+                            s.previewFailed || plan.note == SaveNote.Unsure -> stringResource(R.string.retry)
+                            else -> commit
+                        },
+                        onClick = if (s.previewFailed) viewModel::preview else viewModel::commit,
+                        enabled = (s.previewFailed || n > 0) && !s.saving && !s.loading,
                     )
                 }
             }
@@ -179,7 +183,7 @@ fun StudentImportScreen(viewModel: StudentImportViewModel, onDone: () -> Unit) {
                         DhListRow(
                             title = rowTitle(r.row, s.row(r.row)?.fullName),
                             subtitle = r.errors.joinToString(" · ") { it.message },
-                            onClick = { editing = r.row },
+                            onClick = if (s.saving) null else ({ editing = r.row }),
                             trailing = { DhChip(stringResource(R.string.import_tag_fix), style = DhChipStyle.Danger) },
                         )
                     }

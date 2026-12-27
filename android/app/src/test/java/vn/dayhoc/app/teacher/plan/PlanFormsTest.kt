@@ -240,11 +240,15 @@ class PlanFormsTest {
         val vm = one(adder())
         vm.gate.dismiss()
         assertEquals("Lê Chi", vm.state.value.form.name)
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        assertNotNull(vm.gate.state.value.dialog)
+        vm.gate.dismiss()
         students.enrollError = null
         vm.adder.add("Phụ huynh của Lê Chi")
         advanceUntilIdle()
-        assertEquals(1, students.studentCalls.size)
-        assertEquals(1, students.enrollRequests.map { it.second.studentId }.distinct().size)
+        val id = students.studentCalls.single().id
+        assertEquals(listOf(id, id, id), students.enrollRequests.map { it.second.studentId })
         assertEquals(listOf("Lê Chi"), vm.state.value.form.added.map { it.name })
     }
 
@@ -313,6 +317,34 @@ class PlanFormsTest {
     fun `em go tay vuot goi thi khong phai em tu danh ba`() = runTest {
         students.createStudentError = limit402(20, 20)
         assertFalse(one(adder()).state.value.fromContacts)
+    }
+
+    @Test
+    fun `co the go lai ten cua em tu danh ba khong co so`() = runTest {
+        students.createStudentError = limit402(20, 20)
+        val vm = adder()
+        vm.addDrafts(listOf("Chi" to null))
+        vm.saveAll { it }
+        advanceUntilIdle()
+        vm.gate.dismiss()
+        vm.adder.update(name = "")
+        assertFalse(vm.state.value.fromContacts)
+        vm.adder.update(name = "Lê Chi")
+        assertTrue(vm.state.value.fromContacts)
+        assertEquals(1, vm.state.value.pendingCount)
+    }
+
+    @Test
+    fun `chua nhap ten thi luu danh ba khong ghi de so dang go`() = runTest {
+        val vm = adder()
+        vm.adder.update(phone = "1")
+        vm.addDrafts(listOf("Chi" to null))
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertEquals("1", vm.state.value.form.phone)
+        assertTrue(vm.state.value.form.nameError)
+        assertEquals(listOf("Chi"), vm.state.value.drafts.map { it.name })
+        assertTrue(students.studentCalls.isEmpty())
     }
 
     // ───────────── Nhập danh sách ─────────────
