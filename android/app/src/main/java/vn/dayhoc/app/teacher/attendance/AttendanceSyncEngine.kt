@@ -300,9 +300,8 @@ class AttendanceSyncEngine(
             outcomes[b.idempotencyKey] = BatchOutcome.Deleted(code, result)
             if (b.idempotencyKey != own) _events.emit(SyncEvent.Dropped(b.sessionId, code))
         } else {
-            val keptCode = b.errorCode?.takeIf { it == ApiError.READONLY_PLAN_LIMIT } ?: code
-            outbox.markFailed(b.idempotencyKey, keptCode)
-            outcomes[b.idempotencyKey] = BatchOutcome.Failed(keptCode)
+            outbox.markFailed(b.idempotencyKey, code)
+            outcomes[b.idempotencyKey] = BatchOutcome.Failed(code)
             blocked += b.sessionId
         }
     }

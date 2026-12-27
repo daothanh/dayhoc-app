@@ -100,6 +100,10 @@ class StudentAdder(
         // Chờ đọc số xong; còn học viên đã tạo mà chưa ghi danh thì xử lý xong (Thử lại) rồi mới thêm em khác.
         if (f.busy || f.readingPhone || pendingStudentId != null) return null
         val phone = f.normalizedPhone
+        if (f.name.isBlank() || (f.phone.isNotBlank() && phone?.let(::isValidPhone) != true)) {
+            setForm { it.copy(showErrors = true) }
+            return null
+        }
         val limited = limitedEnrollment
         limitedEnrollment = null
         val limitedId = limited?.existingStudentId ?: f.creation?.takeIf { it.created }?.id
@@ -110,10 +114,6 @@ class StudentAdder(
             gate.edited()
             setForm { it.copy(busy = true, showErrors = false, duplicates = null) }
             return scope.launch { enroll() }
-        }
-        if (f.name.isBlank() || (f.phone.isNotBlank() && phone?.let(::isValidPhone) != true)) {
-            setForm { it.copy(showErrors = true) }
-            return null
         }
         guardianName = guardian
         val creation = f.creation ?: StudentCreation(UUID.randomUUID().toString())

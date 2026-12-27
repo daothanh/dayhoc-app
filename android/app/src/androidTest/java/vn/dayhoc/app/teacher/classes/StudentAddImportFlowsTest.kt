@@ -95,9 +95,8 @@ class StudentAddImportFlowsTest {
         compose.waitGone("Tháng 12 đã gửi hóa đơn")
         compose.onNodeWithText("Lê Minh Châu").assertIsDisplayed()
 
+        // Lưu lại đúng tên: dùng hồ sơ đã chọn, không hỏi trùng lần nữa.
         compose.onNode(ADD).performClick()
-        compose.waitForText("Đúng, là em này")
-        compose.onNodeWithText("Đúng, là em này").performClick()
         compose.waitForText("Cho vào lớp từ 01/01")
         compose.onNodeWithText("Cho vào lớp từ 01/01").performClick()
         compose.waitForText("Lê Minh Châu vào lớp từ 01/01.")

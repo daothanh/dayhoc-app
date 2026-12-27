@@ -81,6 +81,29 @@ class StudentImportViewModelTest {
     }
 
     @Test
+    fun `da co cho sau khi de sau thi kiem tra lai roi nhap luon`() = runTest {
+        var current = 19
+        val base = api.importResult
+        api.importResult = { req -> base(req).copy(plan = ImportPlanDto(20, current, 2, current + 2 > 20)) }
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        vm.commit()
+        advanceUntilIdle()
+        assertEquals(listOf("import:preview", "import:preview"), api.calls)
+        assertEquals(19, vm.gate.state.value.dialog?.limit?.current)
+        vm.gate.dismiss()
+
+        current = 18
+        vm.commit()
+        advanceUntilIdle()
+
+        assertEquals(listOf("import:preview", "import:preview", "import:preview", "import:commit"), api.calls)
+        assertNull(vm.gate.state.value.dialog)
+        assertEquals(2, vm.state.value.done)
+    }
+
+    @Test
     fun `file khong doc duoc thi bao ly do, khong goi server`() = runTest {
         val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("a.pdf") { byteArrayOf(1, 2) }

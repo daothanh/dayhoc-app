@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,7 +107,7 @@ class StudentImportViewModel(
         check()
     }
 
-    private fun check() {
+    private fun check(then: () -> Unit = {}) {
         val rows = _state.value.rows
         if (rows.isEmpty()) return
         previewJob?.cancel()
@@ -114,25 +115,35 @@ class StudentImportViewModel(
         previewJob = viewModelScope.launch {
             try {
                 val result = apiCall { api.importStudents(classId, UUID.randomUUID().toString(), StudentImportRequest(false, rows)) }
+                ensureActive()
                 _state.update { it.copy(loading = false, preview = result) }
+                then()
             } catch (e: ApiError) {
+                ensureActive()
                 _state.update { it.copy(loading = false, previewFailed = true, snack = Snack(errorRes(e))) }
             }
         }
     }
 
     /** "Nhập n học sinh": gửi các dòng hợp lệ; thử lại cùng nội dung dùng lại khóa (không nhập hai lần). */
-    fun commit() {
+    fun commit() = commit(recheckLimit = true)
+
+    private fun commit(recheckLimit: Boolean) {
         val s = _state.value
         if (s.saving || s.loading || s.previewFailed) return
         val keep = s.valid.map { it.row }.toSet()
         val body = StudentImportRequest(true, s.rows.filter { it.row in keep })
         if (body.rows.isEmpty()) return
         gate.edited()
+        val over = s.preview?.plan?.takeIf { it.exceeds && !gate.autoSaving }
+        if (over != null && recheckLimit) {
+            // Chỗ trống có thể đã thay đổi từ lúc xem trước.
+            check { commit(recheckLimit = false) }
+            return
+        }
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            // Bước kiểm tra đã báo vượt gói: hỏi ngay, không gửi (U4).
-            val over = s.preview?.plan?.takeIf { it.exceeds && !gate.autoSaving }
+            // Bản xem trước mới vẫn vượt gói: hỏi trước khi nhập (U4).
             if (over != null) {
                 val limit = over.limit ?: 0
                 if (!gate.open(PlanLimit(LimitKind.Import, limit, over.current, over.current + over.adding - limit, over.adding), ::commit)) {

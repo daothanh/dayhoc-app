@@ -731,6 +731,30 @@ class AddStudentViewModelTest {
     }
 
     @Test
+    fun `de sau roi nhap so khong hop le thi chan truoc khi dung lai ho so`() = runTest {
+        val vm = AddStudentViewModel(api, plan(), "c7") { LocalDate.of(2026, 12, 27) }
+        api.enrollError = joinedOnError()
+        vm.adder.update(name = "Học sinh mẫu")
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.form.blocked)
+        vm.adder.dismissBlocked()
+        api.enrollError = null
+
+        vm.adder.update(phone = "+")
+        assertNull(vm.adder.add("Phụ huynh"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.form.phoneError)
+        assertEquals(1, api.enrollRequests.size)
+
+        vm.adder.update(phone = "")
+        vm.adder.add("Phụ huynh")
+        advanceUntilIdle()
+        val id = api.studentCalls.single().id
+        assertEquals(listOf(id, id), api.enrollRequests.map { it.second.studentId })
+    }
+
+    @Test
     fun `de sau o hop ngay roi doi ten hoac so thi la em khac`() = runTest {
         for (edit in listOf<(AddStudentViewModel) -> Unit>({ it.adder.update(phone = "0912345679") }, { it.adder.update(name = "Lê Chi B") })) {
             api.studentCalls.clear()

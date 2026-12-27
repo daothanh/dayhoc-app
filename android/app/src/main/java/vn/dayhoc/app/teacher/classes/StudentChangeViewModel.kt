@@ -137,8 +137,9 @@ class StudentChangeViewModel(
     /** 402 của lần xem trước gần nhất, để lấy số cho hộp thoại. */
     private var overLimit: ApiError? = null
 
-    /** Lệnh đã gửi mà mất phản hồi: bấm lại đúng lệnh này thì gửi thẳng cùng khóa, không xem trước (xem trước sẽ thấy "đã đổi"). */
-    private var lost: StudentChangeRequest? = null
+    /** [form] theo học phí tải muộn, còn [sent] giữ nguyên để gửi lại cùng khóa. */
+    private data class LostChange(val sent: StudentChangeRequest, val form: StudentChangeRequest = sent)
+    private var lost: LostChange? = null
 
     /** Xem trước vừa bị từ chối và đã tự tải lại hoặc tính lại: bị lần nữa thì dừng, chờ "Thử lại", không lặp mãi. */
     private var reloaded = false
@@ -153,7 +154,7 @@ class StudentChangeViewModel(
     fun load() = load(null)
 
     private fun load(problem: ChangeProblem?) {
-        if (_state.value.saving) return
+        if (_state.value.saving || _state.value.sending) return
         job?.cancel()
         _state.update { it.copy(loadFailed = false, previewing = false, impact = null, confirming = false) }
         job = viewModelScope.launch {
@@ -225,8 +226,15 @@ class StudentChangeViewModel(
             if (classes.none { it === c } || (s.picked === c && s.saving)) return@launch
             val next = s.copy(classes = classes.map { if (it === c) it.copy(detail = detail, noFee = detail.feeType == null) else it })
             _state.value = next
-            if (request(s, s.date, dryRun = true) != request(next, next.date, dryRun = true)) {
-                startPreview(next.date, fallback = true)
+            val before = request(s, s.date, dryRun = false)
+            val after = request(next, next.date, dryRun = false)
+            if (before != after) {
+                val retry = lost
+                if (retry != null && retry.form == before) {
+                    lost = retry.copy(form = after)
+                } else if (!s.sending) {
+                    startPreview(next.date, fallback = true)
+                }
             }
         }
     }
@@ -382,9 +390,14 @@ class StudentChangeViewModel(
                 throw e
             } catch (e: Exception) {
                 s.waiting
+            } finally {
+                _state.update { it.copy(sending = false) }
             }
-            _state.update { it.copy(sending = false, waiting = left, sendFailed = left.isNotEmpty()) }
-            if (left.isEmpty()) preview(on)
+            _state.update { it.copy(waiting = left, sendFailed = left.isNotEmpty()) }
+            if (left.isEmpty()) {
+                val feeChanged = request(s, on, dryRun = true) != request(_state.value, on, dryRun = true)
+                preview(on, fallback = feeChanged)
+            }
         }
     }
 
@@ -401,7 +414,9 @@ class StudentChangeViewModel(
             return
         }
         val body = request(s, s.date, dryRun = false)
-        if (body == lost || kind == ChangeKind.PAUSE || kind == ChangeKind.RETURN) return send(body)
+        // Xem trước lại có thể thấy lệnh đã vào server. Gửi lại nội dung cũ để nhận phản hồi của đúng lệnh.
+        lost?.takeIf { it.form == body }?.let { return send(it.sent) }
+        if (kind == ChangeKind.PAUSE || kind == ChangeKind.RETURN) return send(body)
         startPreview(s.date) { _state.update { if (it.ready && !it.locked && !it.reasonMissing) it.copy(confirming = true) else it } }
     }
 
@@ -426,7 +441,7 @@ class StudentChangeViewModel(
         viewModelScope.launch {
             try {
                 // Lô vừa lưu trên máy sau lần xem trước vẫn phải gửi trước.
-                val waiting = if (body == lost) emptyList() else attendance.of(studentId).filter { it.blocks(LocalDate.parse(body.effectiveOn)) }
+                val waiting = if (body == lost?.sent) emptyList() else attendance.of(studentId).filter { it.blocks(LocalDate.parse(body.effectiveOn)) }
                 if (waiting.isNotEmpty()) {
                     gate.paused()
                     _state.update { it.copy(saving = false, confirming = false, waiting = waiting) }
@@ -466,7 +481,7 @@ class StudentChangeViewModel(
         // 401 và 429 bị chặn trước khi tới lệnh: lần này chắc chắn chưa lưu.
         val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
         val unsure = saving && e.retryable && !blocked
-        if (unsure) lost = sent
+        if (unsure && sent != null && sent != lost?.sent) lost = LostChange(sent)
         val picked = _state.value.picked.takeIf { kind == ChangeKind.TRANSFER }
         if (picked != null && (http?.code == ApiError.READONLY_PLAN_LIMIT || http?.detailString("reason") in TARGET_CHANGED)) {
             // Server trả lời rõ là không nhận: lệnh trước cũng không vào.

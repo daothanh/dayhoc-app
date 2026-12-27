@@ -2,6 +2,7 @@ package vn.dayhoc.app.teacher.classes
 
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -387,7 +388,7 @@ class StudentChangeRulesTest {
 private class FakePending(var sessions: List<WaitingSession> = emptyList()) : PendingAttendance {
     var sent = 0
     val discarded = mutableListOf<Set<String>>()
-    var onSend: () -> Unit = { sessions = emptyList() }
+    var onSend: suspend () -> Unit = { sessions = emptyList() }
     override suspend fun of(studentId: String) = sessions
     override suspend fun send() { sent++; onSend() }
     override suspend fun discard(sessionIds: Set<String>) { discarded += sessionIds; sessions = sessions.filter { it.sessionId !in sessionIds } }
@@ -995,6 +996,83 @@ class StudentChangeViewModelTest {
         assertTrue(sent.isEmpty())
         transfer(vm)
         assertEquals(false, sent.single().keepDiscounts)
+    }
+
+    @Test
+    fun `hoc phi ve luc dang gui diem danh thi cho gui xong moi tinh lai`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        val sending = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        pending.sessions = listOf(WaitingSession("b1", "Toán 9A", LocalDate.parse("2026-12-27")))
+        pending.onSend = { sending.await(); pending.sessions = emptyList() }
+        val vm = transferVm()
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertEquals(1, pending.sent)
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertTrue(vm.state.value.sending)
+        assertEquals(listOf(true), api.changeBodies.map { it.keepDiscounts })
+
+        sending.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.sending)
+        assertTrue(vm.state.value.waiting.isEmpty())
+        assertTrue(vm.state.value.canSubmit)
+        assertEquals(listOf(true, false), api.changeBodies.map { it.keepDiscounts })
+    }
+
+    @Test
+    fun `huy gui diem danh thi mo lai nut gui`() = runTest(dispatcher) {
+        pending.sessions = listOf(WaitingSession("b1", "Toán 9A", LocalDate.parse("2026-12-27")))
+        val vm = vm()
+        pending.onSend = { throw CancellationException() }
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.sending)
+        assertEquals(1, vm.state.value.waiting.size)
+
+        pending.onSend = { pending.sessions = emptyList() }
+        vm.sendWaiting()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.canSubmit)
+    }
+
+    @Test
+    fun `hoc phi ve sau khi mat phan hoi chuyen lop thi gui lai dung noi dung va khoa cu`() = runTest(dispatcher) {
+        transferring()
+        val fee = CompletableDeferred<Unit>()
+        api.onGet = { fee.await() }
+        api.detail = api.detail!!.copy(feeType = null, feeAmount = null)
+        val vm = transferVm()
+        api.failAfter = { if (it == "change") ApiError.Timeout else null }
+        transfer(vm)
+        val original = sent.single()
+        val key = sentKeys.single()
+        assertEquals(true, original.keepDiscounts)
+        assertNotNull(key)
+        assertEquals(ChangeProblem.Unsure, vm.state.value.problem)
+        val previews = api.calls.count { it == "change:dry" }
+
+        fee.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.asksDiscounts)
+        assertTrue(vm.state.value.canSubmit)
+        vm.submit()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unsure)
+        api.failAfter = { null }
+        vm.submit()
+        advanceUntilIdle()
+
+        assertEquals(previews, api.calls.count { it == "change:dry" })
+        assertEquals(List(3) { original }, sent)
+        assertEquals(List(3) { key }, sentKeys)
+        assertTrue(vm.state.value.result is EditResult.Done)
     }
 
     @Test
