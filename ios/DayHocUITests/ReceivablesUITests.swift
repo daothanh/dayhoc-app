@@ -118,6 +118,22 @@ final class ReceivablesUITests: XCTestCase {
         XCTAssertTrue(debt.waitForExistence(timeout: 10), "Quay lại phải về hồ sơ")
     }
 
+    /// Công tắc nhắc nợ của một em ở T11d: một lớp lỗi thì nêu lớp, thử lại được.
+    func testDunningSwitchOneClassFailsThenRetry() {
+        let app = openStudent(scenario: "dunning-fails")
+        let toggle = app.descendants(matching: .any)["studentDunning.switch"].firstMatch
+        XCTAssertTrue(toggle.waitUntil("value == %@", "đang bật"))
+        XCTAssertEqual(toggle.label, "Nhắc nợ tự động cho mọi lớp của Học viên Một")
+        app.press(toggle)
+        app.see("Chưa tắt hết")
+        app.see("Lớp Lý 9 chưa lưu được nên phụ huynh của Học viên Một vẫn nhận lời nhắc.")
+        XCTAssertTrue(toggle.waitUntil("value == %@", "đang bật"))
+        app.press(app.buttons["Thử lại"])
+        app.see("Đã tắt nhắc nợ cho Học viên Một")
+        XCTAssertTrue(toggle.waitUntil("value == %@", "đang tắt"))
+        app.gone("Chưa tắt hết")
+    }
+
     /// T10 → T10a → T11d → chạm đúng hóa đơn đó: về T10a đang có, một lần Quay lại là về danh sách hóa đơn.
     func testInvoiceThenDebtThenSameInvoiceDoesNotStack() {
         let app = launch("fees-debts")

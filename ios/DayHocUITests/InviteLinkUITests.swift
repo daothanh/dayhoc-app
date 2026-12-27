@@ -148,7 +148,7 @@ final class InviteLinkUITests: XCTestCase {
         see(app, "Cô Minh Hạnh")
         XCTAssertTrue(contains(app, "Chờ lưu xong…"))
         XCTAssertFalse(app.buttons["invite.connect"].isEnabled)
-        signal("release")
+        postSignal("release")
         XCTAssertTrue(enabled(app.buttons["invite.connect"]))
         app.buttons["invite.connect"].tap()
         see(app, "Nguyễn Nam ▾")
@@ -176,7 +176,7 @@ final class InviteLinkUITests: XCTestCase {
         waitTeacher(app)
         tapPush()
         see(app, "Thông báo")
-        signal("expire")
+        postSignal("expire")
         // Lần tải tiếp theo của màn Thông báo nhận 401.
         tapPush()
         let email = app.textFields["login.email"]
@@ -221,13 +221,9 @@ final class InviteLinkUITests: XCTestCase {
     }
 
     /// Link tới lúc app đang mở; xem `UITestSignals`.
-    private func openLink() { signal("link") }
+    private func openLink() { postSignal("link") }
 
-    private func tapPush() { signal("push") }
-
-    private func signal(_ name: String) {
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("vn.dayhoc.uitest.\(name)" as CFString), nil, nil, true)
-    }
+    private func tapPush() { postSignal("push") }
 
     private func waitTeacher(_ app: XCUIApplication) { XCTAssertTrue(app.buttons["nav.3"].waitForExistence(timeout: 20)) }
 

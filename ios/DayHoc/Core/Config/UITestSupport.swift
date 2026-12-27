@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 
 /// Hook tối thiểu cho UI test hermetic: đọc launch argument `-uiTestMode <mode>` để app khởi động
@@ -57,6 +58,8 @@ enum UITestLaunch {
         case account
         /// Link mời phụ huynh (APP-5): xem `UITestInvites.swift`.
         case invite
+        /// Sửa hồ sơ học sinh, nhắc nợ từng em, mời phụ huynh cả lớp (Đợt 2 phần A): xem `UITestStudents.swift`.
+        case students
     }
 
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
@@ -65,6 +68,7 @@ enum UITestLaunch {
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
+    /// `dunning-fails` ("Học viên Một" học hai lớp, tắt nhắc nợ của lớp Lý 9 lỗi lần đầu).
     /// `account`: `classes` (còn 3 lớp), `classes-parent` (như trên, đang ở vai trò Phụ huynh), `new` (chưa có vai trò), `student`,
     /// `attendance-refused` / `attendance-cancelled` / `attendance-stalled` (một buổi chưa gửi: server từ chối / buổi đã hủy / đã hết lượt thử).
     static let scenario = argument("-uiTestScenario")
@@ -133,7 +137,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesClaims, .account:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesClaims, .account, .students:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .invite where UITestLaunch.scenario != "login":
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
@@ -146,7 +150,7 @@ extension AppEnvironment {
             tokenStore: tokenStore,
             clientInfo: "teachhub-app/uitest (ios)"
         )
-        let env = AppEnvironment(api: api, tokenStore: tokenStore)
+        let env = AppEnvironment(api: api, tokenStore: tokenStore, connectivity: UITestConnectivity.shared)
         if mode == .account, let kind = UITestLaunch.scenario, kind.hasPrefix("attendance-") {
             let stalled = kind == "attendance-stalled"
             let batch = OutboxBatch(
@@ -181,6 +185,28 @@ enum UITestSignals {
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             UITestBackend.shared.expireSession()
         }, "vn.dayhoc.uitest.expire" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            UITestConnectivity.shared.set(false)
+        }, "vn.dayhoc.uitest.offline" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            UITestConnectivity.shared.set(true)
+        }, "vn.dayhoc.uitest.online" as CFString, nil, .deliverImmediately)
+    }
+}
+
+/// Mạng của máy theo tín hiệu `offline` / `online`: chỉ đổi điều app biết về mạng, máy chủ giả vẫn trả lời.
+final class UITestConnectivity: ConnectivityMonitor {
+    static let shared = UITestConnectivity()
+    private let changes = Broadcaster<Bool>(replayLast: true, buffer: 1)
+    private let online = OSAllocatedUnfairLock(initialState: true)
+
+    init() { changes.send(true) }
+
+    var isOnline: Bool { online.withLock { $0 } }
+    func updates() -> AsyncStream<Bool> { changes.stream() }
+    func set(_ on: Bool) {
+        online.withLock { $0 = on }
+        changes.send(on)
     }
 }
 
@@ -286,10 +312,14 @@ final class UITestBackend: @unchecked Sendable {
     /// Lý do đã hủy khoản thu p1 (`nil` = chưa hủy), và đã nhắc tay hóa đơn i1 chưa.
     private var debtVoidReason: String?
     private var debtReminded = false
+    /// `dunning-fails`: nhắc nợ theo ghi danh của "Học viên Một".
+    private var debtDunning: [String: Bool] = [:]
     /// Mode `feesClaims`.
     private var claims = UITestClaimServer()
     /// Mode `invite`.
     private var invites = UITestInviteServer()
+    /// Mode `students`.
+    private var students = UITestStudentServer()
     /// Mode `account`: số lần tải vai trò (lần hai trở đi = màn xóa tài khoản đã mở), khóa của các lần `DELETE /me`, số lần gửi điểm danh từ lúc đó.
     private var roleLoads = 0
     private var deleteKeys: [String] = []
@@ -328,9 +358,11 @@ final class UITestBackend: @unchecked Sendable {
             debtReminded = false
             claims = UITestClaimServer()
             invites = UITestInviteServer()
+            students = UITestStudentServer()
+            debtDunning = ["e1": true, "e2": true]
             (roleLoads, deleteKeys, accountSyncs) = (0, [], 0)
             switch mode {
-            case .roleStudent, .invite:
+            case .roleStudent, .invite, .students:
                 onboardingCurrent = nil
                 classes = []
             case .onboardingStudents:
@@ -366,6 +398,7 @@ final class UITestBackend: @unchecked Sendable {
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
         if mode == .invite, let stub = lock.withLock({ invites.respond(method, path, request) }) { return stub }
+        if mode == .students, let stub = lock.withLock({ students.respond(method, path, request) }) { return stub }
         if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
         if mode == .classes, let stub = lock.withLock({ classRoute(method, path, request) }) { return stub }
         if [.parent, .parentConsented, .parentInvite].contains(mode), let stub = lock.withLock({ parentRoute(method, path, request) }) { return stub }
@@ -496,6 +529,13 @@ final class UITestBackend: @unchecked Sendable {
     private func debtsRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
         let scenario = UITestLaunch.scenario
         if method == "POST" { return debtWrite(path, request) }
+        if method == "PUT", path.hasPrefix("/v1/enrollments/"), path.hasSuffix("/dunning") {
+            debtCalls[path, default: 0] += 1
+            let id = path.split(separator: "/")[2]
+            if scenario == "dunning-fails", id == "e2", debtCalls[path] == 1 { return .error(500, "INTERNAL_ERROR") }
+            debtDunning[String(id)] = Self.body(of: request)["enabled"] as? Bool
+            return .ok("{}")
+        }
         guard method == "GET" else { return nil }
         // `overpaid`: hóa đơn 1.000.000 đ, khoản thu 1.300.000 đ, nhắc tự động tắt; `overpaid-old`: thêm hóa đơn ngoài danh sách và không tải được.
         let overpaid = scenario?.hasPrefix("overpaid") == true
@@ -564,11 +604,15 @@ final class UITestBackend: @unchecked Sendable {
                 "status": overpaid ? "paid" : paidAmount == 0 ? "issued" : "partially_paid",
                 "paidAmount": overpaid ? 1_300_000 : paidAmount, "remainingAmount": overpaid ? 0 : owed,
             ]
+            let classes = [("e1", "Toán 9A")] + (scenario == "dunning-fails" ? [("e2", "Lý 9")] : [])
+            let enrollments = classes.map { id, name -> [String: Any] in
+                ["enrollmentId": id, "classId": "c-\(id)", "className": name, "dunningEnabled": debtDunning[id] ?? true]
+            }
             return .ok(Self.json([
                 "studentId": "s1", "studentName": "Học viên Một", "outstandingAmount": overpaid ? 0 : owed, "invoiceOutstandingAmount": overpaid ? 0 : owed,
                 "ledgerBalanceAmount": overpaid ? -300_000 : 0, "oldestDueDate": day(-2), "overdueDays": overpaid ? 0 : 2,
-                "tenantDunningEnabled": !overpaid, "dunningEnabled": true,
-                "enrollments": [["enrollmentId": "e1", "classId": "c1", "className": "Toán 9A", "dunningEnabled": true]],
+                "tenantDunningEnabled": !overpaid, "dunningEnabled": enrollments.contains { $0["dunningEnabled"] as? Bool == true },
+                "enrollments": enrollments,
                 "invoices": scenario == "overpaid-old" ? [] : [invoice],
                 "payments": [paid, voided],
                 "reminders": debtReminded ? [manual, auto] : [auto],
@@ -583,7 +627,8 @@ final class UITestBackend: @unchecked Sendable {
         case let p where p.hasPrefix("/v1/students/"):
             return .ok(Self.json(["id": "s1", "fullName": "Học viên Một", "status": "active",
                                   "guardians": [Any](), "enrollments": [Any](), "statusHistory": [Any](),
-                                  "receivables": ["outstandingAmount": 800_000, "dunningEnabled": true]]))
+                                  "receivables": ["studentId": "s1", "studentName": "Học viên Một", "outstandingAmount": 800_000, "invoiceOutstandingAmount": 800_000,
+                                                  "ledgerBalanceAmount": 0, "dunningEnabled": true]]))
         default:
             return nil
         }

@@ -39,16 +39,17 @@ struct StudentDunningRow: View {
                 Text("studentDunning.sub \(debt.studentName)").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             }
             .multilineTextAlignment(.leading)
+            .frame(minHeight: TeachHubTokens.Dimens.touchTarget)
         }
         .toggleStyle(DhSwitchStyle(colors: colors, busy: dunning.busy))
-        .frame(minHeight: TeachHubTokens.Dimens.touchTarget)
-        .disabled(!enabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("studentDunning.a11y \(debt.studentName)"))
         .accessibilityValue(on ? Text("studentDunning.stateOn") : Text("studentDunning.stateOff"))
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction { if enabled { onChange(!on) } }
         .accessibilityIdentifier("studentDunning.switch")
+        // Sau `accessibilityElement`: đặt trước thì VoiceOver không đọc trạng thái khóa.
+        .disabled(!enabled)
     }
 
     @ViewBuilder private func partial(_ classes: String) -> some View {

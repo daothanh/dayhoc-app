@@ -11837,13 +11837,13 @@
         }
       }
     },
-    "studentEdit.noteCount %lld %lld": {
+    "studentEdit.noteCount %@ %@": {
       "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld/%2$lld"
+            "value": "%1$@/%2$@"
           }
         }
       }

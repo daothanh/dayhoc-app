@@ -74,7 +74,7 @@ struct StudentProfileView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DhAppBar(title: "studentProfile.title", onBack: onBack, leading: { EmptyView() }, trailing: { editButton })
+            DhAppBar(title: "studentProfile.title", onBack: onBack, leading: { EmptyView() }, trailing: { editButton.padding(.trailing, TeachHubTokens.Dimens.spacingContent) })
             if model.notFound {
                 DhEmptyState(title: "studentProfile.notFound").frame(maxHeight: .infinity)
             } else if model.failed {

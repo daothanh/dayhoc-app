@@ -273,7 +273,7 @@ private struct StudentFields: View {
             text("schoolClass", "studentEdit.schoolClass", e.schoolClass, schoolClassMax) { $0.schoolClass = $1 }
         }
         text("school", "studentEdit.school", e.school, schoolMax) { $0.school = $1 }
-        text("note", "studentEdit.note", e.note, studentNoteMax, helper: "studentEdit.noteCount \(e.note.count) \(studentNoteMax)", maxLines: 5) { $0.note = $1 }
+        text("note", "studentEdit.note", e.note, studentNoteMax, helper: "studentEdit.noteCount \(String(e.note.count)) \(String(studentNoteMax))", maxLines: 5) { $0.note = $1 }
     }
 
     private func text(_ name: String, _ label: LocalizedStringKey, _ value: String, _ max: Int, helper: LocalizedStringKey? = nil, maxLines: Int = 1,
