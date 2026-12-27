@@ -199,6 +199,9 @@ enum UITestSignals {
             Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "khac") }
         }, "vn.dayhoc.uitest.push" as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "n1") }
+        }, "vn.dayhoc.uitest.push-claim" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in UITestSignals.openLink("https://dayhoc.app/i/#t=UITEST-ma-gia-khong-dung-duoc") }
         }, "vn.dayhoc.uitest.link" as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
