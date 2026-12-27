@@ -7,6 +7,7 @@ struct MoreView: View {
     let onPayout: () -> Void
     let onDunning: () -> Void
     let onQuietHours: () -> Void
+    let onCompliance: () -> Void
     let onLogout: () async -> Void
     let onDeleteAccount: () -> Void
 
@@ -20,6 +21,7 @@ struct MoreView: View {
                 block("nav.fees") {
                     payoutRow
                     settingLine("debt.autoDunning", model.dunning, { $0.enabled ? String(localized: "more.dunningOn \($0.offsetsDays.count)") : String(localized: "debt.autoDunning.off") }, onDunning)
+                    complianceRow
                 }
                 block("notifications.title") { settingLine("quiet.title", model.quiet, quietRange, onQuietHours) }
                 block("more.section.about") {
@@ -107,6 +109,18 @@ struct MoreView: View {
     private func payoutRow(_ subtitle: String?, spoken: String? = nil) -> some View {
         DhListRow(title: "payout.title", subtitle: subtitle, onTap: onPayout) { DhChevron() }
             .accessibilityLabel([String(localized: "payout.title"), spoken ?? subtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var complianceRow: some View {
+        DhListRow(
+            title: "tax.title",
+            subtitle: model.tax.map { tax in
+                tax.level == .exceeded
+                    ? String(localized: "more.taxReached \(shortVnd(tax.thresholdAmount))")
+                    : String(localized: "more.taxNear \(shortVnd(tax.thresholdAmount))")
+            },
+            onTap: onCompliance
+        ) { DhChevron() }
     }
 
     /// Dòng cài đặt chung: đang tải, lỗi (bỏ phụ đề, dòng vẫn mở được), hoặc giá trị.

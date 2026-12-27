@@ -45,7 +45,7 @@ struct PaymentsView: View {
     var body: some View {
         VStack(spacing: 0) {
             DhAppBar(title: "pay.title \(monthLabel(month))", onBack: onBack, leading: { EmptyView() }, trailing: { EmptyView() })
-            RevenueList(model: model, onOpenInvoice: onOpenInvoice)
+            RevenueList(model: model, totalTitle: String(localized: "pay.total"), emptyText: String(localized: "pay.empty"), onOpenInvoice: onOpenInvoice)
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
@@ -54,8 +54,11 @@ struct PaymentsView: View {
 }
 
 /// Tổng, các khoản thu và "Xem thêm". Tải lại mỗi lần hiện ra (mở màn, quay về từ hóa đơn).
-private struct RevenueList: View {
+struct RevenueList: View {
     let model: RevenueListModel
+    let totalTitle: String
+    let emptyText: String
+    var note: String?
     let onOpenInvoice: (String) -> Void
 
     @Environment(\.dhColors) private var colors
@@ -79,17 +82,18 @@ private struct RevenueList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                     DhCard {
-                        OverviewCaption(text: String(localized: "pay.total"))
+                        OverviewCaption(text: totalTitle)
                         Text(verbatim: signedVnd(model.totalAmount ?? 0)).dhText(TeachHubTokens.Typo.h1).foregroundStyle(colors.onSurface)
                         if model.total > 0 { OverviewCaption(text: String(localized: "pay.count \(model.total)")) }
                     }
                     if model.entries.isEmpty {
-                        OverviewCaption(text: String(localized: "pay.empty"))
+                        OverviewCaption(text: emptyText)
                     } else {
                         // shortcut: cả nhóm là một item (khung bo chung) nên dựng hết các dòng, tách theo trang khi có người mở tới vài trăm dòng.
                         DhListGroup { ForEach(model.entries) { EntryRow(entry: $0, onOpen: onOpenInvoice) } }
                     }
                     if model.hasMore { More(model: model) }
+                    if let note { OverviewCaption(text: note) }
                 }
                 .padding(TeachHubTokens.Dimens.spacingPage)
             }

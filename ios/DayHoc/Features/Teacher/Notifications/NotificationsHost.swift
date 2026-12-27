@@ -12,6 +12,8 @@ struct NotificationsHost: View {
     @State private var claim: TransferClaimRoute?
     /// [T14] mở từ thông báo gói; Back về danh sách.
     @State private var plan = false
+    /// [T13] mở từ thông báo thuế; Back về danh sách.
+    @State private var tax: ComplianceRoute?
     /// Push chạm khi đang xem một lần báo: màn Thông báo khác chồng lên, không đóng việc đang làm.
     @State private var over = false
 
@@ -40,6 +42,9 @@ struct NotificationsHost: View {
         .navigationDestination(isPresented: $plan) {
             PlanHost(app: app, onBack: { plan = false }, onMessage: { app.toast = $0 })
         }
+        .navigationDestination(item: $tax) { route in
+            ComplianceHost(app: app, context: context, year: route.year, onBack: { tax = nil })
+        }
         .onChange(of: app.push.openNotificationsRequested, initial: true, takePush)
         .notificationsCover(app: app, context: context, isPresented: $over)
     }
@@ -49,12 +54,14 @@ struct NotificationsHost: View {
             claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId)
         } else if item.plan {
             plan = true
+        } else if let year = item.tax, tax == nil {
+            tax = ComplianceRoute(year: year)
         }
     }
 
     private func takePush() {
         if over { return }
-        if claim != nil || plan {
+        if claim != nil || plan || tax != nil {
             over = app.push.consumeOpenRequest()
         } else {
             _ = app.push.consumeOpenRequest()

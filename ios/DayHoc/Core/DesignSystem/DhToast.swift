@@ -5,6 +5,8 @@ struct DhToastAction {
     let text: String
     let label: String
     let run: () -> Void
+    /// Toast tự ẩn mà không bấm nút.
+    var onExpire: () -> Void = {}
 }
 
 /// Thời gian toast có nút "Hoàn tác" (Figma A08).
@@ -55,6 +57,7 @@ struct DhToast: View {
                 guard !Task.isCancelled else { return }
                 self.text = nil
                 if action.wrappedValue?.text == text { action.wrappedValue = nil }
+                button?.onExpire()
             }
         }
     }
