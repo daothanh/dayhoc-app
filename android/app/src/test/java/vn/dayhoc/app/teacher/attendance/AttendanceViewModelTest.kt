@@ -285,6 +285,23 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `mat mang, ban chup con cho sua ma co lo bi tu choi vi goi thi van khoa toi khi server cho sua`() = runTest {
+        vm()
+        outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT))
+        api.attendance = { throw ApiError.Network }
+        val vm = AttendanceViewModel("sess-1", api, outbox, roster, FixedDevice(), engine, net, { OWNER }, {}, {}, clock)
+        advanceUntilIdle()
+        assertEquals(ReadOnly.PlanLimit, vm.state.value.readOnly)
+        assertFalse(vm.state.value.canSave)
+        assertEquals(listOf("kr"), outbox.all().map { it.idempotencyKey })
+        api.attendance = { attendanceDto(students) }
+        vm.shown()
+        advanceUntilIdle()
+        assertNull(vm.state.value.readOnly)
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
     fun `bo diem danh chi doc - xoa lo loi cua buoi va chu hien tai, tai lai ban server`() = runTest {
         val ro = ApiError.READONLY_PLAN_LIMIT
         outbox.enqueue(batch("kr", "sess-1", state = OutboxState.Failed, errorCode = ro))

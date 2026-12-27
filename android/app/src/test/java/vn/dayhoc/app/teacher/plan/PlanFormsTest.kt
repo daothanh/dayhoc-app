@@ -234,6 +234,87 @@ class PlanFormsTest {
         assertEquals(Snack(R.string.plan_saved_student), vm.state.value.snack)
     }
 
+    @Test
+    fun `da tao ho so ma vuot goi luc vao lop, de sau roi luu lai thi chi ghi danh`() = runTest {
+        students.enrollError = limit402(20, 20)
+        val vm = one(adder())
+        vm.gate.dismiss()
+        assertEquals("Lê Chi", vm.state.value.form.name)
+        students.enrollError = null
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        assertEquals(1, students.studentCalls.size)
+        assertEquals(1, students.enrollRequests.map { it.second.studentId }.distinct().size)
+        assertEquals(listOf("Lê Chi"), vm.state.value.form.added.map { it.name })
+    }
+
+    @Test
+    fun `de sau roi doi ten hoac so thi la em khac`() = runTest {
+        students.enrollError = limit402(20, 20)
+        val vm = one(adder())
+        vm.gate.dismiss()
+        students.enrollError = null
+        vm.adder.update(phone = "0912345679")
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        assertEquals(2, students.studentCalls.size)
+        assertEquals(2, students.enrollRequests.map { it.second.studentId }.distinct().size)
+    }
+
+    /** Hôm nay bị chặn, giáo viên đồng ý vào lớp từ 01/01, rồi gặp 402. */
+    private fun TestScope.joinLaterOverLimit(): AddStudentViewModel {
+        students.enrollError = ApiError.Http(
+            ApiError.VALIDATION_FAILED, 422, errors = JsonObject(mapOf("joinedOn" to JsonArray(listOf(JsonPrimitive("Tháng 12 đã gửi hóa đơn. Chọn từ 01/01."))))),
+        )
+        val vm = one(AddStudentViewModel(students, plan(planApi), "c1") { LocalDate.of(2026, 12, 27) })
+        students.enrollError = limit402(20, 20)
+        vm.adder.joinLater()
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `de sau van giu ngay vao lop da dong y`() = runTest {
+        val vm = joinLaterOverLimit()
+        vm.gate.dismiss()
+        students.enrollError = null
+        vm.adder.add("Phụ huynh của Lê Chi")
+        advanceUntilIdle()
+        assertEquals(1, students.studentCalls.size)
+        assertEquals("2027-01-01", students.enrollRequests.last().second.joinedOn)
+    }
+
+    @Test
+    fun `vua bat Pro va em vao lop tu ngay sau thi noi ca hai`() = runTest {
+        planApi.beforeTrial = { students.enrollError = null }
+        val vm = joinLaterOverLimit()
+        vm.gate.primary()
+        advanceUntilIdle()
+        assertEquals(Snack(R.string.plan_saved_student_from, args = listOf("Lê Chi", "01/01")), vm.state.value.snack)
+    }
+
+    @Test
+    fun `em cuoi cung vuot goi roi de sau thi nut van la luu em do`() = runTest {
+        val vm = adder()
+        students.failStudent = { if (it.fullName == "Chi") limit402(20, 20) else null }
+        three(vm)
+        vm.gate.dismiss()
+        assertTrue(vm.state.value.drafts.isEmpty())
+        assertTrue(vm.state.value.fromContacts)
+        assertEquals(1, vm.state.value.pendingCount)
+        students.failStudent = { null }
+        vm.saveAll { it }
+        advanceUntilIdle()
+        assertEquals(3, vm.state.value.savedCount)
+        assertFalse(vm.state.value.fromContacts)
+    }
+
+    @Test
+    fun `em go tay vuot goi thi khong phai em tu danh ba`() = runTest {
+        students.createStudentError = limit402(20, 20)
+        assertFalse(one(adder()).state.value.fromContacts)
+    }
+
     // ───────────── Nhập danh sách ─────────────
 
     private val csv = "Họ tên,SĐT phụ huynh\nLê Chi,0912345678\nTrần Bình,\n".toByteArray()

@@ -1791,6 +1791,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="plan_note_partly">Pro đã bật. Đã lưu %1$d em, còn %2$d em chưa lưu</string>
     <string name="plan_saved_class">Đã bật Pro và đã lưu lớp</string>
     <string name="plan_saved_student">Đã bật Pro và đã lưu học sinh</string>
+    <string name="plan_saved_student_from">Đã bật Pro. %1$s vào lớp từ %2$s.</string>
     <string name="plan_saved_import">Đã bật Pro và đã lưu danh sách</string>
     <string name="plan_saved_return">Đã bật Pro và đã lưu lịch học lại</string>
 

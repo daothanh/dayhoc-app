@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -121,5 +122,47 @@ class StudentImportViewModelTest {
 
         assertEquals(emptyList<Int>(), vm.state.value.invalid.map { it.row })
         assertEquals(listOf(2, 3, 4), vm.state.value.valid.map { it.row })
+    }
+
+    @Test
+    fun `sua dong roi kiem tra lai that bai thi khong nhap theo ban cu`() = runTest {
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        api.fail = { if (it == "import:preview") ApiError.Network else null }
+        vm.edit(vm.state.value.row(3)!!.copy(fullName = "Phạm Dũng"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.previewFailed)
+        vm.commit()
+        advanceUntilIdle()
+        assertFalse("import:commit" in api.calls)
+
+        api.fail = { null }
+        vm.preview()
+        advanceUntilIdle()
+        vm.commit()
+        advanceUntilIdle()
+        assertEquals(3, vm.state.value.done)
+    }
+
+    @Test
+    fun `dang nhap thi khong sua dong duoc`() = runTest {
+        val slow = object : FakeClassesApi() {
+            override suspend fun importStudents(classId: String, key: String, body: StudentImportRequest): StudentImportResultDto {
+                if (body.commit) delay(1_000)
+                return super.importStudents(classId, key, body)
+            }
+        }
+        val vm = StudentImportViewModel(slow, plan(), "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        vm.commit()
+        runCurrent()
+        assertTrue(vm.state.value.saving)
+        vm.edit(vm.state.value.row(3)!!.copy(fullName = "Phạm Dũng"))
+        advanceUntilIdle()
+        assertEquals("", vm.state.value.row(3)!!.fullName)
+        assertEquals(1, slow.calls.count { it == "import:preview" })
+        assertEquals(2, vm.state.value.done)
     }
 }

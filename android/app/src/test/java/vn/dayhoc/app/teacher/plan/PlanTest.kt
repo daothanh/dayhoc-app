@@ -170,6 +170,16 @@ class PlanClientTest {
     }
 
     @Test
+    fun `dang xu ly roi mat mang thi la chua ro, giu khoa`() = runTest {
+        api.trialErrors += listOf(http(ApiError.IDEMPOTENCY_IN_PROGRESS, 409), UnknownHostException())
+        assertEquals(TrialResult.Failed(TrialProblem.Unsure), client.startTrial())
+        assertTrue(client.unsure)
+        client.startTrial()
+        assertEquals(1, api.trialKeys.distinct().size)
+        assertEquals(1, api.granted)
+    }
+
+    @Test
     fun `may khac vua bat thi tai lai goi, dang Pro moi coi la xong`() = runTest {
         api.usage = trialPlan()
         assertEquals(TrialResult.Active(trialPlan()), client.startTrial())
