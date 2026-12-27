@@ -14,6 +14,7 @@ struct DhMoneyField: View {
     let onInput: (String) -> Void
 
     /// Chữ vừa gõ mà model không nhận, hiện đúng một nhịp vẽ rồi trả về số cũ: `TextField` chỉ vẽ lại khi giá trị có đổi.
+    // shortcut: xóa riêng dấu chấm có thể còn hiện "5000" tới lần sửa sau (số app giữ vẫn đúng), dùng UITextField khi cần hiện lại chắc chắn.
     @State private var refused: String?
 
     /// Lần gõ vừa xử lý. `TextField` có lúc báo cùng một chữ hai lần; hiểu lại "300.00" khi ô đã thành "30.000" thì ra 300.
@@ -23,7 +24,7 @@ struct DhMoneyField: View {
 
     var body: some View {
         DhTextField(
-            label: label, text: Binding(get: { shown }, set: type), prompt: prompt, helper: helper, error: error, identifier: identifier,
+            label: label, text: Binding(get: { shown }, set: { type($0) }), prompt: prompt, helper: helper, error: error, identifier: identifier,
             suffix: "đ", invalid: invalid
         )
         .keyboardType(.numberPad)

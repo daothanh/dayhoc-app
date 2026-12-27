@@ -363,7 +363,7 @@ struct DateSelect: View {
                 .frame(minHeight: 44)
                 .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
                 .padding(.top, TeachHubTokens.Dimens.spacingControl)
-                DatePicker("classForm.dateHint", selection: $draft, in: (minDate ?? .distantPast)...(maxDate ?? .distantFuture), displayedComponents: .date)
+                DatePicker("classForm.dateHint", selection: $draft, in: selectableDates(from: minDate, to: maxDate), displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
                     .padding(.horizontal, TeachHubTokens.Dimens.spacingContent)
@@ -374,6 +374,12 @@ struct DateSelect: View {
             .presentationBackground(colors.surface)
         }
     }
+}
+
+/// Đồng hồ máy chậm thì "hôm nay" có thể trước `lower`; khoảng ngược làm app dừng.
+func selectableDates(from lower: Date?, to upper: Date?) -> ClosedRange<Date> {
+    let lower = lower ?? .distantPast
+    return lower...max(lower, upper ?? .distantFuture)
 }
 
 // MARK: - Khối Thông tin lớp (I05, I07)

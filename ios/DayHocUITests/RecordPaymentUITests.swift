@@ -12,7 +12,7 @@ final class RecordPaymentUITests: XCTestCase {
         openSheet(app)
         XCTAssertTrue(app.staticTexts["Học viên Một · Học phí T11/2026 · TH-i1"].exists)
         XCTAssertTrue(contains(app, "Chọn \"Một phần\" để nhập số khác."))
-        XCTAssertEqual(app.textFields["record.amount"].value as? String, "800.000")
+        waitValue(app.textFields["record.amount"], "800.000")
         shot(app, "sheet-du")
         submit(app, "Ghi đã thu 800.000 đ")
         XCTAssertTrue(app.staticTexts["Đã ghi thu 800.000 đ"].waitForExistence(timeout: 10), "Phải báo toast")
@@ -29,15 +29,14 @@ final class RecordPaymentUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Sang Một phần thì bàn phím tự mở")
         submit(app, "Ghi đã thu")
         XCTAssertTrue(contains(app, "Nhập số tiền lớn hơn 0"))
-        // Từng phím như người gõ: dồn 15 phím một lúc thì ô định dạng của SwiftUI làm rơi phím.
-        for _ in 0..<15 { field.typeText("9") }
-        XCTAssertEqual(field.value as? String, "9.999.999.999.999", "Ô phải hiện đúng số app giữ")
+        type(field, String(repeating: "9", count: 15))
+        waitValue(field, "9.999.999.999.999", "Ô phải hiện đúng số app giữ")
         XCTAssertTrue(contains(app, "Tối đa 100.000.000.000 đ"))
-        for _ in 0..<13 { field.typeText(XCUIKeyboardKey.delete.rawValue) }
-        field.typeText("300000")
-        XCTAssertEqual(field.value as? String, "300.000")
+        type(field, String(repeating: XCUIKeyboardKey.delete.rawValue, count: 13))
+        type(field, "300000")
+        waitValue(field, "300.000")
         field.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(field.value as? String, "30.000", "Xóa một số không được hiểu là phần lẻ")
+        waitValue(field, "30.000", "Xóa một số không được hiểu là phần lẻ")
         field.typeText("0")
         XCTAssertTrue(contains(app, "Còn thiếu 500.000 đ"))
         shot(app, "mot-phan")
@@ -60,7 +59,7 @@ final class RecordPaymentUITests: XCTestCase {
         let seen = app.buttons["unsure.seen.i1"]
         XCTAssertTrue(seen.waitForExistence(timeout: 10))
         waitEnabled(seen)
-        XCTAssertTrue(seen.isHittable, "Phải cuộn tới mục Khoản thu")
+        wait(seen, NSPredicate(format: "hittable == true"), "Phải cuộn tới mục Khoản thu")
         XCTAssertTrue(contains(app, "Có khoản 300.000 đ của TH-i1 trong danh sách dưới đây không?"))
         XCTAssertFalse(app.buttons["debt.record.i1"].exists)
         XCTAssertFalse(app.buttons["debt.remind.i1"].exists)
@@ -82,7 +81,7 @@ final class RecordPaymentUITests: XCTestCase {
         XCTAssertTrue(contains(again, "Chưa rõ lần ghi 300.000 đ đã vào chưa"), "Mở lại phải còn dấu")
         XCTAssertFalse(again.buttons["debt.record.i1"].exists)
         XCTAssertFalse(again.buttons["debt.remind.i1"].exists)
-        XCTAssertTrue(again.buttons["unsure.seen.i1"].exists && again.buttons["unsure.discard.i1"].exists, "Phải đủ ba lối ra")
+        XCTAssertTrue(again.buttons["unsure.seen.i1"].waitForExistence(timeout: 5) && again.buttons["unsure.discard.i1"].waitForExistence(timeout: 5), "Phải đủ ba lối ra")
         shot(again, "mo-lai")
         again.buttons["unsure.resend.i1"].tap()
         XCTAssertTrue(again.staticTexts["Đã ghi thu 300.000 đ"].waitForExistence(timeout: 10))
@@ -112,7 +111,7 @@ final class RecordPaymentUITests: XCTestCase {
         again.buttons["unsure.discard.confirm"].tap()
         XCTAssertTrue(again.staticTexts["Đã bỏ lần ghi 300.000 đ."].waitForExistence(timeout: 10))
         XCTAssertTrue(contains(again, "TH-i1 · Đã trả 200.000 đ / 1.000.000 đ"))
-        XCTAssertTrue(again.buttons["debt.record.i1"].exists)
+        XCTAssertTrue(again.buttons["debt.record.i1"].waitForExistence(timeout: 5))
     }
 
     /// AC12: máy khác vừa thu 300.000 đ. Không ghi, cho xem số mới rồi mới ghi được.
@@ -121,7 +120,7 @@ final class RecordPaymentUITests: XCTestCase {
         openSheet(app)
         submit(app, "Ghi đã thu 800.000 đ")
         XCTAssertTrue(contains(app, "Số còn nợ vừa đổi từ 800.000 đ thành 500.000 đ."))
-        XCTAssertEqual(app.textFields["record.amount"].value as? String, "500.000")
+        waitValue(app.textFields["record.amount"], "500.000")
         shot(app, "so-no-doi")
         submit(app, "Ghi đã thu 500.000 đ")
         XCTAssertTrue(app.staticTexts["Đã ghi thu 500.000 đ"].waitForExistence(timeout: 10))
@@ -188,6 +187,7 @@ final class RecordPaymentUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestMode", "fees-debts"] + (scenario.map { ["-uiTestScenario", $0] } ?? []) + (keepData ? ["-uiTestKeepData", "1"] : [])
             + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+        app.launchEnvironment["TZ"] = "UTC" // như máy CI: ngày và giờ phải theo múi giờ của tenant
         app.launch()
         XCTAssertTrue(app.buttons["nav.3"].waitForExistence(timeout: 30), "Không vào được màn chính giáo viên")
         app.buttons["nav.3"].tap()
@@ -216,7 +216,7 @@ final class RecordPaymentUITests: XCTestCase {
         openSheet(app)
         app.buttons["Một phần"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.textFields["record.amount"].typeText("300000")
+        type(app.textFields["record.amount"], "300000")
         submit(app, "Ghi đã thu 300.000 đ")
     }
 
@@ -225,8 +225,21 @@ final class RecordPaymentUITests: XCTestCase {
     }
 
     private func waitEnabled(_ element: XCUIElement) {
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 10), .completed)
+        wait(element, NSPredicate(format: "enabled == true"))
+    }
+
+    private func waitValue(_ field: XCUIElement, _ value: String, _ message: String = "") {
+        wait(field, NSPredicate(format: "value == %@", value), "\(message) Đang chờ ô hiện \(value).")
+    }
+
+    private func wait(_ element: XCUIElement, _ predicate: NSPredicate, _ message: String = "") {
+        let done = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed, message)
+    }
+
+    /// Từng phím như người gõ: dồn nhiều phím một lúc thì ô định dạng của SwiftUI làm rơi phím.
+    private func type(_ field: XCUIElement, _ keys: String) {
+        for key in keys { field.typeText(String(key)) }
     }
 
     /// Cuộn tới khi cả phần tử nằm trong cửa sổ.
