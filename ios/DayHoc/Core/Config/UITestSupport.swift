@@ -56,6 +56,8 @@ enum UITestLaunch {
         case feesIssue = "fees-issue"
         /// Báo chuyển khoản (T11c, T11b): xem `UITestClaims.swift`.
         case feesClaims = "fees-claims"
+        /// Tổng quan thu chi (T12) và Khoản thu của tháng (T12b): xem `OverviewUITests`.
+        case feesOverview = "fees-overview"
         /// Tab Thêm và xóa tài khoản (APP-2). Mã `111111` sai (còn 4 lần), `999999` mất phản hồi hai lần rồi gửi lại cùng khóa thì xóa,
         /// `888888` mất phản hồi rồi hết phiên, mã khác xóa ngay. Biến thể theo `scenario`.
         /// Tài khoản nhận tiền (T17): mã `111111` sai (còn 4 lần), `999999` mất phản hồi lần đầu rồi gửi lại cùng khóa thì lưu.
@@ -171,7 +173,7 @@ extension AppEnvironment {
         switch mode {
         case .rolePicker, .roleStudent, .onboarding, .onboardingStudents, .onboardingSchedule, .classes, .attendanceReadOnly, .attendanceFailed,
              .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail, .parent, .parentConsented,
-             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .account, .students:
+             .parentInvite, .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview, .account, .students:
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
         case .invite where UITestLaunch.scenario != "login":
             try? tokenStore.save(Tokens(accessToken: "ui-test-access", refreshToken: "ui-test-refresh"))
@@ -461,7 +463,7 @@ final class UITestBackend: @unchecked Sendable {
             case .onboardingSchedule:
                 onboardingCurrent = "set_schedule"
                 classes = [Self.oneClass]
-            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims:
+            case .fees, .feesEmpty, .feesInvoice, .feesReplacement, .feesReplacementList, .feesDebts, .feesIssue, .feesClaims, .feesOverview:
                 onboardingCurrent = nil
                 classes = []
             case .account:
@@ -500,6 +502,7 @@ final class UITestBackend: @unchecked Sendable {
         if mode == .feesIssue, let stub = lock.withLock({ issueRoute(method, path, request) }) { return stub }
         if mode == .feesInvoice, let stub = lock.withLock({ feesInvoiceRoute(method, path, request) }) { return stub }
         if [.fees, .feesEmpty].contains(mode), let stub = lock.withLock({ feesRoute(method, path, mode) }) { return stub }
+        if mode == .feesOverview, let stub = lock.withLock({ reportsRoute(method, path, request) }) { return stub }
         if [.attendanceReadOnly, .attendanceFailed, .attendanceNote, .attendanceLong, .attendanceOffline, .attendanceUndoLoadFail].contains(mode),
            let stub = lock.withLock({ attendanceRoute(method, path, request, mode) }) { return stub }
         switch (method, path) {
@@ -676,6 +679,62 @@ final class UITestBackend: @unchecked Sendable {
         case ("POST", "/v1/billing-periods/p1/issue"):
             feesIssued = true
             return .ok(#"{"issuedCount":3,"skipped":[],"totalAmount":3000000,"invoices":[]}"#)
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Tổng quan thu chi (mode `fees-overview`)
+
+    /// "Bây giờ" ở server là 11/2026. Gọi trong `lock`.
+    private func reportsRoute(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        guard method == "GET" else { return nil }
+        let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        func param(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        func collected(_ month: String) -> Int {
+            switch month {
+            case "2026-11": 65_600_000
+            case "2026-10": 61_000_000
+            default: 50_000_000 + (Int(month.suffix(2)) ?? 0) * 1_000_000
+            }
+        }
+        let billed = 72_400_000
+        switch path {
+        case "/v1/reports/month-overview":
+            let m = param("month") ?? "2026-11"
+            return .ok(Self.json(["month": m, "billedAmount": billed, "collectedAmount": collected(m),
+                                  "outstandingAmount": 9_150_000, "activeStudentCount": 46]))
+        case "/v1/reports/revenue-by-class":
+            let m = param("month") ?? "2026-11"
+            return .ok(Self.json(["month": m, "items": [
+                ["classId": "c1", "className": "Lớp Mẫu 1", "collectedAmount": 28_800_000, "attendancePercent": 90.5],
+                ["classId": "c2", "className": "Lớp Mẫu 2", "archived": true, "collectedAmount": 36_000_000],
+                ["collectedAmount": 800_000],
+            ]]))
+        case "/v1/reports/revenue-12m":
+            let months = (0...11).reversed().map { i -> [String: Any] in
+                let m = shiftMonth("2026-11", by: -i)
+                return ["month": m, "collectedAmount": collected(m)]
+            }
+            return .ok(Self.json(["months": months]))
+        case "/v1/reports/payments":
+            let m = param("month") ?? "2026-11"
+            let page = param("page").flatMap { Int($0) } ?? 1
+            let pageSize = param("pageSize").flatMap { Int($0) } ?? 20
+            let all = (1...23).map { i -> [String: Any] in
+                ["id": "e\(i)", "kind": i == 2 ? "reversal" : "payment", "invoiceId": "i\(i)",
+                 "invoiceCode": i == 3 ? NSNull() : String(format: "TH-MAU%03d", i),
+                 "studentName": "Học viên \(i)", "method": i == 3 ? "momo" : (i % 2 == 0 ? "bank_transfer" : "cash"),
+                 "entryDate": "2026-11-28", "amount": i == 2 ? -600_000 : 1_200_000]
+            }
+            let items = Array(all.dropFirst((page - 1) * pageSize).prefix(pageSize))
+            return .ok(Self.json(["items": items, "total": all.count, "page": page, "totalAmount": collected(m)]))
+        case "/v1/billing-periods":
+            guard let m = param("month") else { return nil }
+            return .ok(Self.json(["items": [
+                ["id": "p-\(m)", "periodMonth": "\(m)-01", "closeDate": "\(m)-25", "dueDate": "\(m)-28", "status": "drafting",
+                 "draftCount": 3, "issuedCount": 2, "voidCount": 0, "draftTotalAmount": 1_000_000, "issuedTotalAmount": 2_000_000],
+            ], "total": 1, "page": 1, "pageSize": 1]))
         default:
             return nil
         }

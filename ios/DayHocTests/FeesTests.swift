@@ -116,6 +116,8 @@ final class FeesGate: @unchecked Sendable {
 @MainActor
 final class FakeFeesSource: FeesDataSource {
     var periods: [BillingPeriodDTO] = [period()]
+    /// Kỳ cũ hơn 12 kỳ gần nhất: chỉ lấy được theo id.
+    var olderPeriods: [BillingPeriodDTO] = []
     var invoiceTotal = 3
     var periodsCalls = 0
     var detailCalls: [(Int, String?)] = []
@@ -148,10 +150,11 @@ final class FakeFeesSource: FeesDataSource {
 
     func periodTotals(id: String) async throws -> BillingPeriodDTO {
         totalsCalls.append(id)
-        let snapshot = totals ?? periods.first { $0.id == id }
+        let snapshot = totals ?? (periods + olderPeriods).first { $0.id == id }
         if let totalsGate { await totalsGate.wait() }
         if let failTotals { throw failTotals }
-        return try #require(snapshot)
+        guard let snapshot else { throw APIError(kind: .http, status: 404) }
+        return snapshot
     }
 
     func invoices(periodId: String, page: Int, status: String?, pageSize: Int) async throws -> InvoicePageDTO {
@@ -279,6 +282,43 @@ struct FeesModelTests {
         #expect(source.detailCalls.isEmpty)
         await model.askIssue()
         #expect(!model.confirming)
+    }
+
+    @Test func openPeriodOlderThanRecentKeepsLatestButton() async {
+        let source = FakeFeesSource()
+        source.olderPeriods = [period(id: "cu", month: "2025-03-01", status: "closed", draftCount: 0, issuedCount: 2)]
+        let model = FeesModel(source: source)
+        await model.refresh()
+        #expect(!model.older)
+        await model.showPeriod("cu")
+        #expect(model.period?.periodMonth == "2025-03-01")
+        #expect(model.older)
+        await model.showPeriod(nil)
+        #expect(model.period?.id == "p1")
+        #expect(!model.older)
+
+        // Lỗi mạng khi lấy kỳ cũ: báo lỗi, không lặng lẽ hiện kỳ khác để chốt nhầm.
+        source.failTotals = APIError(kind: .offline)
+        await model.showPeriod("cu")
+        #expect(model.failed)
+        #expect(model.period == nil)
+    }
+
+    @Test func switchingPeriodDropsChipAndConfirmDialog() async {
+        let source = FakeFeesSource()
+        source.olderPeriods = [period(id: "cu", month: "2025-03-01", status: "closed", draftCount: 0, issuedCount: 2)]
+        let model = FeesModel(source: source)
+        await model.refresh()
+        await model.select(.draft)
+        await model.askIssue()
+        #expect(model.confirming)
+        await model.showPeriod("cu")
+        #expect(!model.confirming)
+        #expect(model.chip == .all)
+        // Kỳ cũ không còn trên server: về kỳ mới nhất.
+        await model.showPeriod("khong-con")
+        #expect(model.period?.id == "p1")
+        #expect(!model.older)
     }
 
     @Test func firstLoadFailsThenChipSendsStatus() async {

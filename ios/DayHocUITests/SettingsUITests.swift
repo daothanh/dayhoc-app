@@ -66,4 +66,42 @@ final class SettingsUITests: XCTestCase {
         app.press(app.buttons["classWarning.confirm"])
         app.gone("Lớp tiểu học môn văn hóa bị hạn chế")
     }
+
+    /// Tạo lớp tiểu học tới lúc hộp Thông tư 29 hiện.
+    private func createPrimaryClass() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-uiTestMode", "students", "-uiTestScenario", "class-warning"]
+        app.launchEnvironment["TZ"] = "UTC"
+        app.launch()
+        XCTAssertTrue(app.buttons["nav.2"].waitForExistence(timeout: 30))
+        app.buttons["nav.2"].tap()
+        app.press(app.buttons["+ Tạo lớp mới"])
+        let name = app.textFields["classForm.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        name.enter("Toán 4")
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Chọn môn")).firstMatch)
+        app.press(app.buttons["Toán"].firstMatch)
+        app.press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Chọn khối")).firstMatch)
+        app.press(app.buttons["4"].firstMatch)
+        app.press(app.buttons["Xóa buổi 1"])
+        app.press(app.buttons["classForm.submit"])
+        app.seePart("Đã tạo lớp Toán 4.")
+        return app
+    }
+
+    /// Trả lời xong (máy chủ giả vẫn báo chưa xác nhận): vào thẳng lớp vừa tạo, không hỏi lại ngay.
+    func testCreatePrimaryClassOpensItWithoutAskingTwice() {
+        let app = createPrimaryClass()
+        app.press(app.buttons["classWarning.confirm"])
+        XCTAssertTrue(app.buttons["classDetail.summary"].waitForExistence(timeout: 15), "Phải vào lớp vừa tạo")
+        app.see("Toán 4")
+        XCTAssertFalse(app.buttons["classWarning.confirm"].waitForExistence(timeout: 3), "Vừa hỏi ở màn tạo thì không hỏi lại")
+    }
+
+    func testCreatePrimaryClassEditOpensForm() {
+        let app = createPrimaryClass()
+        app.press(app.buttons["classWarning.edit"])
+        XCTAssertTrue(app.buttons["Lưu thay đổi"].waitForExistence(timeout: 15), "Phải mở màn sửa lớp")
+        XCTAssertTrue(app.textFields["classForm.name"].waitUntil("value == %@", "Toán 4"))
+    }
 }

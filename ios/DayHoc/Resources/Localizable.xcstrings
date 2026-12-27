@@ -2883,6 +2883,479 @@
         }
       }
     },
+    "ov.all.failed.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại sau ít phút."
+          }
+        }
+      }
+    },
+    "ov.all.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được số liệu"
+          }
+        }
+      }
+    },
+    "ov.billed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phải thu"
+          }
+        }
+      }
+    },
+    "ov.billed.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn bản nháp"
+          }
+        }
+      }
+    },
+    "ov.billed.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có hóa đơn"
+          }
+        }
+      }
+    },
+    "ov.billed.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Kỳ này"
+          }
+        }
+      }
+    },
+    "ov.billed.unsent": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa gửi"
+          }
+        }
+      }
+    },
+    "ov.chart.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có khoản thu nào"
+          }
+        }
+      }
+    },
+    "ov.chart.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được doanh thu 12 tháng."
+          }
+        }
+      }
+    },
+    "ov.chart.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm một cột để xem số tiền"
+          }
+        }
+      }
+    },
+    "ov.chart.label %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T%lld"
+          }
+        }
+      }
+    },
+    "ov.chart.range %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Từ T%1$@ đến T%2$@."
+          }
+        }
+      }
+    },
+    "ov.chart.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doanh thu 12 tháng"
+          }
+        }
+      }
+    },
+    "ov.chart.value %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "ov.chart.viewing": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đang xem"
+          }
+        }
+      }
+    },
+    "ov.class.archived %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trữ · %@"
+          }
+        }
+      }
+    },
+    "ov.class.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có dữ liệu tháng này"
+          }
+        }
+      }
+    },
+    "ov.class.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được doanh thu theo lớp."
+          }
+        }
+      }
+    },
+    "ov.class.norate": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có buổi"
+          }
+        }
+      }
+    },
+    "ov.class.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở lớp"
+          }
+        }
+      }
+    },
+    "ov.class.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khác"
+          }
+        }
+      }
+    },
+    "ov.class.other.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nợ cũ, điều chỉnh, phụ thu, khoản chưa rõ lớp"
+          }
+        }
+      }
+    },
+    "ov.class.rate %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyên cần %@%%"
+          }
+        }
+      }
+    },
+    "ov.class.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo lớp"
+          }
+        }
+      }
+    },
+    "ov.collected": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thu"
+          }
+        }
+      }
+    },
+    "ov.collected.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận trong tháng"
+          }
+        }
+      }
+    },
+    "ov.collected.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem khoản thu"
+          }
+        }
+      }
+    },
+    "ov.debt": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Công nợ"
+          }
+        }
+      }
+    },
+    "ov.debt.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Công nợ"
+          }
+        }
+      }
+    },
+    "ov.explain": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phải thu gồm cả nợ cũ chuyển sang. Đã thu tính theo ngày nhận tiền, kể cả tiền của kỳ trước."
+          }
+        }
+      }
+    },
+    "ov.month %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng %@"
+          }
+        }
+      }
+    },
+    "ov.month.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được số của tháng này."
+          }
+        }
+      }
+    },
+    "ov.month.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng sau"
+          }
+        }
+      }
+    },
+    "ov.month.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng trước"
+          }
+        }
+      }
+    },
+    "ov.month.spoken %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tháng %1$lld năm %2$@"
+          }
+        }
+      }
+    },
+    "ov.now": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện tại"
+          }
+        }
+      }
+    },
+    "ov.numbers.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được bốn ô số."
+          }
+        }
+      }
+    },
+    "ov.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để tải số liệu học phí."
+          }
+        }
+      }
+    },
+    "ov.offline.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có mạng"
+          }
+        }
+      }
+    },
+    "ov.refresh.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa làm mới được. Đang hiện số đã tải trước đó."
+          }
+        }
+      }
+    },
+    "ov.spoken.minus %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trừ %@ đồng"
+          }
+        }
+      }
+    },
+    "ov.spoken.vnd %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ đồng"
+          }
+        }
+      }
+    },
+    "ov.students": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Học sinh đang học"
+          }
+        }
+      }
+    },
     "retry": {
       "extractionState": "manual",
       "localizations": {
@@ -8801,6 +9274,17 @@
         }
       }
     },
+    "fees.period.latest": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Về kỳ mới nhất"
+          }
+        }
+      }
+    },
     "fees.period.draft": {
       "extractionState": "manual",
       "localizations": {
@@ -13010,6 +13494,127 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã xóa tài khoản"
+          }
+        }
+      }
+    },
+    "pay.count %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dòng, mới nhất trước"
+          }
+        }
+      }
+    },
+    "pay.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có khoản thu trong tháng này"
+          }
+        }
+      }
+    },
+    "pay.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải được danh sách khoản thu."
+          }
+        }
+      }
+    },
+    "pay.method.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hình thức khác"
+          }
+        }
+      }
+    },
+    "pay.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem thêm"
+          }
+        }
+      }
+    },
+    "pay.more.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa tải thêm được."
+          }
+        }
+      }
+    },
+    "pay.offline.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để tải khoản thu."
+          }
+        }
+      }
+    },
+    "pay.reversal %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy khoản thu · %@"
+          }
+        }
+      }
+    },
+    "pay.reversal.spoken %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy khoản thu, %1$@, %2$@, %3$@"
+          }
+        }
+      }
+    },
+    "pay.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khoản thu %@"
+          }
+        }
+      }
+    },
+    "pay.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng đã thu trong tháng"
           }
         }
       }

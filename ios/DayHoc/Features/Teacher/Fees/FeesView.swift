@@ -11,6 +11,7 @@ struct FeesView: View {
     let model: FeesModel
     let debts: ReceivablesModel
     let claims: PendingClaimsModel
+    let overview: OverviewModel
     let timeZone: TimeZone
     @Binding var section: FeesSection
     @Binding var toast: String?
@@ -20,10 +21,19 @@ struct FeesView: View {
     var onOpenInvoice: ((String) -> Void)?
     /// Mở thẳng màn thêm tài khoản nhận tiền (M18).
     let onAddPayout: () -> Void
+    /// T12: chạm ô Phải thu → mở kỳ đó ở mục Kỳ này.
+    let onOpenPeriod: (String) -> Void
+    /// T12: chạm ô Công nợ → sang mục Công nợ.
+    let onOpenDebts: () -> Void
+    /// T12: chạm ô Đã thu → mở khoản thu của tháng.
+    let onOpenPayments: (String) -> Void
+    /// T12: chạm dòng lớp → mở lớp.
+    let onOpenClass: (String) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             DhTabs(labels: ["fees.tab.period", "fees.tab.debts", "fees.tab.overview"], selected: section.rawValue) {
+                if $0 == FeesSection.period.rawValue { Task { await model.showPeriod(nil) } }
                 section = FeesSection(rawValue: $0) ?? .period
             }
             switch section {
@@ -31,10 +41,14 @@ struct FeesView: View {
             case .debts:
                 ReceivablesView(model: debts, claims: claims, timeZone: timeZone, toast: $toast, onOpenStudent: onOpenStudent, onOpenClaim: onOpenClaim)
             case .overview:
-                ScrollView {
-                    DhEmptyState(title: "coming.soon", illustration: .wallet)
-                }
-                .frame(maxHeight: .infinity)
+                OverviewView(
+                    model: overview,
+                    toast: $toast,
+                    onOpenPeriod: onOpenPeriod,
+                    onOpenPayments: onOpenPayments,
+                    onOpenDebts: onOpenDebts,
+                    onOpenClass: onOpenClass
+                )
             }
         }
         .overlay {
@@ -88,6 +102,8 @@ private struct IssueAllDialog: View {
         }) {
             Text("fees.issue.title \(issueCount(period))")
                 .dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface).accessibilityAddTraits(.isHeader)
+            Text("fees.period.title \(invoicePeriod(period.periodMonth))")
+                .dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
             Group {
                 if period.replacementDraftCount > 0 { Text("fees.issue.replacements \(period.replacementDraftCount)") }
                 Text("fees.issue.body \(formatVnd(period.draftTotalAmount))")
@@ -134,6 +150,10 @@ private struct FeesPeriodTab: View {
                             }
                         }
                         if let period = model.period {
+                            if model.older {
+                                DhTextButton(title: "fees.period.latest") { Task { await model.showPeriod(nil) } }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             PeriodCard(period: period)
                             chips
                             if model.listLoading {

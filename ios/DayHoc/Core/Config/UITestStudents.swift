@@ -70,6 +70,20 @@ struct UITestStudentServer {
                 [detail]
             }
             return json(["items": all, "total": all.count])
+        // Lớp tiểu học vừa tạo: còn cảnh báo cho tới khi xác nhận.
+        case ("POST", "/v1/classes") where scenario == "class-warning":
+            createdId = createdId ?? body["id"] as? String
+            return json(created)
+        case ("GET", let p) where createdId.map { p == "/v1/classes/\($0)" } == true:
+            return json(created)
+        case ("PATCH", let p) where createdId.map { p == "/v1/classes/\($0)" } == true:
+            return json(created)
+        case ("PUT", let p) where createdId.map { p == "/v1/classes/\($0)/schedule-rules" } == true:
+            return .ok(#"{"impact":null}"#)
+        case ("POST", let p) where createdId.map { p == "/v1/classes/\($0)/warning-acknowledgements" } == true:
+            return .noContent
+        case ("GET", let p) where createdId.map { p == "/v1/classes/\($0)/roster" } == true:
+            return json(["items": [Any]()])
         case ("POST", "/v1/classes/c1/warning-acknowledgements"):
             if first { return .error(500, "INTERNAL_ERROR") }
             acknowledged = true
@@ -135,6 +149,13 @@ struct UITestStudentServer {
                 "feeType": "per_session", "feeAmount": 200_000, "scheduleRules": [["weekday": 1, "startTime": "17:30", "durationMin": 90]],
                 "enrolledCount": students.count, "status": "active", "readOnly": readOnly, "readOnlyReason": readOnly ? "plan_limit" as Any : NSNull(),
                 "warnings": warnings]
+    }
+
+    /// Lớp tạo trong `class-warning`; `id` do app sinh.
+    private var createdId: String?
+    private var created: [String: Any] {
+        let changes: [String: Any] = ["id": createdId ?? "", "name": "Toán 4", "grade": 4, "enrolledCount": 0]
+        return detail.merging(changes) { $1 }
     }
 
     private var transferClasses: [[String: Any]] {
