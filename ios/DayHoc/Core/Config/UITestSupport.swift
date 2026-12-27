@@ -65,6 +65,9 @@ enum UITestLaunch {
     /// `-uiTestScenario <tên>`: biến thể dữ liệu của một mode.
     /// `feesReplacement`: `refused` (đã có kỳ mới hơn), `draft` / `overdue` (dựng sẵn hóa đơn thay thế, hạn còn / đã qua),
     /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
+    /// `parentConsented`: `away` (hai con: một đã nghỉ, một tạm nghỉ). `feesInvoice`: `unresolved` (bản nháp có chênh lệch chưa tính được).
+    /// `attendanceNote`: `follow-up-hand` / `follow-up-later` (An lệch 200.000 đ: hết kỳ sau / trừ tháng 12), `follow-up-gone` (Bình không còn trong lớp),
+    /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -98,6 +101,15 @@ enum UITestLaunch {
         return PickedFile(data: jpeg, mimeType: "image/jpeg", fileName: "IMG_0612.jpg")
         #else
         return nil
+        #endif
+    }
+
+    /// Danh sách học sinh giả thay hộp chọn tệp (mode `classes`, scenario `import-returning`); `nil` ở app thật.
+    static var studentFile: Data? {
+        #if DEBUG
+        mode == .classes && scenario == "import-returning" ? Data("Họ tên\nLê Chi\nTrần Bình".utf8) : nil
+        #else
+        nil
         #endif
     }
 
@@ -159,6 +171,26 @@ extension AppEnvironment {
                 attempts: stalled ? maxAttempts : 0, state: stalled ? .failed : .pending, errorCode: stalled ? "MAX_ATTEMPTS" : nil
             )
             Task { try? await env.attendance.store.enqueue(batch) }
+        }
+        let owner = OutboxOwner(userId: "u1", tenantId: "t1")
+        if mode == .students, UITestLaunch.scenario == "change-waiting" {
+            let batch = OutboxBatch(
+                idempotencyKey: "ui-test-batch", sessionId: "x", owner: owner, deviceId: "d", deviceTime: "2026-12-27T17:45:00.000+07:00",
+                mutations: [OutboxMutation(clientMutationId: "m1", studentId: "s1", status: "present", note: nil, clientUpdatedAt: "2026-12-27T17:45:00.000+07:00")],
+                markSessionTaught: true, createdAt: 1, attempts: 0, state: .pending, errorCode: nil
+            )
+            let roster = SessionAttendanceDTO(sessionId: "x", classId: "c1", className: "Toán 9A", sessionDate: "2026-12-27", startsAt: "2026-12-27T17:30:00+07:00",
+                                              sessionStatus: "planned", canEdit: true, items: [])
+            Task {
+                await env.attendance.store.put(roster, owner: owner)
+                try? await env.attendance.store.enqueue(batch)
+            }
+        }
+        if mode == .attendanceNote, UITestLaunch.scenario == "follow-up-card" {
+            let item = AttendanceFollowUp(sessionId: "x", sessionDate: "2026-11-30", shifts: [
+                FeeShift(studentId: "s1", name: "Lê Chi", amount: -200_000), FeeShift(studentId: "s2", name: "Trần Bình", amount: 150_000, month: "2026-12"),
+            ])
+            Task { _ = try? await env.attendance.followUps.add(owner, key: "ui-test-batch", item) }
         }
         return env
     }
@@ -352,6 +384,9 @@ final class UITestBackend: @unchecked Sendable {
             case .feesReplacementList: Self.seedReplacementList()
             default: Self.seedInvoices()
             }
+            if mode == .feesInvoice, UITestLaunch.scenario == "unresolved" {
+                feesInvoices["i0"]?["unresolvedAdjustments"] = [["month": "2026-10", "className": "Toán 9A", "sessionDates": ["2026-10-05", "2026-10-07"]]]
+            }
             feesAdjustFailed = false
             debtCalls = [:]
             debtVoidReason = nil
@@ -397,6 +432,9 @@ final class UITestBackend: @unchecked Sendable {
         }
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
+        // "Mở Công nợ" sau khi lưu điểm danh.
+        if mode == .attendanceNote, UITestLaunch.scenario != nil, method == "GET", path.hasPrefix("/v1/receivables"),
+           let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
         if mode == .invite, let stub = lock.withLock({ invites.respond(method, path, request) }) { return stub }
         if mode == .students, let stub = lock.withLock({ students.respond(method, path, request) }) { return stub }
         if mode == .account, let stub = lock.withLock({ accountRoute(method, path, request) }) { return stub }
@@ -865,6 +903,12 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(#"{"membershipId":"m2","studentId":"st1","studentName":"Nguyễn Nam"}"#)
         case ("GET", "/v1/family/students") where !parentLinked:
             return .ok(#"{"items":[]}"#)
+        case ("GET", "/v1/family/students") where UITestLaunch.scenario == "away":
+            return .ok(Self.json(["items": [
+                ["id": "st1", "fullName": "Nguyễn Nam", "classes": [Any](), "status": "left", "statusEffectiveOn": "2026-12-27", "teacherName": "Cô Minh Hạnh"],
+                ["id": "st2", "fullName": "Con 2", "classes": [["id": "c1", "name": "Toán 9A", "teacherName": "Cô Minh Hạnh"]],
+                 "status": "paused", "statusEffectiveOn": "2026-12-20"],
+            ]]))
         case ("GET", "/v1/family/students"):
             let count = UITestLaunch.scenario.flatMap { $0.hasPrefix("children-") ? Int($0.dropFirst("children-".count)) : nil } ?? 1
             return .ok(Self.json(["items": (1...count).map { i -> [String: Any] in
@@ -983,10 +1027,17 @@ final class UITestBackend: @unchecked Sendable {
             for m in mutations {
                 recorded[m["studentId"] as? String ?? ""] = ["status": m["status"] ?? NSNull(), "note": m["note"] ?? NSNull()]
             }
-            let results = mutations.map {
-                ["clientMutationId": $0["clientMutationId"] ?? "", "studentId": $0["studentId"] ?? "", "result": "applied"]
+            let gone = UITestLaunch.scenario == "follow-up-gone"
+            let results = mutations.map { m -> [String: Any] in
+                let row: [String: Any] = ["clientMutationId": m["clientMutationId"] ?? "", "studentId": m["studentId"] ?? "", "result": "applied"]
+                return gone && m["studentId"] as? String == "s2" ? row.merging(["result": "rejected", "errorCode": "NOT_FOUND"]) { $1 } : row
             }
-            return .ok(Self.json(["sessionId": Self.sessionId, "sessionStatus": "taught", "results": results, "parentsToNotify": 0]))
+            let shifts: [[String: Any]] = switch UITestLaunch.scenario {
+            case "follow-up-hand": [["studentId": "s1", "amount": -200_000]]
+            case "follow-up-later": [["studentId": "s1", "amount": -200_000, "appliesToMonth": "2026-12"]]
+            default: []
+            }
+            return .ok(Self.json(["sessionId": Self.sessionId, "sessionStatus": "taught", "results": results, "parentsToNotify": 0, "adjustments": shifts]))
         case ("POST", "/v1/attendance/sync"):
             guard mode == .attendanceReadOnly else { return .error(422, "VALIDATION_FAILED") }
             classLocked = true
@@ -1059,6 +1110,14 @@ final class UITestBackend: @unchecked Sendable {
             return .noContent
         case ("POST", "student-imports"):
             let commit = body["commit"] as? Bool == true
+            if UITestLaunch.studentFile != nil {
+                let rows = (body["rows"] as? [[String: Any]] ?? []).enumerated().map { i, r -> [String: Any] in
+                    let row: [String: Any] = ["row": r["row"] ?? i, "status": "new", "errors": [Any]()]
+                    return i == 0 ? row.merging(["status": "existing", "studentId": "s9", "returning": ["leftOn": "2026-11-15"]]) { $1 } : row
+                }
+                return .ok(Self.json(["committed": commit, "total": rows.count, "valid": rows.count, "invalid": 0, "rows": rows,
+                                      "plan": ["current": 3, "adding": rows.count, "exceeds": false]]))
+            }
             return .ok(#"{"committed":\#(commit),"total":0,"valid":0,"invalid":0,"rows":[],"plan":{"current":3,"adding":0,"exceeds":false}}"#)
         default:
             return nil

@@ -146,7 +146,9 @@ struct StudentImportView: View {
                 DhInfoBanner(title: "import.fileErrorTitle", description: Self.fileErrorText(error), warning: true)
             }
             DhEmptyState(title: "import.pickTitle", description: String(localized: "import.pickBody"), illustration: .notebook)
-            DhPrimaryButton(title: "import.pickFile", identifier: "import.pickFile") { picking = true }
+            DhPrimaryButton(title: "import.pickFile", identifier: "import.pickFile") {
+                if let data = UITestLaunch.studentFile { Task { await model.load(fileName: "hs.csv") { data } } } else { picking = true }
+            }
             DhSecondaryButton(title: "import.template", identifier: "import.template") {
                 template = Bundle.main.url(forResource: "mau-nhap-hoc-sinh", withExtension: "xlsx").map { TemplateFile(url: $0) }
                 if template == nil { onMessage(String(localized: "onboarding.errorGeneric")) }

@@ -267,8 +267,10 @@ struct StudentProfileView: View {
     @ViewBuilder
     private func fee(_ p: StudentProfileDTO) -> some View {
         let lines = p.enrollments.compactMap { e in feeLine(e).map { (e.enrollmentId, e.className, $0) } }
+        // Đã nghỉ thì không còn lớp nào có học phí: bỏ hẳn, không nói "Chưa đặt".
+        let left = p.status == "left"
         if lines.isEmpty {
-            caption("studentProfile.feeNone")
+            if !left { caption("studentProfile.feeNone") }
         } else {
             ForEach(lines, id: \.0) { _, className, line in
                 infoRow(
@@ -277,7 +279,7 @@ struct StudentProfileView: View {
                 )
             }
         }
-        divider
+        if !lines.isEmpty || !left { divider }
         StudentDunningRow(debt: p.receivables, dunning: model.dunning, online: online, locked: model.busy, reloading: model.refreshing, lockedUntil: transferDate(p)) { on in
             Task { await model.setDunning(on) }
         } onReload: {
