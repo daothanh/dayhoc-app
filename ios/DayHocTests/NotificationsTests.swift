@@ -15,13 +15,14 @@ private let claimPayload = ["claimId": s("c"), "invoiceId": s("i")]
 struct NotificationRulesTests {
     @Test func absenceReportedWithReason() throws {
         let item = try #require(notificationItem(dto("student_absence_reported", [
-            "studentName": s("Nguyễn An"), "className": s("Toán 9A"),
+            "studentName": s("Nguyễn An"), "className": s("Toán 9A"), "sessionId": s("sess-1"),
             "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "reason": s("sick"),
         ]), timeZone: vn))
         #expect(item.title == "Nguyễn An báo vắng T2 16/11")
         #expect(item.subtitle == "Lý do: Ốm · 09:05")
         #expect(item.avatarText == "NA")
         #expect(!item.read)
+        #expect(item.attendance == "sess-1")
     }
 
     @Test func absenceReportedWithoutReasonShowsTimeOnly() throws {
@@ -31,6 +32,7 @@ struct NotificationRulesTests {
         #expect(item.title == "Đỗ Hà báo vắng CN 22/11")
         #expect(item.subtitle == "09:05")
         #expect(item.read)
+        #expect(item.attendance == nil)
     }
 
     @Test func paymentClaim() throws {
@@ -42,12 +44,28 @@ struct NotificationRulesTests {
         #expect(item.avatarText == "DH")
     }
 
+    @Test func sessionReminderOpensAttendance() throws {
+        let item = try #require(notificationItem(dto("session_reminder", [
+            "sessionId": s("x"), "classId": s("c"), "className": s("Toán 9A"), "startsAt": s("2026-11-16T10:30:00Z"), "minutesBefore": n(60),
+        ]), timeZone: vn))
+        #expect(item.title == "Sắp đến giờ học lớp Toán 9A")
+        #expect(item.subtitle == "T2 16/11 17:30")
+        #expect(item.attendance == "x")
+        #expect(notificationItem(dto("session_reminder", ["sessionId": s("x")]), timeZone: vn) == nil)
+        #expect(notificationRole("session_reminder") == Roles.teacher)
+    }
+
     @Test func billingReady() throws {
         let item = try #require(notificationItem(dto("billing_ready", [
-            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000),
+            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000), "periodId": s("p11"),
         ]), timeZone: vn))
         #expect(item.title == "Học phí tháng 11 đã sẵn sàng")
         #expect(item.subtitle == "12 hóa đơn nháp · 2.500.000 đ")
+        #expect(item.period == PeriodTarget(periodId: "p11"))
+        let latest = try #require(notificationItem(dto("billing_ready", [
+            "periodMonth": s("2026-11-01"), "draftCount": n(12), "draftTotalAmount": n(2_500_000),
+        ]), timeZone: vn))
+        #expect(latest.period == PeriodTarget(periodId: nil))
     }
 
     @Test func taxThreshold() throws {
@@ -255,6 +273,19 @@ struct NotificationsModelTests {
         await model.refresh()
         #expect(model.open == nil)
         #expect(source.marked.isEmpty)
+    }
+
+    @Test func pushedAttendanceAndPeriodOpenTheirTargets() async {
+        let source = FakeNotifications(pages: [nil: page([
+            dto("student_absence_reported", ["studentName": s("An"), "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "sessionId": s("sess-1")], id: "a"),
+            dto("billing_ready", ["periodMonth": s("2026-11-01"), "draftCount": n(1), "draftTotalAmount": n(0)], id: "b"),
+        ])])
+        let model = NotificationsModel(source: source, timeZone: vn)
+        await model.openPushed("a")
+        #expect(model.open?.attendance == "sess-1")
+        model.opened()
+        await model.openPushed("b")
+        #expect(model.open?.period == PeriodTarget(periodId: nil))
     }
 
     @Test func pushWhileOfflineOpensAfterRetry() async {

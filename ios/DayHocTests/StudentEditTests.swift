@@ -337,11 +337,12 @@ struct StudentProfileActionsTests {
 
     @Test func turningOffCallsEveryClassOnce() async {
         await m.refresh()
+        for _ in 0..<100 where !api.calls.contains("list:active") { await Task.yield() }
         let first = Task { await m.setDunning(false) }
         let second = Task { await m.setDunning(true) }
         await first.value
         await second.value
-        #expect(api.calls == ["profile:s1", "dunning:e1:false", "dunning:e2:false"])
+        #expect(api.calls == ["profile:s1", "list:active", "dunning:e1:false", "dunning:e2:false"])
         #expect(m.profile?.receivables.dunningEnabled == false)
         #expect(m.message == String(localized: "studentDunning.doneOff \("Trần Bình")"))
         #expect(m.dunning == DunningSwitch())

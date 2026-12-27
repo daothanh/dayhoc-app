@@ -93,4 +93,10 @@ final class AttendanceHistoryTests {
         #expect(!hasHistory("planned"))
         #expect(!hasHistory("cancelled"))
     }
+
+    @Test func chanSheetBaoLyDoChiXemUuTienHonNgoaiTuyen() {
+        #expect(sessionSheetNote(readOnly: true, hasChange: true) == String(localized: "classSettings.readOnly"))
+        #expect(sessionSheetNote(readOnly: true, hasChange: false) == String(localized: "session.sheet.note"))
+        #expect(sessionSheetNote(readOnly: false, hasChange: true) == String(localized: "session.sheet.note"))
+    }
 }

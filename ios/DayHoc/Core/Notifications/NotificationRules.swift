@@ -19,6 +19,10 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var plan = false
     /// `tax_threshold_alert` (giáo viên): năm của thông báo đã mở màn Tuân thủ & thuế.
     var tax: Int?
+    /// Chạm dòng mở T04 đúng buổi (student_absence_reported, session_reminder).
+    var attendance: String?
+    /// Chạm dòng mở kỳ học phí (billing_ready); `periodId` `nil` = kỳ mới nhất.
+    var period: PeriodTarget?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -28,6 +32,11 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
 struct ClaimTarget: Equatable, Sendable {
     let claimId: String
     let invoiceId: String
+}
+
+/// Màn kỳ học phí mở khi chạm thông báo `billing_ready`; `periodId` `nil` = kỳ mới nhất.
+struct PeriodTarget: Equatable, Sendable {
+    let periodId: String?
 }
 
 /// `studentIds` rỗng = server không nói em nào: giữ em đang chọn. `name` chỉ để báo khi không còn xem được.
@@ -77,6 +86,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var child: ChildTarget?
     var plan = false
     var tax: Int?
+    var attendance: String?
+    var period: PeriodTarget?
 
     func childTarget(day: String? = nil) -> ChildTarget {
         ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
@@ -93,6 +104,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     case "student_absence_reported":
         guard let name = p.string("studentName"), let at = p.string("sessionStartsAt").flatMap(parseInstant) else { return nil }
         student = name
+        attendance = p.string("sessionId")
         title = String(localized: "notifications.absenceReported \(name) \(formatShortDay(at, tz))")
         if let reason = reasonLabel(p.string("reason")) {
             subtitle = String(localized: "notifications.reason \(reason) \(time)")
@@ -101,9 +113,15 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         guard let claimId = p.string("claimId"), let invoiceId = p.string("invoiceId") else { return nil }
         claim = ClaimTarget(claimId: claimId, invoiceId: invoiceId)
         title = String(localized: "notifications.paymentClaim")
+    case "session_reminder":
+        guard let cls = p.string("className") else { return nil }
+        attendance = p.string("sessionId")
+        title = String(localized: "notifications.sessionReminder \(cls)")
+        if let at = p.string("startsAt").flatMap(parseInstant) { subtitle = "\(formatShortDay(at, tz)) \(formatTime(at, tz))" }
     case "billing_ready":
         guard let month = p.string("periodMonth").flatMap(monthOf), let count = p.int("draftCount"),
               let total = p.int("draftTotalAmount") else { return nil }
+        period = PeriodTarget(periodId: p.string("periodId"))
         title = String(localized: "notifications.billingReady \(month)")
         subtitle = String(localized: "notifications.billingDrafts \(count) \(formatVnd(total))")
     case "tax_threshold_alert":
@@ -185,7 +203,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child, plan: plan, tax: tax
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child, plan: plan, tax: tax,
+        attendance: attendance, period: period
     )
 }
 
@@ -200,6 +219,8 @@ private func dayMonth(_ date: String) -> String? {
 
 private let teacherTypes: Set = [
     "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
+    // Cũng gửi cho học sinh: khi có không gian học sinh thì phải biết push thuộc vai trò nào.
+    "session_reminder",
 ]
 private let parentTypes: Set = [
     "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",

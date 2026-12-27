@@ -114,9 +114,22 @@ struct UITestClaimServer {
             }
             return image
         case "/v1/notifications":
+            if scenario == "notif-targets" {
+                let items: [[String: Any]] = [
+                    ["id": "n-abs", "type": "student_absence_reported", "createdAt": now,
+                     "payload": ["studentName": "Nguyễn An", "className": "Toán 9A", "sessionId": "sess-1", "sessionStartsAt": "2026-11-16T17:30:00+07:00", "reason": "sick"]],
+                    ["id": "n-bill", "type": "billing_ready", "createdAt": now,
+                     "payload": ["periodMonth": "2026-11-01", "draftCount": 12, "draftTotalAmount": 2_500_000, "periodId": "p1"]],
+                ]
+                return ok(["items": items, "unreadCount": read ? 0 : 2])
+            }
             var item: [String: Any] = ["id": "n1", "type": "payment_claim_created", "createdAt": now, "payload": ["claimId": "c1", "invoiceId": "i1"]]
             if read { item["readAt"] = now }
             return ok(["items": [item], "unreadCount": read ? 0 : 1])
+        case "/v1/sessions/sess-1/attendance":
+            return ok(["sessionId": "sess-1", "classId": "c1", "className": "Toán 9A", "sessionDate": "2026-11-16",
+                       "startsAt": "2026-11-16T17:30:00+07:00", "sessionStatus": "planned", "canEdit": true,
+                       "editableUntil": "2026-11-23T17:30:00+07:00", "items": [["studentId": "s1", "fullName": "Nguyễn An"]]])
         default:
             return nil
         }

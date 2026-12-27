@@ -266,7 +266,10 @@ struct StudentProfileView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("studentProfile.resend")
                 } }
-                .disabled(model.busy)
+                .disabled(model.busy || model.inviteLocked)
+                if model.inviteLocked {
+                    Text("inviteAll.readOnly").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                }
             }
         }
     }

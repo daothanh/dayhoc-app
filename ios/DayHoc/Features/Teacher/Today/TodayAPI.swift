@@ -37,14 +37,17 @@ struct ClassInfoDTO: Decodable, Equatable, Sendable {
     let name: String
     var location: String?
     var enrolledCount: Int = 0
+    /// Lớp chỉ đọc vì vượt gói.
+    var readOnly = false
 
-    enum CodingKeys: String, CodingKey { case id, name, location, enrolledCount }
+    enum CodingKeys: String, CodingKey { case id, name, location, enrolledCount, readOnly }
 
-    init(id: String, name: String, location: String? = nil, enrolledCount: Int = 0) {
+    init(id: String, name: String, location: String? = nil, enrolledCount: Int = 0, readOnly: Bool = false) {
         self.id = id
         self.name = name
         self.location = location
         self.enrolledCount = enrolledCount
+        self.readOnly = readOnly
     }
 
     init(from decoder: any Decoder) throws {
@@ -53,6 +56,7 @@ struct ClassInfoDTO: Decodable, Equatable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         location = try c.decodeIfPresent(String.self, forKey: .location)
         enrolledCount = try c.decodeIfPresent(Int.self, forKey: .enrolledCount) ?? 0
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     }
 }
 

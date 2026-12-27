@@ -104,6 +104,8 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     var upcoming: [SessionDTO] = []
     var attendanceResult = AttendanceDTO(items: (0..<16).map { .init(studentId: "st\($0)") }, summary: .init(present: 14, late: 1))
     var sessionCalls: [(String, String)] = []
+    /// Lớp chỉ đọc vì vượt gói trong `classes()`.
+    var readOnlyClasses: Set<String> = []
 
     func onboarding() async throws -> OnboardingDTO {
         if onboardingFails { throw APIError(kind: .timeout) }
@@ -120,9 +122,9 @@ private final class FakeSource: TodayDataSource, @unchecked Sendable {
     }
 
     func classes() async throws -> [ClassInfoDTO] {
-        [ClassInfoDTO(id: "c1", name: "Toán 9A", location: "Tại nhà", enrolledCount: 18),
-         ClassInfoDTO(id: "c2", name: "Lý 8", enrolledCount: 12),
-         ClassInfoDTO(id: "c3", name: "Toán 7", enrolledCount: 16)]
+        [ClassInfoDTO(id: "c1", name: "Toán 9A", location: "Tại nhà", enrolledCount: 18, readOnly: readOnlyClasses.contains("c1")),
+         ClassInfoDTO(id: "c2", name: "Lý 8", enrolledCount: 12, readOnly: readOnlyClasses.contains("c2")),
+         ClassInfoDTO(id: "c3", name: "Toán 7", enrolledCount: 16, readOnly: readOnlyClasses.contains("c3"))]
     }
 
     func receivables() async throws -> ReceivablesDTO {
@@ -320,6 +322,16 @@ struct TodayModelTests {
         await m.refresh()
         #expect(!m.failed)
         #expect(m.data?.sessions.count == 4)
+    }
+
+    /// Lớp chỉ đọc (vượt gói) lấy từ danh sách lớp đã tải; chưa biết thì false.
+    @Test func classReadOnlyMarksItsSessionsReadOnly() async {
+        source.readOnlyClasses = ["c1"]
+        let m = model()
+        await m.refresh()
+        let d = try! #require(m.data)
+        #expect(d.sessions.first { $0.classId == "c1" }?.readOnly == true)
+        #expect(d.sessions.first { $0.classId == "c2" }?.readOnly == false)
     }
 
     @Test func networkLossWithDataKeepsDataAndGoesOffline() async {

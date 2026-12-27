@@ -44,6 +44,12 @@ func feeUnitText(_ feeType: String) -> String {
     }
 }
 
+/// Mọi lớp đang mở của em đều chỉ xem (vượt gói): khóa mời/gửi lại link phụ huynh.
+func allClassesReadOnly(_ p: StudentProfileDTO, _ readOnlyClassIds: Set<String>) -> Bool {
+    let active = currentEnrollments(p).filter { $0.classStatus != "archived" }
+    return !active.isEmpty && active.allSatisfy { $0.classId.map(readOnlyClassIds.contains) == true }
+}
+
 /// Ngày dd/MM/yyyy; nhận cả chuỗi ngày học (`2026-12-01`) lẫn thời điểm ISO (server trả UTC `…Z`: đổi sang `zone`
 /// trước, kẻo 01:30 sáng giờ VN hiện thành hôm trước); sai định dạng thì giữ nguyên.
 func formatDay(_ iso: String, zone: TimeZone = .current) -> String {

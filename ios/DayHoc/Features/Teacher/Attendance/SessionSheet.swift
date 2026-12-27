@@ -41,10 +41,13 @@ struct SessionSheet: View {
                 chevron("history.row", online ? String(localized: "history.rowHint") : String(localized: "history.offline"), online ? onHistory : nil)
             }
             let can = changeActions(session)
-            if can.reschedule { chevron("session.sheet.reschedule", String(localized: "session.sheet.rescheduleHint"), onReschedule) }
-            if can.makeup { chevron("session.sheet.makeup", nil, onMakeup) }
-            if can.cancel { chevron("session.sheet.cancel", String(localized: "session.sheet.cancelHint"), onCancel) }
-            Text("session.sheet.note").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+            let lockChange = session.readOnly
+            if can.reschedule { chevron("session.sheet.reschedule", String(localized: "session.sheet.rescheduleHint"), lockChange ? nil : onReschedule) }
+            if can.makeup { chevron("session.sheet.makeup", nil, lockChange ? nil : onMakeup) }
+            if can.cancel { chevron("session.sheet.cancel", String(localized: "session.sheet.cancelHint"), lockChange ? nil : onCancel) }
+            let hasChange = can.reschedule || can.makeup || can.cancel
+            Text(verbatim: sessionSheetNote(readOnly: session.readOnly, hasChange: hasChange))
+                .dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
         }
         .padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
         .padding(.top, TeachHubTokens.Dimens.spacingControl)

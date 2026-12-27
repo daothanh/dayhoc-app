@@ -174,6 +174,7 @@ final class TodayModel {
                 total: att?.items.count,
                 status: dto.status,
                 classId: dto.classId,
+                readOnly: cls?.readOnly == true,
                 isMakeup: dto.isMakeup
             )
         }

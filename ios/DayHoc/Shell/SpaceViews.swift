@@ -283,7 +283,7 @@ struct TeacherSpaceView: View {
                 if !isFailed(notice) { Task { await today.refresh() } }
             }
             .navigationDestination(isPresented: $notifications) {
-                NotificationsHost(app: app, context: feesContext, onClose: { notifications = false })
+                NotificationsHost(app: app, context: feesContext, onClose: { notifications = false }, onOpenPeriod: openPeriod, onOpenDebts: openDebts)
             }
             .navigationDestination(isPresented: $plan) {
                 PlanHost(app: app, onBack: { plan = false }, onMessage: { app.toast = $0 })
@@ -326,7 +326,7 @@ struct TeacherSpaceView: View {
             .navigationDestination(item: $paymentsRoute) { route in
                 PaymentsHost(context: feesContext, reports: ReportsAPI(api: app.api), route: route, onClose: { paymentsRoute = nil })
             }
-            .notificationsCover(app: app, context: feesContext, isPresented: $notificationsOver)
+            .notificationsCover(app: app, context: feesContext, isPresented: $notificationsOver, onOpenPeriod: openPeriod, onOpenDebts: openDebts)
             .navigationDestination(item: $compliance) { route in
                 ComplianceHost(app: app, context: feesContext, year: route.year, onBack: { compliance = nil })
             }
@@ -526,6 +526,11 @@ struct TeacherSpaceView: View {
 
     /// Một em phải tự xử lý tiền: thẳng Công nợ của em đó; nhiều em: mục Công nợ. Mở từ T04 hay từ Hôm nay đều về đúng chỗ.
     private func openDebts(_ f: AttendanceFollowUp) {
+        // shortcut: điểm danh mở từ Thông báo phủ lên màn đang làm dở thì chỉ về màn đó, không bỏ nó để sang Công nợ; làm tiếp khi có người gặp.
+        if notificationsOver {
+            notificationsOver = false
+            return
+        }
         attendance = nil
         notifications = false
         notificationsOver = false
@@ -535,6 +540,30 @@ struct TeacherSpaceView: View {
             feesSection = .debts
             tab = 3
         }
+    }
+
+    /// Thông báo `billing_ready`: đóng Thông báo, về tab Học phí và mở kỳ đó (`nil` = kỳ mới nhất).
+    /// Mở từ màn Thông báo phủ lên (push lúc đang ở màn đẩy khác) thì cũng về gốc tab để thấy kỳ vừa mở.
+    private func openPeriod(_ periodId: String?) {
+        attendance = nil
+        history = nil
+        change = nil
+        classDetail = nil
+        classForm = nil
+        invoiceRoute = nil
+        debtRoute = nil
+        payout = nil
+        claimRoute = nil
+        paymentsRoute = nil
+        plan = false
+        dunning = false
+        quietHours = false
+        compliance = nil
+        notifications = false
+        notificationsOver = false
+        feesSection = .period
+        tab = 3
+        Task { await fees.showPeriod(periodId) }
     }
 
     private func isFailed(_ n: ScheduleNotice) -> Bool {

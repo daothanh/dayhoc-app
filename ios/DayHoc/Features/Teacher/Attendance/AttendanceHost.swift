@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// Điểm đến của T04 trong NavigationStack: `sessionId` và giờ kết thúc buổi (API T04 không trả giờ kết thúc).
+/// Mở từ thông báo thì không có giờ kết thúc: `endsAt` `nil`, tiêu đề chỉ hiện giờ bắt đầu.
 /// `undoKey`: "Hoàn tác" lô vừa lưu trên máy; T04 bỏ lô (chỉ khi chưa gửi) sau khi tải xong rồi hiện lại giá trị.
 struct AttendanceRoute: Hashable, Identifiable {
     let sessionId: String
-    let endsAt: Date
+    let endsAt: Date?
     var undoKey: String?
     var id: String { sessionId }
 }

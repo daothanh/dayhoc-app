@@ -100,7 +100,7 @@ final class NotificationsModel {
             if Task.isCancelled || mine != generation { return }
             let built = build(dtos)
             items = built.items
-            if let hit = items.first(where: { $0.id == pushed && ($0.claim != nil || $0.plan || $0.tax != nil) }) { open = hit }
+            if let hit = items.first(where: { $0.id == pushed && ($0.claim != nil || $0.plan || $0.tax != nil || $0.attendance != nil || $0.period != nil) }) { open = hit }
             pushed = nil
             hiddenUnreadIds = built.hidden
             nextCursor = page.nextCursor

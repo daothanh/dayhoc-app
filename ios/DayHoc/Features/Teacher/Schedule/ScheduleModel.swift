@@ -117,6 +117,7 @@ final class ScheduleModel {
                 total: nil,
                 status: dto.status,
                 classId: dto.classId,
+                readOnly: cls?.readOnly == true,
                 isMakeup: dto.isMakeup
             )
         }.sorted { $0.start < $1.start }

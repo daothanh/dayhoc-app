@@ -35,6 +35,8 @@ struct TodaySession: Identifiable, Equatable, Sendable {
     var syncFailed = false
     /// Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): thẻ báo "Chờ nâng cấp".
     var awaitingUpgrade = false
+    /// Lớp chỉ đọc vì vượt gói (lấy từ danh sách lớp đã tải); chưa biết thì `false`, server vẫn chặn.
+    var readOnly = false
     /// Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05.
     var isMakeup = false
 }

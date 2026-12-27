@@ -5171,6 +5171,17 @@
         }
       }
     },
+    "notifications.sessionReminder %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp đến giờ học lớp %@"
+          }
+        }
+      }
+    },
     "notifications.reason %@ %@": {
       "extractionState": "manual",
       "localizations": {

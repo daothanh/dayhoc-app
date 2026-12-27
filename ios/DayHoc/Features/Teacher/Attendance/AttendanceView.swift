@@ -3,7 +3,7 @@ import SwiftUI
 /// [T04] Điểm danh (Figma A03–A09, A26–A28). Màn đẩy, không có bottom nav. `endsAt` lấy từ thẻ buổi ở T03.
 struct AttendanceView: View {
     let model: AttendanceModel
-    let endsAt: Date
+    let endsAt: Date?
     let timeZone: TimeZone
     let onClose: () -> Void
     /// Mở Công nợ của các em phải tự xử lý tiền, sau khi đọc hộp.
@@ -86,7 +86,8 @@ struct AttendanceView: View {
 
     private var subtitle: String? {
         guard let start = model.startsAt else { return nil }
-        return "\(formatShortDay(start, timeZone)) · \(formatTimeRange(start, endsAt, timeZone))"
+        let time = endsAt.map { formatTimeRange(start, $0, timeZone) } ?? formatTime(start, timeZone)
+        return "\(formatShortDay(start, timeZone)) · \(time)"
     }
 
     private var list: some View {

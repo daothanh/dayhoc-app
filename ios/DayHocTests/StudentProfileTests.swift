@@ -70,6 +70,20 @@ struct StudentProfileRulesTests {
         #expect(formatDay("2026-12-19T18:30:00.000Z", zone: vn) == "20/12/2026")
         #expect(formatDay("2026-12-19", zone: vn) == "19/12/2026")
     }
+
+    @Test func chiKhoaMoiKhiMoiLopDangHocCuaEmDeuChiXem() {
+        func enr(_ id: String, _ name: String, classId: String, leftOn: String? = nil) -> StudentProfileEnrollmentDTO {
+            StudentProfileEnrollmentDTO(enrollmentId: id, className: name, subject: "Toán", classStatus: "active", leftOn: leftOn, classId: classId)
+        }
+        let one = profile(enrollments: [enr("e1", "Toán 9A", classId: "c-e1")])
+        let two = profile(enrollments: [enr("e1", "Toán 9A", classId: "c-e1"), enr("e2", "Lý 9", classId: "c-e2")])
+        let withPast = profile(enrollments: [enr("e1", "Toán 9A", classId: "c-e1"), enr("e0", "Cũ", classId: "c-e0", leftOn: "2026-11-01")])
+        #expect(allClassesReadOnly(one, ["c-e1"]))
+        #expect(allClassesReadOnly(two, ["c-e1", "c-e2"]))
+        #expect(!allClassesReadOnly(two, ["c-e1"]))
+        #expect(allClassesReadOnly(withPast, ["c-e1"]))
+        #expect(!allClassesReadOnly(profile(), ["c-e1"]))
+    }
 }
 
 // Cùng ca với StudentProfileViewModelTest bên Android.
@@ -89,7 +103,9 @@ struct StudentProfileModelTests {
         let m = StudentProfileModel(source: api, studentId: "s1")
         await m.refresh()
         #expect(m.profile?.fullName == "Lê Chi")
-        #expect(api.calls == ["profile:s1"])
+        // Khóa mời chạy riêng: chờ xong lệnh kiểm tra lớp chỉ đọc.
+        for _ in 0..<100 where !api.calls.contains("list:active") { await Task.yield() }
+        #expect(api.calls == ["profile:s1", "list:active"])
         #expect(!m.loading)
         #expect(!m.failed)
     }
@@ -182,5 +198,38 @@ struct StudentProfileModelTests {
         await m.refresh()
         #expect(m.message == String(localized: "today.refreshFailed"))
         #expect(m.profile?.fullName == "Lê Chi")
+    }
+
+    @Test func moiLopDeuChiXemThiKhoaMoiVaKhongGoiApi() async {
+        func cls(_ id: String, _ ro: Bool) -> ClassListItemDTO {
+            ClassListItemDTO(id: id, name: "Lớp \(id)", subject: "Toán", grade: 9, mode: "offline", readOnly: ro)
+        }
+        func enr(_ id: String, _ classId: String) -> StudentProfileEnrollmentDTO {
+            StudentProfileEnrollmentDTO(enrollmentId: id, className: "Lớp \(id)", subject: "Toán", classStatus: "active", classId: classId)
+        }
+        func listCount(_ api: FakeClassesAPI) -> Int { api.calls.filter { $0 == "list:active" }.count }
+
+        let api = FakeClassesAPI()
+        api.profile = profile(guardians: [guardian("g1", "not_invited")], enrollments: [enr("e1", "c-e1"), enr("e2", "c-e2")])
+        api.page = { _ in ClassPageDTO(items: [cls("c-e1", true), cls("c-e2", true)], total: 2) }
+        let m = StudentProfileModel(source: api, studentId: "s1")
+        await m.refresh()
+        for _ in 0..<100 where !m.inviteLocked { await Task.yield() }
+        #expect(m.inviteLocked)
+        await m.invite(m.profile!.guardians[0])
+        #expect(!api.calls.contains { $0.hasPrefix("invite:") })
+
+        api.page = { _ in ClassPageDTO(items: [cls("c-e1", true), cls("c-e2", false)], total: 2) }
+        let unlockedBefore = listCount(api)
+        await m.refresh()
+        for _ in 0..<100 where listCount(api) == unlockedBefore { await Task.yield() }
+        #expect(!m.inviteLocked)
+
+        api.page = { _ in ClassPageDTO(items: [cls("c-e1", true), cls("c-e2", true)], total: 2) }
+        api.fail = { $0 == "list:active" ? APIError(kind: .offline) : nil }
+        let failedBefore = listCount(api)
+        await m.refresh()
+        for _ in 0..<100 where listCount(api) == failedBefore { await Task.yield() }
+        #expect(!m.inviteLocked)
     }
 }

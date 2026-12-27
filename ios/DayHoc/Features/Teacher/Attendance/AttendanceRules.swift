@@ -214,6 +214,11 @@ func sheetAction(status: String, pending: Bool) -> SheetAction {
 /// Server đã có điểm danh của buổi; lô còn chờ gửi thì chưa có gì để xem.
 func hasHistory(_ status: String) -> Bool { status == "taught" }
 
+/// Lý do chân sheet Chi tiết buổi: lớp chỉ xem ưu tiên hơn dữ liệu cũ vì có mạng vẫn không sửa được.
+func sessionSheetNote(readOnly: Bool, hasChange: Bool) -> String {
+    readOnly && hasChange ? String(localized: "classSettings.readOnly") : String(localized: "session.sheet.note")
+}
+
 /// "T2-T4-T6" từ thứ ISO của quy tắc lặp; không có quy tắc thì `nil`.
 func repeatLabel(_ weekdays: [Int]) -> String? {
     let days = Set(weekdays.filter { (1...7).contains($0) }).sorted()

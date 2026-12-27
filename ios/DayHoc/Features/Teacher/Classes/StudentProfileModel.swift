@@ -21,6 +21,8 @@ final class StudentProfileModel {
     private(set) var dunning = DunningSwitch()
     /// Đang hủy lịch chờ.
     private(set) var cancelling = false
+    /// Mọi lớp đang mở của em đều chỉ xem (vượt gói): khóa Mời / Gửi lại.
+    private(set) var inviteLocked = false
     var share: ShareInvite?
     /// Thông báo một lần (toast); màn nhận rồi xóa.
     var message: String?
@@ -37,6 +39,8 @@ final class StudentProfileModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Lần đổi nhắc nợ chờ dữ liệu mới để kết luận.
     @ObservationIgnored private var dunningChange: DunningChange?
+    /// Lần kiểm tra khóa mời chạy riêng, không chặn lần tải sau.
+    @ObservationIgnored private var lockTask: Task<Void, Never>?
 
     init(source: any ClassesDataSource, studentId: String) {
         self.source = source
@@ -82,6 +86,22 @@ final class StudentProfileModel {
         loading = false
         refreshing = false
         concludeDunning(p)
+        updateInviteLock(p)
+    }
+
+    /// Chạy riêng để hồ sơ hiện ngay và không chặn lần tải sau; lỗi thì để mở, server vẫn chặn.
+    private func updateInviteLock(_ p: StudentProfileDTO) {
+        lockTask?.cancel()
+        lockTask = Task { [weak self] in
+            guard let self else { return }
+            var locked = false
+            if p.guardians.contains(where: { $0.inviteStatus != "activated" }),
+               let items = try? await self.source.list(status: "active").items {
+                locked = allClassesReadOnly(p, Set(items.filter(\.readOnly).map(\.id)))
+            }
+            if Task.isCancelled { return }
+            self.inviteLocked = locked
+        }
     }
 
     private func reset() {
@@ -229,7 +249,7 @@ final class StudentProfileModel {
 
     /// "Mời" / "Gửi lại" cho một phụ huynh: tạo link mới rồi mở sheet chia sẻ; xong tải lại để chip đổi trạng thái.
     func invite(_ g: GuardianDTO) async {
-        guard let action = inviteActionFor(g), !busy else { return }
+        guard let action = inviteActionFor(g), !busy, !inviteLocked else { return }
         invitingGuardianId = g.id
         do {
             let source = source
@@ -253,18 +273,20 @@ final class StudentProfileModel {
             // Phụ huynh vừa kích hoạt ở máy khác: tải lại để nút biến mất.
             let e = error as? APIError
             let stale = e?.code == "CONFLICT_STALE"
+            let readOnly = e?.code == "READONLY_PLAN_LIMIT"
             message = if e?.kind == .offline || e?.kind == .timeout {
                 String(localized: "error.offline")
             } else if familyAccessEnded(e) {
                 String(localized: "invite.familyEnded \(profile?.fullName ?? "")")
             } else if stale {
                 String(localized: "classDetail.inviteStale")
-            } else if e?.code == "READONLY_PLAN_LIMIT" {
+            } else if readOnly {
                 String(localized: "classSettings.readOnly")
             } else {
                 String(localized: "onboarding.errorGeneric")
             }
             invitingGuardianId = nil
+            inviteLocked = inviteLocked || readOnly
             if stale { await refresh() }
         }
     }
