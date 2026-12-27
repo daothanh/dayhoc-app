@@ -94,7 +94,15 @@ data class ConsentDto(val id: String, val termsVersion: String)
 data class FamilyStudentListDto(val items: List<FamilyStudentDto>)
 
 @Serializable
-data class FamilyStudentDto(val id: String, val fullName: String, val classes: List<FamilyClassDto> = emptyList())
+data class FamilyStudentDto(
+    val id: String,
+    val fullName: String,
+    val classes: List<FamilyClassDto> = emptyList(),
+    /** `active` | `paused` | `left`; server cũ không trả em đã nghỉ. Em `left` có [classes] rỗng. */
+    val status: String = "active",
+    val statusEffectiveOn: String? = null,
+    val teacherName: String? = null,
+)
 
 @Serializable
 data class FamilyClassDto(

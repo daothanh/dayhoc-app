@@ -247,7 +247,7 @@ private fun DebtBody(
                 actionEnabled = !s.loading,
             )
         }
-        NetCard(d, today, s.dunning, vm)
+        NetCard(d, today, s.dunning, s.transferOn, vm)
         if (open.isNotEmpty()) {
             Section(stringResource(R.string.debt_section_open, open.size))
             open.forEach { card(it) }
@@ -275,7 +275,7 @@ private fun DebtBody(
 
 /** Thẻ nợ ròng: số nợ, chip, dòng chênh khi có số dư sổ, hạn, nhắc tự động. */
 @Composable
-private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate, dunning: DunningSwitch, vm: StudentDebtViewModel) {
+private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate, dunning: DunningSwitch, transferOn: String?, vm: StudentDebtViewModel) {
     DhCard {
         Caption(stringResource(R.string.fees_invoice_remaining))
         Text(formatVnd(d.outstandingAmount), style = TeachHubText.h1, color = MaterialTheme.colorScheme.onSurface)
@@ -313,7 +313,7 @@ private fun NetCard(d: StudentReceivableHistoryDto, today: LocalDate, dunning: D
         // Server cũ không cho biết công tắc chung thì bỏ dòng này.
         if (d.tenantDunningEnabled != null) {
             val online by vm.online.collectAsStateWithLifecycle()
-            StudentDunningRow(d, dunning, online, vm::setDunning, vm::refresh)
+            StudentDunningRow(d, dunning, online, vm::setDunning, vm::refresh, lockedUntil = transferOn)
         }
     }
 }

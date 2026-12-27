@@ -104,6 +104,21 @@ class StudentAddImportFlowsTest {
     }
 
     @Test
+    fun em_da_nghi_trong_file_thi_ghi_hoc_lai() {
+        val api = FakeClassesApi().apply {
+            val plain = importResult
+            importResult = { req -> plain(req).let { r -> r.copy(rows = r.rows.mapIndexed { i, x -> if (i == 0) x.copy(returning = ImportReturningDto("2026-11-15", "2026-12-27")) else x }) } }
+        }
+        val vm = StudentImportViewModel(api, CLASS_ID)
+        compose.setContent { TeachHubTheme { StudentImportScreen(vm, onDone = {}) } }
+        compose.waitForText("Chọn file")
+        compose.runOnIdle { vm.load("hs.csv") { "Họ tên\nLê Chi\nTrần Bình".toByteArray() } }
+        compose.waitForText("Học lại", substring = true)
+        compose.onNode(hasText("Dùng lại hồ sơ và học phí riêng cũ.", substring = true)).assertIsDisplayed()
+        compose.onNodeWithText("Nếu là em khác trùng tên, bỏ dòng này khỏi file rồi thêm em ở form thêm học sinh.").assertIsDisplayed()
+    }
+
+    @Test
     fun nhap_csv_co_dong_tieu_de_lop_phia_tren_thi_bo_dong_do_va_hien_danh_sach_xem_truoc() {
         val api = FakeClassesApi()
         val vm = StudentImportViewModel(api, CLASS_ID)

@@ -152,6 +152,36 @@ open class FakeClassesApi : ClassesApi {
         return feeResult(dry)
     }
 
+    /** Trả lời của `changeStudent`, kể cả chạy thử. */
+    var changeResult: suspend (StudentChangeRequest) -> StudentChangeImpactDto = { StudentChangeImpactDto(it.effectiveOn ?: "2026-12-27", "2026-12-26", "2026-12-28") }
+
+    /** Hồ sơ sau khi đổi thật hoặc hủy lịch. */
+    var profileAfter: (StudentProfileDto, StudentChangeRequest?) -> StudentProfileDto = { p, _ -> p }
+    val changeKeys = mutableListOf<String?>()
+    val changeBodies = mutableListOf<StudentChangeRequest>()
+
+    override suspend fun changeStudent(studentId: String, key: String?, body: StudentChangeRequest): StudentChangeResultDto {
+        val name = if (body.dryRun) "change:dry" else "change"
+        changeKeys += key
+        changeBodies += body
+        hit(name)
+        val impact = changeResult(body)
+        if (!body.dryRun) profile = profile?.let { profileAfter(it, body) }
+        failAfter(name)?.let { throw it }
+        return StudentChangeResultDto(StudentChangeDto("ch1", body.kind, impact.effectiveOn, body.reason), impact)
+    }
+
+    val cancelKeys = mutableListOf<String>()
+
+    override suspend fun cancelStudentChange(changeId: String, key: String): StudentChangeDto {
+        cancelKeys += key
+        hit("cancel:$changeId")
+        val change = profile?.pendingChange ?: StudentChangeDto(changeId, "leave", "2026-12-28")
+        profile = profile?.let { profileAfter(it.copy(pendingChange = null), null) }
+        failAfter("cancel:$changeId")?.let { throw it }
+        return change
+    }
+
     val inviteKeys = mutableListOf<String>()
 
     override suspend fun createInvite(studentId: String, key: String, body: CreateInviteRequest): InviteCreatedDto {

@@ -67,6 +67,8 @@ data class StudentDebtUiState(
     /** Hộp "Bỏ lần ghi" (TR67). */
     val discarding: UnsureAttempt? = null,
     val dunning: DunningSwitch = DunningSwitch(),
+    /** Ngày của lịch chuyển lớp đang chờ: khóa công tắc nhắc nợ. */
+    val transferOn: String? = null,
 ) {
     fun attemptFor(invoiceId: String): UnsureAttempt? = attempts.firstOrNull { it.mark.invoiceId == invoiceId }
 
@@ -103,6 +105,8 @@ class StudentDebtViewModel(
     /** Theo múi giờ tenant. */
     private val clock: Clock,
     val online: StateFlow<Boolean> = MutableStateFlow(true),
+    /** Ngày chuyển lớp đang chờ của em, từ hồ sơ (công nợ không trả). */
+    private val transferOn: suspend () -> String? = { null },
 ) : ViewModel() {
     private val _state = MutableStateFlow(StudentDebtUiState())
     val state: StateFlow<StudentDebtUiState> = _state.asStateFlow()
@@ -132,6 +136,15 @@ class StudentDebtViewModel(
         job = viewModelScope.launch {
             // Dấu trước, số sau: không lúc nào hiện nút ghi thu mà chưa biết hóa đơn có lần ghi treo không.
             loadAttempts()
+            launch {
+                // Lỗi thì giữ như cũ: server vẫn từ chối khi đang chờ chuyển lớp.
+                val on = try {
+                    transferOn()
+                } catch (e: ApiError) {
+                    return@launch
+                }
+                _state.update { it.copy(transferOn = on) }
+            }
             try {
                 val debt = apiCall { api.studentDebt(studentId) }
                 accept(debt)
@@ -192,7 +205,7 @@ class StudentDebtViewModel(
     fun setDunning(on: Boolean) {
         val s = _state.value
         val targets = s.dunning.targets(on, s.debt)
-        if (targets.isEmpty() || !online.value) return
+        if (targets.isEmpty() || !online.value || s.transferOn != null) return
         // Lượt tải đang bay mang trạng thái trước khi đổi.
         job?.cancel()
         _state.update { it.copy(loading = false, dunning = it.dunning.started(on)) }

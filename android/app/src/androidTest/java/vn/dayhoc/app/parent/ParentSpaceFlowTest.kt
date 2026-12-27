@@ -187,8 +187,7 @@ class ParentSpaceFlowTest {
     }
 
     /** Mở sheet "Chọn con" có [children] con; trả về đáy vùng dùng được (trên thanh điều hướng) tính bằng px. */
-    private fun openChildPicker(children: Int): Int {
-        val api = FlowParentApi(consented = true, children = children)
+    private fun openChildPicker(children: Int, api: FlowParentApi = FlowParentApi(consented = true, children = children)): Int {
         val store = MembershipStore(
             FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
             MemoryDataStore(),
@@ -218,6 +217,25 @@ class ParentSpaceFlowTest {
         compose.waitForIdle()
         val navBar = ViewCompat.getRootWindowInsets(view)!!.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
         return view.rootView.height - navBar
+    }
+
+    /** W15, W16: em đang nghỉ có nhãn, không có tuần học, xem được học phí. */
+    @Test
+    fun D2_36_con_nghi_van_xem_hoc_phi() {
+        val api = FlowParentApi(consented = true, children = 2).apply {
+            child = { if (it.id == "s1") it.copy(classes = emptyList(), status = "left", statusEffectiveOn = "2026-12-27", teacherName = "Cô Minh Hạnh") else it.copy(status = "paused", statusEffectiveOn = "2026-12-20") }
+        }
+        openChildPicker(2, api)
+        compose.waitForText("Tạm nghỉ")
+        compose.onNode(hasText("Con 2") and hasClickAction()).performClick()
+        compose.waitForText("Tạm nghỉ từ 20/12")
+        compose.onNodeWithText("Con 2 ▾").performClick()
+        compose.onNode(hasText("Nguyễn Nam") and hasClickAction()).performClick()
+        compose.waitForText("Đã nghỉ từ 27/12")
+        assertTrue(compose.onAllNodes(hasText("Tuần này")).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasText("Xem học phí") and hasClickAction()).performClick()
+        compose.waitUntil(TIMEOUT_MS) { "invoices" in api.calls }
+        compose.runOnIdle { assertTrue("attendance" !in api.calls) }
     }
 
     /** Đáy nút "Kết nối thêm con", px trong cửa sổ của sheet (cao bằng màn hình). */
@@ -504,6 +522,7 @@ private object AlwaysOnline : ConnectivityMonitor {
 
 private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
     val calls = mutableListOf<String>()
+    var child: (FamilyStudentDto) -> FamilyStudentDto = { it }
     private var claimed = false
 
     /** Đổi hóa đơn P03 trả về. */
@@ -548,7 +567,7 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
         }
         if (!linked) return FamilyStudentListDto(emptyList())
         val classes = listOf(FamilyClassDto("c1", "Toán 9A", "Cô Minh Hạnh"))
-        return FamilyStudentListDto(List(children) { FamilyStudentDto("s${it + 1}", if (it == 0) "Nguyễn Nam" else "Con ${it + 1}", classes) })
+        return FamilyStudentListDto(List(children) { FamilyStudentDto("s${it + 1}", if (it == 0) "Nguyễn Nam" else "Con ${it + 1}", classes) }.map(child))
     }
 
     override suspend fun redeemCode(key: String, body: RedeemCodeRequest): InviteAcceptedDto {
