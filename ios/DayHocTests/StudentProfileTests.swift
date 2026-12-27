@@ -16,7 +16,7 @@ private func enrollment(_ id: String, _ className: String, leftOn: String? = nil
 
 private func profile(guardians: [GuardianDTO] = [], enrollments: [StudentProfileEnrollmentDTO] = []) -> StudentProfileDTO {
     StudentProfileDTO(id: "s1", fullName: "Lê Chi", status: "active", guardians: guardians, enrollments: enrollments,
-                      receivables: StudentReceivablesDTO(outstandingAmount: 0, dunningEnabled: false))
+                      receivables: makeDebt(net: 0, invoices: [], oldest: nil, days: 0, classes: []))
 }
 
 // Cùng ca với StudentProfileRulesTest bên Android.

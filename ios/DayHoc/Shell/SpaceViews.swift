@@ -54,7 +54,7 @@ private struct RoleChip: View {
                 }
                 .padding(.leading, 4)
                 .padding(.trailing, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .fixedSize()
                 .overlay(Capsule().stroke(colors.outlineVariant, lineWidth: 1.5))
                 .foregroundStyle(colors.onSurface)
@@ -143,6 +143,8 @@ struct TeacherSpaceView: View {
     @State private var attendance: AttendanceRoute?
     /// T03b Thông báo (màn đẩy).
     @State private var notifications = false
+    /// Như trên, phủ lên màn đẩy đang mở khi chạm push.
+    @State private var notificationsOver = false
     /// T05b Dời buổi / Tạo buổi bù (màn đẩy) và buổi đang hỏi hủy T05c (dialog).
     @State private var change: SessionChangeRoute?
     @State private var cancelling: TodaySession?
@@ -158,14 +160,17 @@ struct TeacherSpaceView: View {
     @State private var fees: FeesModel
     /// [T11] Học phí · Công nợ, giữ suốt đời không gian giáo viên.
     @State private var debts: ReceivablesModel
+    @State private var claims: PendingClaimsModel
     @State private var feesSection = FeesSection.period
     /// [T15] Thêm, giữ suốt đời không gian giáo viên.
     @State private var more: MoreModel
     /// [T10a] Chi tiết hóa đơn (màn đẩy từ T10) và [T11d] Công nợ của học sinh (màn đẩy từ T11).
     @State private var invoiceRoute: TeacherInvoiceRoute?
     @State private var debtRoute: StudentDebtRoute?
-    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15).
-    @State private var payout = false
+    /// [T17] Tài khoản nhận tiền (màn đẩy từ T15, hoặc từ T10 khi chốt mà chưa có tài khoản).
+    @State private var payout: PayoutRoute?
+    /// [T11c] Xử lý báo chuyển khoản (màn đẩy từ T11).
+    @State private var claimRoute: TransferClaimRoute?
     @Environment(\.dhColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
 
@@ -178,6 +183,7 @@ struct TeacherSpaceView: View {
             timeZone: app.today.timeZone, loadPayouts: PayoutAPI(api: app.api).list, loadBanks: app.banks.get
         ) { [api = app.api] in try await api.request("GET", "plan-usage") })
         _debts = State(initialValue: ReceivablesModel(source: ReceivablesAPI(api: app.api)))
+        _claims = State(initialValue: PendingClaimsModel(source: TransferClaimAPI(api: app.api)))
     }
 
     private var today: TodayModel { app.today }
@@ -245,16 +251,19 @@ struct TeacherSpaceView: View {
                         FeesView(
                             model: fees,
                             debts: debts,
+                            claims: claims,
                             timeZone: today.timeZone,
                             section: $feesSection,
                             toast: Binding(get: { app.toast }, set: { app.toast = $0 }),
                             // Chạm nhanh hai lần, hai dòng: giữ màn đang mở, không đổi route giữa chừng.
                             onOpenStudent: { if debtRoute == nil { debtRoute = StudentDebtRoute(studentId: $0.studentId, studentName: $0.studentName) } },
-                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } }
+                            onOpenClaim: { if claimRoute == nil { claimRoute = TransferClaimRoute(invoiceId: $0.invoiceId, claimId: $0.id) } },
+                            onOpenInvoice: { if invoiceRoute == nil { invoiceRoute = TeacherInvoiceRoute(invoiceId: $0) } },
+                            onAddPayout: { payout = PayoutRoute(adding: true) }
                         )
                     } else {
                         MoreView(
-                            model: more, onPayout: { payout = true }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
+                            model: more, onPayout: { payout = PayoutRoute() }, onLogout: app.requestLogout, onDeleteAccount: { app.deletingAccount = true }
                         )
                     }
                 }
@@ -340,8 +349,9 @@ struct TeacherSpaceView: View {
                     schedule.noticeShown()
                     if !isFailed(notice) { Task { await today.refresh() } }
                 }
-                // T17 đang mở thì T17 tự đẩy: hai màn cùng cấp sẽ thay nhau, mất lệnh chưa rõ kết quả.
-                .navigationDestination(isPresented: Binding(get: { notifications && !payout }, set: { notifications = $0 })) { notificationsHost }
+                .navigationDestination(isPresented: $notifications) {
+                    NotificationsHost(app: app, context: feesContext, onClose: { notifications = false })
+                }
                 .navigationDestination(item: $classDetail) { route in
                     ClassDetailHost(
                         app: app,
@@ -360,10 +370,16 @@ struct TeacherSpaceView: View {
                 .navigationDestination(item: $debtRoute) { route in
                     StudentDebtHost(context: feesContext, route: route, onClose: { debtRoute = nil })
                 }
-                .navigationDestination(isPresented: $payout) {
-                    PayoutHost(app: app, onClose: { payout = false })
-                        .navigationDestination(isPresented: $notifications) { notificationsHost }
+                .navigationDestination(item: $payout) { route in
+                    PayoutHost(app: app, adding: route.adding, onClose: { added in
+                        payout = nil
+                        if added { app.toast = payoutAddedText(String(localized: "fees.issue.confirm")) }
+                    })
                 }
+                .navigationDestination(item: $claimRoute) { route in
+                    TransferClaimHost(context: feesContext, route: route, onClose: { claimRoute = nil })
+                }
+                .notificationsCover(app: app, context: feesContext, isPresented: $notificationsOver)
                 .navigationDestination(item: $classForm) { route in
                     ClassFormHost(
                         app: app,
@@ -382,15 +398,15 @@ struct TeacherSpaceView: View {
                     tab = 2
                 }
                 // Chạm vào push (kể cả lúc app khởi động nguội) → mở Thông báo, tiêu thụ một lần.
-                .onChange(of: app.push.openNotificationsRequested, initial: true) {
-                    if app.push.consumeOpenRequest() { notifications = true }
-                }
+                // Màn Xóa tài khoản đang mở thì chờ nó đóng.
+                .onChange(of: app.push.openNotificationsRequested && !app.deletingAccount, initial: true) { _, due in if due { openPushed() } }
                 .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
                 .onChange(of: fees.notice) { _, notice in
-                    guard let notice else { return }
-                    app.toast = feesNoticeText(notice)
+                    // Thiếu tài khoản nhận tiền: `FeesView` hỏi bằng hộp thoại.
+                    guard let notice, let text = feesNoticeText(notice) else { return }
+                    app.toast = text
                     fees.noticeShown()
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -401,14 +417,16 @@ struct TeacherSpaceView: View {
                 .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
             }
         )
+        .environment(\.coverCloses, app.coverCloses)
     }
 
-    private var notificationsHost: some View {
-        NotificationsHost(
-            app: app,
-            onClose: { notifications = false },
-            onError: { app.toast = String(localized: "notifications.refreshFailed") }
-        )
+    /// Màn Thông báo đang mở thì nó tự nhận push. Đang ở màn đẩy khác thì phủ lên, không đóng việc đang làm.
+    private func openPushed() {
+        guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
+        sheet = nil
+        let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
+            || payout != nil
+        if pushed { notificationsOver = true } else { notifications = true }
     }
 
     private func isFailed(_ n: ScheduleNotice) -> Bool {

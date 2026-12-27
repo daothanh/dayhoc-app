@@ -40,6 +40,7 @@
 		AA0000000000000000000043 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		AA0000000000000000000044 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000045 /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
+		AA00000000000000000000D9 /* DayHoc-Production.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "DayHoc-Production.entitlements"; sourceTree = "<group>"; };
 		AA00000000000000000000A1 /* DayHoc-Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "DayHoc-Release.entitlements"; sourceTree = "<group>"; };
 		AA0000000000000000000046 /* DayHoc.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DayHoc.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -122,6 +123,7 @@
 				AA0000000000000000000044 /* Info.plist */,
 				AA0000000000000000000045 /* Info-Debug.plist */,
 				AA0000000000000000000046 /* DayHoc.entitlements */,
+				AA00000000000000000000D9 /* DayHoc-Production.entitlements */,
 				AA00000000000000000000A1 /* DayHoc-Release.entitlements */,
 			);
 			path = Config;

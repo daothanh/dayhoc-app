@@ -20,7 +20,7 @@ final class ParentInviteUITests: XCTestCase {
         XCTAssertFalse(next.isEnabled, "Ô trống thì chưa bấm được")
         let input = app.textFields["parent.invite.input"]
         input.tap()
-        input.typeText("7k3q-z9xm")
+        input.enter("7k3q-z9xm")
         XCTAssertTrue(next.waitUntilEnabled())
         next.tap()
 

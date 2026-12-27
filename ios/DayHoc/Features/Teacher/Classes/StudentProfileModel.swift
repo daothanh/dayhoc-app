@@ -1,54 +1,180 @@
 import Foundation
 import Observation
 
-/// [T07] Hồ sơ học sinh (US-1.4, US-1.7): chỉ đọc toàn bộ hồ sơ + mời / gửi lại link phụ huynh (US-1.6).
-/// Các phần cần API khác (đổi trạng thái học, thêm phụ huynh thứ 2, chuyên cần) chưa có nên không đưa vào màn.
-/// Cùng ca kiểm thử với `StudentProfileViewModelTest` bên Android.
+/// [T07] Hồ sơ học sinh (US-1.4, US-1.7): xem hồ sơ, mời / gửi lại link phụ huynh (US-1.6), bật tắt nhắc nợ của em, mở form sửa [T07f].
+/// Cùng ca kiểm thử với `StudentProfileViewModelTest`, `StudentProfileActionsTest` bên Android.
 @Observable @MainActor
 final class StudentProfileModel {
     private(set) var profile: StudentProfileDTO?
     /// Lần tải đầu, chưa có dữ liệu.
     private(set) var loading = true
     private(set) var failed = false
+    /// Hồ sơ không còn (404).
+    private(set) var notFound = false
     private(set) var refreshing = false
     /// Phụ huynh đang tạo link mời (nút ở trạng thái Loading).
     private(set) var invitingGuardianId: String?
+    /// Đang tải lại để mở form sửa.
+    private(set) var opening = false
+    /// Đã có bản mới nhất: màn mở form rồi xóa.
+    var editReady = false
+    private(set) var dunning = DunningSwitch()
     var share: ShareInvite?
     /// Thông báo một lần (toast); màn nhận rồi xóa.
     var message: String?
 
+    /// Mỗi lúc một việc: link vừa tạo mà sửa SĐT ngay thì chết trước khi kịp gửi.
+    var busy: Bool { invitingGuardianId != nil || opening || dunning.busy }
+
     let studentId: String
     private let source: any ClassesDataSource
-    @ObservationIgnored private let keys = IdempotencyKeys()
-    @ObservationIgnored private var busy = false
+    @ObservationIgnored private var keys = IdempotencyKeys()
+    /// Lần tải, hoặc lần đổi nhắc nợ, đang chạy.
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// Lần đổi nhắc nợ chờ dữ liệu mới để kết luận.
+    @ObservationIgnored private var dunningChange: DunningChange?
 
     init(source: any ClassesDataSource, studentId: String) {
         self.source = source
         self.studentId = studentId
     }
 
-    /// Lần đầu, kéo để làm mới, sau khi mời. Đang tải thì bỏ qua.
+    /// Bỏ việc đang chạy, làm `work`. Bị thay giữa chừng thì `work` tự thôi, không ghi trạng thái.
+    private func replace(_ work: @escaping @MainActor () async -> Void) async {
+        task?.cancel()
+        let t = Task {
+            await work()
+            if !Task.isCancelled { task = nil }
+        }
+        task = t
+        await t.value
+    }
+
+    /// Lần đầu, kéo để làm mới, sau khi mời. Đang tải hoặc đang đổi nhắc nợ thì bỏ qua.
     func refresh() async {
-        if busy { return }
-        busy = true
-        defer { busy = false }
+        guard task == nil else { return }
         let first = profile == nil
         loading = first
         refreshing = !first
         failed = false
-        do {
-            profile = try await source.studentProfile(studentId)
-        } catch is CancellationError {
-        } catch {
-            if first { failed = true } else { message = String(localized: "today.refreshFailed") }
+        await replace { [self] in
+            do {
+                let p = try await source.studentProfile(studentId)
+                if Task.isCancelled { return }
+                loaded(p)
+            } catch {
+                if Task.isCancelled || gone(error) { return }
+                if first { failed = true } else { message = String(localized: "today.refreshFailed") }
+                loading = false
+                refreshing = false
+            }
         }
+    }
+
+    private func loaded(_ p: StudentProfileDTO) {
+        // Đã thấy trạng thái mời mới nhất. Giữ khóa của lần mời mất phản hồi thì sau khi đổi SĐT, server trả lại link đã bị thu hồi.
+        keys = IdempotencyKeys()
+        profile = p
         loading = false
         refreshing = false
+        concludeDunning(p)
+    }
+
+    private func reset() {
+        profile = nil
+        loading = true
+        failed = false
+        notFound = false
+        refreshing = false
+        opening = false
+        editReady = false
+        dunning = DunningSwitch()
+        dunningChange = nil
+        share = nil
+        message = nil
+    }
+
+    private func gone(_ error: any Error) -> Bool {
+        guard (error as? APIError)?.status == 404 else { return false }
+        reset()
+        loading = false
+        notFound = true
+        return true
+    }
+
+    /// "Sửa": tải lại rồi mới mở form, vì lưu phụ huynh là thay cả danh sách (A2).
+    func openEdit() async {
+        guard !busy, profile != nil else { return }
+        opening = true
+        refreshing = false
+        await replace { [self] in
+            do {
+                let p = try await source.studentProfile(studentId)
+                if Task.isCancelled { return }
+                loaded(p)
+                opening = false
+                editReady = true
+            } catch {
+                if Task.isCancelled || gone(error) { return }
+                opening = false
+                message = String(localized: "studentEdit.openFailed")
+            }
+        }
+    }
+
+    /// Form đóng sau khi đã gửi: bỏ bản đang có, kẻo tải lại lỗi mà màn vẫn hiện hồ sơ cũ.
+    func edited(_ result: EditResult) async {
+        task?.cancel()
+        task = nil
+        reset()
+        if case .saved(let names) = result {
+            message = names.isEmpty ? String(localized: "studentEdit.done") : String(localized: "studentEdit.doneReinvite \(names.joined(separator: ", "))")
+        }
+        await refresh()
+    }
+
+    /// Bật/tắt nhắc nợ cho mọi lớp chưa đúng. Có lỗi nào cũng tải lại rồi mới kết luận: lệnh mất phản hồi có thể đã vào, em có thể vừa rời lớp.
+    func setDunning(_ on: Bool) async {
+        let targets = dunning.targets(on, profile?.receivables)
+        guard !busy, !targets.isEmpty else { return }
+        dunning = dunning.started(on)
+        refreshing = false
+        await replace { [self] in
+            let source = source
+            let change = await sendDunning(on, targets) { try await source.setDunning($0, $1) }
+            if Task.isCancelled { return }
+            dunningChange = change
+            do {
+                guard var fresh = profile else { return }
+                if change.clean {
+                    fresh.receivables = fresh.receivables.withDunning(change.targets, on)
+                } else {
+                    fresh = try await source.studentProfile(studentId)
+                }
+                if Task.isCancelled { return }
+                profile = fresh
+                concludeDunning(fresh)
+            } catch {
+                if !Task.isCancelled, !gone(error) { dunning = DunningSwitch(unknown: true) }
+            }
+        }
+    }
+
+    private func concludeDunning(_ p: StudentProfileDTO) {
+        let change = dunningChange
+        dunningChange = nil
+        dunning = dunning.concluded(change, p.receivables)
+        guard let change else { return }
+        switch dunningOutcome(change, p.receivables) {
+        case .done: message = change.on ? String(localized: "studentDunning.doneOn \(p.fullName)") : String(localized: "studentDunning.doneOff \(p.fullName)")
+        case .failed: message = String(localized: "studentDunning.failed")
+        case .partial: break
+        }
     }
 
     /// "Mời" / "Gửi lại" cho một phụ huynh: tạo link mới rồi mở sheet chia sẻ; xong tải lại để chip đổi trạng thái.
     func invite(_ g: GuardianDTO) async {
-        guard let action = inviteActionFor(g), invitingGuardianId == nil else { return }
+        guard let action = inviteActionFor(g), !busy else { return }
         invitingGuardianId = g.id
         do {
             let source = source
@@ -64,6 +190,9 @@ final class StudentProfileModel {
             invitingGuardianId = nil
             share = ShareInvite(studentName: profile?.fullName ?? "", url: created.url, shortCode: created.shortCode)
             message = String(localized: "classDetail.inviteCreated")
+            // Bản đang tải dở có thể đọc từ trước khi có link.
+            task?.cancel()
+            task = nil
             await refresh()
         } catch {
             // Phụ huynh vừa kích hoạt ở máy khác: tải lại để nút biến mất.
@@ -73,6 +202,8 @@ final class StudentProfileModel {
                 String(localized: "error.offline")
             } else if stale {
                 String(localized: "classDetail.inviteStale")
+            } else if e?.code == "READONLY_PLAN_LIMIT" {
+                String(localized: "classSettings.readOnly")
             } else {
                 String(localized: "onboarding.errorGeneric")
             }

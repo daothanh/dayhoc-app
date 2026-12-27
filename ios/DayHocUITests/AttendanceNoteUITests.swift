@@ -19,7 +19,7 @@ final class AttendanceNoteUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "Hàng mở phải có ô Ghi chú")
         XCTAssertTrue(app.staticTexts["Ghi chú"].exists)
         field.tap()
-        field.typeText("  Đến muộn 15 phút  ")
+        field.enter("  Đến muộn 15 phút  ")
         XCTAssertEqual(helper(app).label, "20/500")
         app.buttons["Lưu điểm danh"].tap()
 

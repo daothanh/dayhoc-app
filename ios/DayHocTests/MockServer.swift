@@ -4,10 +4,12 @@ import os
 
 /// Phản hồi giả của máy chủ.
 struct Stub: Sendable {
-    var status: Int
+    var status = 200
     var json = ""
     /// Chuyển hướng tới đường dẫn này (mã 3xx).
     var location: String?
+    /// Không trả lời: đứt mạng, hết giờ, bị hủy.
+    var failure: URLError?
 
     static let noContent = Stub(status: 204)
 
@@ -79,6 +81,10 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         // Trả lời trễ một chút để các request song song thật sự chồng lên nhau.
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
             let stub = server.respond(to: request)
+            if let failure = stub.failure {
+                self.client?.urlProtocol(self, didFailWithError: failure)
+                return
+            }
             let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: nil, headerFields: nil)!
             if let location = stub.location, let to = URL(string: location, relativeTo: url)?.absoluteURL {
                 var next = request
@@ -107,8 +113,11 @@ final class InMemoryTokenStore: TokenStore {
 
 extension URLRequest {
     /// Body JSON; URLProtocol nhận body qua stream chứ không qua `httpBody`.
-    var jsonBody: [String: String] {
-        guard let stream = httpBodyStream else { return [:] }
+    var jsonBody: [String: String] { (try? JSONDecoder().decode([String: String].self, from: bodyData)) ?? [:] }
+
+    /// Đọc được một lần.
+    var bodyData: Data {
+        guard let stream = httpBodyStream else { return Data() }
         stream.open()
         defer { stream.close() }
         var data = Data()
@@ -118,7 +127,7 @@ extension URLRequest {
             guard read > 0 else { break }
             data.append(buffer, count: read)
         }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+        return data
     }
 }
 

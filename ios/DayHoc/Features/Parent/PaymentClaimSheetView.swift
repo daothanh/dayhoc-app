@@ -17,14 +17,7 @@ struct PaymentClaimSheetView: View {
                 DhSheetHeader(title: "claim.title", onClose: model.dismiss)
                 if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "claim.offline.body") }
                 Text("claim.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurfaceVariant)
-                DhTextField(
-                    label: "claim.amount",
-                    text: Binding(get: { thousands(model.amount) }, set: { model.setAmount($0) }),
-                    prompt: "claim.amount.placeholder",
-                    identifier: "claim.amount",
-                    suffix: "đ"
-                )
-                .keyboardType(.numberPad)
+                DhMoneyField(label: "claim.amount", digits: { model.amount }, prompt: "claim.amount.placeholder", identifier: "claim.amount", onInput: model.setAmount)
                 .disabled(model.sending)
                 photoBlock
                 DhTextField(

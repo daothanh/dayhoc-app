@@ -53,7 +53,7 @@ final class PayoutModelTests {
     private var ids = 0
     private let invalid = apiError(401, "OTP_INVALID")
 
-    private func launch() async -> PayoutModel {
+    private func launch(adding: Bool = false) async -> PayoutModel {
         let m = PayoutModel(
             loadAccounts: { [api] in try await api.list() },
             sender: PayoutSender(tokens: tokens, refresh: { [unowned self] _ in try await refresh() }, write: { [api] in await api.send($0, $1, $2) }),
@@ -73,7 +73,8 @@ final class PayoutModelTests {
             newId: { [unowned self] in
                 ids += 1
                 return "id-\(ids)"
-            }
+            },
+            adding: adding
         )
         m.start()
         await runPending()
@@ -88,7 +89,7 @@ final class PayoutModelTests {
     }
 
     private func fillAdd(_ m: PayoutModel) async {
-        m.openAdd()
+        if m.step == .list { m.openAdd() }
         m.setBank("970436")
         m.setNumber("0123456789")
         m.setName("Nguyễn Thị Lan")
@@ -154,6 +155,76 @@ final class PayoutModelTests {
         .update(id: "a1", UpdatePayoutRequest(bankBin: bin, accountNo: "123456", accountName: "NGUYEN THI LAN", otpCode: "123456"))
     }
 
+    // MARK: Nội dung chưa lưu, để nhận lời mời hỏi trước khi thay màn
+
+    @Test func unsavedOnlyAfterTypingAndClearedOnceSaved() async {
+        let m = await launch()
+        #expect(!m.hasUnsavedChanges)
+        m.openAdd()
+        #expect(!m.hasUnsavedChanges, "mở form chưa nhập gì")
+        m.setNumber("012")
+        #expect(m.hasUnsavedChanges)
+        _ = m.back()
+        m.confirmDiscard()
+        #expect(!m.hasUnsavedChanges)
+        await fillAdd(m)
+        #expect(m.hasUnsavedChanges, "đang nhập mã")
+        #expect(!m.resultUnknown)
+        api.replies = [nil]
+        await code(m)
+        #expect(m.step == .list)
+        #expect(!m.hasUnsavedChanges)
+        await end(m)
+    }
+
+    @Test func unknownResultStaysUnsavedEvenBackAtTheList() async {
+        let m = await atCode(lostReply, nil)
+        await code(m)
+        #expect(m.resultUnknown)
+        _ = m.back()
+        await runPending()
+        #expect(m.step == .list)
+        #expect(m.resultUnknown && m.hasUnsavedChanges)
+        m.openAdd()
+        await submitCode(m)
+        #expect(!m.resultUnknown && !m.hasUnsavedChanges)
+        await end(m)
+    }
+
+    @Test func addingDirectlyIsUnsavedUntilAdded() async {
+        api.items = { [] }
+        api.replies = [lostReply, nil]
+        let m = await launch(adding: true)
+        #expect(!m.hasUnsavedChanges)
+        await fillAdd(m)
+        #expect(m.hasUnsavedChanges && !m.resultUnknown)
+        let gate = AsyncGate()
+        api.gate = gate
+        await code(m)
+        #expect(m.sending)
+        await gate.open()
+        await runPending()
+        #expect(!m.sending && m.resultUnknown)
+        await submitCode(m)
+        #expect(m.closed == true)
+        #expect(!m.hasUnsavedChanges)
+        #expect(!m.sending, "đã lưu xong, chỉ chờ đóng màn")
+        await end(m)
+    }
+
+    @Test func lostRenameIsUnsavedUntilSaved() async {
+        let m = await launch()
+        m.openAccount(payout1)
+        m.setName("Tên Mới")
+        #expect(!m.resultUnknown)
+        api.replies = [lostReply, nil]
+        await submitForm(m)
+        #expect(m.resultUnknown)
+        await submitForm(m)
+        #expect(!m.resultUnknown && !m.hasUnsavedChanges)
+        await end(m)
+    }
+
     // MARK: Danh sách
 
     @Test func listLoadsEmptyFailsAndRetries() async {
@@ -206,6 +277,143 @@ final class PayoutModelTests {
         await runPending()
         #expect(m.banks == [vcb])
         #expect(!m.banksFailed)
+    }
+
+    // MARK: Mở thẳng màn thêm (M18)
+
+    private func adding(_ replies: APIError?...) async -> PayoutModel {
+        api.replies = replies
+        let m = await launch(adding: true)
+        await fillAdd(m)
+        return m
+    }
+
+    /// `id` đã gửi ở lệnh thêm đầu tiên.
+    private var sentId: String { api.creates.first?.id ?? "" }
+
+    @Test func directAddClosesWhenAddedWithoutShowingList() async {
+        api.items = { [] }
+        api.replies = [nil]
+        let m = await launch(adding: true)
+        #expect(m.step == .form)
+        await fillAdd(m)
+        let lists = api.lists
+        await code(m)
+        #expect(m.closed == true)
+        #expect(m.step == .code)
+        #expect(m.message == nil)
+        #expect(api.lists == lists)
+        // Bấm thêm lần nữa trong lúc màn đang đóng: không gửi gì.
+        await submitCode(m)
+        #expect(m.back())
+        #expect(api.calls.count == 1)
+        await end(m)
+    }
+
+    @Test func directAddBackClosesDirtyAsksFirst() async {
+        api.items = { [] }
+        let clean = await launch(adding: true)
+        #expect(clean.back())
+        #expect(clean.closed == false)
+
+        let m = await launch(adding: true)
+        m.setNumber("0123")
+        #expect(m.back())
+        #expect(m.closed == nil)
+        #expect(m.dialog == .discard(.close))
+        m.confirmDiscard()
+        #expect(m.closed == false)
+        #expect(m.form == PayoutForm())
+    }
+
+    @Test func directAddWorksWhileListOffline() async {
+        offline()
+        let m = await adding()
+        #expect(m.step == .code)
+        #expect(m.closed == nil)
+        await end(m)
+    }
+
+    @Test func directAddLostReplyThenBackClosesWhenListHasIt() async {
+        api.items = { [] }
+        let m = await adding(lostReply)
+        await code(m)
+        #expect(m.unknown)
+        #expect(m.closed == nil)
+        let saved = added(sentId)
+        api.items = { [saved] }
+        #expect(m.back())
+        await runPending()
+        #expect(m.closed == true)
+        await end(m)
+    }
+
+    @Test func directAddWithFiveAccountsReportsOnList() async {
+        let slow = AsyncGate(), full = fullSet
+        api.items = {
+            await slow.wait()
+            return full
+        }
+        let m = await adding(apiError(422, "VALIDATION_FAILED"))
+        await slow.open()
+        await runPending()
+        await code(m)
+        #expect(m.closed == nil)
+        #expect(m.step == .list)
+        #expect(m.message == .limitReached)
+        #expect(!m.back())
+        await end(m)
+    }
+
+    /// App bị tắt sau khi server đã lưu: form trắng mở lại không được mời nhập trùng.
+    @Test func directAddUntouchedGoesToListWhenAccountsExist() async {
+        let m = await launch(adding: true)
+        #expect(m.step == .list)
+        #expect(m.items?.count == 2)
+        #expect(m.closed == nil)
+        #expect(!m.back())
+    }
+
+    @Test func directAddLateListDoesNotLeaveTypedForm() async {
+        let slow = AsyncGate()
+        api.items = {
+            await slow.wait()
+            return [payout1]
+        }
+        let m = await launch(adding: true)
+        m.setNumber("0123")
+        await slow.open()
+        await runPending()
+        #expect(m.items == [payout1])
+        #expect(m.step == .form)
+        #expect(m.form.accountNo == "0123")
+    }
+
+    @Test func directAddRefusedButSavedClosesAsAdded() async {
+        for refusal in [apiError(409, "CONFLICT_STALE"), apiError(401, "OTP_INVALID")] {
+            api.calls = []
+            api.items = { [] }
+            let m = await adding(lostReply, refusal)
+            await code(m)
+            let saved = added(sentId)
+            api.items = { [saved] }
+            await submitCode(m)
+            #expect(m.closed == true)
+            #expect(m.savedBefore == nil)
+            await end(m)
+        }
+    }
+
+    @Test func directAddSavedDifferentNumberStopsOnList() async {
+        api.items = { [] }
+        let m = await adding(lostReply, apiError(409, "CONFLICT_STALE"))
+        await code(m)
+        let id = sentId
+        api.items = { [PayoutAccountDTO(id: id, bankBin: "970436", accountNoMasked: "******1111", accountName: "NGUYEN THI LAN")] }
+        await submitCode(m)
+        #expect(m.closed == nil)
+        #expect(m.savedBefore == id)
+        await end(m)
     }
 
     // MARK: Thêm

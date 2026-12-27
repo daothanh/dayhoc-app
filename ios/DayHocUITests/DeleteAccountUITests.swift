@@ -22,8 +22,7 @@ final class DeleteAccountUITests: XCTestCase {
     private func tap(_ button: String, line: UInt = #line) {
         let b = app.buttons[button].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 15), "Phải có nút \"\(button)\"", line: line)
-        for _ in 0..<4 where !b.isHittable { app.swipeUp() }
-        b.tap()
+        app.press(b)
     }
 
     /// Tab Thêm → Xóa tài khoản → M04.
@@ -44,7 +43,7 @@ final class DeleteAccountUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         // Mã trước còn trong ô thì xóa.
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + code)
+        field.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + code)
         let button = app.buttons["delete.confirm"]
         XCTAssertTrue(button.waitUntilEnabled(), "Đủ 6 số thì nút bật, chưa tự gửi. Ô mã: \(String(describing: field.value))")
         button.tap()
@@ -185,7 +184,7 @@ final class DeleteAccountUITests: XCTestCase {
 
 extension XCUIElement {
     /// Nút bật theo ô vừa gõ: máy CI chậm nên phải chờ, không kiểm ngay.
-    func waitUntilEnabled(timeout: TimeInterval = 5) -> Bool {
+    func waitUntilEnabled(timeout: TimeInterval = 15) -> Bool {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
         return XCTWaiter.wait(for: [enabled], timeout: timeout) == .completed
     }

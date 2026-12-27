@@ -15,7 +15,7 @@ enum SQLiteValue {
     case null
 }
 
-/// Lớp mỏng trên C API của SQLCipher: đủ cho hai bảng của outbox. Không an toàn đa luồng:
+/// Lớp mỏng trên C API của SQLCipher: đủ cho ba bảng của `LocalStore`. Không an toàn đa luồng:
 /// chỉ dùng bên trong `LocalStore` (actor).
 // shortcut: không dùng GRDB vì bản SQLCipher của GRDB chỉ có qua fork không chính thức (xem ADR NA-07);
 // nâng cấp khi cần truy vấn phức tạp hơn.

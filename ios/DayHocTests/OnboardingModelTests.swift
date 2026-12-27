@@ -77,6 +77,21 @@ struct OnboardingModelTests {
         return OnboardingModel(api: OnboardingAPI(api: server.makeClient(tokenStore: store)), pendingFee: fees) { today }
     }
 
+    @Test func unsavedOnlyWhenTypedOrScheduleChanged() async {
+        let model = makeModel(FakeBackend(current: "create_class").server())
+        await model.load()
+        #expect(!model.hasInput)
+        model.classForm.name = "Toán"
+        #expect(model.hasInput)
+
+        let schedule = makeModel(FakeBackend(current: "set_schedule", classes: Self.oneClass).server())
+        await schedule.load()
+        #expect(schedule.classItem != nil)
+        #expect(!schedule.hasInput)
+        schedule.rows[0].weekday = 2
+        #expect(schedule.hasInput)
+    }
+
     @Test func startStepAppliesOnlyToFirstLoad() async throws {
         let server = FakeBackend(current: "add_students").server()
         let model = OnboardingModel(
@@ -86,6 +101,18 @@ struct OnboardingModelTests {
         #expect(model.step == .setSchedule)
         await model.load()
         #expect(model.step == .addStudents)
+    }
+
+    @Test func feeFieldTakesPastedAmountAndRefusesOverMax() {
+        let model = makeModel(FakeBackend(current: "create_class").server())
+        model.setAmount("500.000,00")
+        #expect(model.classForm.amount == "500000")
+        for tooMuch in ["1000000001", "10000000000", String(repeating: "9", count: 30)] {
+            model.setAmount(tooMuch)
+            #expect(model.classForm.amount == "500000")
+        }
+        model.setAmount("1.000.000.000")
+        #expect(model.classForm.amount == "1000000000")
     }
 
     @Test func retryAfterServerErrorReusesClassIdAndKey() async throws {

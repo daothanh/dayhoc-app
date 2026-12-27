@@ -1,58 +1,74 @@
 import SwiftUI
 
-/// [T11] Mục Công nợ: thẻ tổng, chip lọc, sắp xếp, học viên còn nợ. Tải lại mỗi lần hiện ra (mở mục, quay về từ màn khác).
-/// Làm mới lỗi thì báo ở `toast`, chờ toast khác đang hiện tắt đã. Cùng màn với `ReceivablesContent` bên Android.
+/// [T11] Mục Công nợ: phụ huynh báo đã chuyển, thẻ tổng, chip lọc, sắp xếp, học viên còn nợ. Tải lại mỗi lần hiện ra (mở mục,
+/// quay về từ màn khác). Làm mới lỗi thì báo ở `toast`, chờ toast khác đang hiện tắt đã. Cùng màn với `ReceivablesContent` bên Android.
 struct ReceivablesView: View {
     let model: ReceivablesModel
+    let claims: PendingClaimsModel
     let timeZone: TimeZone
     @Binding var toast: String?
     let onOpenStudent: (ReceivableRowDTO) -> Void
+    let onOpenClaim: (PendingClaimDTO) -> Void
 
+    /// Đầu danh sách nợ đã cuộn qua khỏi mép trên.
+    @State private var pastTop = false
     private let top = "top"
 
     var body: some View {
-        // `VStack` giữ `.task` chạy đúng một lần khi nội dung đổi nhánh.
-        VStack(spacing: 0) { content }
-            .task { await model.refresh() }
-            .refreshFailureToast(model.refreshError, $toast, onShown: model.refreshErrorShown)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
+                    // Đứng trước mọi nhánh của công nợ: công nợ lỗi hoặc hết nợ vẫn thấy lần báo (D2, D3).
+                    if claims.items?.isEmpty != true {
+                        PendingClaimsSection(model: claims, debtsFailed: model.failed, timeZone: timeZone, onOpen: onOpenClaim)
+                    }
+                    debts(proxy)
+                }
+                .padding(TeachHubTokens.Dimens.spacingPage)
+            }
+            .refreshable { await refresh() }
+        }
+        .task { await refresh() }
+        .refreshFailureToast(model.refreshError || claims.refreshError, $toast) {
+            model.refreshErrorShown()
+            claims.refreshErrorShown()
+        }
     }
 
-    @ViewBuilder private var content: some View {
+    private func refresh() async {
+        async let debts: Void = model.refresh()
+        async let claims: Void = claims.refresh()
+        _ = await (debts, claims)
+    }
+
+    /// Đổi chip, sắp xếp: về đầu danh sách nợ, không kéo mục báo chuyển khoản đang thấy ra khỏi màn.
+    private func toDebtsTop(_ proxy: ScrollViewProxy) { if pastTop { proxy.scrollTo(top, anchor: .top) } }
+
+    @ViewBuilder private func debts(_ proxy: ScrollViewProxy) -> some View {
         if model.failed {
-            ScrollView {
-                DhEmptyState(title: "debts.loadFailed", description: String(localized: "debts.checkNetwork"), actionTitle: "retry", illustration: .wallet) {
-                    Task { await model.refresh() }
-                }
+            DhEmptyState(title: "debts.loadFailed", description: String(localized: "debts.checkNetwork"), actionTitle: "retry", illustration: .wallet) {
+                Task { await model.refresh() }
             }
         } else if let summary = model.summary {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
-                        if summary.totalAmount == 0 {
-                            DhEmptyState(title: "debts.none.title", description: String(localized: "debts.none.body"), illustration: .wallet)
-                        } else {
-                            SummaryCard(summary: summary).id(top)
-                            DebtChips(selected: model.chip) { chip in
-                                proxy.scrollTo(top, anchor: .top)
-                                Task { await model.select(chip) }
-                            }
-                            list(summary) { sort in
-                                proxy.scrollTo(top, anchor: .top)
-                                Task { await model.sortBy(sort) }
-                            }
-                        }
-                    }
-                    .padding(TeachHubTokens.Dimens.spacingPage)
+            if summary.totalAmount == 0 {
+                DhEmptyState(title: "debts.none.title", description: String(localized: "debts.none.body"), illustration: .wallet)
+            } else {
+                SummaryCard(summary: summary).id(top)
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < 0 } action: { pastTop = $0 }
+                DebtChips(selected: model.chip) { chip in
+                    toDebtsTop(proxy)
+                    Task { await model.select(chip) }
                 }
-                .refreshable { await model.refresh() }
+                list(summary) { sort in
+                    toDebtsTop(proxy)
+                    Task { await model.sortBy(sort) }
+                }
             }
         } else {
-            VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+            Group {
                 DhSkeletonCard()
                 ForEach(0..<5, id: \.self) { _ in DhSkeletonRow() }
-                Spacer(minLength: 0)
             }
-            .padding(TeachHubTokens.Dimens.spacingPage)
             .accessibilityHidden(true)
         }
     }
@@ -122,6 +138,60 @@ extension View {
             toast.wrappedValue = text
             onShown()
         }
+    }
+}
+
+/// Mục "Phụ huynh báo đã chuyển": đang tải, lỗi (thử lại tại chỗ) hoặc danh sách.
+private struct PendingClaimsSection: View {
+    let model: PendingClaimsModel
+    let debtsFailed: Bool
+    let timeZone: TimeZone
+    let onOpen: (PendingClaimDTO) -> Void
+
+    @State private var expanded = false
+
+    var body: some View {
+        SectionLabel(key: model.items.map { "claims.section.count \($0.count)" } ?? "claims.section")
+        if model.failed {
+            let title = String(localized: "claims.load.failed")
+            let text = debtsFailed ? nil : String(localized: "claims.load.failed.body")
+            DhInfoBanner(title: "\(title)", description: text, actionTitle: "retry", onAction: { Task { await model.refresh() } }, warning: true)
+                .announced([title, text].compactMap { $0 }.joined(separator: ". "))
+        } else if let items = model.items {
+            let today = dayString(Date(), timeZone)
+            let shown = visibleClaims(items, expanded: expanded)
+            // shortcut: mở hết thì dựng mọi dòng trong một khối như danh sách nợ, tách ra khi có hàng trăm lần báo cùng chờ.
+            DhListGroup { ForEach(shown) { PendingClaimRow(claim: $0, today: today, timeZone: timeZone, onOpen: onOpen) } }
+            if shown.count < items.count { DhTextButton(title: "claims.more \(items.count - shown.count)") { expanded = true } }
+        } else {
+            DhSkeletonRow().accessibilityHidden(true)
+        }
+    }
+}
+
+private struct PendingClaimRow: View {
+    let claim: PendingClaimDTO
+    let today: String
+    let timeZone: TimeZone
+    let onOpen: (PendingClaimDTO) -> Void
+
+    var body: some View {
+        let period = invoicePeriod(claim.periodMonth)
+        let at = claimedAt(claim.createdAt, today: today, timeZone) ?? ""
+        let parts = at.split(separator: " ").map(String.init)
+        let amount = formatVnd(claim.amount).replacing(" đ", with: "")
+        DhListRow(
+            title: "\(claim.studentName)",
+            subtitle: String(localized: "claims.row \(period) \(at)"),
+            onTap: { onOpen(claim) },
+            leading: { DhAvatar(name: claim.studentName) },
+            trailing: {
+                LineAmount(amount: claim.amount)
+                DhChevron()
+            }
+        )
+        .accessibilityLabel(Text("claims.row.description \(claim.studentName) \(amount) \(period) \(parts.first ?? "") \(parts.last ?? "")"))
+        .accessibilityIdentifier("debts.claim.\(claim.id)")
     }
 }
 

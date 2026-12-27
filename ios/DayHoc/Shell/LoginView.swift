@@ -8,6 +8,8 @@ private let heroActionGap: CGFloat = 18
 /// "hoặc dùng email", ô email, nút gửi mã và dòng điều khoản.
 struct LoginView: View {
     @Bindable var model: LoginModel
+    /// Có lời mời từ link đang chờ đăng nhập.
+    var inviteWaiting = false
 
     @State private var toast: String?
     @Environment(\.dhColors) private var colors
@@ -43,6 +45,7 @@ struct LoginView: View {
                 }
                 .padding(.top, TeachHubTokens.Dimens.spacingControl)
             }
+            if inviteWaiting { DhInfoBanner(title: "invite.loginBanner") }
             DhHeroClasses()
             Color.clear.frame(height: heroActionGap)
             DhAppleButton(

@@ -12,8 +12,13 @@ struct DayHocApp: App {
             Group {
                 if let model { RootView(model: model) }
             }
-            // Google Sign-In mở lại app bằng URL scheme: chuyển URL cho SDK xử lý.
-            .onOpenURL { _ = GoogleSignInSupport.handle($0) }
+            // Link mời, còn lại là Google Sign-In mở lại app bằng URL scheme. Link có mã bí mật: không ghi log.
+            .onOpenURL { url in
+                if model?.invites.open(url.absoluteString) != true { _ = GoogleSignInSupport.handle(url) }
+            }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                model?.invites.open(activity.webpageURL?.absoluteString)
+            }
         }
     }
 
@@ -23,7 +28,9 @@ struct DayHocApp: App {
         #if DEBUG
         if let mode = UITestLaunch.mode {
             UITestLaunch.resetPersistedState()
-            return AppModel(env: .uiTest(mode: mode))
+            let model = AppModel(env: .uiTest(mode: mode))
+            UITestSignals.observe { model.invites.open($0) }
+            return model
         }
         #endif
         guard !isTestHost else { return nil }

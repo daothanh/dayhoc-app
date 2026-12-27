@@ -11,10 +11,17 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var read: Bool
     /// Hóa đơn liên quan (invoice_issued, payment_recorded, payment_reminder, payment_claim_rejected): chạm dòng mở P03.
     var invoiceId: String?
+    /// Chỉ `payment_claim_created`: giáo viên chạm dòng thì mở T11c.
+    var claim: ClaimTarget?
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
     var avatarText: String { initialsOf(avatarName) }
+}
+
+struct ClaimTarget: Equatable, Sendable {
+    let claimId: String
+    let invoiceId: String
 }
 
 private extension Dictionary where Key == String, Value == PayloadValue {
@@ -47,6 +54,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var title: String
     var subtitle = time
     var student: String?
+    var claim: ClaimTarget?
 
     switch dto.type {
     case "student_absence_reported":
@@ -57,6 +65,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
             subtitle = String(localized: "notifications.reason \(reason) \(time)")
         }
     case "payment_claim_created":
+        guard let claimId = p.string("claimId"), let invoiceId = p.string("invoiceId") else { return nil }
+        claim = ClaimTarget(claimId: claimId, invoiceId: invoiceId)
         title = String(localized: "notifications.paymentClaim")
     case "billing_ready":
         guard let month = p.string("periodMonth").flatMap(monthOf), let count = p.int("draftCount"),
@@ -131,11 +141,11 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     default:
         return nil
     }
-    // `payment_claim_created` (giáo viên) cũng có `invoiceId` nhưng chưa có màn đích.
+    // `payment_claim_created` (giáo viên) cũng có `invoiceId`, mở lần báo qua `claim`.
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim
     )
 }
 

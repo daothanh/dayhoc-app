@@ -294,12 +294,26 @@ struct RosterGuardianDTO: Decodable, Equatable, Sendable {
     let fullName: String
     let inviteStatus: String
     var latestInvite: LatestInviteDTO?
+    /// `father` | `mother` | `guardian`; server cũ không trả.
+    var relation = "guardian"
 
-    init(id: String, fullName: String, inviteStatus: String, latestInvite: LatestInviteDTO? = nil) {
+    enum CodingKeys: String, CodingKey { case id, fullName, inviteStatus, latestInvite, relation }
+
+    init(id: String, fullName: String, inviteStatus: String, latestInvite: LatestInviteDTO? = nil, relation: String = "guardian") {
         self.id = id
         self.fullName = fullName
         self.inviteStatus = inviteStatus
         self.latestInvite = latestInvite
+        self.relation = relation
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        fullName = try c.decode(String.self, forKey: .fullName)
+        inviteStatus = try c.decode(String.self, forKey: .inviteStatus)
+        latestInvite = try c.decodeIfPresent(LatestInviteDTO.self, forKey: .latestInvite)
+        relation = try c.decodeIfPresent(String.self, forKey: .relation) ?? "guardian"
     }
 }
 
@@ -355,8 +369,11 @@ private struct CreateInviteRequest: Encodable, Sendable { let guardianId: String
 struct StudentProfileDTO: Decodable, Equatable, Sendable {
     let id: String
     let fullName: String
+    /// Ngày sinh `yyyy-MM-dd`.
+    var dob: String?
     var school: String?
     var schoolClass: String?
+    var note: String?
     /// `active` | `paused` | `left`.
     let status: String
     var guardians: [GuardianDTO] = []
@@ -364,7 +381,8 @@ struct StudentProfileDTO: Decodable, Equatable, Sendable {
     var enrollments: [StudentProfileEnrollmentDTO] = []
     /// Lịch sử đổi trạng thái; mới nhất trước.
     var statusHistory: [StudentStatusChangeDTO] = []
-    let receivables: StudentReceivablesDTO
+    /// Cùng khối với `GET /receivables/{studentId}`.
+    var receivables: StudentDebtDTO
 }
 
 /// `relation`: `father` | `mother` | `guardian`; `inviteStatus`: `not_invited` | `invited` | `activated` | `expired`.
@@ -373,6 +391,7 @@ struct GuardianDTO: Decodable, Equatable, Sendable {
     let fullName: String
     let relation: String
     var phone: String?
+    var email: String?
     let inviteStatus: String
     var latestInvite: LatestInviteDTO?
 }
@@ -382,6 +401,8 @@ struct StudentProfileEnrollmentDTO: Decodable, Equatable, Sendable {
     let enrollmentId: String
     let className: String
     let subject: String
+    /// `active` | `archived`; `nil` khi server cũ.
+    var classStatus: String?
     /// Ngày rời lớp; `nil` = đang học.
     var leftOn: String?
     /// `per_session` | `monthly` | `course`; `nil` = lớp chưa đặt học phí.
@@ -396,11 +417,8 @@ struct StudentStatusChangeDTO: Decodable, Equatable, Sendable {
     let changedAt: String
 }
 
-/// Công nợ của học viên (US-8.3 AC3); chỉ lấy tổng nợ và cờ nhắc nợ.
-struct StudentReceivablesDTO: Decodable, Equatable, Sendable {
-    let outstandingAmount: Int
-    let dunningEnabled: Bool
-}
+/// Bật hoặc tắt nhắc nợ của một ghi danh.
+struct DunningRequest: Encodable, Equatable, Sendable { let enabled: Bool }
 
 /// Giá trị JSON để dựng body PATCH: phải gửi được `null` để xóa trường (Encodable tự sinh bỏ trường `nil`).
 enum JSONValue: Encodable, Equatable, Sendable {
@@ -409,6 +427,7 @@ enum JSONValue: Encodable, Equatable, Sendable {
     case int(Int)
     case bool(Bool)
     case object([String: JSONValue])
+    case array([JSONValue])
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.singleValueContainer()
@@ -418,11 +437,12 @@ enum JSONValue: Encodable, Equatable, Sendable {
         case .int(let v): try c.encode(v)
         case .bool(let v): try c.encode(v)
         case .object(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
         }
     }
 }
 
-/// Body JSON dạng object. `description` sắp theo khóa: `IdempotencyKeys` so chữ ký giữa các lần thử lại.
+/// Body JSON dạng object. `description` sắp theo khóa ở mọi tầng: `IdempotencyKeys` so chữ ký giữa các lần thử lại.
 struct JSONBody: Encodable, Equatable, Sendable, CustomStringConvertible {
     var fields: [String: JSONValue]
 
@@ -430,7 +450,11 @@ struct JSONBody: Encodable, Equatable, Sendable, CustomStringConvertible {
 
     subscript(key: String) -> JSONValue? { fields[key] }
     var keys: Set<String> { Set(fields.keys) }
-    var description: String { fields.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") }
+    var description: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(fields)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
 
     func encode(to encoder: any Encoder) throws { try fields.encode(to: encoder) }
 }
@@ -453,6 +477,10 @@ protocol ClassesDataSource: Sendable {
     func roster(_ classId: String) async throws -> RosterDTO
     /// [T07] Hồ sơ học sinh: thông tin + phụ huynh, ghi danh và học phí riêng, lịch sử trạng thái, công nợ.
     func studentProfile(_ studentId: String) async throws -> StudentProfileDTO
+    /// [T07f] Chỉ đổi trường có trong body; `guardians` là thay cả danh sách. Không đọc phản hồi: T07 tải lại.
+    func updateStudent(_ studentId: String, _ body: JSONBody, key: String) async throws
+    /// Bật hoặc tắt nhắc nợ của một ghi danh; đặt lại đúng giá trị cũ cũng 200 nên không cần khóa.
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws
     /// Mời phụ huynh lần đầu (hoặc sau khi thu hồi).
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO
     /// Gửi lại lời mời hết hạn: cấp link và mã mới.
@@ -503,6 +531,14 @@ struct ClassesAPI: ClassesDataSource {
     func roster(_ classId: String) async throws -> RosterDTO { try await api.request("GET", "classes/\(classId)/roster") }
 
     func studentProfile(_ studentId: String) async throws -> StudentProfileDTO { try await api.request("GET", "students/\(studentId)") }
+
+    func updateStudent(_ studentId: String, _ body: JSONBody, key: String) async throws {
+        try await api.send("PATCH", "students/\(studentId)", body: body, headers: ["Idempotency-Key": key])
+    }
+
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
+        try await api.send("PUT", "enrollments/\(enrollmentId)/dunning", body: DunningRequest(enabled: enabled))
+    }
 
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         try await api.request("POST", "students/\(studentId)/invites", body: CreateInviteRequest(guardianId: guardianId), headers: ["Idempotency-Key": key])

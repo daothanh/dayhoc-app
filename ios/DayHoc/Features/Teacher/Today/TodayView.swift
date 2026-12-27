@@ -11,6 +11,7 @@ struct TodayView: View {
     let onContinueSetup: (OnboardingStep) -> Void
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -116,7 +117,11 @@ struct TodayView: View {
         let parts = [formatTimeRange(s.start, s.end, model.timeZone)]
             + (s.enrolled.map { [String(localized: "today.students \($0)")] } ?? [])
             + (s.location.map { [$0] } ?? [])
-        return HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+        // Chip không co: cỡ chữ trợ năng thì chip xuống dòng dưới tên lớp.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline))
+            : AnyLayout(HStackLayout(spacing: TeachHubTokens.Dimens.spacingControl))
+        return layout {
             VStack(alignment: .leading, spacing: 0) {
                 Text(s.className).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface).lineLimit(1)
                 Text(parts.joined(separator: " · "))

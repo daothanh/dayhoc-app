@@ -25,7 +25,7 @@ struct OtpForm: View {
                 note("otp.sentTo \(email)")
             }
             DhOtpField(
-                code: Binding(get: { otp.code }, set: onCode),
+                code: Binding(get: { otp.code }, set: { onCode($0) }),
                 length: OtpEntry.codeLength,
                 locked: !otp.inputEnabled && !otp.codeRejected,
                 error: otp.codeRejected,

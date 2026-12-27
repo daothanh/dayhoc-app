@@ -8,11 +8,7 @@ struct RootView: View {
     var body: some View {
         content
             .overlay(alignment: .bottom) {
-                DhToast(
-                    text: Binding(get: { model.toast }, set: { model.toast = $0 }),
-                    id: model.toastId,
-                    action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
-                )
+                AppToast(model: model)
             }
             .sheet(item: Binding(get: { model.addingRole }, set: { model.addingRole = $0 })) { picker in
                 RolePickerView(model: picker, api: api) { model.addingRole = nil }
@@ -20,15 +16,25 @@ struct RootView: View {
             .fullScreenCover(isPresented: Binding(get: { model.deletingAccount }, set: { model.deletingAccount = $0 })) {
                 DeleteAccountHost(app: model)
             }
-            // Đăng xuất xóa điểm danh chưa gửi trên máy này, ở mọi vai trò.
+            // Một hộp cho cả điểm danh chưa gửi lẫn lần ghi thu chưa rõ sẽ mất khi đăng xuất, ở mọi vai trò.
             .alert(
-                model.unsyncedPrompt?.count.map { Text("logout.pending.title \($0)") } ?? Text("logout.pending.titleUnknown"),
-                isPresented: Binding(get: { model.unsyncedPrompt != nil }, set: { if !$0 { model.unsyncedPrompt = nil } })
-            ) {
+                Text(verbatim: model.unsyncedPrompt?.title ?? ""),
+                isPresented: Binding(get: { model.unsyncedPrompt != nil }, set: { if !$0 { model.unsyncedPrompt = nil } }),
+                presenting: model.unsyncedPrompt
+            ) { _ in
                 Button("logout.pending.stay", role: .cancel) {}
                 Button("logout.pending.confirm", role: .destructive) { Task { await model.logout() } }
-            } message: {
-                Text("logout.pending.body")
+            } message: { prompt in
+                Text(verbatim: prompt.body)
+            }
+            .windowCover(isPresented: model.inviteShown, level: 2) {
+                if let invite = model.invites.state {
+                    InviteView(
+                        flow: model.invites, state: invite, email: model.accountEmail, emailFailed: model.accountEmailFailed,
+                        loadEmail: model.loadAccountEmail
+                    )
+                    .id(invite.id)
+                }
             }
             .environment(\.accountEmail, model.accountEmail)
             .environment(\.tenantTimeZone, tenantTimeZone(model.memberships.active))
@@ -49,7 +55,7 @@ struct RootView: View {
                     Task { await model.retry() }
                 }
             case .login(let login):
-                LoginView(model: login)
+                LoginView(model: login, inviteWaiting: model.invites.state != nil)
             case .rolePicker(let picker):
                 RolePickerView(model: picker, api: api, onLogout: model.requestLogout, onDeleteAccount: { model.deletingAccount = true })
             case .teacher:
@@ -58,11 +64,24 @@ struct RootView: View {
             case .onboarding(let onboarding):
                 OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
             case .parent:
-                ParentSpaceView(app: model)
+                ParentSpaceView(app: model).id(model.parentSpace)
             case .student:
                 PlaceholderSpaceView(app: model)
             }
         }
+    }
+}
+
+/// Toast của app; màn phủ toàn màn hình tự gắn thêm một cái vì che mất cái ở gốc.
+struct AppToast: View {
+    let model: AppModel
+
+    var body: some View {
+        DhToast(
+            text: Binding(get: { model.toast }, set: { model.toast = $0 }),
+            id: model.toastId,
+            action: Binding(get: { model.toastAction }, set: { model.toastAction = $0 })
+        )
     }
 }
 

@@ -47,6 +47,52 @@ struct MembershipStoreTests {
         #expect(reopened.active?.id == "m2")
     }
 
+    /// Báo vai trò rồi mới tải thông báo: `awaitReported` chờ lần báo đang chạy.
+    @Test func awaitReportedWaitsForRunningReport() async throws {
+        let server = MockServer { $0.url?.path == "/v1/me/memberships" ? Stub(json: #"{"items":[\#(teacherJSON),\#(parentJSON)],"lastMembershipId":"m1"}"#) : .noContent }
+        let store = makeStore(server)
+        try await store.load()
+        store.select(store.items[1])
+        #expect(server.requests(to: "me/active-membership").isEmpty)
+        try await store.awaitReported()
+        #expect(server.requests(to: "me/active-membership").count == 1)
+    }
+
+    /// Lần báo trước hỏng thì gửi lại; vẫn mất mạng thì báo lỗi, không để tải tin của vai trò kia.
+    @Test func awaitReportedResendsAfterFailure() async throws {
+        let failing = OSAllocatedUnfairLock<Stub?>(initialState: Stub(failure: URLError(.notConnectedToInternet)))
+        let server = MockServer { request in
+            request.url?.path == "/v1/me/memberships" ? Stub(json: #"{"items":[\#(teacherJSON),\#(parentJSON)],"lastMembershipId":"m1"}"#) : failing.withLock { $0 } ?? .noContent
+        }
+        let store = makeStore(server)
+        try await store.load()
+        func reports() -> Int { server.requests(to: "me/active-membership").count }
+        store.select(store.items[1])
+        await #expect(throws: APIError.self) { try await store.awaitReported() }
+        failing.withLock { $0 = nil }
+        try await store.awaitReported()
+        #expect(reports() == 3)
+        try await store.awaitReported()
+        #expect(reports() == 3, "server biết rồi thì thôi")
+        // Mở từ push: báo lại dù đã báo, máy khác có thể vừa đổi.
+        try await store.awaitReported(again: true)
+        #expect(reports() == 4)
+        // Server từ chối hẳn: gửi lại cũng vậy, vẫn cho tải.
+        failing.withLock { $0 = .error(404, "NOT_FOUND") }
+        store.select(store.items[0])
+        try await store.awaitReported()
+    }
+
+    @Test func awaitReportedReportsWhenServerHoldsAnotherRole() async throws {
+        defaults.set("m2", forKey: "active_membership_id")
+        let server = MockServer { $0.url?.path == "/v1/me/memberships" ? Stub(json: #"{"items":[\#(teacherJSON),\#(parentJSON)],"lastMembershipId":"m1"}"#) : .noContent }
+        let store = makeStore(server)
+        try await store.load()
+        #expect(store.active?.id == "m2")
+        try await store.awaitReported()
+        #expect(server.requests(to: "me/active-membership").map(\.jsonBody) == [["membershipId": "m2"]])
+    }
+
     @Test func loadUsesLastMembershipIdWhenDeviceHasNoChoice() async throws {
         let server = MockServer { request in
             request.url?.path == "/v1/me/memberships"
@@ -210,6 +256,51 @@ struct MembershipStoreTests {
 
         let keys = server.requests(to: "workspaces").map { $0.value(forHTTPHeaderField: "Idempotency-Key") }
         #expect(keys[0] != keys[1])
+    }
+
+    /// Lần tải nền của link mời 1 về muộn sau khi link 2 nhận xong: không ghi đè vai trò mới.
+    @Test func lateLoadDoesNotOverwriteANewerOne() async throws {
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let release = DispatchSemaphore(value: 0)
+        let server = MockServer { request in
+            guard request.url?.path == "/v1/me/memberships" else { return .noContent }
+            let n = loads.withLock { n -> Int in
+                n += 1
+                return n
+            }
+            guard n == 1 else { return Stub(json: #"{"items":[\#(teacherJSON),\#(parentJSON)],"lastMembershipId":"m2"}"#) }
+            release.wait()
+            return Stub(json: #"{"items":[\#(teacherJSON)],"lastMembershipId":"m1"}"#)
+        }
+        let store = makeStore(server)
+        let late = Task { try await store.load() }
+        while loads.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await store.load()
+        store.select(store.items[1])
+
+        release.signal()
+        try await late.value
+
+        #expect(store.items.map(\.id) == ["m1", "m2"])
+        #expect(store.active?.id == "m2")
+    }
+
+    /// Đăng xuất trong lúc đang tải: kết quả của phiên cũ bị bỏ dù tác vụ không bị hủy.
+    @Test func loadFinishingAfterClearIsDropped() async throws {
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let release = DispatchSemaphore(value: 0)
+        let server = MockServer { _ in
+            loads.withLock { $0 += 1 }
+            release.wait()
+            return Stub(json: #"{"items":[\#(teacherJSON)]}"#)
+        }
+        let store = makeStore(server)
+        let late = Task { try await store.load() }
+        while loads.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        store.clear()
+        release.signal()
+        try await late.value
+        #expect(store.items.isEmpty && store.active == nil)
     }
 
     @Test func clearForgetsSessionRole() async throws {

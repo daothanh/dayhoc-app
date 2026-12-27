@@ -473,4 +473,113 @@ struct FeesModelTests {
         #expect(!model.loadMoreFailed)
         #expect(model.invoices.count == 25)
     }
+
+    // MARK: Quay về từ màn khác (M18)
+
+    @Test func payoutMissingThenReturnReloadsOpenPagesAndNewKey() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 25
+        source.issueQueue = [.failure(APIError(kind: .offline)), .failure(APIError(kind: .http, status: 422, code: "PAYOUT_ACCOUNT_MISSING"))]
+        let model = await loaded(source)
+        await confirmIssue(model)
+        await confirmIssue(model)
+        #expect(model.notice == .failed(.payoutMissing))
+        #expect(feesNoticeText(.failed(.payoutMissing)) == nil, "Báo bằng hộp thoại, không bằng toast")
+        await model.loadMore()
+        let calls = source.periodsCalls
+        model.noticeShown()
+        // Tab hiện lại: số mới, đủ các trang đã mở (giữ vị trí cuộn), không tự chốt.
+        source.periods = [period(draftCount: 4)]
+        await model.refresh()
+        #expect(model.period?.draftCount == 4)
+        #expect(model.invoices.count == 25)
+        #expect(!model.hasMore)
+        #expect(source.periodsCalls == calls + 1)
+        #expect(source.issueKeys.count == 2)
+        // Số liệu đổi nên lần chốt sau là lệnh khác: trả lại số cũ để kiểm khóa theo lời từ chối.
+        source.periods = [period()]
+        await model.refresh()
+        await confirmIssue(model)
+        #expect(model.notice == .sent(3))
+        #expect(source.issueKeys[0] == source.issueKeys[1])
+        #expect(source.issueKeys[1] != source.issueKeys[2])
+    }
+
+    @Test func refreshWithManyPagesStopsEarlyOrStartsOverOnNewPeriod() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 45
+        let model = await loaded(source)
+        await model.loadMore()
+        await model.loadMore()
+        #expect(model.invoices.count == 45)
+        source.invoiceTotal = 15
+        source.detailCalls = []
+        await model.refresh()
+        #expect(model.invoices.count == 15)
+        #expect(source.detailCalls.map(\.0) == [1])
+
+        source.invoiceTotal = 45
+        await model.refresh()
+        await model.loadMore()
+        source.periods = [period(id: "p2"), period()]
+        await model.refresh()
+        #expect(model.period?.id == "p2")
+        #expect(model.invoices.count == 20)
+        #expect(model.hasMore)
+    }
+
+    @Test func refreshIncludesPageThatFailedOrIsStillLoading() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 45
+        let model = await loaded(source)
+        source.failDetail = APIError(kind: .offline)
+        await model.loadMore()
+        #expect(model.loadMoreFailed)
+        // Quay lại khi vẫn mất mạng: còn nút Thử lại ở cuối danh sách.
+        await model.refresh()
+        #expect(model.invoices.count == 20)
+        #expect(model.loadMoreFailed)
+        source.failDetail = nil
+        await model.refresh()
+        #expect(model.invoices.count == 40)
+        #expect(model.page == 2)
+        #expect(!model.loadMoreFailed)
+
+        let gate = FeesGate()
+        source.detailGate = gate
+        let more = Task { await model.loadMore() }
+        await gate.reached()
+        #expect(model.loadingMore)
+        let refresh = Task { await model.refresh() }
+        while gate.waiting < 2 { await Task.yield() }
+        gate.release()
+        await more.value
+        await refresh.value
+        #expect(model.invoices.count == 45)
+        #expect(!model.loadingMore)
+    }
+
+    @Test func replacedRefreshStillIncludesFailedPage() async {
+        let source = FakeFeesSource()
+        source.invoiceTotal = 45
+        let model = await loaded(source)
+        source.failDetail = APIError(kind: .offline)
+        await model.loadMore()
+        source.failDetail = nil
+        // Tab hiện lại tự tải, rồi hóa đơn vừa đổi buộc tải lại ngay khi lượt đầu còn bay.
+        let gate = FeesGate()
+        source.detailGate = gate
+        let first = Task { await model.refresh() }
+        await gate.reached()
+        source.detailGate = nil
+        await model.markChanged(detailInvoice(status: "issued"))
+        gate.release()
+        await first.value
+        #expect(model.invoices.count == 40)
+        #expect(model.highlightId == "i0")
+        #expect(!model.loadingMore)
+        // Đổi chip thì về trang đầu.
+        await model.select(.draft)
+        #expect(model.invoices.count == 20)
+    }
 }

@@ -43,7 +43,7 @@ final class PayoutUITests: XCTestCase {
         XCTAssertTrue(f.waitForExistence(timeout: 10), line: line)
         for _ in 0..<6 where !f.isHittable { app.swipeUp() }
         f.tap()
-        f.typeText(text)
+        f.enter(text)
     }
 
     private func enterCode(_ heading: String, _ code: String) {

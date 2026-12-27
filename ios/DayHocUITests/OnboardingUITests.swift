@@ -21,11 +21,11 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(send.isEnabled, "Nút gửi mã phải tắt khi chưa có email hợp lệ")
 
         email.tap()
-        email.typeText("khong-phai-email")
+        email.enter("khong-phai-email")
         XCTAssertFalse(send.isEnabled, "Nút gửi mã phải tắt khi email sai định dạng")
 
         // Bấm gửi (bàn phím) vẫn báo lỗi ngay tại ô email.
-        email.typeText("\n")
+        email.enter("\n")
         XCTAssertTrue(
             app.staticTexts["login.email.error"].waitForExistence(timeout: 10),
             "Phải hiện lỗi email sai định dạng"
@@ -38,7 +38,7 @@ final class OnboardingUITests: XCTestCase {
         let email = app.textFields["login.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 15))
         email.tap()
-        email.typeText("co.lan@example.com")
+        email.enter("co.lan@example.com")
 
         let send = app.buttons["login.sendOtp"]
         XCTAssertTrue(send.waitUntilEnabled(), "Nút gửi mã phải bật khi email hợp lệ")
@@ -57,7 +57,7 @@ final class OnboardingUITests: XCTestCase {
 
         let code = app.textFields["otp.code"]
         code.tap()
-        code.typeText("123456")
+        code.enter("123456")
 
         XCTAssertTrue(
             app.staticTexts["otp.code.error"].waitForExistence(timeout: 15),
@@ -70,7 +70,7 @@ final class OnboardingUITests: XCTestCase {
 
         let code = app.textFields["otp.code"]
         code.tap()
-        code.typeText("123456")
+        code.enter("123456")
 
         XCTAssertTrue(
             app.staticTexts["otp.code.error"].waitForExistence(timeout: 15),
@@ -89,7 +89,7 @@ final class OnboardingUITests: XCTestCase {
 
         let code = app.textFields["otp.code"]
         code.tap()
-        code.typeText("123456")
+        code.enter("123456")
 
         XCTAssertTrue(
             app.staticTexts["otp.lockedTitle"].waitForExistence(timeout: 15),
@@ -132,7 +132,7 @@ final class OnboardingUITests: XCTestCase {
         let amount = app.textFields["onboarding.amount"]
         XCTAssertTrue(amount.exists, "Không thấy ô học phí")
         amount.tap()
-        amount.typeText("150000")
+        amount.enter("150000")
 
         XCTAssertFalse(create.isEnabled, "Chưa có tên lớp thì nút Tiếp tục vẫn phải tắt")
 
@@ -140,7 +140,7 @@ final class OnboardingUITests: XCTestCase {
         // bàn phím, nên phải chạm lần thứ hai mới lấy được tiêu điểm.
         className.tap()
         className.tap()
-        className.typeText("Toán 9A")
+        className.enter("Toán 9A")
         XCTAssertTrue(waitUntilEnabled(create), "Đủ trường bắt buộc thì nút Tiếp tục phải bật")
         create.tap()
 
@@ -152,7 +152,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(studentsContinue.isEnabled, "Chưa thêm học viên thì nút Tiếp tục phải tắt")
 
         studentName.tap()
-        studentName.typeText("Nguyễn Văn Nam")
+        studentName.enter("Nguyễn Văn Nam")
         app.buttons["onboarding.addStudent"].tap()
 
         XCTAssertTrue(waitUntilEnabled(studentsContinue), "Thêm học viên xong thì nút Tiếp tục phải bật")
@@ -180,7 +180,7 @@ final class OnboardingUITests: XCTestCase {
         let studentName = app.textFields["onboarding.studentName"]
         XCTAssertTrue(studentName.exists)
         studentName.tap()
-        studentName.typeText("Trần Thị Bích")
+        studentName.enter("Trần Thị Bích")
         app.buttons["onboarding.addStudent"].tap()
 
         XCTAssertTrue(waitUntilEnabled(studentsContinue), "Thêm học viên xong thì nút Tiếp tục phải bật")
@@ -215,7 +215,7 @@ final class OnboardingUITests: XCTestCase {
         let email = app.textFields["login.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 15), "Không thấy màn đăng nhập")
         email.tap()
-        email.typeText("co.lan@example.com")
+        email.enter("co.lan@example.com")
         app.buttons["login.sendOtp"].tap()
         XCTAssertTrue(app.textFields["otp.code"].waitForExistence(timeout: 15), "Không sang bước OTP")
         return app

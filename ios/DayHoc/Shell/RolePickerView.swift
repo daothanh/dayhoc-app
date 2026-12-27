@@ -238,6 +238,10 @@ struct CenterWaitlistView: View {
     @Environment(\.dhColors) private var colors
 
     var body: some View {
+        form.reportUnsaved(!model.sent && !(model.centerName.isBlank && model.teacherCount.isBlank), saving: model.busy)
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingContent) {
                 if model.sent {
