@@ -10,6 +10,9 @@ struct DhToastAction {
 /// Thời gian toast có nút "Hoàn tác" (Figma A08).
 let dhToastActionSeconds: Double = 5
 
+/// Toast không có nút. UI test để lâu hơn: máy CI chậm có khi dò màn hình mất quá 2,5 giây.
+private let toastSeconds: Double = UITestLaunch.mode == nil ? 2.5 : 6
+
 /// Toast của DS ở đáy màn (Figma toast A08): nền mực, chữ sáng, tự ẩn sau 2,5 giây; có nút thì 5 giây.
 /// `id`: đổi mỗi lần hiện toast mới (kể cả cùng chữ) để chạy lại đồng hồ; không có thì theo chữ.
 struct DhToast: View {
@@ -48,7 +51,7 @@ struct DhToast: View {
             .padding(.bottom, TeachHubTokens.Dimens.toastBottomInset)
             .transition(.opacity)
             .task(id: id ?? AnyHashable(text)) {
-                try? await Task.sleep(for: .seconds(button == nil ? 2.5 : dhToastActionSeconds))
+                try? await Task.sleep(for: .seconds(button == nil ? toastSeconds : dhToastActionSeconds))
                 guard !Task.isCancelled else { return }
                 self.text = nil
                 if action.wrappedValue?.text == text { action.wrappedValue = nil }
