@@ -63,7 +63,7 @@ data class ComplianceUiState(
     val notice: ComplianceNotice? = null,
 ) {
     val years: List<Int> get() = yearOptions(nowYear, notifiedYear, year)
-    val canReturnToNow: Boolean get() = notifiedYear != null && nowYear != null && year != nowYear
+    val canReturnToNow: Boolean get() = notifiedYear != null && nowYear != null && notifiedYear != nowYear && year != nowYear
 
     /** Hai mốc cùng lúc thì chỉ hiện mốc cao. */
     val banner: TaxThresholdDto? get() = book?.let { openAlerts(it, dismissed).lastOrNull()?.second }
@@ -82,6 +82,9 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
     private var refreshJob: Job? = null
     private var refreshFailed = false
     private val keys = IdempotencyKeys()
+
+    /** Có lần đánh dấu chưa rõ kết quả, tới khi server trả checklist: lỗi của lần thử lại không nói gì về lần đó. */
+    private var markUnsure = false
 
     /** Mỗi lần màn hiện, kéo để làm mới, và Thử lại khi mất mạng. Lỗi thì giữ số cũ và báo một lần. */
     fun refresh(pull: Boolean = false) {
@@ -142,6 +145,7 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
                 // Đã thấy server đang giữ gì: lệnh sau là lệnh mới.
                 keys.forget(REGISTERED)
                 keys.forget(REGISTRATION_NO)
+                markUnsure = false
                 _state.update { it.copy(checklist = list) }
             } catch (e: ApiError) {
                 if (_state.value.checklist == null) _state.update { it.copy(checklistError = e) } else refreshFailed = true
@@ -171,20 +175,20 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
     /** Mục "Đăng ký hộ kinh doanh"; dấu chỉ đổi khi server nhận. */
     fun mark(done: Boolean) {
         val s = _state.value
-        if (s.marking || s.checklist?.items?.firstOrNull { it.itemKey == REGISTERED }?.done == done) return
-        if (!online.value) return _state.update { it.copy(notice = ComplianceNotice.MarkFailed) }
+        if (s.marking || s.number != null || s.checklist?.items?.firstOrNull { it.itemKey == REGISTERED }?.done == done) return
+        fun failed() = if (markUnsure) ComplianceNotice.MarkUnsure(done) else ComplianceNotice.MarkFailed
+        if (!online.value) return _state.update { it.copy(notice = failed()) }
         listJob?.cancel()
         _state.update { it.copy(marking = true) }
         viewModelScope.launch {
             try {
                 val list = update(REGISTERED, UpdateItemRequest(if (done) DONE else TODO))
+                markUnsure = false
                 _state.update { it.copy(marking = false, checklist = list) }
             } catch (e: ApiError) {
-                val notice = when (writeError(e)) {
-                    WriteError.Unsure -> ComplianceNotice.MarkUnsure(done)
-                    WriteError.InProgress -> ComplianceNotice.MarkInProgress
-                    else -> ComplianceNotice.MarkFailed
-                }
+                val error = writeError(e)
+                if (error == WriteError.Unsure || error == WriteError.InProgress) markUnsure = true
+                val notice = if (error == WriteError.InProgress) ComplianceNotice.MarkInProgress else failed()
                 _state.update { it.copy(marking = false, notice = notice) }
             }
         }
@@ -196,7 +200,7 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
 
     fun openNumber() {
         val s = _state.value
-        if (s.number != null || s.checklist == null) return
+        if (s.number != null || s.marking || s.checklist == null) return
         listJob?.cancel()
         val saved = savedNumber(s.checklist)
         _state.update { it.copy(number = NumberForm(saved, saved.orEmpty())) }
@@ -231,6 +235,7 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
         viewModelScope.launch {
             try {
                 val list = update(REGISTRATION_NO, body)
+                markUnsure = false
                 _state.update { it.copy(checklist = list, number = null, notice = done) }
             } catch (e: ApiError) {
                 val error = writeError(e)
@@ -255,7 +260,7 @@ class ComplianceViewModel(private val api: ComplianceApi, notifiedYear: Int?, pr
     fun closeNumber() {
         val unsure = _state.value.number?.unsure == true
         _state.update { it.copy(number = null) }
-        if (unsure) loadChecklist()
+        if (unsure || markUnsure) loadChecklist()
     }
 
     fun noticeShown() = _state.update { it.copy(notice = null) }

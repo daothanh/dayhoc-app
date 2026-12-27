@@ -162,6 +162,10 @@ class ComplianceViewModelTest {
         assertNull(vm.s.banner)
         assertFalse(vm.s.canReturnToNow)
         assertEquals(1, api.listCalls)
+        // Thông báo của năm nay, tự chọn năm trước: cũng không có.
+        val sameYear = open(2027)
+        sameYear.select(2026)
+        assertFalse(sameYear.s.canReturnToNow)
         // Tự chọn năm trước khi mở từ tab Thêm: không có "Về năm nay".
         val more = open()
         more.select(2026)
@@ -337,6 +341,65 @@ class ComplianceViewModelTest {
         vm.mark(true)
         runCurrent()
         assertEquals(2, api.writes.size)
+    }
+
+    @Test
+    fun `lan truoc chua ro ma thu lai gap loi khac thi van la chua ro, toi khi thay so lieu cua server`() = runTest {
+        val vm = open()
+        api.writeError = ApiError.Timeout
+        api.lost = true
+        vm.mark(true)
+        runCurrent()
+        fun retry(): ComplianceNotice? {
+            vm.noticeShown()
+            vm.mark(true)
+            runCurrent()
+            return vm.s.notice
+        }
+        online.value = false
+        assertEquals(ComplianceNotice.MarkUnsure(true), retry())
+        online.value = true
+        api.lost = false
+        for (e in listOf(ApiError.Http("FORBIDDEN", 403), ApiError.Http(ApiError.RATE_LIMITED, 429))) {
+            api.writeError = e
+            assertEquals(ComplianceNotice.MarkUnsure(true), retry())
+        }
+        vm.loadChecklist()
+        runCurrent()
+        assertTrue(vm.registered)
+        vm.noticeShown()
+        vm.mark(false)
+        runCurrent()
+        assertEquals(ComplianceNotice.MarkFailed, vm.s.notice)
+    }
+
+    @Test
+    fun `dang danh dau thi khong mo so giay, dang mo so giay thi khong danh dau`() = runTest {
+        val vm = open()
+        api.writeGate = CompletableDeferred()
+        vm.mark(true)
+        runCurrent()
+        vm.openNumber()
+        assertNull(vm.s.number)
+        api.writeGate!!.complete(Unit)
+        runCurrent()
+        vm.openNumber()
+        vm.mark(false)
+        assertFalse(vm.s.marking)
+        assertEquals("", vm.s.number?.text)
+    }
+
+    @Test
+    fun `lan danh dau chua ro thi dong so giay xong tai lai checklist`() = runTest {
+        val vm = open()
+        api.writeError = ApiError.Timeout
+        api.lost = true
+        vm.mark(true)
+        runCurrent()
+        vm.openNumber()
+        vm.leaveNumber()
+        runCurrent()
+        assertTrue(vm.registered)
     }
 
     @Test

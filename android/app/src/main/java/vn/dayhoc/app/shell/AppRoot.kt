@@ -1060,6 +1060,7 @@ internal fun NavGraphBuilder.teacherNotifications(
                 is NotificationTarget.Period -> land(TeacherLanding(TAB_FEES, to.periodId))
                 NotificationTarget.More -> land(TeacherLanding(TAB_MORE))
                 // Từ danh sách thì Back về danh sách; từ push thì về tab Thêm.
+                // shortcut: hệ thống tắt app lúc ở T13 thì Back về tab đầu, lưu landing khi có người gặp.
                 is NotificationTarget.Tax -> {
                     if (pushed) land(TeacherLanding(TAB_MORE))
                     nav.navigate(ComplianceRoute(to.year))
