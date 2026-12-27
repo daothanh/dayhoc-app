@@ -45,6 +45,17 @@ open ios/DayHoc.xcodeproj
 
 Cấu hình `Debug` gọi `http://localhost:3000/v1`, chạy được trên simulator.
 
+## Bản phát hành Android
+
+```bash
+cd android && ./gradlew bundleProductionRelease -PversionCode=<số build>
+```
+
+- AAB ở `android/app/build/outputs/bundle/productionRelease/`, `mapping.txt` của R8 ở `android/app/build/outputs/mapping/productionRelease/`.
+- `versionCode` lấy từ `-PversionCode` hoặc biến `DAYHOC_VERSION_CODE`, mặc định 2. Mỗi lần tải lên Play phải lớn hơn lần trước.
+- Khóa ký đọc từ bốn biến môi trường: `DAYHOC_KEYSTORE_PATH` (đường dẫn tuyệt đối), `DAYHOC_KEYSTORE_PASSWORD`, `DAYHOC_KEY_ALIAS`, `DAYHOC_KEY_PASSWORD`. Thiếu cả bốn thì ra bản không ký, thiếu một phần thì build dừng và nêu tên biến. Không commit keystore hay mật khẩu.
+- CI dựng bản không ký và lưu `mapping.txt` để kiểm R8, không dùng bản đó để phát hành.
+
 ## Gate trước khi báo xong
 
 ```bash
