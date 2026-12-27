@@ -139,10 +139,15 @@ class NotificationKindsTest {
         assertEquals(NotificationTarget.Invoice("i", null), target("payment_claim_rejected", """{"claimId":"c","invoiceId":"i"}"""))
         assertEquals(NotificationTarget.Child(listOf("s"), "An"), target("student_absent", """{$session,"studentId":"s","studentName":"An"}"""))
         assertEquals(NotificationTarget.Child(listOf("s"), "An"), target("student_absent_correction", """{$session,"studentId":"s","studentName":"An"}"""))
+        // Đổi, hủy buổi mở đúng tuần có buổi: ngày theo múi giờ máy; thiếu hoặc hỏng giờ thì tuần này.
+        val day = java.time.LocalDate.of(2026, 11, 16)
+        assertEquals(NotificationTarget.Child(emptyList(), null, day.plusDays(1)), target("schedule_changed", """{"className":"Toán","change":"rescheduled","sessionStartsAt":"2026-11-16T18:00:00Z"}"""))
+        assertEquals(NotificationTarget.Child(emptyList(), null), target("schedule_changed", """{"className":"Toán","change":"cancelled"}"""))
+        assertEquals(NotificationTarget.Child(emptyList(), null), target("schedule_changed", """{"className":"Toán","change":"cancelled","sessionStartsAt":"hong"}"""))
         // Server cũ chưa nói em nào; bản sau có studentId hoặc studentIds.
-        assertEquals(NotificationTarget.Child(emptyList(), null), target("schedule_changed", """{$session,"change":"cancelled"}"""))
-        assertEquals(NotificationTarget.Child(listOf("s"), null), target("schedule_changed", """{$session,"studentId":"s","studentIds":["a"]}"""))
-        assertEquals(NotificationTarget.Child(listOf("a", "b"), null), target("schedule_changed", """{$session,"studentIds":["a",3,null,"b",{}]}"""))
+        assertEquals(NotificationTarget.Child(emptyList(), null, day), target("schedule_changed", """{$session,"change":"cancelled"}"""))
+        assertEquals(NotificationTarget.Child(listOf("s"), null, day), target("schedule_changed", """{$session,"studentId":"s","studentIds":["a"]}"""))
+        assertEquals(NotificationTarget.Child(listOf("a", "b"), null, day), target("schedule_changed", """{$session,"studentIds":["a",3,null,"b",{}]}"""))
         assertEquals(NotificationTarget.Child(emptyList(), null), target("schedule_rules_changed", """{"className":"Toán","firstAffectedOn":"2026-12-01","studentIds":"a"}"""))
     }
 

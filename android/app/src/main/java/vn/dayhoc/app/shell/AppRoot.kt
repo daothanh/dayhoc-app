@@ -538,7 +538,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     store = container.membershipStore,
                     onboardingApi = container.onboardingApi,
                     today = viewModel {
-                        TodayViewModel(container.todayApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged)
+                        TodayViewModel(container.todayApi, Clock.system(zone), container.outboxSessions, container.offlineSchedule, container.lessonsChanged, container.membershipStore::awaitReported)
                     },
                     classes = viewModel { ClassesViewModel(container.classesApi, container::resumeReadOnlyAttendance) },
                     schedule = viewModel {
@@ -756,7 +756,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onLogout = logout,
                     onDeleteAccount = openDeleteAccount,
                     onReportAbsence = { child -> nav.navigate(AbsenceRoute(child.id, child.fullName)) { launchSingleTop = true } },
-                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError, container.membershipStore::awaitReported) },
+                    notifications = viewModel { NotificationsViewModel(container.notificationsApi, parentVm.zone, parentVm::onApiError, Roles.PARENT, container.membershipStore::awaitReported) },
                     pushTap = container.push.tap,
                     bellRefresh = container.push.bellRefresh,
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
@@ -1036,11 +1036,11 @@ internal fun NavGraphBuilder.teacherNotifications(
     pushedId: MutableStateFlow<String?>,
     claimDone: MutableStateFlow<ClaimDone?>,
     landing: MutableStateFlow<TeacherLanding?>,
-    ready: suspend (pushed: Boolean) -> Unit = {},
+    ready: suspend () -> Unit = {},
 ) {
     composable<NotificationsRoute> { entry ->
         val zone = LocalTenantZone.current
-        val vm = viewModel { NotificationsViewModel(api, zone, ready = ready) }
+        val vm = viewModel { NotificationsViewModel(api, zone, role = Roles.TEACHER, ready = ready) }
         val snackbar = remember { SnackbarHostState() }
         ClaimDoneEffect(claimDone, snackbar)
         val pushed by pushedId.collectAsState()

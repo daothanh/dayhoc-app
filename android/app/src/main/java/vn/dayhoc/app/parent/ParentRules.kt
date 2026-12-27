@@ -46,6 +46,17 @@ private fun markOf(s: FamilySessionDto, end: Instant, now: Instant): DayMark = w
     else -> DayMark.NotRecorded
 }
 
+/** Thứ Hai của tuần có [day]. */
+fun weekStart(day: LocalDate): LocalDate = day.with(DayOfWeek.MONDAY)
+
+private val DAY_MONTH = DateTimeFormatter.ofPattern("dd/MM")
+
+/** "28/12 – 03/01": tuần có [day]. */
+fun weekRange(day: LocalDate): String = weekStart(day).let { "${DAY_MONTH.format(it)} – ${DAY_MONTH.format(it.plusDays(6))}" }
+
+/** [day] nếu nằm ngoài tuần này, không thì `null` (tuần này). */
+fun otherWeek(day: LocalDate?, today: LocalDate): LocalDate? = day?.takeIf { weekStart(it) != weekStart(today) }
+
 /** "Toán 9A · Cô Lan", nhiều lớp nối bằng ", ". */
 fun classLine(student: FamilyStudentDto): String =
     student.classes.joinToString(", ") { "${it.name} · ${it.teacherName}" }

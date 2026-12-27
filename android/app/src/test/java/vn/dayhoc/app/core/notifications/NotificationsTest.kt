@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.core.session.Roles
 
 private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
@@ -241,6 +242,56 @@ class NotificationsViewModelTest {
         assertTrue(api.cursors.isEmpty())
         gate.complete(Unit); advanceUntilIdle()
         assertEquals(1, api.cursors.size)
+    }
+
+    /** Tài khoản hai vai trò, máy khác vừa đổi vai trò đang mở. */
+    @Test
+    fun `lan nao tai lai tu dau cung bao vai tro truoc, bao hong thi khong tai`() = runTest {
+        val log = mutableListOf<String>()
+        var refused: ApiError? = ApiError.Network
+        api.pages["first"] = NotificationPageDto(listOf(dto("schedule_changed", id = "p")), null, 1)
+        val vm = NotificationsViewModel(api, zone, role = Roles.PARENT) { log += "bao"; refused?.let { throw it } }
+        vm.refresh(); advanceUntilIdle()
+        assertTrue(vm.state.value.failed)
+        assertTrue(vm.state.value.offline)
+        assertTrue(api.cursors.isEmpty())
+        refused = null
+        vm.refresh(); advanceUntilIdle()
+        vm.refresh(); advanceUntilIdle()
+        assertEquals(3, log.size)
+        assertEquals(2, api.cursors.size)
+        refused = ApiError.Http("NOT_FOUND", 404)
+        vm.refresh(); advanceUntilIdle()
+        assertEquals("giữ danh sách cũ", listOf("p"), vm.state.value.items.map { it.id })
+        assertFalse(vm.state.value.failed)
+        assertEquals(1, vm.state.value.unreadCount)
+        assertEquals(2, api.cursors.size)
+    }
+
+    @Test
+    fun `may khac doi vai tro giua chung thi bo tin va so cua vai tro kia`() = runTest {
+        api.pages["first"] = NotificationPageDto(listOf(dto("schedule_changed", id = "p1"), dto("zzz", id = "la")), "c2", 2)
+        api.pages["c2"] = NotificationPageDto(listOf(dto("billing_ready", id = "t1"), dto("schedule_changed", id = "p2"), dto("billing_ready", id = "t2", at = "hong")), null, 9)
+        val vm = NotificationsViewModel(api, zone, role = Roles.PARENT)
+        vm.refresh(); advanceUntilIdle()
+        vm.loadMore(); advanceUntilIdle()
+        assertEquals("loại lạ vẫn giữ", listOf("p1", "la", "p2"), vm.state.value.items.map { it.id })
+        assertEquals(2, vm.state.value.unreadCount)
+        assertTrue(vm.state.value.hiddenUnreadIds.isEmpty())
+    }
+
+    @Test
+    fun `danh dau da doc cung bao vai tro truoc, hong thi tra ve chua doc`() = runTest {
+        var refused: ApiError? = null
+        api.pages["first"] = NotificationPageDto(listOf(dto("schedule_changed", id = "p1"), dto("schedule_changed", id = "p2")), null, 2)
+        val vm = NotificationsViewModel(api, zone, role = Roles.PARENT) { refused?.let { throw it } }
+        vm.refresh(); advanceUntilIdle()
+        refused = ApiError.Network
+        vm.markRead("p1"); advanceUntilIdle()
+        vm.markAllRead(); advanceUntilIdle()
+        assertTrue(api.read.isEmpty())
+        assertEquals(2, vm.state.value.unreadCount)
+        assertTrue(vm.state.value.items.all { it.unread })
     }
 
     @Test

@@ -86,11 +86,10 @@ class MembershipStoreTest {
         store.awaitReported()
         assertEquals(listOf("m2", "m2", "m2"), api.activeCalls)
         store.awaitReported()
-        assertEquals("server biết rồi thì thôi", 3, api.activeCalls.size)
-        // Server từ chối hẳn: gửi lại cũng vậy, vẫn cho tải.
+        assertEquals("máy khác có thể vừa đổi: lần nào cũng báo lại", 4, api.activeCalls.size)
+        // Server từ chối hẳn cũng ném: tải tiếp là tải tin của vai trò kia.
         api.activeError = ApiError.Http("NOT_FOUND", 404)
-        store.select(MembershipDto("m1", Roles.TEACHER, "Giáo viên"))
-        store.awaitReported()
+        assertEquals(api.activeError, runCatching { store.awaitReported() }.exceptionOrNull())
     }
 
     @Test

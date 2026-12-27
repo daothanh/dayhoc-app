@@ -148,12 +148,14 @@ fun ParentSpace(
         openTarget(item)
     }
     LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
+    LaunchedEffect(tab) { if (tab == TAB_CHILD) vm.refreshChildren() }
     LaunchedEffect(canLoad) { if (canLoad) bellRefresh.collect { notifications.refresh() } }
     // Tab Học phí tải lại mỗi lần mở (trạng thái hóa đơn đổi khi giáo viên ghi thu).
     LaunchedEffect(canLoad, tab) { if (canLoad && tab == TAB_FEES) invoices.refresh() }
     // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED) hoặc từ nền: tải lại báo vắng và số chưa đọc.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.refreshAbsences()
+        vm.refreshChildren()
         if (canLoad) notifications.refresh()
         if (canLoad && tab == TAB_FEES) invoices.refresh()
     }
@@ -248,7 +250,7 @@ fun ParentSpace(
                     )
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
+                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, vm::showThisWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount) { onDismiss ->
                     val redeem = { raw: String ->
                         when (val input = parseInviteInput(raw)) {
                             is InviteInput.Token -> {
@@ -355,6 +357,7 @@ private fun ChildContent(
     zone: ZoneId,
     onSelect: (String) -> Unit,
     onRetryWeek: () -> Unit,
+    onThisWeek: () -> Unit,
     onReportAbsence: (FamilyStudentDto) -> Unit,
     onCancelAbsence: (String) -> Unit,
     onLogout: suspend () -> Unit,
@@ -385,7 +388,7 @@ private fun ChildContent(
             ChildHeader(child, canPick = true) { picker = true }
             // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
-            WeekCard(state, zone, onRetryWeek) { onReportAbsence(child) }
+            WeekCard(state, zone, onRetryWeek, onThisWeek) { onReportAbsence(child) }
         }
         AccountSection(onLogout, onDeleteAccount)
     }
@@ -449,12 +452,14 @@ private fun ChildHeader(child: FamilyStudentDto, canPick: Boolean, onPick: () ->
 }
 
 @Composable
-private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, onReportAbsence: () -> Unit) {
+private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, onThisWeek: () -> Unit, onReportAbsence: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val week = state.week
     DhCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.parent_week_title), Modifier.weight(1f), style = TeachHubText.h3, color = colors.onSurface)
+            val title = state.weekDay?.let { stringResource(R.string.parent_week_other, weekRange(it)) }
+                ?: stringResource(R.string.parent_week_title)
+            Text(title, Modifier.weight(1f), style = TeachHubText.h3, color = colors.onSurface)
             if (week != null && week.recorded > 0) {
                 DhChip(
                     stringResource(R.string.parent_week_attended, week.attended, week.recorded),
@@ -479,6 +484,7 @@ private fun WeekCard(state: ParentUiState, zone: ZoneId, onRetry: () -> Unit, on
                 DhSkeletonBar(200.dp, 9.dp)
             }
         }
+        if (state.weekDay != null) DhTextButton(stringResource(R.string.parent_week_back), onThisWeek)
         DhSecondaryButton(stringResource(R.string.absence_report), onReportAbsence, small = true)
     }
 }

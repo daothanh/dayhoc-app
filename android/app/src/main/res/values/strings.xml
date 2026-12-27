@@ -984,6 +984,8 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="invite_not_opened">Đã kết nối nhưng chưa mở được vai trò Phụ huynh. Bấm Kết nối để thử lại.</string>
     <string name="invite_rate_limited">Bạn thao tác quá nhanh, thử lại sau.</string>
     <string name="parent_week_title">Tuần này</string>
+    <string name="parent_week_other">Tuần %1$s</string>
+    <string name="parent_week_back">Về tuần này</string>
     <string name="parent_week_attended">Có mặt %1$d/%2$d</string>
     <string name="parent_week_legend">● có mặt · ○ vắng · ◌ sắp tới</string>
     <string name="parent_week_next">Buổi tới: %1$s</string>

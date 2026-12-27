@@ -64,6 +64,21 @@ class TodayViewModelTest {
         assertEquals("2026-11-09" to "2026-11-09", api.sessionCalls.first())
     }
 
+    /** Máy khác vừa đổi vai trò: chưa báo lại được thì không hiện số của vai trò kia. */
+    @Test
+    fun `chuong bao vai tro truoc khi lay so, bao hong thi khong hien so`() = runTest {
+        var refused: ApiError? = null
+        var reported = 0
+        val vm = TodayViewModel(api, clock, ready = { reported++; refused?.let { throw it } })
+        vm.refresh(); advanceUntilIdle()
+        assertEquals(1, reported)
+        assertEquals(3, vm.state.value.data!!.unread)
+        refused = ApiError.Network
+        vm.refresh(); advanceUntilIdle()
+        assertEquals(0, vm.state.value.data!!.unread)
+        assertFalse("phần còn lại vẫn tải", vm.state.value.offline)
+    }
+
     @Test
     fun `diem danh du 7 em, 1 em co mat thi dem 1 tren 7`() = runTest {
         api.attendance = AttendanceInfo(List(7) { AttendanceRow("$it") }, AttendanceSummary(present = 1))

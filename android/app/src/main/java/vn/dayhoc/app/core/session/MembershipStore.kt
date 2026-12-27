@@ -151,7 +151,6 @@ class MembershipStore(
         if (turn <= publishedTurn) return false
         publishedTurn = turn
         val before = _state.getAndUpdate { stateOf(res, it.active?.id ?: saved) }
-        serverId = res.lastMembershipId
         before.active?.let { old -> if (res.items.none { it.id == old.id }) removed.value = old }
         true
     }
@@ -165,33 +164,22 @@ class MembershipStore(
         return stateOf(res, _state.value.active?.id ?: savedId()).copy(stale = true)
     }
 
-    /** Vai trò server đang giữ, theo lần tải hoặc lần báo gần nhất; `null` = chưa biết hoặc lần báo gần nhất hỏng. */
-    @Volatile private var serverId: String? = null
     private val reporting = Mutex()
 
     /**
-     * `GET /notifications` lọc theo vai trò server giữ: chờ lần báo đang chạy, lần đó hỏng thì báo lại.
-     * [again]: báo lại dù đã báo, vì máy khác có thể vừa đổi. Chưa rõ server nhận chưa thì ném lỗi, kẻo tải tin của vai trò kia.
+     * Báo server vai trò đang mở, sau lần báo đang chạy. `/notifications` lọc theo vai trò server giữ chung cho cả tài khoản, máy khác
+     * đổi được bất cứ lúc nào: gọi trước mỗi lần đọc tin. Báo hỏng thì ném lỗi, đừng đọc kẻo ra tin của vai trò kia.
      */
-    suspend fun awaitReported(again: Boolean = false) = try {
-        report(again)
-    } catch (e: ApiError) {
-        if (e.retryable) throw e else Unit
-    }
-
-    private suspend fun report(again: Boolean = false) = reporting.withLock {
+    suspend fun awaitReported() = reporting.withLock {
         val id = _state.value.active?.id ?: return@withLock
-        if (!again && serverId == id) return@withLock
-        serverId = null
         apiCall { api.setActive(ActiveMembershipRequest(id)) }
-        serverId = id
     }
 
     suspend fun select(membership: MembershipDto) {
         _state.update { it.copy(active = membership) }
         orNull { prefs.edit { it[ACTIVE_ID] = membership.id } }
         // Lỗi bỏ qua: máy này vẫn dùng vai trò vừa chọn, [awaitReported] báo lại.
-        appScope.launch { orNull { report(again = true) } }
+        appScope.launch { orNull { awaitReported() } }
     }
 
     /** Thêm vai trò rồi mở nó. Giáo viên = `POST /workspaces`; Phụ huynh, Học sinh = `POST /me/roles`. */
@@ -249,7 +237,6 @@ class MembershipStore(
         synchronized(turns) {
             publishedTurn = turns.get()
             _state.value = State()
-            serverId = null
         }
         removed.value = null
         orNull { prefs.edit { it.remove(ACTIVE_ID) } }

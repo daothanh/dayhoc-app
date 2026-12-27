@@ -42,8 +42,11 @@ sealed interface NotificationTarget {
     // Phụ huynh.
     data class Invoice(val invoiceId: String, val studentId: String?) : NotificationTarget
 
-    /** [studentIds] rỗng = server không nói em nào: giữ em đang chọn. [name] chỉ để báo khi không còn xem được. */
-    data class Child(val studentIds: List<String>, val name: String?) : NotificationTarget
+    /**
+     * [studentIds] rỗng = server không nói em nào: giữ em đang chọn. [name] chỉ để báo khi không còn xem được.
+     * [day] = ngày của buổi đổi lịch: mở tuần có ngày này; `null` = tuần này.
+     */
+    data class Child(val studentIds: List<String>, val name: String?, val day: LocalDate? = null) : NotificationTarget
 }
 
 /**
@@ -108,12 +111,13 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
         target: NotificationTarget? = null,
     ) = NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null, target)
 
-    fun child() = NotificationTarget.Child(p.str("studentId")?.let(::listOf) ?: p.strings("studentIds"), p.str("studentName"))
+    fun child(day: LocalDate? = null) = NotificationTarget.Child(p.str("studentId")?.let(::listOf) ?: p.strings("studentIds"), p.str("studentName"), day)
     fun invoice() = p.str("invoiceId")?.let { NotificationTarget.Invoice(it, p.str("studentId")) }
     fun attendance() = p.str("sessionId")?.let(NotificationTarget::Attendance)
     fun dayTime(key: String) = p.str(key)?.let(::toInstantOrNull)?.let { "${formatShortDay(it.atZone(zone).toLocalDate())} ${formatTime(it, zone)}" }
 
-    fun sessionDay() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()?.let(::formatShortDay)
+    fun sessionDate() = p.str("sessionStartsAt")?.let(::toInstantOrNull)?.atZone(zone)?.toLocalDate()
+    fun sessionDay() = sessionDate()?.let(::formatShortDay)
 
     return when (dto.type) {
         "student_absence_reported" -> {
@@ -159,7 +163,7 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
             val session = dayTime("sessionStartsAt")
             val change = p.str("change")?.takeIf { it in SCHEDULE_CHANGES }
             val sub = if (session != null && change != null) listOf(change, session) else emptyList()
-            item(NotificationKind.ScheduleChanged, listOf(cls), sub, target = child())
+            item(NotificationKind.ScheduleChanged, listOf(cls), sub, target = child(sessionDate()))
         }
         "schedule_rules_changed" -> {
             val cls = p.str("className") ?: return null
