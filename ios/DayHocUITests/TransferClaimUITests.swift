@@ -216,8 +216,10 @@ final class TransferClaimUITests: XCTestCase {
 
     /// Chỉ có ở iOS: push tới lúc đang xem một lần báo mở thêm lớp trên, không đóng việc đang làm.
     func testPushWhileViewingClaimKeepsTheOneBelow() {
-        let app = openFromInvoice("push-claim")
+        let app = openFromInvoice()
         typeAmount(app, "1000000")
+        XCTAssertTrue(app.buttons["Xác nhận đã nhận 1.000.000 đồng"].waitForExistence(timeout: 10))
+        postSignal("push-claim")
         XCTAssertTrue(app.buttons[confirmTitle].waitForExistence(timeout: 20), "Lần báo của push mở mới, số chưa sửa")
         backTo(app, "Phụ huynh báo đã chuyển khoản")
         backTo(app, "Báo chuyển khoản")
@@ -226,11 +228,13 @@ final class TransferClaimUITests: XCTestCase {
 
     /// Chỉ có ở iOS: màn của push phủ lên sheet đang mở; quay về thì sheet và lý do đang nhập phải còn.
     func testPushOverOpenSheetKeepsTheReason() {
-        let app = openFromInvoice("push-sheet")
+        let app = openFromInvoice()
         tap(app, app.buttons["transfer.reject"])
         tap(app, app.buttons["Chưa thấy tiền về tài khoản"])
         XCTAssertTrue(contains(app, "27/300"))
         let submit = app.buttons["transfer.reject.submit"]
+        XCTAssertTrue(submit.waitUntil("hittable == true"))
+        postSignal("push-claim")
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: submit)
         XCTAssertEqual(XCTWaiter().wait(for: [covered], timeout: 25), .completed, "Màn của push phải phủ lên sheet")
         backTo(app, "Phụ huynh báo đã chuyển khoản")

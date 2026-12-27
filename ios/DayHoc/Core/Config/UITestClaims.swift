@@ -5,7 +5,7 @@ import UIKit
 /// Biến thể theo `scenario`: `split` (khai 1.700.000 đ, còn hóa đơn `i2` 500.000 đ), `over` (khai 1.700.000 đ), `elsewhere` (máy khác ghi 700.000 đ trước),
 /// `lost` (ghi xong rồi mất phản hồi, lần tải ngay sau đó cũng lỗi), `settled` / `carried` (hóa đơn đã thu đủ / nợ đã sang kỳ sau),
 /// `date` (từ chối ngày thu một lần), `many` (thêm bốn lần báo), `failed` (công nợ và lần báo lỗi ở lần tải đầu), `none` (tổng nợ 0), `gone` (như `split`, từ lần tải thứ hai lần báo không còn, trả lời chậm),
-/// `push` / `push-other` (chạm push của lần báo / của không gian khác khi mở hóa đơn), `push-claim` / `push-sheet` (chạm push khi đang xem lần báo / đang mở sheet Chưa nhận được).
+/// `push` / `push-other` (chạm push của lần báo / của không gian khác khi mở hóa đơn). Chạm push giữa chừng: tín hiệu `push-claim` của `UITestSignals`.
 /// Gọi trong `lock` của `UITestBackend`.
 struct UITestClaimServer {
     private let total = 1_200_000
@@ -105,7 +105,6 @@ struct UITestClaimServer {
                        "enrollments": [["enrollmentId": "e1", "classId": "c1", "className": "Toán 9A", "dunningEnabled": true]],
                        "invoices": invoices, "payments": payment.map { [$0] } ?? [], "reminders": [Any]()])
         case "/v1/files/f1/download-url":
-            if ["push-claim", "push-sheet"].contains(scenario) { tapPush("n1", after: 10) }
             return ok(["url": "https://uitest.dayhoc.local/s3/f1", "expiresAt": instant(600)])
         case "/s3/f1":
             var image = UITestStub(status: 200)
@@ -151,11 +150,11 @@ struct UITestClaimServer {
     }
 
     /// Một lần, sau khi màn vừa hiện.
-    private mutating func tapPush(_ id: String, after seconds: Int = 2) {
+    private mutating func tapPush(_ id: String) {
         if pushed { return }
         pushed = true
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(2))
             PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: id)
         }
     }
