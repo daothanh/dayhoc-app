@@ -12,6 +12,7 @@ struct ClassFormRoute: Identifiable, Hashable {
 struct ClassFormHost: View {
     let onClose: () -> Void
     let onDone: (ClassFormDone) -> Void
+    let onOpenCreated: (CreatedClass) -> Void
     let onMessage: (String) -> Void
 
     @State private var model: ClassFormModel
@@ -22,16 +23,18 @@ struct ClassFormHost: View {
         section: ClassSection? = nil,
         onClose: @escaping () -> Void,
         onDone: @escaping (ClassFormDone) -> Void,
-        onMessage: @escaping (String) -> Void
+        onMessage: @escaping (String) -> Void,
+        onOpenCreated: @escaping (CreatedClass) -> Void = { _ in }
     ) {
         self.onClose = onClose
         self.onDone = onDone
+        self.onOpenCreated = onOpenCreated
         self.onMessage = onMessage
         _model = State(initialValue: ClassFormModel(source: ClassesAPI(api: app.api), classId: classId, section: section))
     }
 
     var body: some View {
-        ClassFormView(model: model, onClose: onClose, onDone: onDone, onMessage: onMessage)
+        ClassFormView(model: model, onClose: onClose, onDone: onDone, onOpenCreated: onOpenCreated, onMessage: onMessage)
     }
 }
 
@@ -70,6 +73,7 @@ struct ClassFormView: View {
     @Bindable var model: ClassFormModel
     let onClose: () -> Void
     let onDone: (ClassFormDone) -> Void
+    let onOpenCreated: (CreatedClass) -> Void
     let onMessage: (String) -> Void
 
     @State private var confirmDiscard = false
@@ -118,6 +122,8 @@ struct ClassFormView: View {
         .reportUnsaved(model.dirty, saving: model.saving)
         .task { await model.start() }
         .onChange(of: model.done) { _, d in if let d { onDone(d) } }
+        .onChange(of: model.created) { _, c in if let c { onOpenCreated(c) } }
+        .overlay { WarningDialog(ask: model.warning) }
         .sheet(isPresented: Binding(get: { model.schedulePreview != nil }, set: { if !$0 { model.dismissPreview() } })) {
             if let impact = model.schedulePreview {
                 ScheduleImpactSheet(impact: impact, onConfirm: { Task { await model.confirmSchedule() } }, onClose: model.dismissPreview)

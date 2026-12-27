@@ -12,6 +12,8 @@ struct SessionSheet: View {
     let onReschedule: () -> Void
     let onMakeup: () -> Void
     let onCancel: () -> Void
+    let online: Bool
+    let onHistory: () -> Void
 
     @State private var repeatText: String?
     @Environment(\.dhColors) private var colors
@@ -35,6 +37,9 @@ struct SessionSheet: View {
             case .edit: DhPrimaryButton(title: "session.sheet.edit", action: onAttend)
             case .none: EmptyView()
             }
+            if hasHistory(session.status) {
+                chevron("history.row", online ? String(localized: "history.rowHint") : String(localized: "history.offline"), online ? onHistory : nil)
+            }
             let can = changeActions(session)
             if can.reschedule { chevron("session.sheet.reschedule", String(localized: "session.sheet.rescheduleHint"), onReschedule) }
             if can.makeup { chevron("session.sheet.makeup", nil, onMakeup) }
@@ -48,7 +53,7 @@ struct SessionSheet: View {
         .task(id: session.classId) { repeatText = await loadRepeat(session.classId) }
     }
 
-    private func chevron(_ title: LocalizedStringKey, _ subtitle: String?, _ action: @escaping () -> Void) -> some View {
+    private func chevron(_ title: LocalizedStringKey, _ subtitle: String?, _ action: (() -> Void)?) -> some View {
         DhListRow(title: title, subtitle: subtitle, onTap: action) {
             DhChevron()
         }

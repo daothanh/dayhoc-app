@@ -67,6 +67,10 @@ struct UITestStudentServer {
                 [detail]
             }
             return json(["items": all, "total": all.count])
+        case ("POST", "/v1/classes/c1/warning-acknowledgements"):
+            if first { return .error(500, "INTERNAL_ERROR") }
+            acknowledged = true
+            return .noContent
         case ("GET", "/v1/classes/c1"):
             return json(detail)
         case ("GET", "/v1/classes/c5") where isTransfer:
@@ -114,11 +118,17 @@ struct UITestStudentServer {
         }
     }
 
+    /// Thông tư 29 (`class-warning`): lần xác nhận đầu lỗi, lần sau được.
+    private var acknowledged = false
+
     private var detail: [String: Any] {
         let readOnly = scenario == "invites-readonly"
+        let warning: [String: Any] = ["code": "TT29_PRIMARY_ACADEMIC", "acknowledged": acknowledged]
+        let warnings: [[String: Any]] = scenario == "class-warning" ? [warning] : []
         return ["id": "c1", "name": "Toán 9A", "subject": "Toán", "grade": 9, "mode": "offline", "location": "Phòng 201", "startDate": "2026-09-07",
                 "feeType": "per_session", "feeAmount": 200_000, "scheduleRules": [["weekday": 1, "startTime": "17:30", "durationMin": 90]],
-                "enrolledCount": students.count, "status": "active", "readOnly": readOnly, "readOnlyReason": readOnly ? "plan_limit" as Any : NSNull()]
+                "enrolledCount": students.count, "status": "active", "readOnly": readOnly, "readOnlyReason": readOnly ? "plan_limit" as Any : NSNull(),
+                "warnings": warnings]
     }
 
     private var transferClasses: [[String: Any]] {

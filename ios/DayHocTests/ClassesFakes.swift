@@ -49,9 +49,21 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         return detail
     }
 
-    func create(_ body: JSONBody, key: String) async throws {
+    func create(_ body: JSONBody, key: String) async throws -> ClassEditDTO {
         jsonBodies.append(body)
         try hit("create")
+        return detail ?? ClassEditDTO(id: "", name: "", subject: "", grade: 1, mode: "offline", startDate: "2026-12-01")
+    }
+
+    private(set) var ackKeys: [String] = []
+
+    func acknowledgeWarning(_ id: String, key: String, body: AcknowledgeRequest) async throws {
+        ackKeys.append(key)
+        try hit("ack")
+        if var d = detail {
+            d.warnings = d.warnings.map { var w = $0; if w.code == body.code { w.acknowledged = true }; return w }
+            detail = d
+        }
     }
 
     func update(_ id: String, _ body: JSONBody, key: String?) async throws -> ClassEditDTO {

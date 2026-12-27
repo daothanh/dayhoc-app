@@ -45,12 +45,42 @@ final class ClassDetailModel {
     @ObservationIgnored private var pendingPatches = 0
     /// Số lần đổi theo từng trường; bốn quy tắc buổi vắng chung một trường `feeRules`.
     @ObservationIgnored private var edits: [AnyKeyPath: Int] = [:]
+    /// Thông tư 29 (E3): mỗi lần mở lớp hỏi một lần; hỏi lại khi khối, môn vừa đổi hoặc vừa chọn "Sửa lớp".
+    let warning: WarningAsk
+    @ObservationIgnored private var skipFirst: Bool
+    @ObservationIgnored private var askedFor: GradeSubject?
+    /// "Sửa lớp" ở hộp Thông tư 29: màn mở J02.
+    private(set) var editInfo = false
 
-    init(source: any ClassesDataSource, classId: String, now: @escaping () -> Date = { .now }) {
+    init(source: any ClassesDataSource, classId: String, warned: Bool = false, now: @escaping () -> Date = { .now }) {
         self.source = source
         self.classId = classId
         self.now = now
+        self.skipFirst = warned
+        self.warning = WarningAsk { [source] classId, key, body in
+            try await source.acknowledgeWarning(classId, key: key, body: body)
+        }
     }
+
+    private struct GradeSubject: Equatable {
+        let grade: Int
+        let subject: String
+    }
+
+    private func askWarning(_ d: ClassEditDTO) {
+        let now = GradeSubject(grade: d.grade, subject: d.subject)
+        let skip = skipFirst || askedFor == now
+        skipFirst = false
+        askedFor = now
+        if skip || d.readOnly || d.status == "archived" || !needsAcknowledge(d.warnings) { return }
+        warning.ask(WarningPrompt(classId: d.id, className: d.name, created: false)) { [weak self] answer in
+            guard let self, answer == .edit else { return }
+            self.askedFor = nil
+            self.editInfo = true
+        }
+    }
+
+    func editInfoShown() { editInfo = false }
 
     var visible: [RosterRow] { filterRows(rows, query: query, notActivatedOnly: notActivatedOnly) }
     var notActivatedCount: Int { rows.filter { $0.state != .activated }.count }
@@ -85,6 +115,7 @@ final class ClassDetailModel {
             }
             self.detail = shown
             rows = roster.items.map { toStudentRow($0, now: t) }
+            askWarning(detail)
             // Đã thấy trạng thái mời mới nhất: khóa của lần mời mất phản hồi mà giữ thì có thể nhận lại link đã bị thu hồi.
             inviteKeys = IdempotencyKeys()
             loading = false

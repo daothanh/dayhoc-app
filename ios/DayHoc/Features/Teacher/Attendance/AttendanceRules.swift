@@ -211,6 +211,9 @@ func sheetAction(status: String, pending: Bool) -> SheetAction {
     return status == "taught" || pending ? .edit : .attend
 }
 
+/// Server đã có điểm danh của buổi; lô còn chờ gửi thì chưa có gì để xem.
+func hasHistory(_ status: String) -> Bool { status == "taught" }
+
 /// "T2-T4-T6" từ thứ ISO của quy tắc lặp; không có quy tắc thì `nil`.
 func repeatLabel(_ weekdays: [Int]) -> String? {
     let days = Set(weekdays.filter { (1...7).contains($0) }).sorted()

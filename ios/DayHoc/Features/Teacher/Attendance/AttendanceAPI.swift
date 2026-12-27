@@ -46,6 +46,27 @@ struct ParentReportDTO: Codable, Equatable, Sendable {
     var reportedAt: String?
 }
 
+/// Mới nhất trước.
+struct AttendanceHistoryDTO: Decodable, Equatable, Sendable {
+    var items: [AttendanceHistoryItemDTO] = []
+    var nextCursor: String?
+}
+
+/// [before] `nil` = lần điểm danh đầu; [changedByName] `nil` = không rõ người sửa.
+struct AttendanceHistoryItemDTO: Decodable, Equatable, Sendable {
+    let id: String
+    let studentName: String
+    let changedAt: String
+    let after: AttendanceMarkDTO
+    var changedByName: String?
+    var before: AttendanceMarkDTO?
+}
+
+struct AttendanceMarkDTO: Decodable, Equatable, Sendable {
+    let status: String
+    var note: String?
+}
+
 struct SyncRequestDTO: Codable, Equatable, Sendable {
     let deviceId: String
     let deviceTime: String
@@ -115,6 +136,8 @@ protocol AttendanceService: Sendable {
     func sync(key: String, body: SyncRequestDTO) async throws -> SyncResultDTO
     /// Thứ ISO (1 = Thứ Hai … 7 = Chủ Nhật) của quy tắc lặp của lớp.
     func repeatWeekdays(classId: String) async throws -> [Int]
+    /// Lịch sử sửa điểm danh của một buổi (T05d), mới nhất trước; `cursor` `nil` = trang đầu.
+    func history(sessionId: String, cursor: String?) async throws -> AttendanceHistoryDTO
 }
 
 struct AttendanceAPI: AttendanceService {
@@ -131,5 +154,11 @@ struct AttendanceAPI: AttendanceService {
     func repeatWeekdays(classId: String) async throws -> [Int] {
         let detail: ClassDetailDTO = try await api.request("GET", "classes/\(classId)")
         return detail.scheduleRules.map(\.weekday)
+    }
+
+    func history(sessionId: String, cursor: String?) async throws -> AttendanceHistoryDTO {
+        var query = [URLQueryItem(name: "limit", value: "30")]
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await api.request("GET", "sessions/\(sessionId)/attendance/history", query: query)
     }
 }

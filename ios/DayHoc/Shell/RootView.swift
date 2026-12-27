@@ -62,7 +62,7 @@ struct RootView: View {
                 // Đổi sang vai trò hoặc tenant khác: dựng lại không gian (Lịch, sheet) theo vai trò, múi giờ và dữ liệu mới.
                 TeacherSpaceView(app: model).id(model.memberships.active?.id ?? model.memberships.active?.tenantId)
             case .onboarding(let onboarding):
-                OnboardingView(model: onboarding, onFinished: model.finishOnboarding)
+                OnboardingView(app: model, model: onboarding, onFinished: model.finishOnboarding)
             case .parent:
                 ParentSpaceView(app: model).id(model.parentSpace)
             case .student:
