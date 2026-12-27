@@ -60,6 +60,24 @@ internal fun changeApi() = fakeApi().apply {
     }
 }
 
+/** Trần Bình học Toán 9A (giá riêng, giảm 20%) và Lý 9; chuyển được sang Toán 9B đã đủ sĩ số. Văn 9 chỉ đọc. */
+internal fun transferApi() = changeApi().apply {
+    profile = feeStudent(OWN_FEE).let { p -> p.copy(enrollments = p.enrollments.take(2), changes = emptyList()) }
+    detail = classDetail().copy(id = "c5", name = "Toán 9B")
+    val rules = listOf(ClassRuleDto(2, "17:30", 90), ClassRuleDto(4, "17:30", 90))
+    page = {
+        ClassPageDto(
+            listOf("c1" to "Toán 9A", "c5" to "Toán 9B", "c2" to "Lý 9", "c4" to "Văn 9").map { (id, name) -> ClassDto(id, name, "Toán", 9, "offline", 20, 20, rules, readOnly = id == "c4") }, 4,
+        )
+    }
+    changeResult = { r -> StudentChangeImpactDto(r.effectiveOn ?: "2026-12-28", "2026-12-26", "2026-12-28", 1_200_000, months = listOf(ImpactMonthDto("2026-12", if (r.keepDiscounts == false) 2_520_000 else 2_440_000))) }
+    profileAfter = { p, r ->
+        if (r == null) p else TRANSFER_SOON.let { p.copy(pendingChange = it, changes = listOf(it)) }
+    }
+}
+
+internal val TRANSFER_SOON = LEAVE_SOON.copy(kind = "transfer", reason = null, fromClassName = "Toán 9A", toClassName = "Toán 9B")
+
 internal class WaitingAttendance(var list: List<WaitingSession>) : PendingAttendance {
     var sends = 0
     override suspend fun of(studentId: String) = list
@@ -86,7 +104,7 @@ class StudentChangeFlowTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val api = changeApi()
+    private var api = changeApi()
     private val online = MutableStateFlow(true)
 
     private fun open(pending: PendingAttendance = NoPendingAttendance) {
@@ -264,5 +282,93 @@ class StudentChangeFlowTest {
         compose.waitForText("Toán 9A")
         assertTrue(compose.onAllNodes(hasText("Cho tạm nghỉ hoặc nghỉ hẳn", substring = true)).fetchSemanticsNodes().isEmpty())
         assertNull(api.profile!!.changes)
+    }
+
+    private fun openTransfer(target: String? = "Toán 9B") {
+        open()
+        press(hasText("Toán 9A"))
+        press(hasText("Chuyển sang lớp khác"))
+        compose.waitForText("Chuyển lớp cho Trần Bình")
+        if (target != null) press(hasText(target))
+    }
+
+    @Test
+    fun chuyen_lop_tu_ho_so_toi_lich_cho_roi_huy() {
+        api = transferApi()
+        openTransfer(target = null)
+        compose.waitForText("Chọn lớp để xem ngày và học phí.")
+        compose.onNode(hasText("Đang học lớp này", substring = true)).assertIsNotEnabled()
+        compose.onNode(hasText("Chỉ xem vì vượt gói, chưa nhận thêm em", substring = true)).assertIsNotEnabled()
+        // Đủ sĩ số vẫn chọn được (D6).
+        compose.waitForText("T3-T5 · 17:30–19:00 · 200.000 đ/buổi · Đã đủ 20/20 học sinh")
+        press(hasText("Toán 9B"))
+        compose.waitForText("2.440.000 đ")
+        compose.waitForText("Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang.")
+        compose.waitForText("Phụ huynh nhận một thông báo đổi lớp.")
+        // Tắt "Giữ giảm trừ": server tính lại.
+        press(hasText("Giữ giảm trừ"))
+        compose.waitForText("2.520.000 đ")
+        press(hasText("Giữ giảm trừ"))
+        compose.waitForText("2.440.000 đ")
+        press(hasText("Chuyển từ 28/12"))
+        compose.waitForText("Chuyển Trần Bình sang Toán 9B?")
+        compose.runOnIdle { assertTrue(api.changeBodies.all { it.dryRun }) }
+        press(hasText("Chuyển lớp") and hasAnyAncestor(isDialog()))
+        compose.waitForText("Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12")
+        compose.runOnIdle {
+            assertEquals(StudentChangeRequest("transfer", "2026-12-28", enrollmentId = "e1", toClassId = "c5", keepDiscounts = true), api.changeBodies.last())
+            assertEquals(1, api.changeKeys.count { it != null })
+        }
+        compose.waitForText("Chuyển sang Toán 9B từ 28/12", substring = true)
+        press(hasText("Hủy lịch"))
+        compose.waitForText("Trần Bình vẫn học Toán 9A như cũ. Phụ huynh nhận tin báo hủy.")
+        press(hasText("Hủy lịch") and hasAnyAncestor(isDialog()))
+        compose.waitForText("Đã hủy lịch")
+    }
+
+    @Test
+    fun D2_16_chuyen_lop_mat_phan_hoi_thi_gui_lai_cung_khoa() {
+        api = transferApi()
+        openTransfer()
+        press(hasText("Chuyển từ 28/12"))
+        api.fail = { if (it == "change") ApiError.Timeout else null }
+        press(hasText("Chuyển lớp") and hasAnyAncestor(isDialog()))
+        compose.waitForText("Chưa rõ đã lưu chưa do lỗi kết nối. Bấm lại để kiểm tra.")
+        api.fail = { null }
+        press(hasText("Chuyển từ 28/12"))
+        compose.waitForText("Đã đặt lịch chuyển Trần Bình sang Toán 9B từ 28/12")
+        compose.runOnIdle {
+            assertEquals(2, api.changeKeys.filterNotNull().size)
+            assertEquals(1, api.changeKeys.filterNotNull().toSet().size)
+        }
+    }
+
+    @Test
+    fun lop_dich_vua_thanh_chi_doc_thi_chon_lai() {
+        api = transferApi()
+        openTransfer()
+        press(hasText("Chuyển từ 28/12"))
+        api.fail = { if (it == "change") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
+        press(hasText("Chuyển lớp") and hasAnyAncestor(isDialog()))
+        compose.waitForText("Toán 9B vừa thay đổi. Chọn lại lớp.")
+        compose.waitForText("Chọn lớp để xem ngày và học phí.")
+        compose.onNode(hasText("Chuyển từ 28/12") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun khong_con_lop_nao_de_chuyen() {
+        api = transferApi().apply { page = { ClassPageDto(listOf(ClassDto("c1", "Toán 9A", "Toán", 9, "offline"), ClassDto("c2", "Lý 9", "Lý", 9, "offline")), 2) } }
+        openTransfer(target = null)
+        compose.waitForText("Chưa có lớp khác để chọn")
+        assertTrue(compose.onAllNodes(hasText("Chuyển lớp") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun dang_tam_nghi_thi_hoc_lai_truoc_roi_moi_chuyen() {
+        api = transferApi().apply { profile = profile!!.copy(status = "paused", statusEffectiveOn = "2026-12-20") }
+        open()
+        press(hasText("Toán 9A"))
+        compose.waitForText("Cho em học lại trước", substring = true)
+        assertTrue(compose.onAllNodes(hasText("Chuyển sang lớp khác") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 }

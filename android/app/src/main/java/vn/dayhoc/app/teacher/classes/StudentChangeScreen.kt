@@ -78,7 +78,7 @@ import vn.dayhoc.app.teacher.onboarding.DateDialog
 
 private val Live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 
-/** [T07h] cho nghỉ hẳn, tạm nghỉ, rời lớp (W07–W10) và [T07i] học lại (W14). */
+/** [T07h] cho nghỉ hẳn, tạm nghỉ, rời lớp (W07–W10), [T07i] học lại (W14) và [T07d] chuyển lớp (W18, W19). */
 @Composable
 fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boolean>, onClose: () -> Unit, onDone: (EditResult) -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
@@ -111,7 +111,7 @@ fun StudentChangeScreen(viewModel: StudentChangeViewModel, online: StateFlow<Boo
         }
     }
 
-    val noClass = s.classes?.isEmpty() == true
+    val noClass = s.classes?.none { it.open } == true
     Scaffold(
         topBar = { DhAppBar(title = titleText(s), onBack = close, backDescription = stringResource(R.string.class_form_close), backIcon = R.drawable.ic_close) },
     ) { padding ->
@@ -159,6 +159,7 @@ private fun titleText(s: StudentChangeUiState): String = when {
     s.kind == ChangeKind.LEAVE -> stringResource(R.string.change_title_leave, s.name)
     s.kind == ChangeKind.PAUSE -> stringResource(R.string.change_title_pause, s.name)
     s.kind == ChangeKind.LEAVE_CLASS -> stringResource(R.string.change_title_leave_class, s.name, s.leavingName.orEmpty())
+    s.kind == ChangeKind.TRANSFER -> stringResource(R.string.change_title_transfer, s.name)
     else -> stringResource(R.string.change_title_return, s.name)
 }
 
@@ -170,6 +171,7 @@ private fun buttonText(s: StudentChangeUiState): String {
         ChangeKind.LEAVE -> if (on == null) stringResource(R.string.status_leave) else stringResource(R.string.change_leave_from, on)
         ChangeKind.PAUSE -> if (on == null) stringResource(R.string.status_pause) else stringResource(R.string.change_pause_from, on)
         ChangeKind.LEAVE_CLASS -> if (on == null) stringResource(R.string.change_confirm_leave_class_action) else stringResource(R.string.change_leave_class_from_button, on)
+        ChangeKind.TRANSFER -> if (on == null) stringResource(R.string.change_confirm_transfer_action) else stringResource(R.string.change_transfer_from_button, on)
         else -> if (on == null) stringResource(R.string.status_return) else stringResource(R.string.change_return_from, on)
     }
 }
@@ -188,6 +190,7 @@ private fun Problem(s: StudentChangeUiState) {
         ChangeProblem.RateLimited -> stringResource(R.string.invite_rate_limited)
         ChangeProblem.PlanLimit -> stringResource(R.string.students_error_limit)
         ChangeProblem.ReadOnlyClass -> stringResource(R.string.class_settings_read_only)
+        is ChangeProblem.ClassChanged -> stringResource(R.string.change_class_changed, p.name)
         ChangeProblem.SaveFailed -> stringResource(R.string.fee_override_save_failed)
         is ChangeProblem.Rejected -> p.message
     }
@@ -198,14 +201,31 @@ private fun Problem(s: StudentChangeUiState) {
 private fun Form(s: StudentChangeUiState, p: StudentProfileDto, online: Boolean, vm: StudentChangeViewModel, str: Str) {
     val enabled = !s.locked
     if (s.waiting.isNotEmpty()) WaitingBanner(s, online, vm, str)
-    s.classes?.let { ClassPicker(it, s.classId, enabled, vm::pickClass, str) }
+    val transfer = s.kind == ChangeKind.TRANSFER
+    if (transfer) Text(stringResource(R.string.change_transfer_now, s.leavingName.orEmpty()), style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    s.classes?.let { list ->
+        ClassPicker(stringResource(if (transfer) R.string.change_pick_class_transfer else R.string.change_pick_class), list, s.classId, enabled, vm::pickClass) {
+            if (transfer) transferClassText(it, s.discounts.isNotEmpty(), str) else returnClassText(it, str)
+        }
+    }
     if (s.classes != null && s.classId == null) {
         Muted(stringResource(R.string.change_pick_class_hint))
         return
     }
     DateField(s, enabled, vm, str)
-    if (s.kind != ChangeKind.RETURN) ReasonField(s, enabled, vm)
+    if (s.asksDiscounts) KeepDiscounts(s, enabled, vm, str)
+    if (s.kind != ChangeKind.RETURN && !transfer) ReasonField(s, enabled, vm)
     Column(Live, verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) { Impact(s, p, vm, str) }
+}
+
+/** Chuyển lớp: mang giảm trừ sang lớp mới (D4). */
+@Composable
+private fun KeepDiscounts(s: StudentChangeUiState, enabled: Boolean, vm: StudentChangeViewModel, str: Str) {
+    DhListGroup {
+        SwitchListRow(stringResource(R.string.change_keep_discounts), discountNames(s.discounts, s.leaving?.feeType, str), s.keepDiscounts, vm::setKeepDiscounts, enabled)
+    }
+    val cap = s.date?.takeIf { s.keepDiscounts }?.let { discountCap(s.discounts, it, str) } ?: return
+    Text(cap, style = TeachHubText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -244,6 +264,7 @@ private fun DateField(s: StudentChangeUiState, enabled: Boolean, vm: StudentChan
         when (s.kind) {
             ChangeKind.PAUSE -> R.string.change_date_pause
             ChangeKind.RETURN -> R.string.change_date_return
+            ChangeKind.TRANSFER -> R.string.change_date_transfer
             else -> R.string.change_date_leave
         },
     )
@@ -342,12 +363,12 @@ private fun ReasonText(value: String, onChange: (String) -> Unit, placeholder: S
 )
 
 @Composable
-private fun ClassPicker(classes: List<ReturnClass>, picked: String?, enabled: Boolean, onPick: (String) -> Unit, str: Str) {
-    DhSectionLabel(stringResource(R.string.change_pick_class))
+private fun ClassPicker(label: String, classes: List<ReturnClass>, picked: String?, enabled: Boolean, onPick: (String) -> Unit, subtitle: (ReturnClass) -> String?) {
+    DhSectionLabel(label)
     DhListGroup(Modifier.selectableGroup()) {
         classes.forEachIndexed { i, c ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
-            RadioRow(c.name, returnClassText(c, str), c.classId == picked, enabled && !c.readOnly) { onPick(c.classId) }
+            RadioRow(c.name, subtitle(c), c.classId == picked, enabled && c.open) { onPick(c.classId) }
         }
     }
 }
@@ -378,6 +399,7 @@ private fun ColumnScope.Impact(s: StudentChangeUiState, p: StudentProfileDto, vm
                 ChangeKind.PAUSE -> R.string.change_when_pause
                 ChangeKind.LEAVE_CLASS -> R.string.change_when_leave_class
                 ChangeKind.RETURN -> R.string.change_when_return
+                ChangeKind.TRANSFER -> R.string.change_when_transfer
                 else -> R.string.change_when_leave
             },
             s.name,
@@ -412,23 +434,24 @@ private fun ImpactLine(row: ImpactRow) {
 @Composable
 private fun Muted(text: String) = Text(text, style = TeachHubText.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Hộp W09: số vừa tính lại. */
+/** Hộp W09, W19: số vừa tính lại. */
 @Composable
 private fun ConfirmDialog(s: StudentChangeUiState, vm: StudentChangeViewModel, str: Str) {
     val p = s.profile ?: return
     val i = s.impact ?: return
-    val leaveClass = s.kind == ChangeKind.LEAVE_CLASS
+    val (title, action) = when (s.kind) {
+        ChangeKind.TRANSFER -> stringResource(R.string.change_confirm_transfer_title, s.name, s.picked?.name.orEmpty()) to R.string.change_confirm_transfer_action
+        ChangeKind.LEAVE_CLASS -> stringResource(R.string.change_confirm_leave_class_title, s.name, s.leavingName.orEmpty()) to R.string.change_confirm_leave_class_action
+        else -> stringResource(R.string.change_confirm_leave_title, s.name) to R.string.status_leave
+    }
     DhDialog(vm::dismissConfirm, buttons = {
         DhDialogButtons(
             stringResource(R.string.change_review), vm::dismissConfirm,
-            stringResource(if (leaveClass) R.string.change_confirm_leave_class_action else R.string.status_leave), vm::confirm,
+            stringResource(action), vm::confirm,
             loading = s.saving, loadingText = stringResource(R.string.onboarding_saving),
         )
     }) {
-        Text(
-            if (leaveClass) stringResource(R.string.change_confirm_leave_class_title, s.name, s.leavingName.orEmpty()) else stringResource(R.string.change_confirm_leave_title, s.name),
-            style = TeachHubText.h3,
-        )
-        Text(confirmBody(s.kind, p, s.enrollmentId, i, str), style = TeachHubText.body)
+        Text(title, style = TeachHubText.h3)
+        Text(confirmBody(s.kind, p, s.enrollmentId, i, str, s.picked), style = TeachHubText.body)
     }
 }

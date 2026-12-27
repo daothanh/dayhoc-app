@@ -60,7 +60,7 @@ class PushTapFlowTest : AppFlowHarness() {
             """{"year":$it,"cumulativeAmount":412350000,"monthly":[],"thresholds":[{"thresholdAmount":500000000,"warnAmount":400000000,"progressPercent":82.4,"status":"warning"},{"thresholdAmount":1000000000,"warnAmount":800000000,"progressPercent":41.2,"status":"below"}],"alerts":[],"entries":{"items":[{"id":"e1","kind":"reversal","invoiceId":"i1","invoiceCode":"HD-1","studentName":"Học viên Một","method":"cash","entryDate":"$it-11-05","amount":-600000}],"total":1,"page":1,"pageSize":1,"totalAmount":412350000}}"""
         }
         "compliance/checklist" -> """{"items":[{"itemKey":"business_registration","title":"Đăng ký hộ kinh doanh","description":"Mô tả","status":"todo","auto":false,"data":null}]}"""
-        "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[]}""" }}]}"""
+        "family/students" -> """{"items":[${kids.joinToString(",") { (id, name) -> """{"id":"$id","fullName":"$name","classes":[{"id":"c-$id","name":"${if (id == "s2") "Toán 9B" else "Toán 9A"}","teacherName":"Cô Mẫu"}]}""" }}]}"""
         "family/invoices" -> """{"items":[]}"""
         else -> null
     }
@@ -133,6 +133,8 @@ class PushTapFlowTest : AppFlowHarness() {
         waitTeacher()
         push("p1", "class_transferred")
         waitForText("Trần An ▾")
+        // Tab Con ghi lớp mới của đúng em.
+        waitForText("Toán 9B · Cô Mẫu")
         assertEquals("m2", container.membershipStore.state.value.active?.id)
         waitRead("p1")
         // Tin không nói em nào: giữ em đang chọn.

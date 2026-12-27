@@ -179,9 +179,9 @@ fun StudentProfileScreen(
         ClassActionsSheet(p, e, onDismiss = { openClass = null }, onFee = {
             openClass = null
             onOpenFee(e.enrollmentId)
-        }, onLeave = { kind ->
+        }, onChange = { kind ->
             openClass = null
-            onChangeStatus(kind, e.enrollmentId.takeIf { kind == ChangeKind.LEAVE_CLASS })
+            onChangeStatus(kind, e.enrollmentId.takeIf { kind != ChangeKind.LEAVE })
         })
     }
     if (choosing && p != null) {
@@ -420,10 +420,10 @@ internal fun rememberStr(): Str {
     return { id, args -> res.getString(id, *args.toTypedArray()) }
 }
 
-/** [T07g] Việc của em ở một lớp (W02). Chuyển lớp là phần D. */
+/** [T07g] Việc của em ở một lớp (W02). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ClassActionsSheet(p: StudentProfileDto, e: StudentProfileEnrollmentDto, onFee: () -> Unit, onLeave: (kind: String) -> Unit, onDismiss: () -> Unit) {
+private fun ClassActionsSheet(p: StudentProfileDto, e: StudentProfileEnrollmentDto, onFee: () -> Unit, onChange: (kind: String) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.spacingPage).padding(bottom = Dimens.spacingSection),
@@ -446,11 +446,20 @@ private fun ClassActionsSheet(p: StudentProfileDto, e: StudentProfileEnrollmentD
                     )
                 }
                 if (canChangeStatus(p)) {
+                    if (p.status == "paused" || changeAllowed(p, ChangeKind.TRANSFER, e.enrollmentId)) {
+                        val paused = p.status == "paused"
+                        DhListRow(
+                            stringResource(R.string.class_transfer),
+                            subtitle = if (paused) stringResource(R.string.class_transfer_paused) else stringResource(R.string.class_transfer_sub, e.className),
+                            onClick = { onChange(ChangeKind.TRANSFER) }.takeIf { !paused },
+                            trailing = if (paused) null else ({ DhChevron() }),
+                        )
+                    }
                     val others = currentEnrollments(p).filter { it.enrollmentId != e.enrollmentId }
                     DhListRow(
                         stringResource(if (others.isEmpty()) R.string.status_leave else R.string.class_leave),
                         subtitle = if (others.isEmpty()) stringResource(R.string.class_leave_only) else stringResource(R.string.class_leave_sub, others.joinToString { it.className }),
-                        onClick = { onLeave(if (others.isEmpty()) ChangeKind.LEAVE else ChangeKind.LEAVE_CLASS) },
+                        onClick = { onChange(if (others.isEmpty()) ChangeKind.LEAVE else ChangeKind.LEAVE_CLASS) },
                         trailing = { DhChevron() },
                     )
                 }

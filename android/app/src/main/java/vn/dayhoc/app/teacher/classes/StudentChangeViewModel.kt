@@ -33,19 +33,24 @@ sealed interface ChangeProblem {
 
     /** Lớp định học lại vừa thành chỉ đọc. */
     data object ReadOnlyClass : ChangeProblem
+
+    /** Lớp chuyển tới vừa lưu trữ, thành chỉ đọc hoặc đã có em: danh sách đã tải lại, phải chọn lại. */
+    data class ClassChanged(val name: String) : ChangeProblem
     data class Rejected(val message: String) : ChangeProblem
 }
 
 data class StudentChangeUiState(
     val kind: String,
-    /** Lớp muốn rời. */
+    /** Lớp muốn rời, khi rời lớp hoặc chuyển lớp. */
     val enrollmentId: String? = null,
     /** Hồ sơ vừa tải; `null` = đang tải, trừ khi [loadFailed]. */
     val profile: StudentProfileDto? = null,
     val loadFailed: Boolean = false,
-    /** Lớp để học lại; `null` = không phải chọn lớp (mọi lệnh khác, và học lại từ tạm nghỉ). */
+    /** Lớp để học lại hoặc chuyển tới; `null` = không phải chọn lớp (lệnh khác, và học lại từ tạm nghỉ). */
     val classes: List<ReturnClass>? = null,
     val classId: String? = null,
+    /** Công tắc "Giữ giảm trừ" khi chuyển lớp; chỉ có nghĩa khi [asksDiscounts]. */
+    val keepDiscounts: Boolean = true,
     /** Đang tạm nghỉ mà lớp giữ chỗ chỉ đọc: chưa học lại được. */
     val lockedClass: String? = null,
     /** Ngày đang chọn; `null` = chưa có ngày mặc định của server. */
@@ -80,7 +85,13 @@ data class StudentChangeUiState(
 ) {
     val name get() = profile?.fullName.orEmpty()
     val picked get() = classes?.firstOrNull { it.classId == classId }
-    val leavingName get() = profile?.enrollments?.firstOrNull { it.enrollmentId == enrollmentId }?.className
+    val leaving get() = profile?.enrollments?.firstOrNull { it.enrollmentId == enrollmentId }
+    val leavingName get() = leaving?.className
+
+    /** Giảm trừ em đang có ở lớp sắp chuyển đi. */
+    val discounts get() = if (kind == ChangeKind.TRANSFER) leaving?.feeOverride?.discounts.orEmpty() else emptyList()
+
+    val asksDiscounts get() = discounts.isNotEmpty() && picked?.keepsDiscounts == true
     val reasonRequired get() = kind == ChangeKind.LEAVE
     val reasonMissing get() = reasonRequired && (reason == null || (reason == LeaveReason.Other && reasonText.isBlank()))
     val locked get() = saving || sending || result != null
@@ -93,8 +104,8 @@ data class StudentChangeUiState(
 }
 
 /**
- * [T07h] nghỉ hẳn, tạm nghỉ, rời lớp và [T07i] học lại. Ngày, khoảng ngày, nợ và học phí dự kiến đều do server tính (`dryRun`);
- * nghỉ hẳn và rời lớp còn hỏi lại bằng số vừa tính lại. Máy còn điểm danh của em từ ngày hiệu lực thì phải gửi trước (C9).
+ * [T07h] nghỉ hẳn, tạm nghỉ, rời lớp, [T07i] học lại và [T07d] chuyển lớp. Ngày, khoảng ngày, nợ và học phí dự kiến đều do server tính (`dryRun`);
+ * nghỉ hẳn, rời lớp và chuyển lớp còn hỏi lại bằng số vừa tính lại. Máy còn điểm danh của em từ ngày hiệu lực thì phải gửi trước (C9).
  */
 class StudentChangeViewModel(
     private val api: ClassesApi,
@@ -123,15 +134,15 @@ class StudentChangeViewModel(
         load()
     }
 
-    fun load() = load(conflict = false)
+    fun load() = load(null)
 
-    private fun load(conflict: Boolean) {
+    private fun load(problem: ChangeProblem?) {
         if (_state.value.saving) return
         job?.cancel()
         _state.update { it.copy(loadFailed = false, previewing = false) }
         job = viewModelScope.launch {
             try {
-                reload(conflict)
+                reload(problem)
             } catch (e: ApiError) {
                 if (!gone(e)) _state.update { it.copy(profile = null, loadFailed = true) }
             }
@@ -139,7 +150,7 @@ class StudentChangeViewModel(
     }
 
     /** Lệnh không còn hợp với hồ sơ vừa tải thì về T07 kèm câu báo. */
-    private suspend fun reload(conflict: Boolean) {
+    private suspend fun reload(problem: ChangeProblem?) {
         val p = apiCall { api.studentProfile(studentId) }
         if (!changeAllowed(p, kind, _state.value.enrollmentId)) {
             // Lần gửi mất phản hồi có thể chính là thay đổi này: chỉ tải lại, T07 cho biết.
@@ -149,7 +160,13 @@ class StudentChangeViewModel(
         }
         var classes: List<ReturnClass>? = null
         var lockedClass: String? = null
-        if (kind == ChangeKind.RETURN) {
+        if (kind == ChangeKind.TRANSFER) {
+            val studying = currentEnrollments(p)
+            classes = returnClasses(
+                apiCall { api.list("active") }.items, p.pastEnrollments,
+                leaving = studying.first { it.enrollmentId == _state.value.enrollmentId }.classId, studying = studying.map { it.classId }.toSet(),
+            )
+        } else if (kind == ChangeKind.RETURN) {
             if (p.status == "left") {
                 classes = returnClasses(apiCall { api.list("active") }.items, p.pastEnrollments)
             } else {
@@ -165,9 +182,9 @@ class StudentChangeViewModel(
         _state.update { s ->
             s.copy(
                 profile = p, classes = classes, lockedClass = lockedClass,
-                classId = s.classId?.takeIf { id -> classes?.any { it.classId == id && !it.readOnly } == true },
+                classId = s.classId?.takeIf { id -> problem !is ChangeProblem.ClassChanged && classes?.any { it.classId == id && it.open } == true },
                 impact = null, dateBlock = null, previewFailed = false,
-                problem = if (conflict) ChangeProblem.Conflict else null,
+                problem = problem,
             )
         }
         classes?.forEach(::loadFee)
@@ -176,14 +193,14 @@ class StudentChangeViewModel(
 
     /** Học phí của lớp chỉ để giáo viên dễ chọn: lỗi thì hàng đó không ghi. */
     private fun loadFee(c: ReturnClass) {
-        if (c.readOnly) return
+        if (!c.open) return
         viewModelScope.launch {
             val detail = try {
                 apiCall { api.get(c.classId) }
             } catch (e: ApiError) {
                 return@launch
             }
-            _state.update { s -> s.copy(classes = s.classes?.map { if (it.classId == c.classId) it.copy(detail = detail) else it }) }
+            _state.update { s -> s.copy(classes = s.classes?.map { if (it.classId == c.classId) it.copy(detail = detail, noFee = detail.feeType == null) else it }) }
         }
     }
 
@@ -198,7 +215,9 @@ class StudentChangeViewModel(
         effectiveOn = date?.toString(),
         reason = if (dryRun) null else reasonOf(s),
         enrollmentId = s.enrollmentId,
-        classId = s.classId,
+        classId = s.classId.takeIf { kind == ChangeKind.RETURN },
+        toClassId = s.classId.takeIf { kind == ChangeKind.TRANSFER },
+        keepDiscounts = if (s.discounts.isEmpty()) null else s.asksDiscounts && s.keepDiscounts,
         dryRun = dryRun,
     )
 
@@ -282,9 +301,16 @@ class StudentChangeViewModel(
 
     fun pickClass(classId: String) {
         val s = _state.value
-        if (s.locked || s.classId == classId || s.classes?.any { it.classId == classId && !it.readOnly } != true) return
+        if (s.locked || s.classId == classId || s.classes?.any { it.classId == classId && it.open } != true) return
         _state.update { it.copy(classId = classId, problem = null) }
         startPreview(s.date, fallback = true)
+    }
+
+    fun setKeepDiscounts(keep: Boolean) {
+        val s = _state.value
+        if (s.locked || s.confirming || !s.asksDiscounts || s.keepDiscounts == keep) return
+        _state.update { it.copy(keepDiscounts = keep, problem = null) }
+        startPreview(s.date)
     }
 
     fun setReason(reason: LeaveReason) = _state.update { if (it.locked) it else it.copy(reason = reason) }
@@ -317,7 +343,7 @@ class StudentChangeViewModel(
         }
     }
 
-    /** Nút chính. Nghỉ hẳn, rời lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn. */
+    /** Nút chính. Nghỉ hẳn, rời lớp, chuyển lớp: tính lại rồi mở hộp xác nhận; tạm nghỉ, học lại: gửi luôn. */
     fun submit() {
         val s = _state.value
         if (!s.canSubmit) return
@@ -326,7 +352,7 @@ class StudentChangeViewModel(
             return
         }
         val body = request(s, s.date, dryRun = false)
-        if (body == lost || (kind != ChangeKind.LEAVE && kind != ChangeKind.LEAVE_CLASS)) return send(body)
+        if (body == lost || kind == ChangeKind.PAUSE || kind == ChangeKind.RETURN) return send(body)
         startPreview(s.date) { _state.update { if (it.ready && !it.locked) it.copy(confirming = true) else it } }
     }
 
@@ -350,7 +376,7 @@ class StudentChangeViewModel(
                     return@launch
                 }
                 val r = keys.run("change", body) { key -> apiCall { api.changeStudent(studentId, key, body) } }
-                _state.update { it.copy(saving = false, confirming = false, result = EditResult.Done(doneSnack(kind, s.name, s.leavingName, r.impact))) }
+                _state.update { it.copy(saving = false, confirming = false, result = EditResult.Done(doneSnack(kind, s.name, if (kind == ChangeKind.TRANSFER) s.picked?.name else s.leavingName, r.impact))) }
             } catch (e: ApiError) {
                 failed(e, saving = true, sent = body)
             } catch (e: CancellationException) {
@@ -368,10 +394,28 @@ class StudentChangeViewModel(
         val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
         val unsure = saving && e.retryable && !blocked
         if (unsure) lost = sent
+        val picked = _state.value.picked.takeIf { kind == ChangeKind.TRANSFER }
+        if (picked != null && (http?.code == ApiError.READONLY_PLAN_LIMIT || http?.detailString("reason") in TARGET_CHANGED)) {
+            _state.update { it.copy(saving = false, confirming = false) }
+            load(ChangeProblem.ClassChanged(picked.name))
+            return
+        }
+        if (picked?.noFee == false && http?.httpStatus == 422 && "keepDiscounts" in http.errors) {
+            if (saving) lost = null
+            _state.update { s ->
+                s.copy(
+                    saving = false, confirming = false, unsure = lost != null,
+                    classes = s.classes?.map { if (it.classId == picked.classId) it.copy(noFee = true) else it },
+                    problem = if (saving) http.firstFieldError()?.let(ChangeProblem::Rejected) else s.problem,
+                )
+            }
+            startPreview(_state.value.date)
+            return
+        }
         if (http?.code == ApiError.CONFLICT_STALE && (saving || !reloaded)) {
             if (!saving) reloaded = true
             _state.update { it.copy(saving = false, confirming = false, previewing = false) }
-            load(conflict = true)
+            load(ChangeProblem.Conflict)
             return
         }
         // Server trả lời rõ là không nhận: lệnh trước cũng không vào.
@@ -401,5 +445,10 @@ class StudentChangeViewModel(
                 latestOn = block?.latestOn ?: it.latestOn,
             )
         }
+    }
+
+    private companion object {
+        /** Lý do 409 nói về lớp chuyển tới. */
+        val TARGET_CHANGED = setOf("already_in_class", "class_archived")
     }
 }
