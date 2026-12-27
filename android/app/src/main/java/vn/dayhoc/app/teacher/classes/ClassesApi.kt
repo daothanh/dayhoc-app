@@ -76,7 +76,7 @@ interface ClassesApi {
     @POST("student-changes/{id}/cancel")
     suspend fun cancelStudentChange(@Path("id") changeId: String, @Header("Idempotency-Key") key: String): StudentChangeDto
 
-    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
+    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. 409 `CONFLICT_STALE`: đã kích hoạt, hoặc [familyAccessEnded]. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
 

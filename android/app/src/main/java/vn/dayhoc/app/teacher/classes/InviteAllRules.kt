@@ -1,6 +1,7 @@
 package vn.dayhoc.app.teacher.classes
 
 import java.time.Instant
+import vn.dayhoc.app.core.network.ApiError
 
 /** Một phụ huynh chưa kích hoạt trong lớp. Em có hai phụ huynh là hai dòng, hai link. */
 data class Invitee(
@@ -61,9 +62,15 @@ sealed interface LinkState {
     data object Unsure : LinkState
     data object Activated : LinkState
     data object ReadOnly : LinkState
+
+    /** Em đã nghỉ, gia đình hết quyền xem: mời lại cũng vậy tới khi em học lại. */
+    data object FamilyEnded : LinkState
 }
 
 data class LinkRow(val who: Invitee, val state: LinkState)
+
+/** Tạo hoặc gửi lại lời mời bị từ chối vì em đã nghỉ và gia đình hết quyền xem. */
+fun familyAccessEnded(e: ApiError) = e is ApiError.Http && e.code == ApiError.CONFLICT_STALE && e.detailString("reason") == "family_access_ended"
 
 /** Có nút tạo lại. */
 fun canRetry(s: LinkState) = s == LinkState.NotCreated || s == LinkState.Failed || s == LinkState.Unsure
