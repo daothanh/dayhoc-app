@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -44,6 +45,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
@@ -64,11 +66,13 @@ class IssueInvoiceFlowTest {
     private val api = OneIssueApi()
     private val online = MutableStateFlow(true)
 
-    private fun open(name: String, fontScale: Float? = null) {
+    private fun open(name: String, fontScale: Float = 1f) {
         compose.setContent {
             TeachHubTheme {
-                val density = LocalDensity.current
-                CompositionLocalProvider(LocalTenantZone provides ZONE, LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                CompositionLocalProvider(
+                    LocalTenantZone provides ZONE,
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                ) {
                     val nav = rememberNavController()
                     val changes = remember { MutableStateFlow<List<InvoiceDto>>(emptyList()) }
                     NavHost(nav, startDestination = "fees") {
@@ -116,6 +120,15 @@ class IssueInvoiceFlowTest {
     private fun waitFor(matcher: SemanticsMatcher) =
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
+    private val inScroll = hasAnyAncestor(hasScrollAction())
+
+    private fun assertNoteBeforeTotal(note: SemanticsMatcher) {
+        val node = compose.onNode(note and inScroll)
+        node.assertIsDisplayed()
+        val total = compose.onNode(hasText("Tổng") and inScroll)
+        assertTrue(node.getUnclippedBoundsInRoot().bottom <= total.getUnclippedBoundsInRoot().top)
+    }
+
     @Test
     fun chot_dung_mot_nhap_danh_sach_va_tong_cap_nhat_giu_vi_tri() {
         open("Học viên 29")
@@ -137,7 +150,9 @@ class IssueInvoiceFlowTest {
         open("Học viên 00")
         api.beforeIssue = { api.setLines("i0", InvoiceLineDto("s", "session", "Buổi 1", 900_000)) }
         confirm(body = "Học viên 00 · 1.000.000 đ")
-        waitFor(hasText("Chưa gửi vì số tiền vừa đổi"))
+        val banner = hasText("Chưa gửi vì số tiền vừa đổi")
+        waitFor(banner)
+        compose.onNode(banner and !inScroll).assertIsDisplayed()
         compose.onNode(hasText("Trước là 1.000.000 đ, nay là 900.000 đ. Kiểm tra lại rồi chốt.")).assertIsDisplayed()
         assertEquals("draft", api.invoices.getValue("i0").status)
         confirm(body = "Học viên 00 · 900.000 đ")
@@ -153,8 +168,8 @@ class IssueInvoiceFlowTest {
         confirm(body = "Học viên 00 · 1.000.000 đ")
         val banner = hasText("Chưa gửi vì số tiền vừa đổi")
         waitFor(banner)
-        compose.onNode(banner and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
-        compose.onNode(hasText(SEND) and hasClickAction()).assertIsDisplayed()
+        assertNoteBeforeTotal(banner)
+        compose.onNode(hasText(SEND) and hasClickAction() and !inScroll).assertIsDisplayed()
     }
 
     @Test
@@ -163,8 +178,9 @@ class IssueInvoiceFlowTest {
         online.value = false
         open("Học viên 00", fontScale = 2f)
         listOf("Cần có mạng để gửi hóa đơn.", "Phải thu 700.000 đ, đã trừ hết").forEach {
-            waitFor(hasText(it, substring = true))
-            compose.onNode(hasText(it, substring = true) and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
+            val note = hasText(it, substring = true)
+            waitFor(note)
+            assertNoteBeforeTotal(note)
         }
         compose.onNode(hasText("Chốt hóa đơn này") and hasClickAction()).assertIsNotEnabled()
     }
@@ -198,8 +214,8 @@ class IssueInvoiceFlowTest {
         online.value = false
         open("Học viên 00")
         waitFor(hasText("Cần có mạng để gửi hóa đơn."))
-        compose.onNode(hasText("Cần có mạng để gửi hóa đơn.")).assertIsDisplayed()
-        compose.onNode(hasText("Phải thu 700.000 đ, đã trừ hết", substring = true)).assertIsDisplayed()
+        compose.onNode(hasText("Cần có mạng để gửi hóa đơn.") and !inScroll).assertIsDisplayed()
+        compose.onNode(hasText("Phải thu 700.000 đ, đã trừ hết", substring = true) and !inScroll).assertIsDisplayed()
         compose.onNode(hasText("Chốt hóa đơn này") and hasClickAction()).assertIsNotEnabled()
     }
 

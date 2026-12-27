@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -66,12 +67,12 @@ fun RoleChip(state: MembershipStore.State, onClick: () -> Unit) {
     val active = state.active ?: return
     val name = stringResource(roleNameRes(active.role))
     val description = stringResource(R.string.role_chip_description, name)
+    val height = if (stackedText()) Modifier.heightIn(min = 32.dp) else Modifier.height(32.dp)
     Surface(
         shape = CircleShape,
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .heightIn(min = 32.dp)
+        modifier = height
             .clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.role_chip_action), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },

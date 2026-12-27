@@ -184,9 +184,10 @@ private fun DayStrip(week: LocalDate, selected: LocalDate, dots: Map<LocalDate, 
 private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSession: (TodaySession) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val cancelled = s.kind == SessionKind.Cancelled
+    val stacked = stackedText()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Chữ lớn: cột giờ hẹp làm "18:00" gãy đôi, mà giờ đã có trong thẻ.
-        if (!stackedText()) Text(formatTime(s.start, zone), style = TeachHubText.caption, color = colors.onSurfaceVariant, modifier = Modifier.width(48.dp).padding(top = 14.dp))
+        if (!stacked) Text(formatTime(s.start, zone), style = TeachHubText.caption, color = colors.onSurfaceVariant, modifier = Modifier.width(48.dp).padding(top = 14.dp))
         val subtitle = buildList {
             add(formatTimeRange(s.start, s.end, zone))
             if (cancelled) {
@@ -198,7 +199,7 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                 s.location?.let { add(it) }
             }
         }.joinToString(" · ")
-        val maxLines = if (stackedText()) Int.MAX_VALUE else 1
+        val maxLines = if (stacked) Int.MAX_VALUE else 1
         DhCard(
             Modifier.weight(1f),
             style = if (cancelled || s.kind == SessionKind.Taught) DhCardStyle.Muted else DhCardStyle.Default,

@@ -3,13 +3,18 @@ package vn.dayhoc.app.teacher
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -49,6 +54,10 @@ class LargeTextTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val inTab = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+    private val title = hasText("Hôm nay") and !inTab
+    private val role = hasContentDescription("Vai trò Giáo viên")
+
     private fun showToday(scale: Float) {
         val start = Instant.now().plusSeconds(3600)
         val session = TodaySession("s1", "Toán 9 nâng cao", start, start.plusSeconds(5400), SessionKind.Upcoming, 12, "Phòng 302", null, null, isMakeup = true)
@@ -65,25 +74,36 @@ class LargeTextTest {
         }
     }
 
-    private fun show(scale: Float, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
+    private fun show(scale: Float, content: @Composable () -> Unit) = compose.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
             TeachHubTheme { Box(Modifier.width(360.dp)) { content() } }
         }
     }
 
-    private fun layouts(text: String): List<TextLayoutResult> = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true)
-        .fetchSemanticsNodes().map { node ->
-            mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
-        }.also { assertTrue("không thấy $text", it.isNotEmpty()) }
-
-    private fun assertWhole(text: String) = layouts(text).forEach {
-        assertFalse("$text bị cắt", it.hasVisualOverflow || (0 until it.lineCount).any(it::isLineEllipsized))
+    private fun layout(matcher: SemanticsMatcher): TextLayoutResult {
+        val node = compose.onNode(matcher, useUnmergedTree = true).fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        compose.runOnIdle { node.config[SemanticsActions.GetTextLayoutResult].action!!(results) }
+        return results.single()
     }
 
-    private fun assertOneLine(text: String) = layouts(text).forEach {
-        assertEquals("$text xuống dòng", 1, it.lineCount)
-        val need = it.multiParagraph.maxIntrinsicWidth
-        assertTrue("$text cần $need, chỉ có ${it.size.width}", need <= it.size.width + 1)
+    private fun assertWhole(result: TextLayoutResult, singleLine: Boolean = false) {
+        val text = result.layoutInput.text.text
+        val lastLine = result.lineCount - 1
+        assertEquals("$text thiếu phần cuối", text.length, result.getLineEnd(lastLine))
+        assertFalse("$text có dấu …", result.isLineEllipsized(lastLine))
+        // Kích thước ô là số pixel nguyên, còn bề rộng và chiều cao của chữ là số thực.
+        assertTrue("$text bị cắt chiều cao", result.getLineBottom(lastLine) <= result.size.height + 1)
+        if (singleLine) {
+            assertEquals("$text xuống dòng", 1, result.lineCount)
+            val width = result.multiParagraph.maxIntrinsicWidth
+            assertTrue("$text cần $width px, chỉ có ${result.size.width} px", width <= result.size.width + 1)
+        } else {
+            for (line in 0..lastLine) {
+                val width = result.getLineRight(line) - result.getLineLeft(line)
+                assertTrue("$text bị cắt chiều ngang ở dòng ${line + 1}", width <= result.size.width + 1)
+            }
+        }
     }
 
     @Test
@@ -92,12 +112,18 @@ class LargeTextTest {
         // Chip đồng bộ còn biểu tượng, TalkBack vẫn đọc đủ câu.
         compose.onNode(hasContentDescription("Đã đồng bộ")).assertIsDisplayed()
         compose.onNode(hasText("Đã đồng bộ")).assertDoesNotExist()
-        TABS.forEach(::assertOneLine)
-        assertOneLine("Giáo viên")
-        assertWhole("Toán 9 nâng cao")
-        assertWhole("Phòng 302")
-        assertOneLine("Buổi bù")
-        assertOneLine("Sắp tới")
+        TABS.forEach { tab ->
+            val label = layout(hasText(tab) and inTab)
+            assertEquals(1.15f, label.layoutInput.density.fontScale, 0.01f)
+            assertWhole(label, singleLine = true)
+        }
+        assertWhole(layout(title), singleLine = true)
+        assertTrue(bounds(title).top >= bounds(role).bottom)
+        listOf("Giáo viên", "Buổi bù", "Sắp tới").forEach {
+            assertWhole(layout(hasText(it)), singleLine = true)
+        }
+        assertWhole(layout(hasText("Toán 9 nâng cao")))
+        assertWhole(layout(hasText("Phòng 302", substring = true)))
         // Chip nằm dưới tên lớp, không chen ngang.
         assertTrue(bounds("Buổi bù").top >= bounds("Phòng 302").bottom)
     }
@@ -106,32 +132,52 @@ class LargeTextTest {
     fun co_thuong_giu_bo_cuc_cu() {
         showToday(1f)
         compose.onNode(hasText("Đã đồng bộ")).assertIsDisplayed()
+        val chip = bounds(role)
+        assertEquals(32f, (chip.bottom - chip.top).value, 1f)
+        assertTrue(bounds(title).top < chip.bottom)
+        assertEquals(1f, layout(hasText("Hôm nay") and inTab).layoutInput.density.fontScale, 0.01f)
         assertTrue(bounds("Buổi bù").top < bounds("Phòng 302").bottom)
     }
 
-    private fun bounds(text: String) = compose.onNode(hasText(text, substring = true), useUnmergedTree = true).getUnclippedBoundsInRoot()
+    private fun bounds(text: String) = bounds(hasText(text, substring = true))
+
+    private fun bounds(matcher: SemanticsMatcher) = compose.onNode(matcher, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    private fun showSchedule(scale: Float) {
+        val day = LocalDate.of(2026, 12, 23)
+        val start = day.atTime(18, 0).atZone(ZONE).toInstant()
+        val s = TodaySession("s1", "Toán 9 nâng cao", start, start.plusSeconds(5400), SessionKind.Upcoming, 12, "Phòng 302", null, null)
+        show(scale) { ScheduleContent(ScheduleUiState(day, sessions = listOf(s), loading = false), ZONE, {}, {}, {}, {}) }
+    }
 
     @Test
     fun lich_chu_200_bo_cot_gio_va_chip_xuong_dong() {
-        val today = LocalDate.now(ZONE)
-        val start = today.atTime(18, 0).atZone(ZONE).toInstant()
-        val s = TodaySession("s1", "Toán 9 nâng cao", start, start.plusSeconds(5400), SessionKind.Upcoming, 12, "Phòng 302", null, null)
-        show(2f) { ScheduleContent(ScheduleUiState(today, sessions = listOf(s), loading = false), ZONE, {}, {}, {}, {}) }
+        showSchedule(2f)
         compose.onNode(hasText("18:00")).assertDoesNotExist()
-        assertWhole("18:00–19:30")
+        assertWhole(layout(hasText("18:00–19:30", substring = true)))
         assertTrue(bounds("Sắp tới").top >= bounds("Phòng 302").bottom)
+    }
+
+    @Test
+    fun lich_co_thuong_giu_cot_gio_va_chip_ngang_hang() {
+        showSchedule(1f)
+        compose.onNode(hasText("18:00")).assertIsDisplayed()
+        assertTrue(bounds(hasText("18:00")).right <= bounds("Toán 9 nâng cao").left)
+        assertTrue(bounds("Sắp tới").top < bounds("Phòng 302").bottom)
     }
 
     @Test
     fun phu_de_app_bar_xuong_dong_o_chu_lon() {
         show(2f) { DhAppBar(title = "Hóa đơn · Nguyễn Minh Anh", subtitle = "Kỳ tháng 12/2026 · Toán 9 nâng cao", onBack = {}, backDescription = "Quay lại") }
-        assertWhole("Hóa đơn")
-        assertWhole("Kỳ tháng 12/2026")
+        assertWhole(layout(hasText("Hóa đơn", substring = true)))
+        val subtitle = layout(hasText("Kỳ tháng 12/2026", substring = true))
+        assertTrue(subtitle.lineCount in 2..3)
+        assertWhole(subtitle)
     }
 
     @Test
     fun phu_de_app_bar_mot_dong_o_co_thuong() {
         show(1f) { DhAppBar(title = "Hóa đơn · Nguyễn Minh Anh", subtitle = "Kỳ tháng 12/2026 · Toán 9 nâng cao", onBack = {}, backDescription = "Quay lại") }
-        assertEquals(1, layouts("Kỳ tháng 12/2026").single().lineCount)
+        assertEquals(1, layout(hasText("Kỳ tháng 12/2026", substring = true)).lineCount)
     }
 }
