@@ -11,6 +11,7 @@ enum DebtNotice: Equatable {
     case attemptSeen(Int), attemptDiscarded(Int), resendOffline
     /// Không đọc hoặc xóa được dấu trên máy.
     case storeFailed
+    case dunningChanged(Bool), dunningFailed
 }
 
 /// [T11d] Công nợ của một học sinh: xem, ghi thu (T11a), hủy khoản thu ghi nhầm (T11e), gửi lời nhắc (T11f).
@@ -51,6 +52,8 @@ final class StudentDebtModel {
     private(set) var resending: String?
     /// Hộp "Bỏ lần ghi" (TR67).
     private(set) var discarding: UnsureAttempt?
+    /// Công tắc nhắc nợ của em (V23).
+    private(set) var dunning = DunningSwitch()
 
     /// "Đã thấy khoản này" và "Không có, bỏ lần ghi này" bấm được.
     var canReconcile: Bool { fresh && resending == nil }
@@ -63,6 +66,7 @@ final class StudentDebtModel {
     /// Múi giờ tenant.
     private let timeZone: TimeZone
     private let now: () -> Date
+    private let online: @MainActor () -> Bool
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var invoiceTask: Task<Void, Never>?
     /// Thử lại cùng nội dung sau khi mất phản hồi thì dùng lại khóa: không hủy, không nhắc hai lần.
@@ -73,10 +77,13 @@ final class StudentDebtModel {
     @ObservationIgnored private var marks: Task<Bool, Never>?
     /// Lần gửi lại vừa thành công: báo sau khi tải lại, vì khoản đó có thể đã bị hủy.
     @ObservationIgnored private var resent: (id: String, amount: Int)?
+    /// Lần đổi nhắc nợ chờ dữ liệu mới để kết luận.
+    @ObservationIgnored private var dunningChange: DunningChange?
 
     init(
         source: any ReceivablesDataSource, studentId: String, store: any PaymentAttemptStore,
-        owner: @escaping @MainActor () async -> OutboxOwner?, timeZone: TimeZone, now: @escaping () -> Date = { .now }
+        owner: @escaping @MainActor () async -> OutboxOwner?, timeZone: TimeZone, now: @escaping () -> Date = { .now },
+        online: @escaping @MainActor () -> Bool = { true }
     ) {
         self.source = source
         self.studentId = studentId
@@ -84,6 +91,7 @@ final class StudentDebtModel {
         self.owner = owner
         self.timeZone = timeZone
         self.now = now
+        self.online = online
     }
 
     func attemptFor(_ invoiceId: String) -> UnsureAttempt? { attempts.first { $0.mark.invoiceId == invoiceId } }
@@ -116,9 +124,22 @@ final class StudentDebtModel {
             if Task.isCancelled { return }
             loading = false
             if let recorded = takeResent(nil) { notice = recorded }
+            let change = dunningChange
+            if let change, let old = debt {
+                // Tải lại lỗi sau khi đổi nhắc nợ: mọi lớp đã báo lưu thì vẫn là xong, còn lại thì chưa rõ.
+                if change.clean {
+                    dunningChange = nil
+                    debt = old.withDunning(change.targets, change.on)
+                    dunning = DunningSwitch()
+                    notice = .dunningChanged(change.on)
+                } else {
+                    dunning = DunningSwitch(unknown: true)
+                }
+            }
             if (error as? APIError)?.status == 404 {
                 debt = nil
                 notFound = true
+                dunning = DunningSwitch()
                 voiding = nil
                 reminding = nil
                 record = nil
@@ -127,7 +148,8 @@ final class StudentDebtModel {
                 // Sheet tự báo và có nút Tải lại.
                 record?.reload = .failed
             } else if debt != nil {
-                refreshError = true
+                // Công tắc đã nói là chưa rõ.
+                refreshError = change == nil
             } else {
                 failed = true
             }
@@ -141,7 +163,10 @@ final class StudentDebtModel {
         debt = fresh
         rebaseRecord(fresh)
         // Báo sau cùng: kết quả của lần gửi lại quan trọng hơn mọi thông báo khác của lượt tải.
-        defer { if let recorded = takeResent(fresh) { notice = recorded } }
+        defer {
+            if let recorded = takeResent(fresh) { notice = recorded }
+            concludeDunning(fresh)
+        }
         if let p = voiding { voidInvoice = fresh.invoices.first { $0.id == p.invoiceId } ?? voidInvoice }
         if let r = reminding { reminding = fresh.invoices.first { $0.id == r.id } ?? r }
         // Đang gửi lại thì khóa còn dùng, kết quả của lần gửi đó quyết định.
@@ -158,6 +183,31 @@ final class StudentDebtModel {
             writeError = nil
             notice = .paymentVoided(p.amount)
         }
+    }
+
+    private func concludeDunning(_ debt: StudentDebtDTO) {
+        let change = dunningChange
+        dunningChange = nil
+        dunning = dunning.concluded(change, debt)
+        guard let change else { return }
+        switch dunningOutcome(change, debt) {
+        case .done: notice = .dunningChanged(change.on)
+        case .failed: notice = .dunningFailed
+        case .partial: break
+        }
+    }
+
+    /// Bật hoặc tắt nhắc nợ của em: gọi lần lượt từng ghi danh chưa đúng, rồi luôn tải lại mới kết luận.
+    func setDunning(_ on: Bool) async {
+        let targets = dunning.targets(on, debt)
+        guard !targets.isEmpty, online() else { return }
+        // Lượt tải đang bay mang trạng thái trước khi đổi.
+        task?.cancel()
+        loading = false
+        dunning = dunning.started(on)
+        let source = source
+        dunningChange = await sendDunning(on, targets) { try await source.setDunning($0, $1) }
+        await refresh()
     }
 
     private func takeResent(_ debt: StudentDebtDTO?) -> DebtNotice? {
@@ -400,8 +450,7 @@ final class StudentDebtModel {
     /// `day` dạng `yyyy-MM-dd`; ngoài khoảng ngày phát hành … hôm nay thì không nhận.
     func setPaidOn(_ day: String) {
         edit(.paidOn) {
-            guard day <= today, firstPayDay($0.invoice, timeZone).map({ day >= $0 }) ?? true else { return }
-            $0.paidOn = day
+            if canPayOn($0.invoice, day, today: today, timeZone) { $0.paidOn = day }
         }
     }
 

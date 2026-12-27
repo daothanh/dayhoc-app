@@ -16,7 +16,7 @@ func makeDebt(net: Int = 1_000_000, ledger: Int = 0, invoices: [DebtInvoiceDTO]?
     return StudentDebtDTO(
         studentId: "s1", studentName: "Học viên 1", outstandingAmount: net, invoiceOutstandingAmount: invoices.map(\.remainingAmount).reduce(0, +),
         ledgerBalanceAmount: ledger, oldestDueDate: oldest, overdueDays: days, tenantDunningEnabled: true, dunningEnabled: true,
-        enrollments: classes.map { DebtEnrollmentDTO(className: $0) }, invoices: invoices
+        enrollments: classes.map { DebtEnrollmentDTO(enrollmentId: "e-\($0)", className: $0, dunningEnabled: true) }, invoices: invoices
     )
 }
 

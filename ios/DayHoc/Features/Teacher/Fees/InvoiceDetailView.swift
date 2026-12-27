@@ -21,6 +21,7 @@ struct TeacherInvoiceHost: View {
     @State private var debt: StudentDebtRoute?
     /// Lời nhắc khi thêm xong tài khoản nhận tiền; khác `nil` = màn thêm đang mở (M18).
     @State private var payoutAdded: String?
+    @State private var claim: TransferClaimRoute?
 
     init(context: FeesContext, invoiceId: String, below: String? = nil, debtBelow: OpenStudentDebt? = nil, onClose: @escaping () -> Void) {
         self.context = context
@@ -40,7 +41,8 @@ struct TeacherInvoiceHost: View {
             onReplaced: { route = TeacherInvoiceRoute(invoiceId: $0, replaced: true) },
             onOpenInvoice: { if $0 == below { onClose() } else if linked == nil { linked = TeacherInvoiceRoute(invoiceId: $0) } },
             onOpenDebt: openDebt,
-            onAddPayout: { payoutAdded = $0 }
+            onAddPayout: { payoutAdded = $0 },
+            onOpenClaim: { if claim == nil { claim = TransferClaimRoute(invoiceId: route.invoiceId) } }
         )
         .id(route.id)
         .navigationDestination(item: $linked) { next in
@@ -54,6 +56,9 @@ struct TeacherInvoiceHost: View {
                 if added, let payoutAdded { context.onToast(payoutAdded) }
                 payoutAdded = nil
             })
+        }
+        .navigationDestination(item: $claim) { next in
+            TransferClaimHost(context: context, route: next, debtBelow: debtBelow, onClose: { claim = nil })
         }
     }
 
@@ -76,10 +81,11 @@ private struct TeacherInvoiceScreen: View {
     let onOpenInvoice: (String) -> Void
     let onOpenDebt: (String, String) -> Void
     let onAddPayout: (String) -> Void
+    let onOpenClaim: () -> Void
 
     var body: some View {
         TeacherInvoiceView(model: model, timeZone: timeZone, onToast: onToast, onClose: onClose, onReplaced: onReplaced, onOpenInvoice: onOpenInvoice,
-                           onOpenDebt: onOpenDebt, onAddPayout: onAddPayout)
+                           onOpenDebt: onOpenDebt, onAddPayout: onAddPayout, onOpenClaim: onOpenClaim)
     }
 }
 
@@ -87,6 +93,7 @@ private struct TeacherInvoiceScreen: View {
 /// Bản nháp: [+ Giảm trừ] [+ Phụ thu] mở sheet (Figma 40:3307; phụ thu dựng theo cùng mẫu). Đã phát hành chưa thu: menu "Hủy hóa đơn".
 /// Bản nháp chốt riêng được (Figma 329:2577). Hóa đơn thay thế (Figma 292:1994): so với hóa đơn đã hủy, khoản chưa thêm lại.
 struct TeacherInvoiceView: View {
+    @Environment(\.coverCloses) private var coverCloses
     @Bindable var model: TeacherInvoiceModel
     let timeZone: TimeZone
     let onToast: (String) -> Void
@@ -99,6 +106,8 @@ struct TeacherInvoiceView: View {
     let onOpenDebt: (String, String) -> Void
     /// Mở thẳng màn thêm tài khoản nhận tiền (M18), kèm lời nhắc khi thêm xong.
     let onAddPayout: (String) -> Void
+    /// Lần báo chuyển khoản đang chờ của hóa đơn này (T11c).
+    let onOpenClaim: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,6 +150,7 @@ struct TeacherInvoiceView: View {
             onToast(text)
             model.noticeShown()
         }
+        .reportUnsaved(model.hasUnsavedChanges, saving: model.saving || model.voiding || model.issuing, model.writeError?.unsure == true ? .sent : .form)
         .onChange(of: model.openReplacement) { _, id in
             guard let id else { return }
             model.replacementOpened()
@@ -149,7 +159,7 @@ struct TeacherInvoiceView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .dhScreen()
-        .task { await model.reload() }
+        .task(id: coverCloses) { await model.reload() }
         .task { await model.watchConnectivity() }
     }
 
@@ -162,7 +172,8 @@ struct TeacherInvoiceView: View {
 
     @ViewBuilder private var content: some View {
         if let invoice = model.invoice {
-            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice, onOpenDebt: onOpenDebt)
+            TeacherInvoiceBody(invoice: invoice, model: model, timeZone: timeZone, onOpenInvoice: onOpenInvoice, onOpenDebt: onOpenDebt,
+                               onOpenClaim: onOpenClaim)
         } else if model.loading {
             VStack(spacing: TeachHubTokens.Dimens.spacingContent) {
                 DhSkeletonText()
@@ -207,6 +218,7 @@ private struct TeacherInvoiceBody: View {
     let timeZone: TimeZone
     let onOpenInvoice: (String) -> Void
     let onOpenDebt: (String, String) -> Void
+    let onOpenClaim: () -> Void
 
     @Environment(\.dhColors) private var colors
 
@@ -253,6 +265,7 @@ private struct TeacherInvoiceBody: View {
                     }
                     .id(Self.top)
                     if explainZero { ZeroBanner(changed: model.totalChanged).id(model.totalChanged) }
+                    if status == .pendingConfirmation { PendingClaimEntry(onOpen: onOpenClaim) }
                     if let id = debtStudentId(invoice) {
                         DhListGroup {
                             DhListRow(title: "debt.fromInvoice", onTap: { onOpenDebt(id, invoice.studentName) }) { DhChevron() }

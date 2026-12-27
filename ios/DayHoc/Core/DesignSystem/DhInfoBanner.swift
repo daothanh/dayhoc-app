@@ -4,7 +4,7 @@ import SwiftUI
 /// Dùng cho ghi chú trong nội dung, không phải cảnh báo lỗi. `warning`: tông cảnh báo, icon tam giác (Figma I08).
 struct DhInfoBanner: View {
     let title: LocalizedStringKey
-    let description: String
+    var description: String?
     /// Nút phụ nhỏ bên phải (Figma A01 F); `nil` thì không có.
     var actionTitle: LocalizedStringKey?
     var onAction: () -> Void = {}
@@ -27,9 +27,11 @@ struct DhInfoBanner: View {
                     Text(title)
                         .dhText(TeachHubTokens.Typo.bodyBold)
                         .foregroundStyle(colors.onSurface)
-                    Text(description)
-                        .dhText(TeachHubTokens.Typo.caption)
-                        .foregroundStyle(colors.onSurfaceVariant)
+                    if let description {
+                        Text(description)
+                            .dhText(TeachHubTokens.Typo.caption)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !typeSize.isAccessibilitySize { actionButton }

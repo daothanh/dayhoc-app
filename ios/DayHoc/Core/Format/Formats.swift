@@ -10,6 +10,11 @@ nonisolated(unsafe) private let fractionalISO: ISO8601DateFormatter = {
     return f
 }()
 
+/// Địa chỉ có dạng `a@b.c`; server mới là nơi kiểm cuối cùng.
+func isValidEmail(_ email: String) -> Bool {
+    email.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]+/#) != nil
+}
+
 func parseInstant(_ iso: String) -> Date? { plainISO.date(from: iso) ?? fractionalISO.date(from: iso) }
 
 private func hhmm(_ date: Date, _ tz: TimeZone) -> String {
@@ -101,3 +106,8 @@ private extension Sequence where Element == Character {
 
 /// Đếm ngược `m:ss`.
 func mmss(_ seconds: Int) -> String { Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)) }
+
+extension String {
+    /// Rỗng hoặc chỉ có khoảng trắng.
+    var isBlank: Bool { allSatisfy(\.isWhitespace) }
+}

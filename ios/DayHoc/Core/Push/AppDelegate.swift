@@ -71,7 +71,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let userInfo = response.notification.request.content.userInfo
         let opens = PushPayload.opensNotifications(userInfo)
         let type = userInfo["type"] as? String
-        await MainActor.run { PushController.shared.tapped(opensNotifications: opens, type: type) }
+        let id = PushPayload.notificationId(userInfo)
+        await MainActor.run { PushController.shared.tapped(opensNotifications: opens, type: type, notificationId: id) }
     }
 }
 

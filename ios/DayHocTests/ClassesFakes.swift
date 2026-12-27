@@ -93,6 +93,49 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         return profile
     }
 
+    /// Lệnh đã vào server rồi mới mất phản hồi.
+    var failAfter: (String) -> (any Error)? = { _ in nil }
+    private(set) var studentKeys: [String] = []
+    private(set) var studentBodies: [JSONBody] = []
+
+    /// Như server: thay cả danh sách phụ huynh khi body có `guardians`; đổi SĐT, email thì người đang chờ thành chưa mời.
+    func updateStudent(_ studentId: String, _ body: JSONBody, key: String) async throws {
+        studentKeys.append(key)
+        studentBodies.append(body)
+        try hit("student")
+        func text(_ v: JSONValue?) -> String? { if case .string(let s)? = v { s } else { nil } }
+        if var p = profile {
+            p = StudentProfileDTO(
+                id: p.id, fullName: text(body["fullName"])!, dob: text(body["dob"]), school: text(body["school"]), schoolClass: text(body["schoolClass"]),
+                note: text(body["note"]), status: p.status, guardians: p.guardians, enrollments: p.enrollments, statusHistory: p.statusHistory,
+                receivables: p.receivables
+            )
+            if case .array(let list)? = body["guardians"] {
+                p.guardians = list.enumerated().map { i, item in
+                    guard case .object(let o) = item else { fatalError() }
+                    let old = p.guardians.first { $0.id == text(o["id"]) }
+                    let (phone, email) = (text(o["phone"]), text(o["email"]))
+                    let lost = old?.inviteStatus == "invited" && (old?.phone != phone || old?.email != email)
+                    return GuardianDTO(
+                        id: old?.id ?? "new\(i)", fullName: text(o["fullName"])!, relation: text(o["relation"])!, phone: phone, email: email,
+                        inviteStatus: lost ? "not_invited" : old?.inviteStatus ?? "not_invited", latestInvite: old?.latestInvite
+                    )
+                }
+            }
+            profile = p
+        }
+        if let e = failAfter("student") { throw e }
+    }
+
+    func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
+        let name = "dunning:\(enrollmentId):\(enabled)"
+        try hit(name)
+        if let d = profile?.receivables { profile?.receivables = d.withDunning([enrollmentId], enabled) }
+        if let e = failAfter(name) { throw e }
+    }
+
+    func clearCalls() { lock.withLock { _calls = [] } }
+
     func createInvite(studentId: String, guardianId: String, key: String) async throws -> InviteCreatedDTO {
         invites.append((studentId, guardianId))
         inviteKeys.append(key)

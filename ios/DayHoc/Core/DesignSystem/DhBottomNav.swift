@@ -115,6 +115,7 @@ struct DhSecondaryButton: View {
                 }
                 Text(title)
                     .dhText(small ? TeachHubTokens.Typo.buttonSmall : TeachHubTokens.Typo.button)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: small ? 40 : 48)
             .padding(.horizontal, small ? TeachHubTokens.Dimens.spacingContent : TeachHubTokens.Dimens.spacingPage)

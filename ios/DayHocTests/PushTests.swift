@@ -36,6 +36,21 @@ struct PushTests {
         #expect(!push.consumeOpenRequest())
     }
 
+    /// Đăng xuất xóa cả tin đang chờ: tài khoản đăng nhập sau không được mở nó.
+    @MainActor @Test func notificationIdIsTakenOnceAndClearedWithTheSession() {
+        #expect(PushPayload.notificationId(["notificationId": "n1"]) == "n1")
+        let push = PushController()
+        push.tapped(opensNotifications: true, notificationId: "n1")
+        #expect(push.takeNotificationId() == "n1")
+        #expect(push.takeNotificationId() == nil)
+        push.tapped(opensNotifications: true, notificationId: "n2")
+        push.clearOpenRequest()
+        #expect(push.takeNotificationId() == nil)
+        push.isLoggedIn = { false }
+        push.tapped(opensNotifications: true, notificationId: "n3")
+        #expect(push.takeNotificationId() == nil)
+    }
+
     @MainActor @Test func coldStartTapBeforeHooksIsKept() {
         let push = PushController()
         push.tapped(opensNotifications: true)

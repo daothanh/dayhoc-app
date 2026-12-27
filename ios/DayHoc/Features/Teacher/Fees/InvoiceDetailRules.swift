@@ -174,6 +174,9 @@ func adjustmentRequest(_ type: AdjustType, amount: Int, description: String, rea
 enum InvoiceWriteError: Equatable {
     case network, immutable, stale, validation, inProgress, rateLimited, notFound, generic
     case newerPeriod, nothingToBill, overLimit, notIssued, carryOver, alreadyVoid
+
+    /// Lệnh có thể đã được lưu.
+    var unsure: Bool { self == .network || self == .inProgress }
 }
 
 func invoiceWriteError(_ e: APIError) -> InvoiceWriteError {

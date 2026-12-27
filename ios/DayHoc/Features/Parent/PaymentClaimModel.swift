@@ -21,18 +21,6 @@ func receiptProblem(mimeType: String, size: Int) -> ReceiptProblem? {
     return nil
 }
 
-/// Ảnh thu nhỏ (cạnh dài ≤ `maxPixel`), đã xoay theo EXIF; không giải mã cả ảnh gốc.
-func downsampledImage(_ data: Data, maxPixel: Int) -> CGImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-    let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-    ]
-    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-}
-
 /// Cạnh dài tối đa của ảnh biên lai gửi đi: đủ đọc chữ trên biên lai.
 let receiptMaxEdge = 2560
 

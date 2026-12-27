@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Những thứ T10a và T11d cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
+/// Những thứ T10a, T11d và T11c cùng cần khi mở lẫn nhau: nguồn dữ liệu, múi giờ, báo T10 khi hóa đơn đổi, toast.
 struct FeesContext {
     let app: AppModel
     let fees: any FeesDataSource
     let receivables: any ReceivablesDataSource
+    let claims: any TransferClaimDataSource
+    let images: any ImageLoading
     let timeZone: TimeZone
     /// Dấu của lần ghi thu chưa rõ kết quả, và chủ của chúng.
     let attempts: any PaymentAttemptStore
@@ -13,17 +15,21 @@ struct FeesContext {
     let onToast: (String) -> Void
     /// Toast đang hiện của app.
     let toast: Binding<String?>
+    let connectivity: any ConnectivityMonitor
 
     @MainActor
     init(app: AppModel, onChanged: @escaping (TeacherInvoiceDTO) -> Void, onToast: @escaping (String) -> Void) {
         self.app = app
         fees = FeesAPI(api: app.api)
         receivables = ReceivablesAPI(api: app.api)
+        claims = TransferClaimAPI(api: app.api)
+        images = SignedImages(api: app.api)
         timeZone = app.today.timeZone
         attempts = app.attendance.store
         owner = { await app.currentOwner() }
         self.onChanged = onChanged
         self.onToast = onToast
+        connectivity = app.connectivity
         toast = Binding(get: { app.toast }, set: { app.toast = $0 })
     }
 }
@@ -50,15 +56,20 @@ struct StudentDebtHost: View {
 
     @State private var model: StudentDebtModel
     @State private var invoice: TeacherInvoiceRoute?
+    @State private var claim: TransferClaimRoute?
+    @State private var online: Bool
 
     init(context: FeesContext, route: StudentDebtRoute, invoiceBelow: String? = nil, onClose: @escaping () -> Void) {
         self.context = context
         self.route = route
         self.invoiceBelow = invoiceBelow
         self.onClose = onClose
+        let connectivity = context.connectivity
         _model = State(initialValue: StudentDebtModel(
-            source: context.receivables, studentId: route.studentId, store: context.attempts, owner: context.owner, timeZone: context.timeZone
+            source: context.receivables, studentId: route.studentId, store: context.attempts, owner: context.owner, timeZone: context.timeZone,
+            online: { connectivity.isOnline }
         ))
+        _online = State(initialValue: connectivity.isOnline)
     }
 
     var body: some View {
@@ -66,9 +77,12 @@ struct StudentDebtHost: View {
             model: model,
             name: route.studentName,
             timeZone: context.timeZone,
+            online: online,
             onBack: onClose,
-            onOpenInvoice: { if $0 == invoiceBelow { onClose() } else if invoice == nil { invoice = TeacherInvoiceRoute(invoiceId: $0) } }
+            onOpenInvoice: { if $0 == invoiceBelow { onClose() } else if invoice == nil { invoice = TeacherInvoiceRoute(invoiceId: $0) } },
+            onOpenClaim: { if claim == nil { claim = TransferClaimRoute(invoiceId: $0) } }
         )
+        .trackOnline(context.connectivity, $online)
         .onChange(of: model.notice) { _, notice in
             guard let notice else { return }
             context.onToast(noticeText(notice))
@@ -78,6 +92,9 @@ struct StudentDebtHost: View {
         .navigationDestination(item: $invoice) { next in
             TeacherInvoiceHost(context: context, invoiceId: next.invoiceId,
                                debtBelow: OpenStudentDebt(studentId: route.studentId) { invoice = nil }, onClose: { invoice = nil })
+        }
+        .navigationDestination(item: $claim) { next in
+            TransferClaimHost(context: context, route: next, debtBelow: OpenStudentDebt(studentId: route.studentId) { claim = nil }, onClose: { claim = nil })
         }
     }
 
@@ -98,6 +115,10 @@ struct StudentDebtHost: View {
         case .attemptDiscarded(let amount): String(localized: "unsure.discard.done \(formatVnd(amount))")
         case .resendOffline: String(localized: "unsure.still")
         case .storeFailed: String(localized: "unsure.store.failed")
+        case .dunningChanged(let on):
+            on ? String(localized: "studentDunning.doneOn \(model.debt?.studentName ?? route.studentName)")
+                : String(localized: "studentDunning.doneOff \(model.debt?.studentName ?? route.studentName)")
+        case .dunningFailed: String(localized: "studentDunning.failed")
         }
     }
 }
@@ -106,11 +127,15 @@ struct StudentDebtHost: View {
 /// gửi lời nhắc (T11f). Hóa đơn còn lần ghi chưa rõ kết quả: chỉ gửi lại, hoặc đối chiếu ở mục Khoản thu (L16b).
 /// Tải lại mỗi lần hiện ra, kể cả quay về từ T10a. Cùng màn với `StudentDebtScreen` bên Android.
 struct StudentDebtView: View {
+    @Environment(\.coverCloses) private var coverCloses
     let model: StudentDebtModel
     let name: String
     let timeZone: TimeZone
+    let online: Bool
     let onBack: () -> Void
     let onOpenInvoice: (String) -> Void
+    /// Lần báo đang chờ của hóa đơn (T11c).
+    let onOpenClaim: (String) -> Void
 
     /// Tăng một = cuộn tới mục Khoản thu.
     @State private var toPayments = 0
@@ -122,7 +147,8 @@ struct StudentDebtView: View {
             DhAppBar(
                 verbatimTitle: model.debt?.studentName ?? name,
                 subtitle: model.debt.map { classText($0.enrollments.map(\.className)) },
-                onBack: onBack,
+                // Đang đổi nhắc nợ: chờ biết kết quả.
+                onBack: { if !model.dunning.busy { onBack() } },
                 leading: { EmptyView() },
                 trailing: { EmptyView() }
             )
@@ -143,7 +169,13 @@ struct StudentDebtView: View {
                 }
             }
         }
-        .task { await model.refresh() }
+        .task(id: coverCloses) { await model.refresh() }
+        // Lần ghi thu chưa rõ kết quả đã lưu trên máy, rời màn không mất.
+        .reportUnsaved(
+            model.voiding != nil && !model.voidReason.isBlank || model.record.map { model.attemptFor($0.invoice.id) == nil } == true,
+            saving: model.dunning.busy || model.sending || model.record?.sending == true || model.resending != nil,
+            model.voiding != nil && model.writeError?.unsure == true ? .sent : .form
+        )
     }
 
     @ViewBuilder private var dialog: some View {
@@ -177,7 +209,8 @@ struct StudentDebtView: View {
     @ViewBuilder private var content: some View {
         if let debt = model.debt {
             StudentDebtBody(
-                debt: debt, model: model, today: dayString(Date(), timeZone), timeZone: timeZone, toPayments: $toPayments, onOpenInvoice: onOpenInvoice
+                debt: debt, model: model, today: dayString(Date(), timeZone), timeZone: timeZone, online: online, toPayments: $toPayments,
+                onOpenInvoice: onOpenInvoice, onOpenClaim: onOpenClaim
             )
         } else if model.notFound {
             ScrollView { DhEmptyState(title: "debt.notFound", actionTitle: "back", illustration: .wallet, action: onBack) }
@@ -202,8 +235,10 @@ private struct StudentDebtBody: View {
     let model: StudentDebtModel
     let today: String
     let timeZone: TimeZone
+    let online: Bool
     @Binding var toPayments: Int
     let onOpenInvoice: (String) -> Void
+    let onOpenClaim: (String) -> Void
 
     @AccessibilityFocusState private var paymentsFocused: Bool
 
@@ -223,7 +258,7 @@ private struct StudentDebtBody: View {
     private static let payments = "payments"
 
     private func card(_ inv: DebtInvoiceDTO) -> some View {
-        InvoiceCard(invoice: inv, model: model, today: today, onViewPayments: { toPayments += 1 }) { onOpenInvoice(inv.id) }
+        InvoiceCard(invoice: inv, model: model, today: today, onViewPayments: { toPayments += 1 }, onOpenClaim: { onOpenClaim(inv.id) }) { onOpenInvoice(inv.id) }
     }
 
     @ViewBuilder private func sections(_ open: [DebtInvoiceDTO], _ other: [DebtInvoiceDTO], _ reminders: [DebtReminderDTO]) -> some View {
@@ -234,7 +269,7 @@ private struct StudentDebtBody: View {
                     onAction: { Task { await model.refresh() } }, warning: true, actionEnabled: !model.loading
                 )
             }
-            NetCard(debt: debt, today: today)
+            NetCard(debt: debt, today: today, model: model, online: online)
             if !open.isEmpty {
                 SectionLabel(key: "debt.section.open \(open.count)")
                 ForEach(open) { card($0) }
@@ -272,6 +307,8 @@ private struct StudentDebtBody: View {
 private struct NetCard: View {
     let debt: StudentDebtDTO
     let today: String
+    let model: StudentDebtModel
+    let online: Bool
 
     @Environment(\.dhColors) private var colors
 
@@ -291,8 +328,12 @@ private struct NetCard: View {
             if ledger > 0 { note }
             if let due = dueNote(debt) { DebtCaption(text: dueNoteText(due)) }
             if ledger < 0 { note }
-            if let on = autoDunning(debt) {
-                DebtMoneyLine(label: "debt.autoDunning", value: on ? String(localized: "debt.autoDunning.on") : String(localized: "debt.autoDunning.off"))
+            if debt.tenantDunningEnabled != nil {
+                StudentDunningRow(debt: debt, dunning: model.dunning, online: online) { on in
+                    Task { await model.setDunning(on) }
+                } onReload: {
+                    Task { await model.refresh() }
+                }
             }
         }
     }
@@ -344,6 +385,7 @@ private struct InvoiceCard: View {
     let model: StudentDebtModel
     let today: String
     let onViewPayments: () -> Void
+    let onOpenClaim: () -> Void
     let onOpen: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -365,7 +407,7 @@ private struct InvoiceCard: View {
                 DhPrimaryButton(title: "record.action", identifier: "debt.record.\(invoice.id)") { model.askRecord(invoice) }
                 DhSecondaryButton(title: "debt.remind", identifier: "debt.remind.\(invoice.id)") { model.askRemind(invoice) }
             } else if status == .pendingConfirmation {
-                DhInfoBanner(title: "debt.pending.title", description: String(localized: "debt.pending.body"))
+                PendingClaimEntry(onOpen: onOpenClaim)
             }
         }
     }
@@ -551,7 +593,7 @@ private struct ReminderRow: View {
 }
 
 /// "HH:mm dd/MM/yyyy"; không đọc được thì giữ nguyên.
-private func timeDay(_ iso: String, _ tz: TimeZone) -> String {
+func timeDay(_ iso: String, _ tz: TimeZone) -> String {
     parseInstant(iso).map { "\(formatTime($0, tz)) \(invoiceDayMonthYear(dayString($0, tz)))" } ?? iso
 }
 
@@ -691,7 +733,7 @@ private struct RejectionDialog: View {
     }
 }
 
-private struct DialogTitle: View {
+struct DialogTitle: View {
     let text: LocalizedStringKey
 
     @Environment(\.dhColors) private var colors
@@ -701,7 +743,7 @@ private struct DialogTitle: View {
     }
 }
 
-private struct DialogText: View {
+struct DialogText: View {
     let text: String
 
     @Environment(\.dhColors) private var colors

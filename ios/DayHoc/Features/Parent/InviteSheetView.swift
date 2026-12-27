@@ -4,6 +4,8 @@ import SwiftUI
 /// đang gửi thì "Đang kiểm tra…". Bị khóa thì banner đếm ngược, ô và nút tắt tới hết giờ. Cùng màn với `InviteSheet` bên Android.
 struct InviteSheetView: View {
     let model: ParentModel
+    /// Nhận mã trong link vừa dán; sheet đóng, thẻ lời mời mở.
+    let onLink: (String) -> Void
     let onClose: () -> Void
 
     @State private var text = ""
@@ -59,7 +61,12 @@ struct InviteSheetView: View {
 
     private func submit(_ locked: Bool) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !locked else { return }
-        Task { await model.redeem(text) }
+        if case .token(let token) = parseInviteInput(text) {
+            onClose()
+            onLink(token)
+        } else {
+            Task { await model.redeem(text) }
+        }
     }
 
     private func errorKey(_ e: InviteError) -> LocalizedStringKey {

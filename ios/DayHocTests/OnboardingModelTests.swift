@@ -77,6 +77,21 @@ struct OnboardingModelTests {
         return OnboardingModel(api: OnboardingAPI(api: server.makeClient(tokenStore: store)), pendingFee: fees) { today }
     }
 
+    @Test func unsavedOnlyWhenTypedOrScheduleChanged() async {
+        let model = makeModel(FakeBackend(current: "create_class").server())
+        await model.load()
+        #expect(!model.hasInput)
+        model.classForm.name = "Toán"
+        #expect(model.hasInput)
+
+        let schedule = makeModel(FakeBackend(current: "set_schedule", classes: Self.oneClass).server())
+        await schedule.load()
+        #expect(schedule.classItem != nil)
+        #expect(!schedule.hasInput)
+        schedule.rows[0].weekday = 2
+        #expect(schedule.hasInput)
+    }
+
     @Test func startStepAppliesOnlyToFirstLoad() async throws {
         let server = FakeBackend(current: "add_students").server()
         let model = OnboardingModel(

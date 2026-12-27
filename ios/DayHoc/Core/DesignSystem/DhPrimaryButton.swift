@@ -28,6 +28,7 @@ struct DhPrimaryButton: View {
                 }
                 Text(isLoading ? loadingTitle ?? title : title)
                     .dhText(small ? TeachHubTokens.Typo.buttonSmall : TeachHubTokens.Typo.button)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: small ? Self.smallHeight : Self.minHeight)
             .padding(.horizontal, small ? TeachHubTokens.Dimens.spacingContent : TeachHubTokens.Dimens.spacingPage)
