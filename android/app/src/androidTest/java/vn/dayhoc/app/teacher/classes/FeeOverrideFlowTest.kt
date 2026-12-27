@@ -28,6 +28,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.shell.StudentProfileRoute
 import vn.dayhoc.app.shell.studentProfile
+import vn.dayhoc.app.teacher.plan.plan
 
 internal fun feeStudent(override: FeeOverrideDto? = null, type: String = "per_session", fee: Long = 200_000, rules: FeeRulesDto = FeeRulesDto()) = editableStudent().copy(
     enrollments = listOf(
@@ -57,7 +58,7 @@ class FeeOverrideFlowTest {
                 val nav = rememberNavController()
                 NavHost(nav, startDestination = "home") {
                     composable("home") { DhTextButton("Mở hồ sơ", { nav.navigate(StudentProfileRoute("s1")) }) }
-                    studentProfile(nav, api, online, NoPendingAttendance)
+                    studentProfile(nav, api, online, NoPendingAttendance, { plan() })
                 }
             }
         }
@@ -148,7 +149,7 @@ class FeeOverrideFlowTest {
         api.detail = api.detail!!.copy(readOnly = true)
         api.profile = feeStudent(OWN_FEE)
         openForm()
-        compose.waitForText("Lớp này đang ở chế độ chỉ xem. Nâng cấp Pro để chỉnh sửa.")
+        compose.waitForText("Lớp này chỉ xem nên chưa sửa được.")
         compose.onNode(hasText("150.000")).assertIsNotEnabled()
         compose.onNode(hasContentDescription("Bỏ giảm trừ Anh em cùng học")).assertIsNotEnabled()
         compose.onNode(hasText("Xem thay đổi")).assertDoesNotExist()

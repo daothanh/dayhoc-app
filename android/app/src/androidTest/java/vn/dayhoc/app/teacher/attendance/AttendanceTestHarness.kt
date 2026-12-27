@@ -178,6 +178,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     /** Thẻ ở Hôm nay của các buổi gửi nền. */
     val followUps = MutableStateFlow<List<AttendanceFollowUp>>(emptyList())
     val openedDebts = mutableListOf<AttendanceFollowUp>()
+    var openedPlan = 0
 
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
@@ -215,7 +216,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                         undoKey = undoKey.also { undoKey = null },
                     )
                 }
-                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onClose = { nav.popBackStack() })
+                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onOpenPlan = { openedPlan++ }, onClose = { nav.popBackStack() })
             }
         }
     }

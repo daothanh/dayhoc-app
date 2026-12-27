@@ -13,9 +13,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.plan.FakePlanApi
+import vn.dayhoc.app.teacher.plan.PlanApi
+import vn.dayhoc.app.teacher.plan.PlanScreen
+import vn.dayhoc.app.teacher.plan.PlanViewModel
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.settings.QuietHoursDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 
@@ -85,6 +91,7 @@ internal fun ClassesHarness(
     onArchived: () -> Unit = {},
     onFormVm: (ClassFormViewModel) -> Unit = {},
     online: MutableStateFlow<Boolean> = MutableStateFlow(true),
+    planApi: PlanApi = FakePlanApi(),
 ) = TeachHubTheme {
     val nav = rememberNavController()
     NavHost(nav, startDestination = start) {
@@ -107,7 +114,11 @@ internal fun ClassesHarness(
                 onOpenStudent = {},
                 onNotices = { nav.navigate("notices") },
                 onInviteAll = { nav.navigate("invites") },
+                onOpenPlan = { nav.navigate("plan") },
             )
+        }
+        composable("plan") {
+            PlanScreen(viewModel { PlanViewModel(plan(planApi), ZoneId.of("Asia/Ho_Chi_Minh")) }, onBack = { nav.popBackStack() })
         }
         composable("invites") {
             val vm = viewModel { InviteAllViewModel(api, CLASS_ID, { online.value }) }
@@ -121,7 +132,7 @@ internal fun ClassesHarness(
         }
         composable("form/{section}") { entry ->
             val section = ClassSection.valueOf(entry.arguments!!.getString("section")!!)
-            val vm = viewModel { ClassFormViewModel(api, CLASS_ID, section) { TODAY } }
+            val vm = viewModel { ClassFormViewModel(api, plan(), CLASS_ID, section) { TODAY } }
             LaunchedEffect(vm) { onFormVm(vm) }
             ClassFormScreen(vm, onClose = { nav.popBackStack() }, onDone = { done ->
                 notice.value = done

@@ -32,13 +32,11 @@ import org.junit.Test
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.compliance.FakeComplianceApi
-import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
-import vn.dayhoc.app.teacher.more.PlanDto
-import vn.dayhoc.app.teacher.more.PlanUsageDto
 import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
 import vn.dayhoc.app.teacher.payout.PayoutApi
+import vn.dayhoc.app.teacher.plan.plan
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -50,9 +48,6 @@ class SettingsFlowTest {
     private val api = FakeSettingsApi()
     private val online = MutableStateFlow(true)
 
-    private object Plan : MoreApi {
-        override suspend fun planUsage() = PlanUsageDto(PlanDto())
-    }
 
     private object NoPayout : PayoutApi {
         override suspend fun list() = PayoutAccountListDto(emptyList())
@@ -63,9 +58,9 @@ class SettingsFlowTest {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(Plan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, api, FakeComplianceApi()) { emptyList() } }
+                    val more = viewModel { MoreViewModel(plan(), ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, api, FakeComplianceApi()) { emptyList() } }
                     LaunchedEffect(Unit) { more.refresh() }
-                    MoreContent(more, {}, { nav.navigate("dunning") }, { nav.navigate("quiet") }, {}, {}, {})
+                    MoreContent(more, {}, {}, { nav.navigate("dunning") }, { nav.navigate("quiet") }, {}, {}, {})
                 }
                 composable("dunning") { DunningScreen(viewModel { DunningViewModel(api) }, online) { nav.popBackStack() } }
                 composable("quiet") { QuietHoursScreen(viewModel { QuietHoursViewModel(api) }, online) { nav.popBackStack() } }

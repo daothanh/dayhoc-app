@@ -35,6 +35,10 @@ import vn.dayhoc.app.shell.StudentProfileRoute
 import vn.dayhoc.app.shell.studentProfile
 import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.plan.FakePlanApi
+import vn.dayhoc.app.teacher.plan.PlanApi
+import vn.dayhoc.app.teacher.plan.limit402
+import vn.dayhoc.app.teacher.plan.plan
 
 internal val LEAVE_SOON = StudentChangeDto("ch1", "leave", "2026-12-28", "Bận lịch", "Cô Thu Mẫu", "2026-12-27T03:00:00Z")
 
@@ -73,11 +77,11 @@ internal class WaitingAttendance(var list: List<WaitingSession>) : PendingAttend
 }
 
 @Composable
-internal fun ChangeHost(api: FakeClassesApi, online: MutableStateFlow<Boolean>, pending: PendingAttendance) = TeachHubTheme {
+internal fun ChangeHost(api: FakeClassesApi, online: MutableStateFlow<Boolean>, pending: PendingAttendance, planApi: PlanApi = FakePlanApi()) = TeachHubTheme {
     val nav = rememberNavController()
     NavHost(nav, startDestination = "home") {
         composable("home") { DhTextButton("Mở hồ sơ", { nav.navigate(StudentProfileRoute("s1")) }) }
-        studentProfile(nav, api, online, pending)
+        studentProfile(nav, api, online, pending, { plan(planApi) })
     }
 }
 
@@ -89,8 +93,10 @@ class StudentChangeFlowTest {
     private val api = changeApi()
     private val online = MutableStateFlow(true)
 
+    private val planApi = FakePlanApi()
+
     private fun open(pending: PendingAttendance = NoPendingAttendance) {
-        compose.setContent { ChangeHost(api, online, pending) }
+        compose.setContent { ChangeHost(api, online, pending, planApi) }
         press(hasText("Mở hồ sơ"))
     }
 
@@ -223,6 +229,21 @@ class StudentChangeFlowTest {
         press(hasText("Học lại từ 27/12"))
         compose.waitForText("Đã cho Trần Bình học lại từ 27/12")
         compose.runOnIdle { assertEquals(CLASS_ID, api.changeBodies.last().classId) }
+    }
+
+    @Test
+    fun hoc_lai_vuot_goi_ngay_luc_xem_truoc_bat_thu_xong_hien_ngay_de_xem_roi_moi_gui() {
+        api.profile = changeStudentProfile().copy(status = "paused", statusEffectiveOn = "2026-12-20")
+        api.fail = { if (it == "change:dry" && planApi.granted == 0) limit402(20, 20) else null }
+        open()
+        press(hasText("Học lại"))
+        compose.waitForText("Vượt giới hạn gói Miễn phí")
+        compose.onNode(hasText("Ngày và học phí sẽ hiện khi gói còn chỗ.")).assertIsDisplayed()
+        press(hasText("Học lại"))
+        compose.waitForText("Bạn đang có 20 em, cho em này học lại thì vượt 1 em.")
+        press(hasText("Dùng thử Pro 14 ngày"))
+        press(hasText("Học lại từ 27/12"))
+        compose.waitForText("Đã cho Trần Bình học lại từ 27/12")
     }
 
     @Test
