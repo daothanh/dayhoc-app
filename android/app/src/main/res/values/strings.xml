@@ -658,6 +658,7 @@
     <string name="class_detail_no_guardian">Học sinh chưa có phụ huynh. Thêm phụ huynh trong hồ sơ học sinh để gửi lời mời.</string>
     <string name="class_detail_invite_created">Đã tạo link mời mới (hạn 7 ngày)</string>
     <string name="class_detail_invite_stale">Phụ huynh đã kích hoạt, không cần mời nữa.</string>
+    <string name="invite_family_ended">%1$s đã nghỉ và gia đình không còn quyền xem. Cho em học lại rồi mời.</string>
     <string name="invite_share_copy">Sao chép</string>
     <string name="invite_share_more">Khác</string>
     <string name="invite_share_copied">Đã sao chép link mời</string>

@@ -68,7 +68,7 @@ interface ClassesApi {
     @PUT("enrollments/{id}/fee-override")
     suspend fun putFeeOverride(@Path("id") enrollmentId: String, @Header("Idempotency-Key") key: String?, @Body body: JsonObject): FeeOverrideResultDto
 
-    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. */
+    /** Mời phụ huynh lần đầu (hoặc sau khi thu hồi). Phản hồi duy nhất có `url` và `shortCode`. 409 `CONFLICT_STALE`: đã kích hoạt, hoặc [familyAccessEnded]. */
     @POST("students/{id}/invites")
     suspend fun createInvite(@Path("id") studentId: String, @Header("Idempotency-Key") key: String, @Body body: CreateInviteRequest): InviteCreatedDto
 

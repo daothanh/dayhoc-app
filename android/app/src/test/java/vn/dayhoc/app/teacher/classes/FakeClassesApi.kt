@@ -154,6 +154,9 @@ open class FakeClassesApi : ClassesApi {
 
     val inviteKeys = mutableListOf<String>()
 
+    /** 409 khi tạo hoặc gửi lại lời mời. */
+    fun conflict(reason: String) = vn.dayhoc.app.core.network.ApiError.Http(vn.dayhoc.app.core.network.ApiError.CONFLICT_STALE, 409, kotlinx.serialization.json.JsonObject(mapOf("reason" to kotlinx.serialization.json.JsonPrimitive(reason))))
+
     override suspend fun createInvite(studentId: String, key: String, body: CreateInviteRequest): InviteCreatedDto {
         inviteKeys += key
         hit("invite:$studentId", body)

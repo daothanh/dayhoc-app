@@ -210,6 +210,7 @@ class InviteAllViewModel(
                         _state.update { it.copy(snack = Snack(if (http.httpStatus == 429) R.string.invite_rate_limited else R.string.onboarding_error_generic)) }
                         return (if (unsure) LinkState.Unsure else LinkState.NotCreated) to true
                     }
+                    familyAccessEnded(e) -> return LinkState.FamilyEnded to false
                     // Chưa rõ thì 409 có thể chỉ là link lần trước đã quá hạn phát lại: lần sau tạo link mới.
                     http?.code == ApiError.CONFLICT_STALE -> return (if (unsure) LinkState.Failed else LinkState.Activated) to false
                     // Bị từ chối lần này không xóa được chỗ chưa rõ của lần trước.
