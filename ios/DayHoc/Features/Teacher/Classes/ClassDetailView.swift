@@ -6,6 +6,8 @@ struct ClassDetailRoute: Identifiable, Hashable {
     let classId: String
     /// Vừa hỏi Thông tư 29 ở màn tạo lớp: lần mở này không hỏi lại.
     var warned = false
+    /// Chọn "Sửa lớp" ở màn tạo: mở luôn màn sửa thông tin trên chi tiết lớp.
+    var edit = false
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
@@ -35,6 +37,7 @@ struct ClassDetailHost: View {
         app: AppModel,
         classId: String,
         warned: Bool = false,
+        edit: Bool = false,
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
@@ -49,6 +52,7 @@ struct ClassDetailHost: View {
         self.onInvoiceChanged = onInvoiceChanged
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId, warned: warned))
+        _editing = State(initialValue: edit ? ClassFormRoute(classId: classId, section: .info) : nil)
     }
 
     var body: some View {

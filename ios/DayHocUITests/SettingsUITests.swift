@@ -103,5 +103,7 @@ final class SettingsUITests: XCTestCase {
         app.press(app.buttons["classWarning.edit"])
         XCTAssertTrue(app.buttons["Lưu thay đổi"].waitForExistence(timeout: 15), "Phải mở màn sửa lớp")
         XCTAssertTrue(app.textFields["classForm.name"].waitUntil("value == %@", "Toán 4"))
+        app.buttons["Đóng"].tap()
+        XCTAssertTrue(app.buttons["classDetail.summary"].waitForExistence(timeout: 15), "Đóng màn sửa phải về chi tiết lớp vừa tạo")
     }
 }

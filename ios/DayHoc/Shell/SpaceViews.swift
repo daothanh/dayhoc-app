@@ -290,6 +290,7 @@ struct TeacherSpaceView: View {
                     app: app,
                     classId: route.classId,
                     warned: route.warned,
+                    edit: route.edit,
                     onBack: { classDetail = nil },
                     onFormDone: classFormDone,
                     // Sĩ số ở danh sách lớp đổi theo.
@@ -335,12 +336,7 @@ struct TeacherSpaceView: View {
                     onMessage: { app.toast = $0 },
                     onOpenCreated: { created in
                         classForm = nil
-                        if created.edit {
-                            classDetail = ClassDetailRoute(classId: created.id)
-                            classForm = ClassFormRoute(classId: created.id, section: .info)
-                        } else {
-                            classDetail = ClassDetailRoute(classId: created.id, warned: true)
-                        }
+                        classDetail = ClassDetailRoute(classId: created.id, warned: !created.edit, edit: created.edit)
                     }
                 )
             }
