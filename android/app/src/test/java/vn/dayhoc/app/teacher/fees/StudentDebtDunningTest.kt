@@ -168,4 +168,24 @@ class StudentDebtDunningTest {
         advanceUntilIdle()
         assertTrue(api.dunningCalls.isEmpty())
     }
+
+    @Test
+    fun `dang cho chuyen lop thi khoa cong tac, khong hoi duoc thi giu nhu cu`() = runTest {
+        var on: () -> String? = { "2026-12-28" }
+        val vm = StudentDebtViewModel(api, "s1", MemoryAttempts(), { OWNER }, TestClock(), online, transferOn = { on() })
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("2026-12-28", vm.state.value.transferOn)
+        vm.setDunning(false)
+        advanceUntilIdle()
+        assertTrue(api.dunningCalls.isEmpty())
+        on = { throw ApiError.Network }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("2026-12-28", vm.state.value.transferOn)
+        on = { null }
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.state.value.transferOn)
+    }
 }

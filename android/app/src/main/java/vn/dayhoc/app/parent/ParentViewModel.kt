@@ -147,7 +147,7 @@ class ParentViewModel(
     /** Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ. */
     fun refreshAbsences() {
         if (_state.value.phase != ParentPhase.Ready) return
-        val id = _state.value.selectedId ?: return
+        val id = _state.value.selected?.takeUnless { it.away }?.id ?: return
         absencesJob?.cancel()
         absencesJob = viewModelScope.launch {
             try {
@@ -256,8 +256,14 @@ class ParentViewModel(
     }
 
     private fun loadWeek(id: String) {
-        refreshAbsences()
         weekJob?.cancel()
+        // Đang nghỉ: không có lịch, không có báo vắng để hỏi.
+        if (_state.value.selected?.away == true) {
+            absencesJob?.cancel()
+            _state.update { it.copy(week = null, weekLoading = false, weekFailed = false, absences = emptyList()) }
+            return
+        }
+        refreshAbsences()
         _state.update { it.copy(weekLoading = true, weekFailed = false) }
         weekJob = viewModelScope.launch {
             try {

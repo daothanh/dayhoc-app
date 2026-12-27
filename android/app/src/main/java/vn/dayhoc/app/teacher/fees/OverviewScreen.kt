@@ -56,6 +56,7 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.LocalSuccessColor
 import vn.dayhoc.app.core.designsystem.STACKED_BUTTONS_FONT_SCALE
 import vn.dayhoc.app.core.designsystem.TeachHubText
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatVnd
 
@@ -69,9 +70,6 @@ internal fun spokenVnd(amount: Long): String =
     stringResource(if (amount < 0) R.string.ov_spoken_minus else R.string.ov_spoken_vnd, plainNumber(if (amount < 0) -amount else amount))
 
 private fun plainNumber(n: Long) = formatVnd(n).removeSuffix(" đ")
-
-@Composable
-internal fun stackedText(): Boolean = LocalDensity.current.fontScale >= STACKED_BUTTONS_FONT_SCALE
 
 /** [T12] Mục Tổng quan của tab Học phí. Tải lại mỗi lần hiện ra; [snackbar] của không gian giáo viên, nằm trên Bottom Nav. */
 @OptIn(ExperimentalMaterial3Api::class)

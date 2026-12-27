@@ -30,11 +30,13 @@ data class StudentProfileUiState(
     /** Đã có bản mới nhất: màn mở form rồi gọi [StudentProfileViewModel.editOpened]. */
     val editReady: Boolean = false,
     val dunning: DunningSwitch = DunningSwitch(),
+    /** Đang hủy lịch chờ. */
+    val cancelling: Boolean = false,
     val share: ShareInvite? = null,
     val snack: Snack? = null,
 ) {
     /** Mỗi lúc một việc: link vừa tạo mà sửa SĐT ngay thì chết trước khi kịp gửi. */
-    val busy get() = invitingGuardianId != null || opening || dunning.busy
+    val busy get() = invitingGuardianId != null || opening || dunning.busy || cancelling
 }
 
 /**
@@ -50,6 +52,9 @@ class StudentProfileViewModel(
 
     private var job: Job? = null
     private var keys = IdempotencyKeys()
+
+    /** Riêng với khóa mời vì phải còn sau khi tải lại. */
+    private val cancelKeys = IdempotencyKeys()
 
     /** Lần đổi nhắc nợ chờ dữ liệu mới để kết luận. */
     private var dunningChange: DunningChange? = null
@@ -126,7 +131,7 @@ class StudentProfileViewModel(
     fun setDunning(on: Boolean) {
         val s = _state.value
         val targets = s.dunning.targets(on, s.profile?.receivables)
-        if (s.busy || targets.isEmpty()) return
+        if (s.busy || targets.isEmpty() || s.profile?.let(::transferDate) != null) return
         job?.cancel()
         _state.update { it.copy(dunning = it.dunning.started(on), refreshing = false) }
         job = viewModelScope.launch {
@@ -140,6 +145,44 @@ class StudentProfileViewModel(
             } ?: return@launch
             _state.update { it.copy(profile = fresh) }
             concludeDunning(fresh)
+        }
+    }
+
+    /** "Hủy lịch" đã xác nhận. Có lỗi nào cũng tải lại: lịch có thể vừa có hiệu lực, hoặc máy khác vừa hủy. */
+    fun cancelChange() {
+        val s = _state.value
+        val change = s.profile?.pendingChange ?: return
+        if (s.busy) return
+        job?.cancel()
+        _state.update { it.copy(cancelling = true, refreshing = false) }
+        job = viewModelScope.launch {
+            val snack = try {
+                cancelKeys.run("cancel", change.id) { key -> apiCall { api.cancelStudentChange(change.id, key) } }
+                Snack(R.string.change_cancel_done)
+            } catch (e: ApiError) {
+                cancelError(e, change)
+            }
+            try {
+                loaded(apiCall { api.studentProfile(studentId) })
+                _state.update { it.copy(cancelling = false, snack = snack) }
+            } catch (e: ApiError) {
+                // Không rõ hồ sơ giờ ra sao: bỏ bản cũ, kẻo vẫn hiện lịch đã hủy.
+                if (!gone(e)) _state.value = StudentProfileUiState(loading = false, failed = true, snack = snack)
+            }
+        }
+    }
+
+    private fun cancelError(e: ApiError, c: StudentChangeDto): Snack {
+        val http = e as? ApiError.Http
+        val name = if (c.kind == ChangeKind.TRANSFER) c.toClassName else c.fromClassName
+        return when {
+            http?.httpStatus == 429 -> Snack(R.string.invite_rate_limited)
+            http?.httpStatus == 404 -> Snack(R.string.change_cancel_failed)
+            e.retryable && http?.httpStatus != 401 -> Snack(R.string.change_cancel_unsure)
+            http?.detailString("reason") == "already_applied" -> Snack(R.string.change_cancel_applied)
+            http?.detailString("reason") == "class_archived" ->
+                if (name == null) Snack(R.string.change_cancel_archived_any) else Snack(R.string.change_cancel_archived, args = listOf(name))
+            else -> Snack(R.string.change_cancel_failed)
         }
     }
 

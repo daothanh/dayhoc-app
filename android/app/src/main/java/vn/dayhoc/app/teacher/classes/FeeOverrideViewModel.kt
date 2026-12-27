@@ -95,9 +95,9 @@ class FeeOverrideViewModel(private val api: ClassesApi, private val studentId: S
         }
     }
 
-    /** `null` = em đã rời lớp, hoặc server chưa đủ trường: đóng form, T07 tải lại. */
+    /** `null` = em đã rời lớp, đang chờ chuyển lớp, hoặc server chưa đủ trường: đóng form, T07 tải lại. */
     private fun enrollment(p: StudentProfileDto): StudentProfileEnrollmentDto? {
-        val e = p.enrollments.firstOrNull { it.enrollmentId == enrollmentId && canEditFee(it) }
+        val e = currentEnrollments(p).firstOrNull { it.enrollmentId == enrollmentId && canEditFee(it) }?.takeIf { transferDate(p) == null }
         if (e == null) _state.update { it.copy(previewing = false, saving = false, result = EditResult.Unknown) }
         return e
     }
@@ -206,6 +206,11 @@ class FeeOverrideViewModel(private val api: ClassesApi, private val studentId: S
     private fun failed(e: ApiError, saving: Boolean, sent: FeeOverrideDto? = null) {
         if (gone(e)) return
         val http = e as? ApiError.Http
+        // Máy khác vừa đặt lịch chuyển lớp: T07 nêu ngày được sửa lại.
+        if (http?.detailString("reason") == "pending_change") {
+            _state.update { it.copy(previewing = false, saving = false, preview = null, result = EditResult.Done(Snack(R.string.change_conflict, args = listOf(it.studentName)))) }
+            return
+        }
         // 401 và 429 bị chặn trước khi tới lệnh: lần này chắc chắn chưa lưu.
         val blocked = http?.httpStatus == 401 || http?.httpStatus == 429
         val unsure = saving && e.retryable && !blocked
