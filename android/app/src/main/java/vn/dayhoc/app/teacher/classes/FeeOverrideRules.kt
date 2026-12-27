@@ -33,7 +33,7 @@ fun feeEditOf(o: FeeOverrideDto) = FeeEdit(o.feeAmount?.toString().orEmpty(), o.
  * Sửa được khi lớp đã có học phí. Server chưa trả `classFeeRules` là bản chưa có `dryRun`: "xem trước" ở đó sẽ ghi thật, và
  * thiếu cả `feeOverride` nên lưu sẽ xóa giảm trừ đang có.
  */
-fun canEditFee(e: StudentProfileEnrollmentDto) = e.leftOn == null && e.feeType != null && e.classFeeAmount != null && e.classFeeRules != null
+fun canEditFee(e: StudentProfileEnrollmentDto) = e.feeType != null && e.classFeeAmount != null && e.classFeeRules != null
 
 /** Máy khác vừa đổi học phí của lớp hoặc mức riêng của em so với [base]. Thấy đúng bản [lost] của lần lưu mất phản hồi thì không phải. */
 fun feeChangedElsewhere(base: StudentProfileEnrollmentDto, fresh: StudentProfileEnrollmentDto, lost: FeeOverrideDto?) =
