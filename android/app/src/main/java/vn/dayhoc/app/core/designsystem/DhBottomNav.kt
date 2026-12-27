@@ -28,16 +28,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +67,9 @@ fun navBadgeText(badge: Int?): String? = when {
 
 /** Chiều cao thanh kể cả lề ngoài: danh sách đặt padding đáy bằng số này để mục cuối không bị che. */
 val DhBottomNavHeight = 82.dp
+
+/** Nhãn tab dừng to ở cỡ này: 5 tab ở màn 360dp mà to nữa thì "Hôm nay" bị cắt. */
+private const val NAV_MAX_FONT_SCALE = 1.15f
 
 /**
  * Bottom Nav dạng viên nổi (Design System, 22/11/2026): thanh bo tròn nổi trên nội dung,
@@ -92,7 +98,9 @@ fun DhBottomNav(
             shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            BoxWithConstraints(Modifier.padding(4.dp)) {
+            val density = LocalDensity.current
+            val capped = if (density.fontScale > NAV_MAX_FONT_SCALE) Density(density.density, NAV_MAX_FONT_SCALE) else density
+            CompositionLocalProvider(LocalDensity provides capped) { BoxWithConstraints(Modifier.padding(4.dp)) {
                 val itemWidth = maxWidth / items.size
                 val indicatorX by animateDpAsState(
                     targetValue = itemWidth * selected,
@@ -177,7 +185,7 @@ fun DhBottomNav(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }

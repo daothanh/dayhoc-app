@@ -41,12 +41,14 @@ data class TodaySession(
     val pending: Boolean = false,
     /** Lô của buổi bị server từ chối vĩnh viễn (nằm trong outbox, chờ giáo viên gửi lại): chip "Đồng bộ lỗi". */
     val syncFailed: Boolean = false,
-    /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ nâng cấp". */
+    /** Lô của buổi bị giữ vì lớp chỉ đọc (vượt gói): chip "Chờ mở lớp". */
     val awaitingUpgrade: Boolean = false,
     /** Buổi bù (`isMakeup`): chip "Buổi bù" trên thẻ T03 và dòng T05. */
     val isMakeup: Boolean = false,
     /** Đang dùng dữ liệu lưu mà máy chưa có danh sách học sinh của buổi: chưa điểm danh được. */
     val needsNetwork: Boolean = false,
+    /** Lớp chỉ đọc vì vượt gói (lấy từ danh sách lớp đã tải); chưa biết thì `false`, server vẫn chặn. */
+    val readOnly: Boolean = false,
 ) {
     /** Thẻ báo "Cần mạng". Buổi đã điểm danh vẫn hiện "Đã điểm danh", chỉ báo cần mạng khi chạm. */
     val showsNeedsNetwork get() = needsNetwork && kind != SessionKind.Taught
@@ -69,6 +71,7 @@ fun SessionDto.toSession(cls: ClassInfoDto?, now: Instant, attendance: Attendanc
         total = attendance?.items?.size,
         status = status,
         isMakeup = isMakeup,
+        readOnly = cls?.readOnly == true,
     )
 }
 

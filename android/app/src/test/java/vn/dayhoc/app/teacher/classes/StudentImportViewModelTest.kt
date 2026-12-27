@@ -11,12 +11,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.plan.plan
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StudentImportViewModelTest {
@@ -31,7 +33,7 @@ class StudentImportViewModelTest {
 
     @Test
     fun `doc file roi xem truoc, sua dong loi thi kiem tra lai`() = runTest {
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { csv }
         advanceUntilIdle()
 
@@ -47,7 +49,7 @@ class StudentImportViewModelTest {
 
     @Test
     fun `nhap chi gui dong hop le, loi mang thi thu lai cung khoa`() = runTest {
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { csv }
         advanceUntilIdle()
         api.fail = { if (it == "import:commit") ApiError.Network else null }
@@ -66,7 +68,7 @@ class StudentImportViewModelTest {
 
     @Test
     fun `lop chi xem thi server tu choi nhap, bao che do chi xem`() = runTest {
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { csv }
         advanceUntilIdle()
         api.fail = { if (it == "import:commit") ApiError.Http(ApiError.READONLY_PLAN_LIMIT, 402) else null }
@@ -79,23 +81,31 @@ class StudentImportViewModelTest {
     }
 
     @Test
-    fun `vuot han muc goi thi khong cho nhap`() = runTest {
+    fun `da co cho sau khi de sau thi kiem tra lai roi nhap luon`() = runTest {
+        var current = 19
         val base = api.importResult
-        api.importResult = { req -> base(req).copy(plan = ImportPlanDto(20, 19, 2, true)) }
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        api.importResult = { req -> base(req).copy(plan = ImportPlanDto(20, current, 2, current + 2 > 20)) }
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { csv }
         advanceUntilIdle()
+        vm.commit()
+        advanceUntilIdle()
+        assertEquals(listOf("import:preview", "import:preview"), api.calls)
+        assertEquals(19, vm.gate.state.value.dialog?.limit?.current)
+        vm.gate.dismiss()
 
+        current = 18
         vm.commit()
         advanceUntilIdle()
 
-        assertEquals(listOf("import:preview"), api.calls)
-        assertNull(vm.state.value.done)
+        assertEquals(listOf("import:preview", "import:preview", "import:preview", "import:commit"), api.calls)
+        assertNull(vm.gate.state.value.dialog)
+        assertEquals(2, vm.state.value.done)
     }
 
     @Test
     fun `file khong doc duoc thi bao ly do, khong goi server`() = runTest {
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("a.pdf") { byteArrayOf(1, 2) }
         advanceUntilIdle()
 
@@ -105,7 +115,7 @@ class StudentImportViewModelTest {
 
     @Test
     fun `doc file co trang thai dang tai, het bo nho thi bao file qua lon`() = runTest {
-        val vm = StudentImportViewModel(api, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { throw OutOfMemoryError() }
         assertTrue(vm.state.value.loading)
         advanceUntilIdle()
@@ -126,7 +136,7 @@ class StudentImportViewModelTest {
                 return super.importStudents(classId, key, body)
             }
         }
-        val vm = StudentImportViewModel(slow, "c1", Dispatchers.Main)
+        val vm = StudentImportViewModel(slow, plan(), "c1", Dispatchers.Main)
         vm.load("ds.csv") { csv }
         runCurrent()
         // Lần đầu còn chờ (dòng 3 thiếu tên); sửa dòng 3 → lần hai trả ngay.
@@ -135,5 +145,47 @@ class StudentImportViewModelTest {
 
         assertEquals(emptyList<Int>(), vm.state.value.invalid.map { it.row })
         assertEquals(listOf(2, 3, 4), vm.state.value.valid.map { it.row })
+    }
+
+    @Test
+    fun `sua dong roi kiem tra lai that bai thi khong nhap theo ban cu`() = runTest {
+        val vm = StudentImportViewModel(api, plan(), "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        api.fail = { if (it == "import:preview") ApiError.Network else null }
+        vm.edit(vm.state.value.row(3)!!.copy(fullName = "Phạm Dũng"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.previewFailed)
+        vm.commit()
+        advanceUntilIdle()
+        assertFalse("import:commit" in api.calls)
+
+        api.fail = { null }
+        vm.preview()
+        advanceUntilIdle()
+        vm.commit()
+        advanceUntilIdle()
+        assertEquals(3, vm.state.value.done)
+    }
+
+    @Test
+    fun `dang nhap thi khong sua dong duoc`() = runTest {
+        val slow = object : FakeClassesApi() {
+            override suspend fun importStudents(classId: String, key: String, body: StudentImportRequest): StudentImportResultDto {
+                if (body.commit) delay(1_000)
+                return super.importStudents(classId, key, body)
+            }
+        }
+        val vm = StudentImportViewModel(slow, plan(), "c1", Dispatchers.Main)
+        vm.load("ds.csv") { csv }
+        advanceUntilIdle()
+        vm.commit()
+        runCurrent()
+        assertTrue(vm.state.value.saving)
+        vm.edit(vm.state.value.row(3)!!.copy(fullName = "Phạm Dũng"))
+        advanceUntilIdle()
+        assertEquals("", vm.state.value.row(3)!!.fullName)
+        assertEquals(1, slow.calls.count { it == "import:preview" })
+        assertEquals(2, vm.state.value.done)
     }
 }

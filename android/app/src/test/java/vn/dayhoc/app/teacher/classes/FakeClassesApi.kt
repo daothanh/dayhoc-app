@@ -27,12 +27,19 @@ open class FakeClassesApi : ClassesApi {
         return page(status)
     }
 
+    /** Giữ lần tải chi tiết lớp đang chờ. */
+    var onGet: suspend () -> Unit = {}
+
     override suspend fun get(id: String): ClassDetailDto {
+        onGet()
         hit("get")
         return detail!!
     }
 
+    val createKeys = mutableListOf<String>()
+
     override suspend fun create(key: String, body: JsonObject): ClassDetailDto {
+        createKeys += key
         hit("create", body)
         return detail ?: ClassDetailDto("x", "", "", 1, "offline", startDate = "2026-12-01")
     }

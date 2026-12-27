@@ -22,11 +22,18 @@ import vn.dayhoc.app.teacher.onboarding.OnboardingViewModel
 import vn.dayhoc.app.teacher.onboarding.RulesRequest
 import vn.dayhoc.app.teacher.onboarding.ScheduleRow
 import vn.dayhoc.app.teacher.onboarding.Snack
+import vn.dayhoc.app.teacher.plan.LimitKind
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanGate
+import vn.dayhoc.app.teacher.plan.isPlanLimit
+import vn.dayhoc.app.teacher.plan.planLimit
+import vn.dayhoc.app.teacher.plan.waitInProgress
 
-/** Kết quả đóng màn: danh sách lớp báo một lần. [Archived] đến từ tab Cài đặt của chi tiết lớp. */
-enum class ClassFormDone { Created, Saved, Archived }
+/** Kết quả đóng màn: danh sách lớp báo một lần. [CreatedWithPro]: vừa bật dùng thử vì vượt gói. [Archived] đến từ tab Cài đặt của chi tiết lớp. */
+enum class ClassFormDone { Created, CreatedWithPro, Saved, Archived }
 
-data class CreatedClass(val id: String, val edit: Boolean)
+/** [pro]: vừa bật dùng thử vì vượt gói. */
+data class CreatedClass(val id: String, val edit: Boolean, val pro: Boolean = false)
 
 data class ClassFormUiState(
     val fields: ClassFields = ClassFields(),
@@ -66,6 +73,7 @@ data class ClassFormUiState(
  */
 class ClassFormViewModel(
     private val api: ClassesApi,
+    plan: PlanClient,
     /** `null` = tạo lớp mới. */
     val classId: String?,
     /** Màn sửa; `null` = form đủ ba khối (tạo lớp). */
@@ -76,6 +84,9 @@ class ClassFormViewModel(
     val state: StateFlow<ClassFormUiState> = _state.asStateFlow()
 
     private val keys = IdempotencyKeys()
+
+    /** Tạo lớp vượt gói. */
+    val gate = PlanGate(plan, viewModelScope)
 
     /** Thông tư 29 (V16): hỏi sau khi lớp, lịch và học phí đã lưu xong. */
     val warning = WarningAsk(viewModelScope, api::acknowledgeWarning)
@@ -134,7 +145,10 @@ class ClassFormViewModel(
     /** Form khác bản đã lưu (hoặc bản lúc mở nếu chưa lưu gì). */
     fun hasUnsavedChanges(): Boolean = _state.value.fields != (saved ?: initial)
 
-    fun update(change: (ClassFields) -> ClassFields) = _state.update { it.copy(fields = change(it.fields)) }
+    fun update(change: (ClassFields) -> ClassFields) {
+        gate.edited()
+        _state.update { it.copy(fields = change(it.fields)) }
+    }
 
     fun setAmount(v: String) = update { it.copy(amount = amountInput(v, it.amount, CLASS_FEE_MAX)) }
 
@@ -178,6 +192,7 @@ class ClassFormViewModel(
         _state.update { it.copy(showErrors = true) }
         if (formErrors(s.fields, section).isNotEmpty()) return false
         val f = s.fields
+        gate.edited()
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {
@@ -201,7 +216,7 @@ class ClassFormViewModel(
                             return@launch
                         }
                     }
-                    keys.run("rules", body) { apiCall { api.putRules(cid, it, body) } }
+                    keys.run("rules", body) { key -> waitInProgress { apiCall { api.putRules(cid, key, body) } } }
                     saved = saved!!.copy(rows = f.rows)
                 }
                 feePatch(saved!!, f)?.let { body ->
@@ -217,23 +232,32 @@ class ClassFormViewModel(
                     } else {
                         body
                     }
-                    keys.run("fee", real) { apiCall { api.update(cid, it, real) } }
+                    keys.run("fee", real) { key -> waitInProgress { apiCall { api.update(cid, key, real) } } }
                     saved = f
                 }
+                val pro = gate.saved()
                 if (!editing && needsAcknowledge(warnings)) {
                     _state.update { it.copy(saving = false) }
                     warning.ask(WarningPrompt(cid, f.name.trim(), created = true)) { answer ->
-                        _state.update { it.copy(created = CreatedClass(cid, edit = answer == WarningAnswer.Edit)) }
+                        _state.update { it.copy(created = CreatedClass(cid, edit = answer == WarningAnswer.Edit, pro)) }
                     }
                     return@launch
                 }
-                _state.update { it.copy(saving = false, done = if (editing) ClassFormDone.Saved else ClassFormDone.Created) }
+                _state.update { it.copy(saving = false, done = if (editing) ClassFormDone.Saved else if (pro) ClassFormDone.CreatedWithPro else ClassFormDone.Created) }
             } catch (e: ApiError) {
+                if (!editing && isPlanLimit(e)) {
+                    val saveNow = gate.open(planLimit(e, LimitKind.Class)) { save() }
+                    _state.update { it.copy(saving = false) }
+                    if (saveNow) save()
+                    return@launch
+                }
                 if (e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE) {
                     // Server khóa ngày bắt đầu: trả về ngày đã lưu và khóa ô, các trường khác giữ nguyên.
                     _state.update { it.copy(startLocked = true, fields = it.fields.copy(startDate = saved?.startDate ?: it.fields.startDate)) }
                 }
-                _state.update { it.copy(saving = false, snack = errorSnack(e)) }
+                val reason = errorSnack(e)
+                val noted = gate.failed(e, reason, partly = saved != null)
+                _state.update { it.copy(saving = false, snack = reason.takeIf { !noted }) }
             }
         }
         return true
@@ -245,7 +269,7 @@ class ClassFormViewModel(
         val newId = draftId ?: UUID.randomUUID().toString().also { draftId = it }
         val body = createBody(newId, f)
         try {
-            warnings = keys.run("create", body) { apiCall { api.create(it, body) } }.warnings
+            warnings = keys.run("create", body) { key -> waitInProgress { apiCall { api.create(key, body) } } }.warnings
         } catch (e: ApiError) {
             // Lần trước mất mạng nhưng server đã tạo lớp id này; form đã sửa nên body khác → CONFLICT_STALE: coi như đã tạo.
             if (!(retry && e is ApiError.Http && e.code == ApiError.CONFLICT_STALE)) {
@@ -274,7 +298,6 @@ class ClassFormViewModel(
     )
 
     private fun errorSnack(e: ApiError): Snack = when {
-        e is ApiError.Http && e.code == ApiError.PLAN_LIMIT_EXCEEDED -> Snack(R.string.class_form_error_limit)
         e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> Snack(R.string.class_settings_read_only)
         e is ApiError.Http && e.code == ApiError.CLASS_HAS_ATTENDANCE -> Snack(R.string.class_form_start_locked)
         e is ApiError.Http && e.httpStatus == 422 -> e.firstFieldError()?.let { Snack(text = it) } ?: Snack(R.string.onboarding_error_validation)

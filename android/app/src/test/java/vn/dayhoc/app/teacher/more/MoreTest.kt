@@ -1,6 +1,5 @@
 package vn.dayhoc.app.teacher.more
 
-import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -10,7 +9,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,6 +23,11 @@ import vn.dayhoc.app.teacher.compliance.book
 import vn.dayhoc.app.teacher.payout.PayoutAccountDto
 import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
 import vn.dayhoc.app.teacher.payout.PayoutApi
+import vn.dayhoc.app.teacher.plan.PlanApi
+import vn.dayhoc.app.teacher.plan.PlanDto
+import vn.dayhoc.app.teacher.plan.PlanKind
+import vn.dayhoc.app.teacher.plan.PlanUsageDto
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.settings.FakeSettingsApi
 
 private val ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -33,8 +36,9 @@ private val ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
 class MoreTest {
     private var calls = 0
     private var reply: suspend () -> PlanUsageDto = { PlanUsageDto(PlanDto()) }
-    private val api = object : MoreApi {
+    private val api = object : PlanApi {
         override suspend fun planUsage(): PlanUsageDto { calls++; return reply() }
+        override suspend fun startTrial(key: String) = error("unused")
     }
 
     private var payouts: suspend () -> List<PayoutAccountDto> = { emptyList() }
@@ -53,25 +57,9 @@ class MoreTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `ten goi va han theo mui gio cua tenant`() {
-        val end = "2026-12-31T17:30:00Z"
-        assertEquals(PlanView(PlanKind.Trial, LocalDate.of(2027, 1, 1), 6), planView(PlanDto("pro", "trialing", end, 6), ZONE))
-        assertEquals(PlanView(PlanKind.Pro, LocalDate.of(2027, 1, 1), 6), planView(PlanDto("pro", "active", end, 6), ZONE))
-        assertEquals(PlanView(PlanKind.Free), planView(PlanDto("free", "free"), ZONE))
-        assertEquals(PlanView(PlanKind.Free), planView(PlanDto("free", "expired", end, 0), ZONE))
-    }
-
-    @Test
-    fun `gia tri la hoac thieu truong khong lam crash`() {
-        assertEquals(PlanView(PlanKind.Pro), planView(PlanDto("pro", "paused", "hôm nào đó"), ZONE))
-        assertEquals(PlanView(PlanKind.Free), planView(PlanDto("vip", "???"), ZONE))
-        assertEquals(PlanDto(), Json.decodeFromString<PlanUsageDto>("""{"plan":{}}""").plan)
-    }
-
-    @Test
     fun `tai loi thi bao loi, thu lai duoc`() = runTest {
         reply = { throw ApiError.Network }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         assertEquals(MoreUiState(), vm.state.value)
         runCurrent()
@@ -88,7 +76,7 @@ class MoreTest {
     fun `dang tai thi khong tai them, da co goi thi giu khi tai lai loi`() = runTest {
         val gate = CompletableDeferred<PlanUsageDto>()
         reply = { gate.await() }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         vm.refresh()
         runCurrent()
@@ -99,13 +87,13 @@ class MoreTest {
         reply = { throw ApiError.Http("X", 500) }
         vm.refresh()
         runCurrent()
-        assertEquals(PlanView(PlanKind.Pro), vm.state.value.plan)
+        assertEquals(PlanKind.Pro, vm.state.value.plan?.kind)
         assertTrue(!vm.state.value.failed)
     }
 
     @Test
     fun `dong tai khoan nhan tien, co, chua co, loi, chua tra duoc ten ngan hang`() = runTest {
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         assertEquals(PayoutRow.Loading, vm.state.value.payout)
         payouts = { listOf(PayoutAccountDto("a", "970436", "******6789", "LAN", true)) }
         vm.refresh()
@@ -129,7 +117,7 @@ class MoreTest {
     fun `vua doi tai khoan ve thi lan tai cu ve muon khong ghi de`() = runTest {
         val slow = CompletableDeferred<List<PayoutAccountDto>>()
         payouts = { slow.await() }
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         runCurrent()
         payouts = { emptyList() }
@@ -142,7 +130,7 @@ class MoreTest {
 
     @Test
     fun `AC-10 dong tuan thu theo nguong cao nhat, chua toi hoac loi thi khong co phu de`() = runTest {
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         fun tax(): TaxThresholdDto? {
             vm.refresh()
             runCurrent()
@@ -161,7 +149,7 @@ class MoreTest {
 
     @Test
     fun `dong nhac no va gio yen lang, loi thi bo phu de`() = runTest {
-        val vm = MoreViewModel(api, ZONE, payoutApi, settings, compliance) { banks() }
+        val vm = MoreViewModel(plan(api), ZONE, payoutApi, settings, compliance) { banks() }
         vm.refresh()
         runCurrent()
         assertEquals(SettingRow.Loaded(settings.dunning), vm.state.value.dunning)

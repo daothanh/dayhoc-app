@@ -43,6 +43,8 @@ data class ClassDetailUiState(
     val archived: Boolean = false,
     /** "Sửa lớp" ở hộp Thông tư 29: màn mở J02. */
     val editInfo: Boolean = false,
+    /** Lưu trữ lớp này thì một lớp chỉ xem mở lại. */
+    val archiveReopens: Boolean = false,
 ) {
     val visible get() = filterRows(rows, query, notActivatedOnly)
     val notActivatedCount get() = rows.count { it.state != InviteState.Activated }
@@ -155,11 +157,18 @@ class ClassDetailViewModel(
 
     fun shareShown() = _state.update { it.copy(share = null) }
 
-    /**
-     * "Nâng cấp" trên banner chỉ đọc (D35, I22).
-     * shortcut: app chưa có màn gói/nâng cấp (T14) nên báo "đang hoàn thiện"; mở T14 khi có màn đó.
-     */
-    fun upgrade() = _state.update { it.copy(snack = Snack(R.string.coming_soon)) }
+    /** Tab Cài đặt: có lớp chỉ xem khác thì lưu trữ lớp này sẽ mở lại một lớp. Không tải được thì chỉ thiếu câu đó. */
+    fun settingsShown() {
+        if (_state.value.detail?.readOnly != false) return
+        viewModelScope.launch {
+            val any = try {
+                apiCall { api.list("active") }.items.any { it.readOnly }
+            } catch (e: ApiError) {
+                false
+            }
+            _state.update { it.copy(archiveReopens = any) }
+        }
+    }
 
     /** Lớp chỉ đọc (D35, I22): màn đã khóa nút, đây là chốt chặn cuối; báo snackbar như khi server từ chối. */
     private fun readOnlyBlocked(): Boolean {

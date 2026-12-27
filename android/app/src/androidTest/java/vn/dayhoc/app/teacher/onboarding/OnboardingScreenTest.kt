@@ -39,6 +39,7 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
 import vn.dayhoc.app.teacher.classes.ClassWarningDto
+import vn.dayhoc.app.teacher.plan.plan
 
 /**
  * Test UI/E2E luồng onboarding giáo viên (T02, Figma B07–B09). Hermetic: dựng trực tiếp
@@ -63,7 +64,7 @@ class OnboardingScreenTest {
     }
 
     private fun launch(onFinished: () -> Unit = {}): OnboardingViewModel {
-        val vm = OnboardingViewModel(api, fees) { today }
+        val vm = OnboardingViewModel(api, plan(), fees) { today }
         compose.setContent { TeachHubTheme { OnboardingScreen(vm, onFinished) } }
         return vm
     }
@@ -110,7 +111,7 @@ class OnboardingScreenTest {
     @Test
     fun thanh_tiep_tuc_nam_sat_ban_phim_va_thanh_dieu_huong() {
         api.onboarding = onboardingDto("create_class")
-        val vm = OnboardingViewModel(api, fees) { today }
+        val vm = OnboardingViewModel(api, plan(), fees) { today }
         lateinit var view: View
         compose.setContent {
             view = LocalView.current

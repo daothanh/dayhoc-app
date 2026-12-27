@@ -2,6 +2,7 @@ package vn.dayhoc.app.teacher.more
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -42,6 +44,8 @@ import vn.dayhoc.app.teacher.compliance.shortVnd
 import vn.dayhoc.app.teacher.payout.bankTitle
 import vn.dayhoc.app.teacher.payout.maskedNumber
 import vn.dayhoc.app.teacher.payout.maskedSpoken
+import vn.dayhoc.app.teacher.plan.PlanKind
+import vn.dayhoc.app.teacher.plan.PlanView
 import vn.dayhoc.app.teacher.settings.quietRange
 
 private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
@@ -50,6 +54,7 @@ private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 @Composable
 fun MoreContent(
     vm: MoreViewModel,
+    onPlan: () -> Unit,
     onPayout: () -> Unit,
     onDunning: () -> Unit,
     onQuietHours: () -> Unit,
@@ -63,7 +68,7 @@ fun MoreContent(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.spacingPage).padding(bottom = DhBottomNavHeight),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
-        Block(stringResource(R.string.more_plan_section)) { PlanRow(state, vm::refresh) }
+        Block(stringResource(R.string.more_plan_section)) { PlanRow(state, onPlan) }
         Block(stringResource(R.string.nav_fees)) {
             PayoutAccountRow(state.payout, onPayout)
             SettingLine(stringResource(R.string.debt_auto_dunning), state.dunning, onDunning) {
@@ -97,29 +102,48 @@ private fun Block(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PlanRow(state: MoreUiState, onRetry: () -> Unit) {
+private fun PlanRow(state: MoreUiState, onOpen: () -> Unit) {
     val plan = state.plan
-    when {
-        plan != null -> DhListRow(
-            stringResource(
-                when (plan.kind) {
-                    PlanKind.Free -> R.string.more_plan_free
-                    PlanKind.Pro -> R.string.more_plan_pro
-                    PlanKind.Trial -> R.string.more_plan_trial
-                },
-            ),
-            Modifier.semantics(mergeDescendants = true) {},
-            subtitle = plan.until?.let { stringResource(R.string.more_plan_until, DMY.format(it)) },
-            trailing = plan.daysLeft?.let { days -> { Value(stringResource(R.string.more_plan_days_left, days)) } },
-        )
-        state.failed -> DhListRow(
-            stringResource(R.string.more_plan_failed),
-            trailing = { DhTextButton(stringResource(R.string.retry), onRetry) },
-        )
-        else -> Column(Modifier.padding(Dimens.spacingContent), verticalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            DhSkeletonBar(140.dp, 12.dp)
-            DhSkeletonBar(100.dp, 9.dp)
-        }
+    if (plan == null && !state.failed) return LoadingRow(stringResource(R.string.plan_title))
+    val title = stringResource(
+        when (plan?.kind) {
+            null -> R.string.plan_title
+            PlanKind.Free -> R.string.more_plan_free
+            PlanKind.Pro -> R.string.more_plan_pro
+            PlanKind.Trial -> R.string.more_plan_trial
+            PlanKind.Expired -> R.string.plan_expired
+        },
+    )
+    val subtitle = if (plan == null) stringResource(R.string.more_plan_failed) else planLine(plan)
+    val days = plan?.takeIf { it.isPro }?.daysLeft?.let { stringResource(R.string.more_plan_days_left, it) }
+    DhListRow(
+        title,
+        // Một nút, đọc cả dòng một lần.
+        Modifier.clearAndSetSemantics {
+            contentDescription = listOfNotNull(title, subtitle, days).joinToString(", ")
+            role = Role.Button
+            onClick { onOpen(); true }
+        },
+        subtitle = subtitle,
+        onClick = onOpen,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+                days?.let { Value(it) }
+                DhChevron()
+            }
+        },
+    )
+}
+
+@Composable
+private fun planLine(plan: PlanView): String? {
+    val date = plan.endsAt?.let(DMY::format)
+    return when {
+        plan.kind == PlanKind.Free -> if (plan.canTry) stringResource(R.string.more_plan_can_try) else null
+        plan.kind == PlanKind.Expired && plan.readOnlyClasses > 0 -> stringResource(R.string.more_plan_read_only, plan.readOnlyClasses)
+        date == null -> null
+        plan.kind == PlanKind.Expired -> stringResource(R.string.more_plan_ended, date)
+        else -> stringResource(if (plan.soon) R.string.more_plan_soon else R.string.more_plan_until, date)
     }
 }
 

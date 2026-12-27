@@ -21,14 +21,14 @@ import vn.dayhoc.app.teacher.classes.waitForText
 import vn.dayhoc.app.teacher.classes.waitGone
 
 /**
- * E2E lô điểm danh bị từ chối vì lớp chỉ đọc (`READONLY_PLAN_LIMIT`): chip "Chờ nâng cấp" ở Hôm nay / Lịch, banner
+ * E2E lô điểm danh bị từ chối vì lớp chỉ đọc (`READONLY_PLAN_LIMIT`): chip "Chờ mở lớp" ở Hôm nay / Lịch, banner
  * "Gửi lại" + "Bỏ điểm danh này" ở màn điểm danh. Hermetic: [AttendanceEnv]. Tên hàm ASCII snake_case (DEX minSdk < 30).
  */
 class AttendanceReadOnlyFlowsTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val kept = "Điểm danh vẫn lưu trên máy, sẽ gửi khi bạn nâng cấp Pro."
+    private val kept = "Điểm danh vẫn lưu trên máy, sẽ gửi khi lớp mở lại."
     private val discard = "Bỏ điểm danh này"
 
     private fun AttendanceEnv.codes() = runBlocking { outbox.all().map { it.errorCode } }
@@ -36,7 +36,7 @@ class AttendanceReadOnlyFlowsTest {
     private fun back() = compose.onNodeWithContentDescription("Quay lại").performClick()
 
     private fun openFromTodayCard() {
-        compose.waitForText("Chờ nâng cấp")
+        compose.waitForText("Chờ mở lớp")
         compose.onNode(hasText(CLASS_NAME) and hasClickAction()).performClick()
         compose.waitForText(kept)
     }
@@ -48,7 +48,7 @@ class AttendanceReadOnlyFlowsTest {
     }
 
     @Test
-    fun luu_lop_chi_doc_bi_tu_choi_thi_giu_lo_hien_banner_va_chip_cho_nang_cap() {
+    fun luu_lop_chi_doc_bi_tu_choi_thi_giu_lo_hien_banner_va_chip_cho_mo_lop() {
         val env = AttendanceEnv()
         compose.setContent { env.Harness("today") }
         compose.waitForText(CLASS_NAME)
@@ -58,7 +58,9 @@ class AttendanceReadOnlyFlowsTest {
         compose.onNodeWithText("Lưu điểm danh").performClick()
 
         compose.waitForText(kept)
-        compose.onNodeWithText("Lớp đang ở chế độ chỉ xem").assertIsDisplayed()
+        compose.onNodeWithText("Lớp này chỉ xem").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Xem gói của bạn").performClick()
+        compose.runOnIdle { assertEquals(1, env.openedPlan) }
         compose.onNodeWithText("Gửi lại").assertIsDisplayed()
         compose.onNodeWithText(discard).assertIsDisplayed()
         compose.onAllNodesWithText("Lưu điểm danh").assertCountEquals(0)
@@ -66,7 +68,7 @@ class AttendanceReadOnlyFlowsTest {
         assertEquals(listOf(ApiError.READONLY_PLAN_LIMIT), env.codes())
 
         back()
-        compose.waitForText("Chờ nâng cấp")
+        compose.waitForText("Chờ mở lớp")
         compose.onAllNodesWithText("Đồng bộ lỗi").assertCountEquals(0)
     }
 
@@ -76,7 +78,7 @@ class AttendanceReadOnlyFlowsTest {
         compose.setContent { env.Harness("today") }
 
         compose.waitForText("Đồng bộ lỗi")
-        compose.onAllNodesWithText("Chờ nâng cấp").assertCountEquals(0)
+        compose.onAllNodesWithText("Chờ mở lớp").assertCountEquals(0)
     }
 
     @Test
@@ -96,7 +98,7 @@ class AttendanceReadOnlyFlowsTest {
         val gets = env.api.getCalls
         confirmDiscard()
         // Tải lại bản server: lớp vẫn chỉ đọc nhưng không còn lô giữ lại.
-        compose.waitForText("Nâng cấp Pro để điểm danh buổi này.")
+        compose.waitForText("Lớp đang chỉ xem nên chưa điểm danh được.")
         compose.onAllNodesWithText("Gửi lại").assertCountEquals(0)
         compose.onAllNodesWithText(discard).assertCountEquals(0)
         assertEquals(emptyList<String?>(), env.codes())
@@ -105,7 +107,7 @@ class AttendanceReadOnlyFlowsTest {
 
         back()
         compose.waitForText(CLASS_NAME)
-        compose.waitGone("Chờ nâng cấp")
+        compose.waitGone("Chờ mở lớp")
         compose.onAllNodesWithText("Đồng bộ lỗi").assertCountEquals(0)
     }
 
@@ -125,16 +127,16 @@ class AttendanceReadOnlyFlowsTest {
         assertEquals(listOf(ApiError.READONLY_PLAN_LIMIT), env.codes())
 
         back()
-        compose.waitForText("Chờ nâng cấp")
+        compose.waitForText("Chờ mở lớp")
     }
 
     @Test
-    fun the_buoi_o_tab_lich_hien_chip_cho_nang_cap() {
+    fun the_buoi_o_tab_lich_hien_chip_cho_mo_lop() {
         val env = AttendanceEnv(failedBatch(ApiError.READONLY_PLAN_LIMIT))
         compose.setContent { env.Harness("schedule") }
 
         compose.waitFor(hasText(CLASS_NAME))
-        compose.waitForText("Chờ nâng cấp")
+        compose.waitForText("Chờ mở lớp")
         compose.onAllNodesWithText("Đồng bộ lỗi").assertCountEquals(0)
     }
 }

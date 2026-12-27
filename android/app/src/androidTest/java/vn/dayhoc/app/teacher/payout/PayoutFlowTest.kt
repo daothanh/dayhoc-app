@@ -35,12 +35,10 @@ import vn.dayhoc.app.core.billing.BankDto
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.teacher.compliance.FakeComplianceApi
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.settings.FakeSettingsApi
-import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
-import vn.dayhoc.app.teacher.more.PlanDto
-import vn.dayhoc.app.teacher.more.PlanUsageDto
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -61,8 +59,8 @@ class PayoutFlowTest {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), api, FakeSettingsApi(), FakeComplianceApi()) { banks }.also { it.refresh() } }
-                    MoreContent(more, onPayout = { nav.navigate("payout") }, onDunning = {}, onQuietHours = {}, onCompliance = {}, onLogout = {}, onDeleteAccount = {})
+                    val more = viewModel { MoreViewModel(plan(), ZoneId.of("Asia/Ho_Chi_Minh"), api, FakeSettingsApi(), FakeComplianceApi()) { banks }.also { it.refresh() } }
+                    MoreContent(more, onPlan = {}, onPayout = { nav.navigate("payout") }, onDunning = {}, onQuietHours = {}, onCompliance = {}, onLogout = {}, onDeleteAccount = {})
                 }
                 composable("payout") {
                     val vm = viewModel {
@@ -234,6 +232,3 @@ internal object OneToken : TokenStore {
     override suspend fun clear() = Unit
 }
 
-private object FreePlan : MoreApi {
-    override suspend fun planUsage() = PlanUsageDto(PlanDto())
-}

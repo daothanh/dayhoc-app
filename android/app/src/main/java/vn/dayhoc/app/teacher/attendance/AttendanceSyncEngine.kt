@@ -143,7 +143,11 @@ class AttendanceSyncEngine(
      */
     suspend fun resumeReadOnly(): FlushReport = mutex.withLock {
         val sessions = rearmReadOnly { true }
-        if (sessions.isEmpty()) return@withLock FlushReport(FlushResult.Done)
+        if (sessions.isEmpty()) {
+            val me = owner() ?: return@withLock FlushReport(FlushResult.Done)
+            val waiting = outbox.all().any { it.owner == me && it.state == OutboxState.Pending && it.errorCode == ApiError.READONLY_PLAN_LIMIT }
+            if (!waiting) return@withLock FlushReport(FlushResult.Done)
+        }
         sessions.forEach { outbox.retryFailed(it) }
         flushLocked(null)
     }
@@ -158,7 +162,8 @@ class AttendanceSyncEngine(
         val me = owner() ?: return emptySet()
         val hit = outbox.all().filter { it.owner == me && it.state == OutboxState.Failed && it.errorCode == ApiError.READONLY_PLAN_LIMIT && match(it) }
         for (b in hit) {
-            outbox.enqueue(b.copy(idempotencyKey = newId(), deviceTime = formatIso(clock.instant(), clock.zone), state = OutboxState.Pending, errorCode = null, attempts = 0))
+            // Giữ dấu chỉ đọc khi đang chờ gửi lại, kể cả khi mở màn bằng bản chụp cũ.
+            outbox.enqueue(b.copy(idempotencyKey = newId(), deviceTime = formatIso(clock.instant(), clock.zone), state = OutboxState.Pending, attempts = 0))
             outbox.remove(b.idempotencyKey)
         }
         return hit.mapTo(HashSet()) { it.sessionId }

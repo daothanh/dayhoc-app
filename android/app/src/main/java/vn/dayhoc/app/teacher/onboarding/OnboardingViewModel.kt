@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.amountInput
 import vn.dayhoc.app.core.network.ApiError
@@ -18,6 +19,8 @@ import vn.dayhoc.app.teacher.classes.WarningAnswer
 import vn.dayhoc.app.teacher.classes.WarningAsk
 import vn.dayhoc.app.teacher.classes.WarningPrompt
 import vn.dayhoc.app.teacher.classes.needsAcknowledge
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanGate
 
 /** Thông báo một lần (snackbar): chuỗi của app, hoặc lời server trả theo trường. */
 data class Snack(@param:StringRes val res: Int? = null, val text: String? = null, val args: List<Any> = emptyList())
@@ -35,7 +38,11 @@ data class ClassForm(
             (parseVnd(amount) ?: 0) in 1..CLASS_FEE_MAX && (feeType != FeeTypes.COURSE || endDate != null)
 }
 
+@Serializable
 data class AddedStudent(val name: String, val phone: String?)
+
+@Serializable
+data class StudentCreation(val id: String, val created: Boolean = false)
 
 data class StudentsForm(
     val name: String = "",
@@ -49,7 +56,12 @@ data class StudentsForm(
     val duplicates: List<StudentCandidate>? = null,
     /** Server không nhận ngày vào lớp: hộp thoại hỏi hoặc báo lý do. */
     val blocked: EnrollBlock? = null,
+    /** ID dùng lại cho tên và số đang nhập; [StudentCreation.created] cho phép tiếp tục ghi danh. */
+    val creation: StudentCreation? = null,
+    /** Đang đọc số vừa chọn từ danh bạ. */
+    val readingPhone: Boolean = false,
 ) {
+    val normalizedName get() = name.trim()
     val normalizedPhone get() = normalizePhone(phone)
     val nameError get() = showErrors && name.isBlank()
     val phoneError get() = showErrors && phone.isNotBlank() && normalizedPhone?.let(::isValidPhone) != true
@@ -106,6 +118,7 @@ private fun initialRules(cls: ClassDto) = cls.scheduleRules.ifEmpty { listOf(Rul
  */
 class OnboardingViewModel(
     private val api: OnboardingApi,
+    plan: PlanClient,
     private val pendingFee: PendingFeeStore,
     /** Mở thẳng một bước đã bỏ qua (banner ở T03); chỉ áp cho lần tải đầu, sau đó theo server. */
     private val startStep: OnboardingStep? = null,
@@ -125,6 +138,7 @@ class OnboardingViewModel(
     private var warned = false
 
     /** Bước 2: thêm từng học viên vào lớp đang làm. */
+    val gate = PlanGate(plan, viewModelScope)
     val adder = StudentAdder(
         api,
         viewModelScope,
@@ -132,6 +146,7 @@ class OnboardingViewModel(
         form = { _state.value.students },
         setForm = ::setStudents,
         snack = { s -> _state.update { it.copy(snack = s) } },
+        gate = gate,
         today = today,
     )
 

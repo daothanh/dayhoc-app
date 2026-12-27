@@ -96,6 +96,7 @@ import vn.dayhoc.app.teacher.more.MoreViewModel
 import vn.dayhoc.app.teacher.onboarding.FakeOnboardingApi
 import vn.dayhoc.app.teacher.onboarding.MemoryDataStore
 import vn.dayhoc.app.teacher.onboarding.OnboardingDto
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.today.AttendanceInfo
 import vn.dayhoc.app.teacher.today.ClassInfoPage
@@ -261,8 +262,9 @@ class ReceivablesFlowTest {
                     overview = viewModel { OverviewViewModel(unused()) },
                     onOpenClaim = { _, _ -> },
                     claimDone = remember { MutableStateFlow(null) },
-                    more = viewModel { MoreViewModel(unused(), ZONE, unused(), unused(), unused()) { emptyList() } },
+                    more = viewModel { MoreViewModel(plan(), ZONE, unused(), unused(), unused()) { emptyList() } },
                     landing = remember { MutableStateFlow(null) },
+                    onOpenPlan = {},
                     onOpenPayout = {},
                     onOpenDunning = {},
                     onOpenQuietHours = {},
@@ -349,7 +351,7 @@ class ReceivablesFlowTest {
                         composable("home") { DhTextButton("Mở màn", { nav.navigate(route) }) }
                         teacherInvoice(nav, api, MutableStateFlow(null)) {}
                         studentDebt(nav, api, MutableStateFlow(null), attempts) { OutboxOwner("u1", "t1") }
-                        studentProfile(nav, classes, MutableStateFlow(true), vn.dayhoc.app.teacher.classes.NoPendingAttendance)
+                        studentProfile(nav, classes, MutableStateFlow(true), vn.dayhoc.app.teacher.classes.NoPendingAttendance, { plan() })
                     }
                 }
             }

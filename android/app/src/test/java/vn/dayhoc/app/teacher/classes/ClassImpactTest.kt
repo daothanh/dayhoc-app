@@ -21,6 +21,7 @@ import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
 import vn.dayhoc.app.teacher.onboarding.RuleDto
 import vn.dayhoc.app.teacher.onboarding.RulesRequest
+import vn.dayhoc.app.teacher.plan.plan
 
 private val START = LocalDate.of(2026, 12, 1)
 private val WRITES = setOf("info", "rules", "rules:dry", "fee", "fee:dry")
@@ -51,7 +52,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `sua lich chay thu, mo sheet J04, xac nhan gui that cung lich`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(); impact = ScheduleImpactDto(6, 0, 0, 2, "2026-12-16", 18) }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Schedule) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Schedule) { START }
         advanceUntilIdle()
         vm.updateRow(0) { it.copy(start = "18:00") }
         vm.save()
@@ -84,7 +85,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `lich khong doi buoi nao thi luu thang`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(); impact = ScheduleImpactDto(sessionsKept = 3) }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Schedule) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Schedule) { START }
         advanceUntilIdle()
         vm.updateRow(0) { it.copy(duration = 120) }
         vm.save()
@@ -97,7 +98,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `dong sheet J04 thi khong ghi gi`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(); impact = ScheduleImpactDto(sessionsRemoved = 2, firstAffectedOn = "2026-12-16") }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Schedule) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Schedule) { START }
         advanceUntilIdle()
         vm.removeRow(0)
         vm.save()
@@ -112,7 +113,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `sua hoc phi chay thu, mo J06, mac dinh giu gia rieng`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(); feeChange = FEE_CHANGE }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(feeType = FeeTypes.MONTHLY, amount = "800000") }
         vm.save()
@@ -137,7 +138,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `chon bo gia rieng thi gui feeOverrides clear`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(); feeChange = FEE_CHANGE }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(amount = "250000") }
         vm.save()
@@ -155,7 +156,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `server khong tra feeChange thi luu thang`() = runTest {
         val api = FakeClassesApi().apply { detail = detail() }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Fee) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Fee) { START }
         advanceUntilIdle()
         vm.update { it.copy(amount = "250000") }
         vm.save()
@@ -168,7 +169,7 @@ class ClassImpactViewModelTest {
     @Test
     fun `tao lop khong chay thu`() = runTest {
         val api = FakeClassesApi().apply { impact = ScheduleImpactDto(sessionsAdded = 8, firstAffectedOn = "2026-12-01"); feeChange = FEE_CHANGE }
-        val vm = ClassFormViewModel(api, null) { START }
+        val vm = ClassFormViewModel(api, plan(), null) { START }
         advanceUntilIdle()
         vm.update { it.copy(name = "Toán 9A", subject = "Toán", grade = 9, location = "12 Trần Phú", amount = "150000", rows = it.rows.map { r -> r.copy(weekday = 1) }) }
         vm.save()
@@ -180,12 +181,12 @@ class ClassImpactViewModelTest {
     @Test
     fun `lop da diem danh thi khoa ngay bat dau`() = runTest {
         val api = FakeClassesApi().apply { detail = detail(firstAttendedOn = "2026-12-03") }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         assertTrue(vm.state.value.startLocked)
 
         api.detail = detail()
-        val open = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        val open = ClassFormViewModel(api, plan(), "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         assertFalse(open.state.value.startLocked)
     }
@@ -194,7 +195,7 @@ class ClassImpactViewModelTest {
     fun `409 CLASS_HAS_ATTENDANCE khoa o va tra ngay cu`() = runTest {
         val api = FakeClassesApi().apply { detail = detail() }
         api.fail = { if (it == "info") ApiError.Http(ApiError.CLASS_HAS_ATTENDANCE, 409) else null }
-        val vm = ClassFormViewModel(api, "c1", ClassSection.Info) { START }
+        val vm = ClassFormViewModel(api, plan(), "c1", ClassSection.Info) { START }
         advanceUntilIdle()
         vm.update { it.copy(startDate = START.plusDays(7)) }
         vm.save()
@@ -229,9 +230,6 @@ class ClassReadOnlyViewModelTest {
         assertTrue(api.calls.none { it.startsWith("invite") || it in setOf("digest", "reminder", "notify") })
         assertEquals(R.string.class_settings_read_only, vm.state.value.snack!!.res)
         assertTrue(vm.state.value.detail!!.weeklyDigest)
-
-        vm.upgrade()
-        assertEquals(R.string.coming_soon, vm.state.value.snack!!.res)
 
         vm.archive()
         advanceUntilIdle()
