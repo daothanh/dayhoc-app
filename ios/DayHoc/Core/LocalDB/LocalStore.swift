@@ -322,6 +322,7 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
               tenantId.isEmpty || AttendanceServices.owner(defaults) == OutboxOwner(userId: userId, tenantId: tenantId),
               let db = try? open() else { return }
         try? db.run("DELETE FROM json_cache WHERE ownerUserId != ?", [.text(userId)])
+        try? db.run("DELETE FROM roster_cache WHERE ownerUserId != ?", [.text(userId)])
         try? db.run("INSERT OR REPLACE INTO json_cache VALUES(?,?,?,?,?)",
                     [.text(kind), .text(userId), .text(tenantId), .text(json), .int(Int64(Date().timeIntervalSince1970 * 1000))])
     }
@@ -329,10 +330,12 @@ actor LocalStore: OutboxStore, RosterCache, DeviceIdProvider, PaymentAttemptStor
     func keepTenants(userId: String, tenantIds: Set<String>) {
         guard self.userId() == userId, exists, let db = try? open() else { return }
         let placeholders = Array(repeating: "?", count: tenantIds.count).joined(separator: ",")
-        try? db.run(
-            "DELETE FROM json_cache WHERE ownerUserId = ? AND tenantId != '' AND tenantId NOT IN (\(placeholders))",
-            [.text(userId)] + tenantIds.sorted().map { .text($0) }
-        )
+        for table in ["json_cache", "roster_cache"] {
+            try? db.run(
+                "DELETE FROM \(table) WHERE ownerUserId = ? AND tenantId != '' AND tenantId NOT IN (\(placeholders))",
+                [.text(userId)] + tenantIds.sorted().map { .text($0) }
+            )
+        }
     }
 
     // MARK: Dấu ghi thu chưa rõ kết quả

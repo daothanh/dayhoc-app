@@ -403,6 +403,8 @@ final class AppModel {
     /// Giáo viên mới hoặc còn bước onboarding dở: vào onboarding, tiếp đúng bước dở (US-0.2 AC1, AC3).
     private func openOnboardingIfPending() async {
         let api = OnboardingAPI(api: env.api)
+        // Mạng chậm, vào bằng vai trò đã lưu: giáo viên có thể đang điểm danh, đổi màn sẽ mất phần chưa lưu. Lần mở sau kiểm lại.
+        if memberships.stale { return }
         // Lỗi mạng: vào màn chính, lần mở sau kiểm lại.
         guard (try? await api.get())?.current != nil, case .teacher = route else { return }
         route = .onboarding(OnboardingModel(

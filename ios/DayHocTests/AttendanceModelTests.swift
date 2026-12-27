@@ -716,6 +716,15 @@ struct AttendanceModelTests {
         #expect(try await openSaved(nil, at: "2026-11-09T10:00:00Z").readOnly == nil)
     }
 
+    @Test func matMangMoBuoiConLoChoNangCapThiVanChiXem() async throws {
+        await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
+        let m = try await openSaved("2026-11-08T20:00:00+07:00", at: "2026-11-09T10:00:00Z")
+        #expect(m.readOnly == .planLimit)
+        #expect(m.failedCode == readOnlyPlanLimit)
+        #expect(!m.canSave)
+        #expect(await outbox.snapshot().map(\.idempotencyKey) == ["kr"])
+    }
+
     @Test func lucLuuDaTrongHanMaServerKhongChoSuaThiVanKhoaViGoi() async throws {
         #expect(try await openSaved("2026-11-09T00:00:00+07:00", at: "2026-11-10T10:00:00Z").readOnly == .planLimit)
     }

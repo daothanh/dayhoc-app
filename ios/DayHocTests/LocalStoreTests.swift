@@ -378,6 +378,17 @@ final class LocalStoreWipeTests: Sendable {
         #expect(await cached(s, owner("B")) == "của B")
     }
 
+    /// Chỉ kiểm ở iOS: danh sách học sinh đã tải trước cũng không nằm lại sau khi người khác dùng máy hoặc vai trò bị thu hồi.
+    @Test func danhSachHocSinhKhongNamLaiChoNguoiSauHoacVaiTroBiThuHoi() async {
+        let s = store()
+        await put(s, "s1", owner("A", "t2"))
+        await s.keepTenants(userId: "A", tenantIds: ["t1"])
+        #expect(await s.get(sessionId: "s1", owner: owner("A", "t2")) == nil)
+        await put(s, "s2", owner("A"))
+        await cache(s, owner("B", ""), "vai trò của B", kind: "memberships")
+        #expect(await s.get(sessionId: "s2", owner: owner("A")) == nil)
+    }
+
     /// `LocalStoreCorruptFileTest`: mở lại app vẫn đọc được, nằm trong tệp mã hóa, mất khi đăng xuất.
     @Test func banLuuConSauKhiMoLaiDuocMaHoaVaMatKhiDangXuat() async throws {
         await cache(store(), owner("A"), "tên học sinh")
