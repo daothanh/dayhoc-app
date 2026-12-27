@@ -26,6 +26,8 @@ final class ParentModel {
     private(set) var weekFailed = false
     /// Lần gọi gần nhất lỗi vì mất mạng: banner ngoại tuyến (tính năng gia đình chỉ chạy khi có mạng).
     private(set) var offline = false
+    /// Đang thử lại khi mất mạng mà chưa có gì: giữ màn, nút Thử lại chạy.
+    private(set) var retrying = false
     /// Báo vắng đang hiệu lực của con đang xem (C15), buổi gần nhất trước.
     private(set) var absences: [AbsenceDTO] = []
     /// Báo vắng đang hủy.
@@ -153,7 +155,9 @@ final class ParentModel {
     func goneShown() { goneChild = nil }
 
     private func loadOnce() async {
-        phase = .loading
+        retrying = phase == .failed && offline
+        defer { retrying = false }
+        if !retrying { phase = .loading }
         do {
             let list = try await source.students()
             let target = opening

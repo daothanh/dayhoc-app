@@ -411,6 +411,7 @@ struct StudentProfileActionsTests {
         api.clearCalls()
         api.fail = { $0.hasPrefix("dunning") ? http(429, "RATE_LIMITED") : nil }
         await m.setDunning(false)
-        #expect(api.calls == ["dunning:e1:false", "profile:s1"])
+        // Danh sách lớp (khóa Mời) tải nền, có thể về muộn từ lần làm mới trước.
+        #expect(api.calls.filter { $0 != "list:active" } == ["dunning:e1:false", "profile:s1"])
     }
 }

@@ -299,7 +299,7 @@ struct TodayModelTests {
     @Test func nonNetworkErrorWithDataKeepsDataAndCountsFailure() async {
         let m = model()
         await m.refresh()
-        source.sessionsError = APIError(kind: .http, status: 500)
+        source.sessionsError = APIError(kind: .invalidResponse)
         await m.refresh()
         #expect(m.refreshFailures == 1)
         #expect(!m.offline && m.data?.sessions.count == 4)

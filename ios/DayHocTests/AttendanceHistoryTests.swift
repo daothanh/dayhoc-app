@@ -95,8 +95,12 @@ final class AttendanceHistoryTests {
     }
 
     @Test func chanSheetBaoLyDoChiXemUuTienHonNgoaiTuyen() {
-        #expect(sessionSheetNote(readOnly: true, hasChange: true) == String(localized: "classSettings.readOnly"))
-        #expect(sessionSheetNote(readOnly: true, hasChange: false) == String(localized: "session.sheet.note"))
-        #expect(sessionSheetNote(readOnly: false, hasChange: true) == String(localized: "session.sheet.note"))
+        #expect(sessionSheetNote(readOnly: true, usingSaved: false, hasChange: true) == String(localized: "classSettings.readOnly"))
+        #expect(sessionSheetNote(readOnly: true, usingSaved: false, hasChange: false) == String(localized: "session.sheet.note"))
+        #expect(sessionSheetNote(readOnly: false, usingSaved: false, hasChange: true) == String(localized: "session.sheet.note"))
+        // Đang dùng dữ liệu cũ (D4): khóa đổi lịch; lớp chỉ xem vẫn báo trước.
+        #expect(sessionSheetNote(readOnly: false, usingSaved: true, hasChange: true) == String(localized: "session.sheet.locked"))
+        #expect(sessionSheetNote(readOnly: false, usingSaved: true, hasChange: false) == String(localized: "session.sheet.note"))
+        #expect(sessionSheetNote(readOnly: true, usingSaved: true, hasChange: true) == String(localized: "classSettings.readOnly"))
     }
 }

@@ -10,16 +10,18 @@ struct NextSession: Equatable, Sendable {
 
 struct TodayData: Equatable, Sendable {
     let date: Date
-    let sessions: [TodaySession]
+    var sessions: [TodaySession]
     let next: NextSession?
-    let setupSteps: [OnboardingStep]
+    var setupSteps: [OnboardingStep]
     /// `nil` khi không lấy được công nợ: ẩn cả section "Cần xử lý".
-    let overdue: OverdueDebtDTO?
+    var overdue: OverdueDebtDTO?
     var unread: Int
+    /// Lúc tải dữ liệu này từ server.
+    let updatedAt: Date
 }
 
 /// [T03] Hôm nay của giáo viên. Sessions và classes là bắt buộc; onboarding, receivables, notifications
-/// và attendance lỗi thì phần đó ẩn hoặc rơi về chip không số. Chưa có cache bền (NA-07).
+/// và attendance lỗi thì phần đó ẩn hoặc rơi về chip không số. Không tải được thì hiện bản lưu.
 /// Cùng ca kiểm thử với `TodayViewModelTest` bên Android.
 @Observable @MainActor
 final class TodayModel {
@@ -34,6 +36,13 @@ final class TodayModel {
     private(set) var failed = false
     /// Tải lại lỗi do mạng khi đang có dữ liệu cũ: giữ dữ liệu, hiện banner ngoại tuyến.
     private(set) var offline = false
+    /// Như `offline` nhưng có mạng mà server lỗi hoặc trả lời chậm.
+    private(set) var stale = false
+    /// Cùng `failed`: mất mạng mà máy chưa lưu gì.
+    private(set) var nothingSaved = false
+
+    /// Đang hiện dữ liệu cũ: không có số nợ, không dời, hủy, tạo buổi (D4).
+    var usingSaved: Bool { offline || stale }
 
     /// Mã buổi có lô điểm danh chưa đồng bộ trong outbox (đọc cục bộ, không đợi mạng), và trong đó buổi có lô lỗi.
     /// Chỉ tính lô của chủ hiện tại (T03 không hiện lô của người khác).
@@ -51,6 +60,8 @@ final class TodayModel {
     private let source: any TodayDataSource
     private let now: () -> Date
     private let tz: TimeZone
+    /// Bản lưu để mở khi mất mạng; `nil` = không dùng.
+    private let savedSchedule: OfflineSchedule?
     /// Vai trò đang mở: chuông đếm tin của đúng vai trò này.
     private let membershipId: String?
     /// Lỗi khi lấy số chưa đọc (`MembershipStore.onRoleError`).
@@ -58,6 +69,7 @@ final class TodayModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var outboxTask: Task<Void, Never>?
     @ObservationIgnored private var ownerTask: Task<Void, Never>?
+    @ObservationIgnored private var saveJob: Task<Void, Never>?
 
     init(
         source: any TodayDataSource,
@@ -66,11 +78,13 @@ final class TodayModel {
         outbox: AsyncStream<[OutboxBatch]>? = nil,
         owner: AsyncStream<OutboxOwner?>? = nil,
         membershipId: String? = nil,
-        onNotificationsError: @escaping (APIError) -> Void = { _ in }
+        onNotificationsError: @escaping (APIError) -> Void = { _ in },
+        savedSchedule: OfflineSchedule? = nil
     ) {
         self.source = source
         self.now = now
         tz = timeZone
+        self.savedSchedule = savedSchedule
         self.membershipId = membershipId
         self.onNotificationsError = onNotificationsError
         if let outbox {
@@ -94,6 +108,7 @@ final class TodayModel {
     deinit {
         outboxTask?.cancel()
         ownerTask?.cancel()
+        saveJob?.cancel()
     }
 
     var timeZone: TimeZone { tz }
@@ -115,26 +130,77 @@ final class TodayModel {
         loading = first
         refreshing = !first
         failed = false
+        nothingSaved = false
+        // Có bản lưu thì chờ mạng chừng này rồi hiện bản lưu, không chặn người dùng.
+        let slow = savedSchedule.map { saved in
+            Task {
+                try await Task.sleep(for: saved.wait)
+                guard let kept = await savedData(), !Task.isCancelled else { return }
+                data = kept
+                loading = false
+                refreshing = true
+                stale = !offline
+            }
+        }
+        defer { slow?.cancel() }
         do {
             let fresh = try await fetch()
             try Task.checkCancellation()
             data = fresh
             offline = false
+            stale = false
             loading = false
             refreshing = false
+            saveJob?.cancel()
+            saveJob = Task { [savedSchedule, now, tz] in await savedSchedule?.refresh(now: now(), tz) }
         } catch {
             // Bị hủy (lần tải mới đã thay chỗ): không đụng trạng thái, lần mới tự đặt.
             if Task.isCancelled || error is CancellationError { return }
+            slow?.cancel()
+            let api = error as? APIError
+            let network = api?.kind == .offline
+            let useSaved = api?.allowsCache == true
+            let kept = useSaved ? await savedData() : data
+            if Task.isCancelled { return }
             loading = false
             refreshing = false
-            if first {
+            if kept == nil {
+                data = nil
                 failed = true
-            } else if let kind = (error as? APIError)?.kind, kind == .offline || kind == .timeout {
-                offline = true
+                nothingSaved = network
+                offline = false
+                stale = false
+            } else if useSaved {
+                data = kept
+                offline = network
+                stale = !network
             } else {
                 refreshFailures += 1
             }
         }
+    }
+
+    /// Dữ liệu hôm nay đang có, không thì bản lưu trên máy; bỏ số nợ và việc thiết lập vì cần mạng. `nil` = không có gì cho hôm nay.
+    private func savedData() async -> TodayData? {
+        let current = now()
+        let today = dayString(current, tz)
+        if var kept = data, dayString(kept.date, tz) == today {
+            kept.sessions = await savedSchedule?.withRosters(kept.sessions) ?? kept.sessions
+            kept.setupSteps = []
+            kept.overdue = nil
+            return kept
+        }
+        guard let savedSchedule, let saved = await savedSchedule.load(now: current), saved.from <= today, today <= saved.to else { return nil }
+        let next = saved.sessions.filter { $0.status == "planned" && dayString($0.start, tz) > today }.min { $0.start < $1.start }
+        return TodayData(
+            date: current,
+            sessions: sortSessions(await savedSchedule.withRosters(saved.sessions.filter { dayString($0.start, tz) == today })),
+            next: next.map { NextSession(className: $0.className, day: $0.start, time: formatTime($0.start, tz)) },
+            setupSteps: [],
+            overdue: nil,
+            unread: 0,
+            updatedAt: saved.at
+        )
     }
 
     private func fetch() async throws -> TodayData {
@@ -158,26 +224,7 @@ final class TodayModel {
             }
             for try await (id, a) in group { attendance[id] = a }
         }
-        let list: [TodaySession] = dtos.compactMap { dto in
-            guard let start = parseInstant(dto.startsAt), let end = parseInstant(dto.endsAt) else { return nil }
-            let cls = byClass[dto.classId]
-            let att = attendance[dto.id]
-            return TodaySession(
-                id: dto.id,
-                className: dto.className,
-                start: start,
-                end: end,
-                kind: classify(status: dto.status, start: start, end: end, now: current),
-                enrolled: cls?.enrolledCount,
-                location: cls?.location.flatMap { $0.isEmpty ? nil : $0 },
-                attended: att.map { $0.summary.present + $0.summary.late },
-                total: att?.items.count,
-                status: dto.status,
-                classId: dto.classId,
-                readOnly: cls?.readOnly == true,
-                isMakeup: dto.isMakeup
-            )
-        }
+        let list = dtos.compactMap { $0.toSession(byClass[$0.classId], now: current, attendance: attendance[$0.id]) }
         let next = list.isEmpty ? try await nextSession(after: current) : nil
         let onboarding = try await onboardingTask
         let receivables = try await receivablesTask
@@ -195,7 +242,8 @@ final class TodayModel {
             next: next,
             setupSteps: onboarding.map(skippedSetupSteps) ?? [],
             overdue: receivables?.summary.overdue,
-            unread: unread ?? data?.unread ?? 0
+            unread: unread ?? data?.unread ?? 0,
+            updatedAt: current
         )
     }
 

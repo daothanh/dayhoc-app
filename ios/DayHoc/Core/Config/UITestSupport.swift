@@ -29,7 +29,7 @@ enum UITestLaunch {
         case attendanceLong = "attendance-long"
         /// "Hoàn tác" (#17): cùng dữ liệu `attendanceNote` nhưng gửi lô luôn mất mạng, nên lô nằm lại outbox (lưu trên máy).
         case attendanceOffline = "attendance-offline"
-        /// Như `attendanceOffline` nhưng chỉ lần mở T04 đầu tải được; mở lại (sau "Hoàn tác") lỗi 500.
+        /// Như `attendanceOffline` nhưng đã gửi một lô thì danh sách học sinh lỗi 403: mở lại T04 (sau "Hoàn tác") không tải được.
         case attendanceUndoLoadFail = "attendance-undo-loadfail"
         /// Đã đăng nhập, vai trò Phụ huynh, chưa đồng ý điều khoản (mọi API `family` trả 403 `CONSENT_REQUIRED`); một con.
         case parent
@@ -76,6 +76,7 @@ enum UITestLaunch {
     /// `parentConsented`: `away` (hai con: một đã nghỉ, một tạm nghỉ). `feesInvoice`: `unresolved` (bản nháp có chênh lệch chưa tính được).
     /// `attendanceNote`: `follow-up-hand` / `follow-up-later` (An lệch 200.000 đ: hết kỳ sau / trừ tháng 12), `follow-up-gone` (Bình không còn trong lớp),
     /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ).
+    /// `offline-start` (`attendanceNote`, `parentConsented`): máy chủ giả không trả lời khi mất mạng (`-uiTestOffline`, tín hiệu `offline`), chỉ nhận một lô điểm danh.
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -96,6 +97,8 @@ enum UITestLaunch {
     static var variants: Set<String> { Set((scenario ?? "").split(separator: "+").map(String.init)) }
     /// `-uiTestKeepData 1`: giữ CSDL và sổ của máy chủ giả từ lần chạy trước, để thử app bị tắt rồi mở lại.
     static let keepData = argument("-uiTestKeepData") != nil
+    /// `-uiTestOffline 1`: mở app lúc mất mạng.
+    static let startsOffline = argument("-uiTestOffline") != nil
 
     /// `nil` khi chạy app thật; bản Release không biên dịch máy chủ giả nên luôn `nil`.
     #if DEBUG
@@ -190,6 +193,7 @@ extension AppEnvironment {
         )
         let offline = mode == .feesIssue && UITestLaunch.variants.contains("offline")
         let env = AppEnvironment(api: api, tokenStore: tokenStore, connectivity: offline ? UITestOffline() : UITestConnectivity.shared)
+        if UITestLaunch.scenario == "offline-start" { UITestConnectivity.shared.onReconnect { env.attendance.requestSync() } }
         if mode == .account, let kind = UITestLaunch.scenario, kind.hasPrefix("attendance-") {
             let stalled = kind == "attendance-stalled"
             let batch = OutboxBatch(
@@ -263,15 +267,19 @@ enum UITestSignals {
 final class UITestConnectivity: ConnectivityMonitor {
     static let shared = UITestConnectivity()
     private let changes = Broadcaster<Bool>(replayLast: true, buffer: 1)
-    private let online = OSAllocatedUnfairLock(initialState: true)
+    private let online = OSAllocatedUnfairLock(initialState: !UITestLaunch.startsOffline)
+    private let reconnected = OSAllocatedUnfairLock<@Sendable () -> Void>(initialState: {})
 
-    init() { changes.send(true) }
+    init() { changes.send(isOnline) }
+
+    func onReconnect(_ action: @escaping @Sendable () -> Void) { reconnected.withLock { $0 = action } }
 
     var isOnline: Bool { online.withLock { $0 } }
     func updates() -> AsyncStream<Bool> { changes.stream() }
     func set(_ on: Bool) {
         online.withLock { $0 = on }
         changes.send(on)
+        if on { reconnected.withLock { $0 }() }
     }
 }
 
@@ -355,8 +363,8 @@ final class UITestBackend: @unchecked Sendable {
     private var classLocked = false
     /// Mode `attendanceNote`: dòng điểm danh đã ghi theo học sinh (`status`, `note` đúng như body gửi lên).
     private var recorded: [String: [String: Any]] = [:]
-    /// Số lần GET điểm danh (mode `attendanceUndoLoadFail`).
-    private var attendanceGets = 0
+    /// Đã gửi một lô điểm danh (mode `attendanceUndoLoadFail`).
+    private var attendanceSent = false
     /// Mode `parent`: đã gọi `POST /consents` chưa.
     private var parentConsented = false
     /// Mode `parent*`: báo vắng đang hiệu lực (JSON object).
@@ -431,7 +439,7 @@ final class UITestBackend: @unchecked Sendable {
             sessionStart = Date().addingTimeInterval(-60)
             classLocked = false
             recorded = [:]
-            attendanceGets = 0
+            attendanceSent = false
             parentConsented = mode == .parentConsented || mode == .parentInvite
             parentLinked = mode != .parentInvite
             parentAbsences = []
@@ -497,6 +505,7 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
+        if UITestLaunch.scenario == "offline-start", !UITestConnectivity.shared.isOnline { return .offline }
         if request.value(forHTTPHeaderField: "Authorization") != nil || path == "/v1/auth/refresh", lock.withLock({ expired }) {
             return .error(401, "UNAUTHENTICATED")
         }
@@ -1400,8 +1409,7 @@ final class UITestBackend: @unchecked Sendable {
         case ("GET", "/v1/classes"):
             return .ok(Self.json(["items": [["id": "c-readonly", "name": "Hóa 10", "location": "Phòng 201", "enrolledCount": 2]]]))
         case ("GET", "/v1/sessions/\(Self.sessionId)/attendance"):
-            attendanceGets += 1
-            if mode == .attendanceUndoLoadFail && attendanceGets > 1 { return .error(500, "INTERNAL_ERROR") }
+            if mode == .attendanceUndoLoadFail && attendanceSent { return .error(403, "FORBIDDEN") }
             let items: [[String: Any]] = switch mode {
             case .attendanceNote, .attendanceOffline, .attendanceUndoLoadFail:
                 [["studentId": "s1", "fullName": "Nguyễn Văn An"], ["studentId": "s2", "fullName": "Trần Thị Bình"]].map {
@@ -1413,9 +1421,14 @@ final class UITestBackend: @unchecked Sendable {
             return .ok(Self.json(common.merging([
                 "sessionId": Self.sessionId, "sessionDate": dayString(sessionStart, tz), "sessionStatus": recorded.isEmpty ? "planned" : "taught",
                 "canEdit": !classLocked, "editableUntil": formatIso(sessionStart.addingTimeInterval(2 * 86400), tz), "items": items,
+                "serverTime": formatIso(.now, tz),
+                "summary": UITestLaunch.scenario == "offline-start" ? ["present": recorded.count, "late": 0] as Any : NSNull(),
             ]) { $1 }))
         case ("POST", "/v1/attendance/sync") where mode == .attendanceOffline || mode == .attendanceUndoLoadFail:
+            attendanceSent = true
             return .offline
+        case ("POST", "/v1/attendance/sync") where UITestLaunch.scenario == "offline-start" && !recorded.isEmpty:
+            return .error(422, "VALIDATION_FAILED")
         case ("POST", "/v1/attendance/sync") where mode == .attendanceNote:
             let mutations = Self.body(of: request)["mutations"] as? [[String: Any]] ?? []
             for m in mutations {

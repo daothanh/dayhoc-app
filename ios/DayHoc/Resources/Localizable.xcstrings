@@ -4060,6 +4060,149 @@
         }
       }
     },
+    "saved.stale.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa làm mới được"
+          }
+        }
+      }
+    },
+    "saved.stale.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang hiện dữ liệu đã lưu. Bạn vẫn điểm danh được."
+          }
+        }
+      }
+    },
+    "saved.updated %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật lúc %@"
+          }
+        }
+      }
+    },
+    "saved.dateUpdated %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Cập nhật lúc %2$@"
+          }
+        }
+      }
+    },
+    "saved.none.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có lịch trên máy"
+          }
+        }
+      }
+    },
+    "saved.none.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để tải lịch dạy."
+          }
+        }
+      }
+    },
+    "saved.dayMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem ngày này"
+          }
+        }
+      }
+    },
+    "today.saved.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem hóa đơn quá hạn và việc cần xử lý."
+          }
+        }
+      }
+    },
+    "session.noRoster": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có danh sách"
+          }
+        }
+      }
+    },
+    "session.chip.needsNetwork": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần mạng"
+          }
+        }
+      }
+    },
+    "session.needsNetwork": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để tải danh sách học sinh của buổi này."
+          }
+        }
+      }
+    },
+    "session.sheet.locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để dời, hủy hoặc tạo buổi bù."
+          }
+        }
+      }
+    },
+    "attendance.readonly.notYet": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đến ngày học, chưa điểm danh được."
+          }
+        }
+      }
+    },
     "today.sync.offline": {
       "extractionState": "manual",
       "localizations": {

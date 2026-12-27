@@ -3,7 +3,7 @@ import Foundation
 // DTO viết tay theo teachhub-backend/contracts/openapi.json (sessions, classes, receivables, notifications).
 // Chỉ khai trường màn Hôm nay dùng; trường lạ bị bỏ qua.
 
-struct SessionDTO: Decodable, Equatable, Sendable {
+struct SessionDTO: Codable, Equatable, Sendable {
     let id: String
     let classId: String
     let className: String
@@ -32,7 +32,7 @@ extension SessionDTO {
     }
 }
 
-struct ClassInfoDTO: Decodable, Equatable, Sendable {
+struct ClassInfoDTO: Codable, Equatable, Sendable {
     let id: String
     let name: String
     var location: String?

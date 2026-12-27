@@ -49,7 +49,12 @@ struct ParentSpaceView: View {
 
     var body: some View {
         let consent = model.phase == .consent
+        // Mất mạng mà chưa tải được gì: tab Con nói lý do thay cho banner.
+        let noData = model.phase == .failed && model.offline
         RoleSpace(app: app, title: consent ? nil : (tab == parentNotificationsTab ? "nav.notifications" : tab == parentFeesTab ? "nav.fees" : "nav.child"), trailing: {
+            if noData && tab == 0 {
+                DhChip(text: String(localized: "today.sync.offline"), style: .dashed).padding(.trailing, TeachHubTokens.Dimens.spacingContent)
+            }
             // "Đọc hết" như màn của giáo viên: gửi cả tin loại lạ chưa đọc để huy hiệu về đúng số server.
             if !consent && tab == parentNotificationsTab { NotificationsReadAllButton(model: notifications) }
         }) {
@@ -92,13 +97,19 @@ struct ParentSpaceView: View {
                     .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
                 } else {
                     VStack(spacing: 0) {
-                        if model.offline { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
+                        if model.offline && !noData { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
                         switch model.phase {
                         case .loading:
                             ParentSkeleton()
                         case .failed:
                             ScrollView {
-                                DhEmptyState(title: "parent.loadFailed", actionTitle: "retry") { Task { await model.load() } }
+                                DhEmptyState(
+                                    title: noData ? "parent.offline.title" : "parent.loadFailed",
+                                    description: noData ? String(localized: "parent.offline.body") : nil,
+                                    actionTitle: "retry",
+                                    illustration: noData ? .student : .calendar,
+                                    loading: model.retrying
+                                ) { Task { await model.load() } }
                                 AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:

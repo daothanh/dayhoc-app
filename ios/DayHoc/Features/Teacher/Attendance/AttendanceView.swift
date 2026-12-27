@@ -116,7 +116,11 @@ struct AttendanceView: View {
                         .padding(.bottom, TeachHubTokens.Dimens.spacingControl)
                     }
                     if let ro = model.readOnly, ro != .planLimit {
-                        note(ro == .cancelled ? "attendance.readonly.cancelled" : "attendance.readonly.expired")
+                        switch ro {
+                        case .cancelled: note("attendance.readonly.cancelled")
+                        case .notYet: note("attendance.readonly.notYet")
+                        default: note("attendance.readonly.expired")
+                        }
                     }
                     if let code = model.failedCode, !planLocked {
                         DhInfoBanner(

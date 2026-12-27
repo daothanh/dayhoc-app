@@ -25,8 +25,9 @@ struct TeacherAppBarActions: View {
         // Số buổi còn chờ đồng bộ đọc từ outbox (Figma A25): hiện cả khi mất mạng.
         let waiting = model.pendingSessions.subtracting(model.failedSessions).subtracting(model.awaitingUpgradeSessions).count
         if waiting > 0 { return (String(localized: "today.sync.pending \(waiting)"), "icloud.and.arrow.up") }
-        if model.offline { return (String(localized: "today.sync.offline"), "icloud.slash") }
+        if model.offline || model.nothingSaved { return (String(localized: "today.sync.offline"), "icloud.slash") }
         if model.syncing { return (String(localized: "today.sync.busy"), "arrow.triangle.2.circlepath") }
+        if model.stale { return (String(localized: "saved.stale.title"), "exclamationmark.icloud") }
         return (String(localized: "today.sync.done"), "checkmark.icloud")
     }
 }

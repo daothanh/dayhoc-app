@@ -14,6 +14,8 @@ struct SessionAttendanceDTO: Codable, Equatable, Sendable {
     let canEdit: Bool
     var editableUntil: String?
     var items: [AttendanceItemDTO]
+    /// Giờ server lúc trả lời, theo múi giờ tenant.
+    var serverTime: String?
 }
 
 extension SessionAttendanceDTO {

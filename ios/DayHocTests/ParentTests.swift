@@ -480,10 +480,21 @@ struct ParentModelTests {
         #expect(m.phase == .failed)
         #expect(m.offline)
 
+        // "Thử lại" giữ màn, nút quay (Figma M23).
+        let gate = AsyncGate()
+        source.studentsGate = { await gate.wait() }
+        async let again: Void = m.load()
+        await eventually { m.retrying }
+        #expect(m.retrying && m.phase == .failed)
+        await gate.open()
+        await again
+        #expect(!m.retrying && m.phase == .failed)
+        source.studentsGate = nil
+
         fail.withLock { $0 = false }
         await m.load()
         #expect(m.phase == .ready)
-        #expect(!m.offline)
+        #expect(!m.offline && !m.retrying)
     }
 
     @Test func childrenServerErrorFailsNotOffline() async {

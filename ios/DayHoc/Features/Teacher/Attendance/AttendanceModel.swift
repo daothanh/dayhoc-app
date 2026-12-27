@@ -13,7 +13,7 @@ enum AttendanceNotice: Equatable, Sendable {
 }
 
 /// `planLimit`: lớp chỉ đọc vì vượt gói (`canEdit = false` khi còn hạn sửa, hoặc lô bị từ chối `READONLY_PLAN_LIMIT`).
-enum ReadOnly: Equatable, Sendable { case expired, cancelled, planLimit }
+enum ReadOnly: Equatable, Sendable { case expired, cancelled, planLimit, notYet }
 
 /// Mã lỗi do chính T04 đặt (không phải mã của server).
 enum AttendanceLocalError {
@@ -72,6 +72,8 @@ final class AttendanceModel {
     private let service: any AttendanceService
     private let outbox: any OutboxStore
     private let roster: any RosterCache
+    /// Đã có bản chụp thì chỉ chờ server chừng này.
+    private let cacheWait: Duration
     private let device: any DeviceIdProvider
     private let engine: AttendanceSyncEngine
     private let connectivity: any ConnectivityMonitor
@@ -118,8 +120,10 @@ final class AttendanceModel {
         collapseDelay: Duration = .milliseconds(300),
         sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         undoKey: String? = nil,
-        onFollowUpRead: @escaping (AttendanceFollowUp) async -> Void = { _ in }
+        onFollowUpRead: @escaping (AttendanceFollowUp) async -> Void = { _ in },
+        cacheWait: Duration = APIError.cacheWait
     ) {
+        self.cacheWait = cacheWait
         self.onFollowUpRead = onFollowUpRead
         self.undoKey = undoKey
         self.sessionId = sessionId
@@ -149,18 +153,24 @@ final class AttendanceModel {
         loading = true
         loadFailed = false
         let owner = await ownerProvider()
+        var cached: SessionAttendanceDTO?
+        if let owner { cached = await roster.snapshot(sessionId: sessionId, owner: owner) }
         let dto: SessionAttendanceDTO
         var fromCache = false
         do {
-            dto = try await service.get(sessionId: sessionId)
+            // Đã có bản chụp thì không chờ server im lặng quá lâu.
+            if cached == nil {
+                dto = try await service.get(sessionId: sessionId)
+            } else {
+                let request = Task { [service, sessionId] in try await service.get(sessionId: sessionId) }
+                defer { request.cancel() }
+                dto = try await value(of: request, within: cacheWait)
+            }
             if let owner { await roster.put(dto, owner: owner) }
         } catch {
             if Task.isCancelled || error is CancellationError { return }
-            // Mất mạng: mở bằng bản chụp lần mở trước (nếu có) để vẫn điểm danh được.
-            let kind = (error as? APIError)?.kind
-            guard kind == .offline || kind == .timeout, let owner,
-                  let cached = await roster.snapshot(sessionId: sessionId, owner: owner)
-            else {
+            // Mất mạng, server lỗi: mở bằng bản chụp đã tải trước hoặc của lần mở trước (nếu có) để vẫn điểm danh được.
+            guard let cached, (error as? APIError)?.allowsCache == true else {
                 loading = false
                 loadFailed = true
                 return
@@ -194,18 +204,13 @@ final class AttendanceModel {
         }
         let marks = batches.filter { $0.state == .pending }.flatMap(\.mutations).map { ($0.studentId, CurrentDTO(status: $0.status, note: $0.note)) }
         loaded = dto.withMarks(Dictionary(marks) { _, last in last })
-        // Bản chụp có thể đã cũ: tính lại hạn sửa theo giờ hiện tại.
-        let until = dto.editableUntil.flatMap(parseInstant)
-        let expired = fromCache && (until.map { now() > $0 } ?? false)
-        // Server không nói lý do: còn hạn sửa mà không sửa được thì là lớp chỉ đọc vì vượt gói.
-        let planLimit = !dto.canEdit && (until.map { now() <= $0 } ?? false)
         className = dto.className
         startsAt = parseInstant(dto.startsAt)
         rows = restoreEdits(overlayPending(rowsOf(dto.items), batches: batches), mutations: restore)
         restore = []
         editMode = dto.sessionStatus == "taught" || batches.contains { $0.state == .pending }
             || (fromCache && dto.items.contains { $0.status != nil })
-        readOnly = dto.sessionStatus == "cancelled" ? .cancelled : planLimit ? .planLimit : (!dto.canEdit || expired ? .expired : nil)
+        readOnly = readOnlyOf(dto, now: now(), fromCache: fromCache)
         lastEditedAt = lastEdit(dto.items)?.at
         lastEditedBy = lastEdit(dto.items)?.by
         failedCode = batches.first { $0.state == .failed }?.errorCode

@@ -222,7 +222,8 @@ struct StudentProfileModelTests {
         api.page = { _ in ClassPageDTO(items: [cls("c-e1", true), cls("c-e2", false)], total: 2) }
         let unlockedBefore = listCount(api)
         await m.refresh()
-        for _ in 0..<100 where listCount(api) == unlockedBefore { await Task.yield() }
+        // Lời gọi được ghi trước khi kết quả tới màn: đợi thêm kết quả.
+        await eventually { listCount(api) > unlockedBefore && !m.inviteLocked }
         #expect(!m.inviteLocked)
 
         api.page = { _ in ClassPageDTO(items: [cls("c-e1", true), cls("c-e2", true)], total: 2) }

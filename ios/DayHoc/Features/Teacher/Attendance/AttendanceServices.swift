@@ -57,12 +57,13 @@ final class AttendanceServices: Sendable {
     /// Phát chủ hiện tại ngay và mỗi khi đổi (T03 lọc lô theo chủ).
     func ownerStream() -> AsyncStream<OutboxOwner?> { ownerChanges.stream() }
 
-    private static func owner(_ defaults: UserDefaults) -> OutboxOwner? {
+    static func userId(_ defaults: UserDefaults) -> String? { defaults.string(forKey: userKey) }
+    static func owner(_ defaults: UserDefaults) -> OutboxOwner? {
         defaults.data(forKey: ownerKey).flatMap { try? JSONDecoder().decode(OutboxOwner.self, from: $0) }
     }
 
     /// Mã người dùng từ phản hồi đăng nhập (hoặc `auth/me`), lưu bền để gắn chủ cả khi mở app ngoại tuyến.
-    var userId: String? { defaults.string(forKey: Self.userKey) }
+    var userId: String? { Self.userId(defaults) }
     func rememberUser(_ id: String) { defaults.set(id, forKey: Self.userKey) }
 
     /// Gắn chủ (người dùng + tenant đang mở; gắn lại khi đổi tenant). Lô của chủ cũ giữ nguyên trong outbox, không
@@ -103,13 +104,16 @@ final class AttendanceServices: Sendable {
         return try await engine.flushAllOf(userId: userId) { box.value.string(forKey: Self.userKey) }
     }
 
+    /// Ghi dấu cần dọn ngay khi chắc chắn phải `wipe`, trước mọi việc phải chờ: app bị tắt lúc đó thì lần mở sau dọn bù.
+    func recordWipe(userId: String?) { store.recordWipe(userId: userId) }
+
     /// Đăng xuất, xóa tài khoản: hủy tác vụ nền, đợi lần gửi đang chạy xong rồi xóa dữ liệu của `userId`, giữ điểm danh của
     /// người khác. Bỏ gắn chủ trong cùng khóa nên lần gửi sau thấy chưa có chủ. Hết phiên thì không gọi (giữ lô).
     func wipe(userId: String?) async {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskId)
         let store = store
-        // Đợi khóa có thể lâu (đang gửi): app bị tắt lúc đó thì lần mở sau vẫn dọn.
-        store.recordWipe(userId: userId)
+        // Đợi khóa có thể lâu (đang gửi).
+        recordWipe(userId: userId)
         await engine.exclusive { [self] in
             unbindOwner()
             await store.wipe(userId: userId)

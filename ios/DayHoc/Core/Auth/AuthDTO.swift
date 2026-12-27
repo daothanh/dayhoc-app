@@ -77,7 +77,7 @@ struct UserDTO: Decodable, Equatable, Sendable {
 }
 
 /// Schema `Membership`.
-struct MembershipDTO: Decodable, Equatable, Sendable {
+struct MembershipDTO: Codable, Equatable, Sendable {
     let id: String
     /// `tenant_owner` | `parent` | `student`.
     let role: String
@@ -90,7 +90,7 @@ struct MembershipDTO: Decodable, Equatable, Sendable {
 }
 
 /// 200 của `GET /v1/me/memberships`.
-struct MembershipsDTO: Decodable, Sendable {
+struct MembershipsDTO: Codable, Sendable {
     let items: [MembershipDTO]
     let lastMembershipId: String?
 }

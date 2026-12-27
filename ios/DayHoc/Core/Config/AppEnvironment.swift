@@ -11,11 +11,15 @@ struct AppEnvironment: Sendable {
     /// Trạng thái mạng của máy, dùng chung (một bộ theo dõi; có mạng lại thì điểm danh tự đồng bộ).
     let connectivity: any ConnectivityMonitor
 
-    init(api: APIClient, tokenStore: any TokenStore, google: (any GoogleIdTokenProvider)? = nil, connectivity: (any ConnectivityMonitor)? = nil) {
+    init(
+        api: APIClient, tokenStore: any TokenStore, google: (any GoogleIdTokenProvider)? = nil, connectivity: (any ConnectivityMonitor)? = nil,
+        attendance: AttendanceServices? = nil
+    ) {
         self.api = api
         auth = AuthRepository(api: api, tokenStore: tokenStore)
         self.google = google
-        attendance = AttendanceServices(api: api, tokenStore: tokenStore)
+        let attendance = attendance ?? AttendanceServices(api: api, tokenStore: tokenStore)
+        self.attendance = attendance
         self.connectivity = connectivity ?? attendance.connectivity
     }
 
