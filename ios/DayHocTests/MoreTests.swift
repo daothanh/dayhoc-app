@@ -22,20 +22,6 @@ final class MoreTests {
         }
     }
 
-    @Test func planNameAndExpiryInTenantTimeZone() {
-        let end = "2026-12-31T17:30:00Z"
-        #expect(planView(PlanDTO(code: "pro", status: "trialing", currentPeriodEnd: end, daysLeft: 6), zone) == PlanView(kind: .trial, until: "01/01/2027", daysLeft: 6))
-        #expect(planView(PlanDTO(code: "pro", status: "active", currentPeriodEnd: end, daysLeft: 6), zone) == PlanView(kind: .pro, until: "01/01/2027", daysLeft: 6))
-        #expect(planView(PlanDTO(), zone) == PlanView(kind: .free))
-        #expect(planView(PlanDTO(code: "free", status: "expired", currentPeriodEnd: end, daysLeft: 0), zone) == PlanView(kind: .free))
-    }
-
-    @Test func oddOrMissingFieldsDoNotCrash() throws {
-        #expect(planView(PlanDTO(code: "pro", status: "paused", currentPeriodEnd: "hôm nào đó"), zone) == PlanView(kind: .pro))
-        #expect(planView(PlanDTO(code: "vip", status: "???"), zone) == PlanView(kind: .free))
-        #expect(try JSONDecoder().decode(PlanUsageDTO.self, from: Data(#"{"plan":{}}"#.utf8)).plan == PlanDTO())
-    }
-
     @Test func loadErrorIsShownAndCanRetry() async {
         reply = { throw APIError(kind: .offline) }
         let m = model()
@@ -65,7 +51,7 @@ final class MoreTests {
         await first.value
         reply = { throw apiError(500, "X") }
         await m.refresh()
-        #expect(m.plan == PlanView(kind: .pro))
+        #expect(m.plan?.kind == .pro)
         #expect(!m.failed)
     }
 

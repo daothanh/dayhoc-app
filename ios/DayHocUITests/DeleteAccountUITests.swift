@@ -61,7 +61,7 @@ final class DeleteAccountUITests: XCTestCase {
         launch()
         tap("Thêm")
         see("Gói Pro dùng thử")
-        see("Hết hạn 01/01/2027")
+        see("Sắp hết · 01/01/2027")
         see("Còn 6 ngày")
         see("co.lan@example.com")
         openWarning()

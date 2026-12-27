@@ -403,6 +403,10 @@ final class UITestBackend: @unchecked Sendable {
     private var issueLostKey: String?
     private var issueRefusedKeys: Set<String> = []
 
+    /// Kịch bản `plan`: đã bật dùng thử.
+    private var trialOn = false
+    private static let trialPlan = #"{"plan":{"code":"pro","status":"trialing","currentPeriodEnd":"2027-01-10T17:30:00Z","daysLeft":14},"limits":{},"usage":{"activeClasses":3,"activeStudents":20}}"#
+
     /// Theo tín hiệu của `UITestSignals`.
     private var heldReleased = false
     private var expired = false
@@ -566,7 +570,16 @@ final class UITestBackend: @unchecked Sendable {
             }
             return .ok(#"{"items":[\#(items)],"lastMembershipId":\#(last)}"#)
         case ("GET", "/v1/plan-usage"):
+            if scenario == "plan" {
+                if trialOn { return .ok(Self.trialPlan) }
+                return .ok(#"{"plan":{"code":"free","status":"free","trialAvailable":true},"limits":{"maxActiveClasses":3,"maxActiveStudents":20},"usage":{"activeClasses":3,"activeStudents":20}}"#)
+            }
             return .ok(#"{"plan":{"code":"pro","status":"trialing","currentPeriodEnd":"2026-12-31T17:30:00Z","daysLeft":6}}"#)
+        case ("POST", "/v1/subscription/trial"):
+            trialOn = true
+            return .ok(Self.trialPlan)
+        case ("GET", "/v1/notifications") where scenario == "plan":
+            return .ok(#"{"items":[{"id":"n1","type":"subscription_expiring","payload":{"offsetDays":7},"createdAt":"2026-12-22T03:00:00Z"}]}"#)
         case ("GET", "/v1/classes"):
             return classRoute(method, path, request)
         case ("POST", "/v1/auth/otp/send"):

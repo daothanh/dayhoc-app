@@ -15,6 +15,8 @@ struct NotificationItem: Identifiable, Equatable, Sendable {
     var claim: ClaimTarget?
     /// Thông báo về con hoặc lịch lớp (phụ huynh): chạm dòng mở tab Con đúng em, đúng tuần.
     var child: ChildTarget?
+    /// Chạm dòng mở màn Gói (subscription_expiring, subscription_activated).
+    var plan = false
 
     /// Tên đưa vào `DhAvatar`; thông báo hệ thống dùng "Day Hoc" để ra chữ tắt "DH".
     var avatarName: String { studentName ?? "Day Hoc" }
@@ -71,6 +73,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var student: String?
     var claim: ClaimTarget?
     var child: ChildTarget?
+    var plan = false
 
     func childTarget(day: String? = nil) -> ChildTarget {
         ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
@@ -107,8 +110,10 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         title = String(localized: "notifications.taxThreshold \(String(year)) \(million)")
     case "subscription_expiring":
         guard let days = p.int("offsetDays") else { return nil }
+        plan = true
         title = String(localized: "notifications.subscriptionExpiring \(days)")
     case "subscription_activated":
+        plan = true
         title = String(localized: "notifications.subscriptionActivated")
     case "student_absent":
         guard let name = p.string("studentName"), let cls = p.string("className") else { return nil }
@@ -176,7 +181,7 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     let invoiceTypes: Set = ["invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected"]
     return NotificationItem(
         id: dto.id, title: title, subtitle: subtitle, studentName: student, createdAt: created, read: dto.readAt != nil,
-        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child
+        invoiceId: invoiceTypes.contains(dto.type) ? p.string("invoiceId") : nil, claim: claim, child: child, plan: plan
     )
 }
 

@@ -61,8 +61,10 @@ struct NotificationRulesTests {
     @Test func subscription() throws {
         let e = try #require(notificationItem(dto("subscription_expiring", ["offsetDays": n(7)]), timeZone: vn))
         #expect(e.title == "Gói Pro còn 7 ngày")
+        #expect(e.plan)
         let a = try #require(notificationItem(dto("subscription_activated"), timeZone: vn))
         #expect(a.title == "Đã kích hoạt gói Pro")
+        #expect(a.plan)
     }
 
     @Test func absentCorrectionAndSchedule() throws {
@@ -240,7 +242,7 @@ struct NotificationsModelTests {
     }
 
     @Test func pushNotFoundOrOfAnotherTypeStaysOnTheList() async {
-        let source = FakeNotifications(pages: [nil: page([dto("subscription_activated", id: "1")])])
+        let source = FakeNotifications(pages: [nil: page([dto("payment_claim_rejected", claimPayload, id: "1")])])
         let model = NotificationsModel(source: source, timeZone: vn)
         for id in ["1", "cua-khong-gian-khac"] {
             await model.openPushed(id)

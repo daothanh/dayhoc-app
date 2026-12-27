@@ -29,7 +29,7 @@ final class MoreModel {
     private(set) var quiet = SettingRow<QuietHoursDTO>.loading
 
     private let load: () async throws -> PlanUsageDTO
-    private let timeZone: TimeZone
+    let timeZone: TimeZone
     private let loadPayouts: () async throws -> [PayoutAccountDTO]
     private let loadBanks: () async throws -> [BankDTO]
     private let settings: any SettingsService
@@ -101,7 +101,7 @@ final class MoreModel {
         defer { loading = false }
         failed = false
         do {
-            plan = planView(try await load().plan, timeZone)
+            plan = planView(try await load())
         } catch {
             failed = plan == nil
         }

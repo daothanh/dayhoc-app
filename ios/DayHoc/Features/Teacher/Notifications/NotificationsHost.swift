@@ -10,6 +10,8 @@ struct NotificationsHost: View {
 
     @State private var model: NotificationsModel
     @State private var claim: TransferClaimRoute?
+    /// [T14] mở từ thông báo gói; Back về danh sách.
+    @State private var plan = false
     /// Push chạm khi đang xem một lần báo: màn Thông báo khác chồng lên, không đóng việc đang làm.
     @State private var over = false
 
@@ -29,19 +31,30 @@ struct NotificationsHost: View {
         NotificationsView(
             model: model,
             onClose: onClose,
-            onOpen: { if let target = $0.claim, claim == nil { claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId) } },
+            onOpen: open,
             onError: { app.toast = String(localized: "notifications.refreshFailed") }
         )
         .navigationDestination(item: $claim) { route in
             TransferClaimHost(context: context, route: route, onClose: { claim = nil })
         }
+        .navigationDestination(isPresented: $plan) {
+            PlanHost(app: app, onBack: { plan = false }, onMessage: { app.toast = $0 })
+        }
         .onChange(of: app.push.openNotificationsRequested, initial: true, takePush)
         .notificationsCover(app: app, context: context, isPresented: $over)
     }
 
+    private func open(_ item: NotificationItem) {
+        if let target = item.claim, claim == nil {
+            claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId)
+        } else if item.plan {
+            plan = true
+        }
+    }
+
     private func takePush() {
         if over { return }
-        if claim != nil {
+        if claim != nil || plan {
             over = app.push.consumeOpenRequest()
         } else {
             _ = app.push.consumeOpenRequest()

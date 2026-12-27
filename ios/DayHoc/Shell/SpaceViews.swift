@@ -178,6 +178,8 @@ struct TeacherSpaceView: View {
     @State private var payout: PayoutRoute?
     /// [T11c] Xử lý báo chuyển khoản (màn đẩy từ T11).
     @State private var claimRoute: TransferClaimRoute?
+    /// [T14] Gói của bạn (màn đẩy từ T15).
+    @State private var plan = false
     /// [T18], [T19] Cài đặt chung của giáo viên (màn đẩy từ T15).
     @State private var dunning = false
     @State private var quietHours = false
@@ -279,6 +281,9 @@ struct TeacherSpaceView: View {
             }
             .navigationDestination(isPresented: $notifications) {
                 NotificationsHost(app: app, context: feesContext, onClose: { notifications = false })
+            }
+            .navigationDestination(isPresented: $plan) {
+                PlanHost(app: app, onBack: { plan = false }, onMessage: { app.toast = $0 })
             }
             .navigationDestination(item: $classDetail) { route in
                 ClassDetailHost(
@@ -401,6 +406,7 @@ struct TeacherSpaceView: View {
             } else {
                 MoreView(
                     model: more,
+                    onPlan: { plan = true },
                     onPayout: { payout = PayoutRoute() },
                     onDunning: { dunning = true },
                     onQuietHours: { quietHours = true },
@@ -511,7 +517,7 @@ struct TeacherSpaceView: View {
         guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
-            || payout != nil || paymentsRoute != nil || history != nil || dunning || quietHours
+            || payout != nil || paymentsRoute != nil || history != nil || plan || dunning || quietHours
         if pushed { notificationsOver = true } else { notifications = true }
     }
 
