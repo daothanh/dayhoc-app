@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -35,10 +36,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.designsystem.stackedText
 
 @StringRes
 fun roleNameRes(role: String): Int = when (role) {
@@ -68,7 +71,7 @@ fun RoleChip(state: MembershipStore.State, onClick: () -> Unit) {
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
-            .height(32.dp)
+            .heightIn(min = 32.dp)
             .clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.role_chip_action), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -161,6 +164,8 @@ private fun SheetRow(
 
 @Composable
 private fun RoleAvatar(name: String, size: Dp) {
+    // Vòng tròn không to theo chữ: chữ lớn thì giữ chữ cái vừa vòng.
+    val fixed = if (stackedText()) with(LocalDensity.current) { (size * 0.45f).toSp() } else null
     Box(
         Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
         Alignment.Center,
@@ -168,7 +173,8 @@ private fun RoleAvatar(name: String, size: Dp) {
         Text(
             name.take(1),
             color = MaterialTheme.colorScheme.onPrimary,
-            fontSize = (size.value * 0.45f).sp,
+            fontSize = fixed ?: (size.value * 0.45f).sp,
+            lineHeight = fixed ?: TextUnit.Unspecified,
             fontWeight = FontWeight.Bold,
         )
     }

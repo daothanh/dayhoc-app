@@ -1,9 +1,13 @@
 package vn.dayhoc.app.core.designsystem
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
@@ -74,6 +78,32 @@ fun DhChip(text: String, modifier: Modifier = Modifier, style: DhChipStyle = DhC
     ) {
         if (style == DhChipStyle.Success) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(12.dp), tint = content)
         Text(text, style = TeachHubText.label, color = content, maxLines = 1)
+    }
+}
+
+/** Chip trạng thái ở App Bar. Chữ lớn thì chỉ còn biểu tượng [icon], TalkBack đọc [text]. */
+@Composable
+fun DhAppBarChip(text: String, @DrawableRes icon: Int) {
+    if (stackedText()) {
+        Icon(painterResource(icon), text, Modifier.padding(horizontal = Dimens.spacingControl).size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
+    } else {
+        DhChip(text, style = DhChipStyle.Dashed)
+    }
+}
+
+/** Chữ của một buổi và các chip bên phải. Chữ lớn thì chip xuống dòng dưới chữ. */
+@Composable
+fun DhTextWithChips(chips: @Composable () -> Unit, text: @Composable ColumnScope.() -> Unit) {
+    if (stackedText()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacingInline)) {
+            Column(content = text)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl), verticalArrangement = Arrangement.spacedBy(Dimens.spacingInline)) { chips() }
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
+            Column(Modifier.weight(1f), content = text)
+            chips()
+        }
     }
 }
 
