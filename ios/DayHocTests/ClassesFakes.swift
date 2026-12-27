@@ -159,6 +159,41 @@ final class FakeClassesAPI: ClassesDataSource, @unchecked Sendable {
         if let e = failAfter(name) { throw e }
     }
 
+    /// Tháng server trả cho học phí riêng; xem trước và lưu thật có thể khác nhau.
+    var feeResult: @Sendable (Bool) -> FeeOverrideResultDTO = { _ in FeeOverrideResultDTO(refreshedPeriods: ["2026-12"], appliesFromMonth: "2026-12") }
+    private(set) var feeKeys: [String?] = []
+    private(set) var feeBodies: [FeeOverrideBody] = []
+
+    /// Như server: thay cả mức riêng, `dryRun` thì không ghi.
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO {
+        let dry = body.dryRun == true
+        let name = dry ? "override:dry" : "override"
+        lock.withLock {
+            feeKeys.append(key)
+            feeBodies.append(body)
+        }
+        try hit(name)
+        if !dry {
+            let o = FeeOverrideDTO(
+                feeAmount: body.feeAmount, chargeExcused: body.chargeExcused, chargeUnexcused: body.chargeUnexcused,
+                deductCancelled: body.deductCancelled, installments: body.installments,
+                discounts: body.discounts.map { FeeDiscountDTO(kind: $0.kind, description: $0.description, percent: $0.percent, amount: $0.amount) }
+            )
+            if var p = profile {
+                p.enrollments = p.enrollments.map { e in
+                    guard e.enrollmentId == enrollmentId else { return e }
+                    var copy = e
+                    copy.feeOverride = o.custom ? o : nil
+                    copy.feeOverrideAmount = o.feeAmount
+                    return copy
+                }
+                profile = p
+            }
+        }
+        if let e = failAfter(name) { throw e }
+        return feeResult(dry)
+    }
+
     func clearCalls() { lock.withLock { _calls = [] } }
 
     /// 409 khi tạo hoặc gửi lại lời mời.

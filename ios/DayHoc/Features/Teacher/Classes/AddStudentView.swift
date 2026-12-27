@@ -103,6 +103,7 @@ struct AddStudentHost: View {
         let classId = route.classId
         adder.classId = { classId }
         adder.onMessage = onMessage
+        adder.today = { dayString(.now, tenantTimeZone(app.memberships.active)) }
         _model = State(initialValue: AddStudentModel(adder: adder))
     }
 
@@ -190,6 +191,7 @@ struct AddStudentView: View {
         .discardChangesAlert(isPresented: $confirmDiscard, onDiscard: onDone)
         .reportUnsaved(adder.enrollFailed || model.dirty, saving: adder.busy || model.savingAll)
         .studentDuplicateAlert(adder)
+        .studentJoinBlockedAlert(adder)
         .onAppear {
             // Chỉ lần vào đầu: quay lại từ nền không mở lại.
             if fromContacts, !opened {

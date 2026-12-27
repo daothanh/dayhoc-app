@@ -522,7 +522,7 @@ final class UITestBackend: @unchecked Sendable {
                 return UITestStub(status: 201, json: "{}")
             }
         case ("POST", let p) where p.hasSuffix("/enrollments"):
-            return .noContent
+            return UITestStub(status: 201, json: #"{"joinedOn":"2026-01-01"}"#)
         case ("PUT", let p) where p.hasSuffix("/schedule-rules"):
             return .noContent
         case ("PATCH", let p) where p.hasPrefix("/v1/classes/"):

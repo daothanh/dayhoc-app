@@ -27,6 +27,9 @@ struct UITestStudentServer {
     private var changeKey: String?
 
     private var isTransfer: Bool { scenario.hasPrefix("change-transfer") }
+    private var isFee: Bool { scenario == "fee" }
+    /// Mức riêng đã lưu cho mỗi ghi danh (scenario `fee`).
+    private var feeOverrides: [String: [String: Any]] = [:]
 
     init() {
         students = switch UITestLaunch.scenario ?? "" {
@@ -102,6 +105,9 @@ struct UITestStudentServer {
             if scenario == "dunning-fails", parts[2] == "e2", first { return .error(500, "INTERNAL_ERROR") }
             dunning[parts[2]] = body["enabled"] as? Bool
             return .ok("{}")
+        case ("PUT", let p) where p.hasPrefix("/v1/enrollments/") && p.hasSuffix("/fee-override"):
+            if body["dryRun"] as? Bool != true { feeOverrides[parts[2]] = body }
+            return json(["refreshedPeriods": ["2026-12"], "appliesFromMonth": "2026-12"])
         case ("POST", let p) where p.hasPrefix("/v1/students/") && p.hasSuffix("/invites"):
             var stub = invited(body["guardianId"] as? String ?? "")
             stub.held = scenario == "invites-held"
@@ -219,7 +225,7 @@ struct UITestStudentServer {
             "status": "active", "statusHistory": [Any](),
             "enrollments": classes.map { id, name -> [String: Any] in
                 var row: [String: Any] = [
-                    "enrollmentId": id, "classId": isTransfer ? (id == "e1" ? "c1" : "c2") : "c-\(id)",
+                    "enrollmentId": id, "classId": isTransfer || isFee ? (id == "e1" ? "c1" : "c2") : "c-\(id)",
                     "className": name, "subject": id == "e1" ? "Toán" : "Vật lý", "mode": "offline", "classStatus": "active",
                     "joinedOn": "2026-12-01", "feeType": id == "e1" ? "per_session" as Any : NSNull(),
                     "classFeeAmount": id == "e1" ? 200_000 as Any : NSNull(),
@@ -235,12 +241,19 @@ struct UITestStudentServer {
                         ],
                     ] as [String: Any]
                 }
+                if isFee, id == "e1" {
+                    row["classFeeRules"] = ["chargeExcused": true, "chargeUnexcused": true]
+                    if let override = feeOverrides["e1"] {
+                        row["feeOverride"] = override
+                        row["feeOverrideAmount"] = override["feeAmount"] ?? NSNull()
+                    }
+                }
                 return row
             },
             "receivables": [
                 "studentId": s["id"]!, "studentName": s["fullName"]!, "outstandingAmount": 1_200_000, "invoiceOutstandingAmount": 1_200_000,
                 "ledgerBalanceAmount": 0, "tenantDunningEnabled": true, "dunningEnabled": dunning.values.contains(true),
-                "enrollments": classes.map { id, name in ["enrollmentId": id, "classId": isTransfer ? (id == "e1" ? "c1" : "c2") : "c-\(id)", "className": name, "dunningEnabled": dunning[id]!] as [String: Any] },
+                "enrollments": classes.map { id, name in ["enrollmentId": id, "classId": isTransfer || isFee ? (id == "e1" ? "c1" : "c2") : "c-\(id)", "className": name, "dunningEnabled": dunning[id]!] as [String: Any] },
             ] as [String: Any],
         ]) { $1 }.merging(status) { $1 }
     }

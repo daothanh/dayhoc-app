@@ -439,6 +439,44 @@ struct FeeDiscountDTO: Decodable, Equatable, Sendable {
     var amount: Int?
 }
 
+/// Body `PUT enrollments/{id}/fee-override`: thay CẢ mức riêng; trường `nil` bỏ (= như lớp), `dryRun` chỉ xem trước.
+struct FeeOverrideBody: Encodable, Equatable, Sendable {
+    var feeAmount: Int?
+    var chargeExcused: Bool?
+    var chargeUnexcused: Bool?
+    var deductCancelled: Bool?
+    var installments: Int?
+    var discounts: [Discount] = []
+    var dryRun: Bool?
+
+    struct Discount: Encodable, Equatable, Sendable {
+        let kind: String
+        let description: String
+        var percent: Int?
+        var amount: Int?
+    }
+}
+
+/// Phản hồi `PUT …/fee-override`: `refreshedPeriods` các kỳ `YYYY-MM` có nháp vừa tính lại; `appliesFromMonth` tháng sớm
+/// nhất chưa chốt mà mức mới áp vào, trống = server cũ.
+struct FeeOverrideResultDTO: Decodable, Equatable, Sendable {
+    var refreshedPeriods: [String]
+    var appliesFromMonth: String
+
+    enum CodingKeys: String, CodingKey { case refreshedPeriods, appliesFromMonth }
+
+    init(refreshedPeriods: [String] = [], appliesFromMonth: String = "") {
+        self.refreshedPeriods = refreshedPeriods
+        self.appliesFromMonth = appliesFromMonth
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        refreshedPeriods = try c.decodeIfPresent([String].self, forKey: .refreshedPeriods) ?? []
+        appliesFromMonth = try c.decodeIfPresent(String.self, forKey: .appliesFromMonth) ?? ""
+    }
+}
+
 struct StudentChangeRequest: Encodable, Equatable, Sendable {
     let kind: ChangeKind
     var effectiveOn: String?
@@ -598,6 +636,8 @@ protocol ClassesDataSource: Sendable {
     func updateStudent(_ studentId: String, _ body: JSONBody, key: String) async throws
     /// Bật hoặc tắt nhắc nợ của một ghi danh; đặt lại đúng giá trị cũ cũng 200 nên không cần khóa.
     func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws
+    /// [T07e] Thay CẢ mức riêng của một ghi danh: trường thiếu là như lớp. Body có `dryRun` thì chỉ xem trước; `key` `nil` = không gửi header (chỉ khi xem trước).
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO
     /// [T07h] Nghỉ, học lại, rời lớp. `dryRun` = chỉ tính trước; `key` `nil` = không gửi header (chỉ khi chạy thử).
     func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO
     /// Hủy lịch chưa tới ngày.
@@ -659,6 +699,10 @@ struct ClassesAPI: ClassesDataSource {
 
     func setDunning(_ enrollmentId: String, _ enabled: Bool) async throws {
         try await api.send("PUT", "enrollments/\(enrollmentId)/dunning", body: DunningRequest(enabled: enabled))
+    }
+
+    func putFeeOverride(_ enrollmentId: String, _ body: FeeOverrideBody, key: String?) async throws -> FeeOverrideResultDTO {
+        try await api.request("PUT", "enrollments/\(enrollmentId)/fee-override", body: body, headers: idempotency(key))
     }
 
     func changeStudent(_ studentId: String, _ body: StudentChangeRequest, key: String?) async throws -> StudentChangeResultDTO {

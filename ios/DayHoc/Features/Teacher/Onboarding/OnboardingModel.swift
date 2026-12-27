@@ -98,6 +98,7 @@ final class OnboardingModel {
         adder = StudentAdder(api: api)
         adder.classId = { [weak self] in self?.classItem?.id }
         adder.onMessage = { [weak self] in self?.message = $0 }
+        adder.today = { dayString(today(), .autoupdatingCurrent) }
     }
 
     func load() async {

@@ -51,14 +51,6 @@ struct StudentProfileRulesTests {
         #expect(inviteActionFor(guardian("g5", "invited")) == nil)
     }
 
-    @Test func overrideFeeBeatsClassFee() {
-        #expect(feeLine(enrollment("e1", "Toán 9A")) == nil)
-        #expect(feeLine(enrollment("e2", "Toán 9A", override: 180_000, classFee: 200_000, feeType: FeeTypes.monthly))
-            == FeeLine(amount: 180_000, feeType: FeeTypes.monthly, overridden: true))
-        #expect(feeLine(enrollment("e3", "Toán 9A", classFee: 200_000, feeType: FeeTypes.course))
-            == FeeLine(amount: 200_000, feeType: FeeTypes.course, overridden: false))
-    }
-
     @Test func feeUnitByType() {
         #expect(feeUnitText(FeeTypes.monthly) == String(localized: "studentProfile.feeUnitMonthly"))
         #expect(feeUnitText(FeeTypes.course) == String(localized: "studentProfile.feeUnitCourse"))

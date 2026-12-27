@@ -121,7 +121,16 @@ struct RulesRequest: Encodable, Equatable, Sendable {
     let rules: [RuleDTO]
     var dryRun: Bool?
 }
-private struct EnrollRequest: Encodable, Sendable { let studentId: String }
+private struct EnrollRequest: Encodable, Equatable, Sendable {
+    let studentId: String
+    /// `null` = hôm nay theo múi giờ tenant.
+    var joinedOn: String?
+}
+
+/// Em đã ghi danh từ trước thì server trả ghi danh cũ, `joinedOn` có thể khác ngày vừa gửi.
+struct EnrollmentDTO: Decodable, Equatable, Sendable {
+    var joinedOn: String?
+}
 
 /// Các lệnh của onboarding. Lệnh ghi nhận `Idempotency-Key` do model giữ khi thử lại.
 struct OnboardingAPI: Sendable {
@@ -175,10 +184,10 @@ struct OnboardingAPI: Sendable {
         try await api.request("POST", "students", body: body, headers: ["Idempotency-Key": key])
     }
 
-    func enroll(classId: String, studentId: String, key: String) async throws {
-        try await api.send(
+    func enroll(classId: String, studentId: String, joinedOn: String?, key: String) async throws -> EnrollmentDTO {
+        try await api.request(
             "POST", "classes/\(classId)/enrollments",
-            body: EnrollRequest(studentId: studentId),
+            body: EnrollRequest(studentId: studentId, joinedOn: joinedOn),
             headers: ["Idempotency-Key": key]
         )
     }
@@ -204,6 +213,19 @@ struct PendingFeeStore: @unchecked Sendable {
 
 /// SĐT phụ huynh hợp lệ theo hợp đồng `Guardian.phone`.
 func isValidPhone(_ phone: String) -> Bool { phone.wholeMatch(of: #/\+?[0-9]{8,15}/#) != nil }
+
+/// Ngày sớm nhất em vào lớp được khi tháng này đã gửi hóa đơn: ngày 1 tháng sau. Server chỉ trả ngày trong câu chữ, nên
+/// chỉ nhận khi câu `message` khớp đúng tháng của `today` (`yyyy-MM-dd`, múi giờ tenant); lệch thì `nil`, không đoán năm hay tháng.
+func earliestJoin(_ message: String, today: String) -> String? {
+    let monthIssued = /^Tháng (\d{1,2}) đã gửi hóa đơn\. Chọn từ 01\/(\d{2})\.$/
+    guard let m = message.wholeMatch(of: monthIssued), let blocked = Int(m.1), let from = Int(m.2) else { return nil }
+    let p = today.split(separator: "-", omittingEmptySubsequences: false).compactMap { Int($0) }
+    guard p.count == 3 else { return nil }
+    let (y, mo) = (p[0], p[1])
+    var (ny, nm) = (y, mo + 1)
+    if nm == 13 { nm = 1; ny += 1 }
+    return blocked == mo && from == nm ? String(format: "%04d-%02d-01", ny, nm) : nil
+}
 
 /// Chuẩn hóa SĐT gõ tay hoặc lấy từ danh bạ: bỏ khoảng trắng, dấu chấm, gạch;
 /// `+84 912…`, `0084 912…`, `84912…` (11 số) thành `0912…`. Không có chữ số thì `nil`.

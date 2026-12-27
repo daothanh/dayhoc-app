@@ -63,6 +63,15 @@ struct OnboardingRulesTests {
         #expect(!isVersionBelow("1.2.0", "1.2.0"))
         #expect(!isVersionBelow("1.2.0-beta+12", "1.1.9"))
     }
+
+    @Test func earliestJoinOnlyWhenServerMessageMatches() {
+        #expect(earliestJoin("Tháng 12 đã gửi hóa đơn. Chọn từ 01/01.", today: "2026-12-27") == "2027-01-01")
+        #expect(earliestJoin("Tháng 11 đã gửi hóa đơn. Chọn từ 01/12.", today: "2026-11-30") == "2026-12-01")
+        // Máy đã sang tháng khác, ngày lệch, hoặc câu khác: không đoán.
+        #expect(earliestJoin("Tháng 12 đã gửi hóa đơn. Chọn từ 01/01.", today: "2027-01-01") == nil)
+        #expect(earliestJoin("Tháng 12 đã gửi hóa đơn. Chọn từ 01/02.", today: "2026-12-27") == nil)
+        #expect(earliestJoin("Tổng hóa đơn tháng 12 vượt giới hạn cho phép.", today: "2026-12-27") == nil)
+    }
 }
 
 @MainActor
@@ -400,6 +409,132 @@ struct OnboardingModelTests {
 
         #expect(model.noClass)
         #expect(model.classItem == nil)
+    }
+}
+
+/// Chọn ngày vào lớp khi tháng này đã gửi hóa đơn: cùng ca với `AddStudentViewModelTest` (phần mới) bên Android.
+@MainActor
+struct StudentAdderJoinTests {
+    private let store = InMemoryTokenStore(Tokens(accessToken: "a", refreshToken: "r"))
+    private let message = "Tháng 12 đã gửi hóa đơn. Chọn từ 01/01."
+
+    private nonisolated static func joinedOnError(_ message: String) -> Stub {
+        Stub(status: 422, json: #"{"code":"VALIDATION_FAILED","message":"","requestId":"t","errors":{"joinedOn":["\#(message)"]}}"#)
+    }
+
+    private final class Messages { var list: [String] = [] }
+
+    private func adder(_ server: MockServer) -> (adder: StudentAdder, messages: Messages) {
+        let adder = StudentAdder(api: OnboardingAPI(api: server.makeClient(tokenStore: store)))
+        adder.classId = { "c7" }
+        adder.today = { "2026-12-27" }
+        let messages = Messages()
+        adder.onMessage = { messages.list.append($0) }
+        return (adder, messages)
+    }
+
+    @Test func thangDaGuiHoaDonThiHoiDongYThiGuiLaiVoiNgayDoVaKhoaMoi() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let server = MockServer { request in
+            guard request.url?.path == "/v1/classes/c7/enrollments" else { return Stub(status: 404, json: "{}") }
+            let n = calls.withLock { $0 += 1; return $0 }
+            if n == 1 { return Self.joinedOnError(message) }
+            return Stub(status: 201, json: #"{"joinedOn":"2027-01-01"}"#)
+        }
+        let (adder, messages) = adder(server)
+
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        #expect(adder.blocked == EnrollBlock(message: message, from: "2027-01-01"))
+        #expect(!adder.busy)
+
+        await adder.joinLater(adder.blocked)
+        await adder.joinLater(adder.blocked)
+
+        let enrolls = server.requests(to: "classes/c7/enrollments")
+        try #require(enrolls.count == 2)
+        #expect(enrolls[0].jsonObject["joinedOn"] as? String == nil)
+        #expect(enrolls[1].jsonObject["joinedOn"] as? String == "2027-01-01")
+        #expect(Set(enrolls.map { $0.value(forHTTPHeaderField: "Idempotency-Key") }).count == 2)
+        #expect(messages.list == [String(localized: "studentJoin.from \("Lê Chi") \("01/01")")])
+        #expect(adder.added.map(\.name) == ["Lê Chi"])
+        #expect(adder.blocked == nil)
+    }
+
+    @Test func deSauThiGiuPhanDaNhapVaThemDuocEmKhac() async throws {
+        let server = MockServer { request in
+            request.url?.path == "/v1/classes/c7/enrollments" ? Self.joinedOnError(message) : Stub(status: 404, json: "{}")
+        }
+        let (adder, _) = adder(server)
+        adder.name = "Lê Chi"
+        adder.phone = "0912345678"
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        #expect(adder.blocked != nil)
+        adder.dismissBlocked()
+        #expect(adder.blocked == nil)
+        #expect(adder.name == "Lê Chi")
+        #expect(adder.phone == "0912345678")
+        #expect(adder.idle)
+        #expect(server.requests(to: "classes/c7/enrollments").count == 1)
+    }
+
+    @Test func guiLaiVanBiChanThiChiHienCauServerKhongHoiLai() async throws {
+        let server = MockServer { request in
+            request.url?.path == "/v1/classes/c7/enrollments" ? Self.joinedOnError(message) : Stub(status: 404, json: "{}")
+        }
+        let (adder, _) = adder(server)
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        #expect(adder.blocked?.from != nil)
+
+        await adder.joinLater(adder.blocked)
+        #expect(adder.blocked == EnrollBlock(message: message, from: nil))
+        await adder.joinLater(adder.blocked)
+        #expect(server.requests(to: "classes/c7/enrollments").count == 2)
+    }
+
+    @Test func matMangKhiGuiLaiThiThuLaiGiuNgayVaKhoa() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let server = MockServer { request in
+            guard request.url?.path == "/v1/classes/c7/enrollments" else { return Stub(status: 404, json: "{}") }
+            let n = calls.withLock { $0 += 1; return $0 }
+            if n == 1 { return Self.joinedOnError(message) }
+            if n == 2 { return Stub(status: 503, json: #"{"code":"SERVICE_UNAVAILABLE","message":"","requestId":"t"}"#) }
+            return Stub(status: 201, json: #"{"joinedOn":"2027-01-01"}"#)
+        }
+        let (adder, _) = adder(server)
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        await adder.joinLater(adder.blocked)
+        #expect(adder.enrollFailed)
+
+        await adder.retryEnroll()
+        let enrolls = server.requests(to: "classes/c7/enrollments")
+        try #require(enrolls.count == 3)
+        #expect(enrolls[2].jsonObject["joinedOn"] as? String == "2027-01-01")
+        #expect(enrolls[1].value(forHTTPHeaderField: "Idempotency-Key") == enrolls[2].value(forHTTPHeaderField: "Idempotency-Key"))
+    }
+
+    @Test func emDaGhiDanhTuTruocVoiNgayTuongLaiCungBaoNgayVaoLop() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let responses = OSAllocatedUnfairLock(initialState: ["2027-01-01", "", "2027-01-01"])
+        let server = MockServer { request in
+            guard request.url?.path == "/v1/classes/c7/enrollments" else { return Stub(status: 404, json: "{}") }
+            let n = calls.withLock { $0 += 1; return $0 }
+            if n == 1 { return Self.joinedOnError(message) }
+            let joined = responses.withLock { $0[n - 2] }
+            return Stub(status: 201, json: joined.isEmpty ? "{}" : #"{"joinedOn":"\#(joined)"}"#)
+        }
+        let (adder, messages) = adder(server)
+
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        await adder.joinLater(adder.blocked)
+        #expect(messages.list == [String(localized: "studentJoin.from \("Lê Chi") \("01/01")")])
+
+        await adder.pickExisting(StudentCandidate(id: "s8", fullName: "Trần Bình", dob: nil, school: nil))
+        #expect(server.requests(to: "classes/c7/enrollments")[2].jsonObject["joinedOn"] as? String == nil)
+        #expect(messages.list.count == 1)
+
+        await adder.pickExisting(StudentCandidate(id: "s9", fullName: "Lê Chi", dob: nil, school: nil))
+        #expect(messages.list.last == String(localized: "studentJoin.from \("Lê Chi") \("01/01")"))
+        #expect(messages.list.count == 2)
     }
 }
 

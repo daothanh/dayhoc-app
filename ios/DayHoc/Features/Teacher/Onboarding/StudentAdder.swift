@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+/// Server không nhận ngày vào lớp: hộp thoại hỏi hoặc báo lý do. `from`: ngày đề nghị; `nil` = chỉ báo.
+struct EnrollBlock: Equatable {
+    let message: String
+    let from: String?
+}
+
 /// Thêm từng học viên vào một lớp: `POST /students` (id do app sinh, hỏi lại khi trùng họ tên) rồi
 /// `POST /classes/{id}/enrollments`. Dùng chung cho onboarding bước 2 (B08) và [T06a] nhập thủ công.
 @Observable @MainActor
@@ -12,17 +18,23 @@ final class StudentAdder {
     private(set) var busy = false
     private(set) var enrollFailed = false
     var duplicates: [StudentCandidate]?
+    /// Server từ chối ngày vào lớp: hộp thoại hỏi "cho vào từ tháng sau".
+    private(set) var blocked: EnrollBlock?
 
     /// Lớp nhận học viên; `nil` thì chưa thêm được.
     @ObservationIgnored var classId: () -> String? = { nil }
     /// Thông báo một lần (toast) của màn chứa.
     @ObservationIgnored var onMessage: (String) -> Void = { _ in }
+    /// Hôm nay `yyyy-MM-dd` theo múi giờ tenant.
+    @ObservationIgnored var today: () -> String = { dayString(.now, .autoupdatingCurrent) }
 
     private let api: OnboardingAPI
     @ObservationIgnored private let keys = IdempotencyKeys()
     @ObservationIgnored private var draftStudentId: String?
     @ObservationIgnored private var pendingStudentId: String?
     @ObservationIgnored private var pendingStudent: AddedStudent?
+    /// Ngày vào lớp giáo viên đã đồng ý cho em đang chờ; `nil` = hôm nay.
+    @ObservationIgnored private var pendingJoinedOn: String?
     @ObservationIgnored private var guardianName = ""
 
     init(api: OnboardingAPI) {
@@ -114,35 +126,75 @@ final class StudentAdder {
         await enroll()
     }
 
+    /// "Cho vào lớp từ 01/01": gửi lại với ngày đề nghị; nội dung đổi nên khóa cũng mới.
+    /// Nhận `block` từ hộp thoại: SwiftUI có thể đóng hộp (xóa `blocked`) trước khi nút chạy.
+    func joinLater(_ block: EnrollBlock?) async {
+        guard let from = block?.from, pendingStudentId != nil, !busy else { return }
+        pendingJoinedOn = from
+        blocked = nil
+        busy = true
+        await enroll()
+    }
+
+    /// "Để sau": thôi em này, phần đã nhập còn nguyên.
+    func dismissBlocked() {
+        forgetPending()
+        blocked = nil
+    }
+
+    /// Hộp thoại vừa đóng; bỏ em hay gửi lại là do nút.
+    func closeBlocked() { blocked = nil }
+
+    private func forgetPending() {
+        pendingStudentId = nil
+        pendingStudent = nil
+        pendingJoinedOn = nil
+    }
+
     private func enroll() async {
         guard let classId = classId(), let studentId = pendingStudentId else {
             busy = false
             return
         }
+        let enrolled: EnrollmentDTO
         do {
             let api = api
-            try await keys.run("enroll", "\(classId)|\(studentId)") {
-                try await api.enroll(classId: classId, studentId: studentId, key: $0)
+            let joinedOn = pendingJoinedOn
+            enrolled = try await keys.run("enroll", "\(classId)|\(studentId)|\(joinedOn ?? "")") {
+                try await api.enroll(classId: classId, studentId: studentId, joinedOn: joinedOn, key: $0)
             }
         } catch {
-            busy = false
-            if (error as? APIError)?.retryable == false {
-                // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
-                pendingStudentId = nil
-                pendingStudent = nil
-                onMessage(Self.studentError(error))
-            } else {
+            let e = error as? APIError
+            let dateError = e.flatMap { $0.fieldErrors["joinedOn"].flatMap(\.first) }
+            if e?.retryable == true {
+                busy = false
                 enrollFailed = true
+            } else if let dateError {
+                // Đã gửi lại với ngày đề nghị mà vẫn bị chặn: chỉ báo, không đề nghị nữa.
+                let from = pendingJoinedOn == nil ? earliestJoin(dateError, today: today()) : nil
+                busy = false
+                enrollFailed = false
+                blocked = EnrollBlock(message: dateError, from: from)
+            } else {
+                // Server từ chối hẳn (hết hạn mức gói, lớp đã lưu trữ…): báo lý do, thôi giữ em này để thêm em khác.
+                forgetPending()
+                busy = false
+                enrollFailed = false
+                onMessage(Self.studentError(error))
             }
             return
         }
-        if let pendingStudent { added.append(pendingStudent) }
-        pendingStudentId = nil
-        pendingStudent = nil
+        let added = pendingStudent
+        forgetPending()
+        if let added { self.added.append(added) }
         // Thêm xong: form trống cho học viên tiếp theo.
         name = ""
         phone = ""
         busy = false
+        if let added, let joined = enrolled.joinedOn, joined > today() {
+            // Chưa tới ngày thì danh sách lớp chưa có em: nói rõ để giáo viên không thêm lại.
+            onMessage(String(localized: "studentJoin.from \(added.name) \(dayMonth(joined))"))
+        }
     }
 
     private static func candidates(_ error: APIError) -> [StudentCandidate] {

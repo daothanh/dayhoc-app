@@ -279,16 +279,16 @@ func monthNo(_ month: String) -> String {
     return p.count >= 2 && p[1].count == 2 ? String(p[1]) : month
 }
 
-private func overrideOf(_ e: StudentProfileEnrollmentDTO) -> FeeOverrideDTO {
+func overrideOf(_ e: StudentProfileEnrollmentDTO) -> FeeOverrideDTO {
     e.feeOverride ?? FeeOverrideDTO(feeAmount: e.feeOverrideAmount)
 }
 
 /// Kỳ giảm số tiền: tháng, hoặc đợt với lớp trọn khóa.
-private func discountUnit(_ feeType: String?) -> String {
+func discountUnit(_ feeType: String?) -> String {
     feeType == FeeTypes.course ? String(localized: "feeOverride.unitInstallment") : feeUnitText(FeeTypes.monthly)
 }
 
-private func ruleParts(_ e: StudentProfileEnrollmentDTO, _ o: FeeOverrideDTO) -> [String] {
+func ruleParts(_ e: StudentProfileEnrollmentDTO, _ o: FeeOverrideDTO) -> [String] {
     guard e.feeType == FeeTypes.perSession, let c = e.classFeeRules else { return [] }
     var parts: [String] = []
     if let on = o.chargeExcused, on != c.chargeExcused {

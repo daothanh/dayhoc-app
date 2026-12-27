@@ -35,21 +35,6 @@ func invitedDaysAgo(_ g: GuardianDTO, now: Date) -> Int? {
     g.latestInvite.flatMap { parseInstant($0.expiresAt) }.map { daysSinceInvite(expiry: $0, now: now) }
 }
 
-/// Học phí hiển thị của một ghi danh: `overridden` = mức riêng, ngược lại mức của lớp.
-struct FeeLine: Equatable {
-    let amount: Int
-    let feeType: String
-    let overridden: Bool
-}
-
-/// Mức riêng ghi đè mức lớp; chưa đặt gì thì `nil`.
-func feeLine(_ e: StudentProfileEnrollmentDTO) -> FeeLine? {
-    let type = e.feeType ?? FeeTypes.perSession
-    if let o = e.feeOverrideAmount { return FeeLine(amount: o, feeType: type, overridden: true) }
-    if let c = e.classFeeAmount { return FeeLine(amount: c, feeType: type, overridden: false) }
-    return nil
-}
-
 /// Đơn vị của mức học phí theo cách thu; mặc định theo buổi khi chưa rõ.
 func feeUnitText(_ feeType: String) -> String {
     switch feeType {

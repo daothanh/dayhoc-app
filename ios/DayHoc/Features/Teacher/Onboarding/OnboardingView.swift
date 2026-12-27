@@ -230,6 +230,7 @@ private struct AddStudentsStep: View {
             }
         }
         .studentDuplicateAlert(model.adder)
+        .studentJoinBlockedAlert(model.adder)
     }
 }
 
@@ -319,7 +320,34 @@ extension View {
             Text("students.duplicateBody")
         }
     }
+
+    /// Tháng này đã gửi hóa đơn cho em: hỏi cho vào lớp từ tháng sau. Không có ngày đề nghị thì chỉ báo câu của server.
+    func studentJoinBlockedAlert(_ adder: StudentAdder) -> some View {
+        alert(
+            joinBlockedTitle(adder.blocked),
+            isPresented: Binding(get: { adder.blocked != nil }, set: { if !$0 { adder.closeBlocked() } }),
+            presenting: adder.blocked
+        ) { block in
+            if let from = block.from {
+                Button("studentJoin.blockedConfirm \(dayMonth(from))") { Task { await adder.joinLater(block) } }
+            }
+            Button(block.from == nil ? "classForm.close" : "studentJoin.blockedLater", role: .cancel) { adder.dismissBlocked() }
+        } message: { block in
+            if let from = block.from {
+                Text("studentJoin.blockedBody \(dayMonth(from)) \(previousMonthOf(from)) \(monthOf(from))")
+            }
+        }
+    }
 }
+
+private func joinBlockedTitle(_ block: EnrollBlock?) -> LocalizedStringKey {
+    if let from = block?.from { return "studentJoin.blockedTitle \(previousMonthOf(from))" }
+    return "\(block?.message ?? "")"
+}
+
+private func monthOf(_ iso: String) -> Int { iso.split(separator: "-").dropFirst().first.flatMap { Int($0) } ?? 0 }
+
+private func previousMonthOf(_ iso: String) -> Int { let m = monthOf(iso); return m == 1 ? 12 : m - 1 }
 
 private struct AddedRow: View {
     let student: AddedStudent

@@ -19,6 +19,8 @@ struct StudentProfileHost: View {
     @State private var editing: StudentEditRoute?
     /// [T07h], [T07i]
     @State private var change: StudentChangeRoute?
+    /// [T07e]
+    @State private var feeOverride: FeeOverrideRoute?
     @State private var online: Bool
 
     init(app: AppModel, studentId: String, onBack: @escaping () -> Void, onInvoiceChanged: @escaping (TeacherInvoiceDTO) -> Void,
@@ -38,6 +40,7 @@ struct StudentProfileHost: View {
             onBack: onBack,
             onOpenDebt: { if debt == nil { debt = StudentDebtRoute(studentId: model.studentId, studentName: $0) } },
             onChangeStatus: { kind, id in if change == nil { change = StudentChangeRoute(kind: kind, enrollmentId: id) } },
+            onOpenFee: { id in if feeOverride == nil { feeOverride = FeeOverrideRoute(enrollmentId: id) } },
             onMessage: onMessage
         )
         .trackOnline(app.connectivity, $online)
@@ -56,6 +59,12 @@ struct StudentProfileHost: View {
         .navigationDestination(item: $change) { route in
             StudentChangeHost(app: app, studentId: model.studentId, route: route, onClose: { change = nil }, onDone: { result in
                 change = nil
+                Task { await model.edited(result) }
+            })
+        }
+        .navigationDestination(item: $feeOverride) { route in
+            FeeOverrideHost(app: app, studentId: model.studentId, route: route, onClose: { feeOverride = nil }, onDone: { result in
+                feeOverride = nil
                 Task { await model.edited(result) }
             })
         }
@@ -78,6 +87,8 @@ struct StudentProfileView: View {
     let onOpenDebt: (String) -> Void
     /// Form [T07h], [T07i]; `enrollmentId` khi rời một lớp.
     let onChangeStatus: (ChangeKind, _ enrollmentId: String?) -> Void
+    /// Học phí riêng của một ghi danh ([T07e]).
+    let onOpenFee: (String) -> Void
     let onMessage: (String) -> Void
 
     /// Chiều cao thật của sheet chia sẻ: chữ lớn (Dynamic Type) thì sheet cao theo, không cắt nội dung.
@@ -266,20 +277,6 @@ struct StudentProfileView: View {
 
     @ViewBuilder
     private func fee(_ p: StudentProfileDTO) -> some View {
-        let lines = p.enrollments.compactMap { e in feeLine(e).map { (e.enrollmentId, e.className, $0) } }
-        // Đã nghỉ thì không còn lớp nào có học phí: bỏ hẳn, không nói "Chưa đặt".
-        let left = p.status == "left"
-        if lines.isEmpty {
-            if !left { caption("studentProfile.feeNone") }
-        } else {
-            ForEach(lines, id: \.0) { _, className, line in
-                infoRow(
-                    line.overridden ? String(localized: "studentProfile.feeOverride \(className)") : className,
-                    formatVnd(line.amount) + "/" + feeUnitText(line.feeType)
-                )
-            }
-        }
-        if !lines.isEmpty || !left { divider }
         StudentDunningRow(debt: p.receivables, dunning: model.dunning, online: online, locked: model.busy, reloading: model.refreshing, lockedUntil: transferDate(p)) { on in
             Task { await model.setDunning(on) }
         } onReload: {
@@ -320,11 +317,11 @@ struct StudentProfileView: View {
         } else {
             ForEach(Array(current.enumerated()), id: \.element.enrollmentId) { i, e in
                 if i > 0 { divider }
-                let line = String(localized: "studentProfile.classLine \(e.className) \(e.subject)")
-                if canChangeStatus(p) {
-                    openRow(line, sub: classRowNote(p, e), identifier: "studentProfile.class.\(e.enrollmentId)") { openClass = e }
+                let sub = classRowNote(p, e) ?? feeText(e)
+                if canEditFee(e) || canChangeStatus(p) {
+                    openRow(e.className, sub: sub, identifier: "studentProfile.class.\(e.enrollmentId)") { openClass = e }
                 } else {
-                    rowText(line, sub: classRowNote(p, e)).accessibilityElement(children: .combine)
+                    rowText(e.className, sub: sub).accessibilityElement(children: .combine)
                 }
             }
         }
@@ -388,33 +385,46 @@ struct StudentProfileView: View {
     }
 
     /// [T07g] Việc của em ở một lớp (W02).
-    /// shortcut: chưa có học phí riêng (phần B).
     private func classSheet(_ p: StudentProfileDTO, _ e: StudentProfileEnrollmentDTO) -> some View {
         let others = currentEnrollments(p).filter { $0.enrollmentId != e.enrollmentId }.map(\.className)
         let paused = p.status == "paused"
+        let transferOn = transferDate(p)
         return ActionSheet(title: e.className, onClose: { openClass = nil }) {
             if let joined = e.joinedOn { caption("class.actionsSince \(p.fullName) \(formatDay(joined))") }
             DhListGroup {
-                if paused || changeAllowed(p, .transfer, e.enrollmentId) {
+                if canEditFee(e) {
                     DhListRow(
-                        title: "class.transfer",
-                        subtitle: paused ? String(localized: "class.transferPaused") : String(localized: "class.transferSub \(e.className)"),
-                        onTap: paused ? nil : {
+                        title: "feeOverride.row",
+                        subtitle: transferOn == nil ? feeText(e, short: true) : String(localized: "class.lockedTransfer \(dayMonth(transferOn!))"),
+                        onTap: transferOn == nil ? {
                             openClass = nil
-                            onChangeStatus(.transfer, e.enrollmentId)
-                        }
-                    ) { if !paused { DhChevron() } }
-                        .accessibilityIdentifier("class.transfer")
+                            onOpenFee(e.enrollmentId)
+                        } : nil
+                    ) { if transferOn == nil { DhChevron() } }
+                        .accessibilityIdentifier("class.feeOverride")
                 }
-                DhListRow(
-                    title: others.isEmpty ? "status.leave" : "class.leave",
-                    subtitle: others.isEmpty ? String(localized: "class.leaveOnly") : String(localized: "class.leaveSub \(others.joined(separator: ", "))"),
-                    onTap: {
-                        openClass = nil
-                        if others.isEmpty { onChangeStatus(.leave, nil) } else { onChangeStatus(.leaveClass, e.enrollmentId) }
+                if canChangeStatus(p) {
+                    if paused || changeAllowed(p, .transfer, e.enrollmentId) {
+                        DhListRow(
+                            title: "class.transfer",
+                            subtitle: paused ? String(localized: "class.transferPaused") : String(localized: "class.transferSub \(e.className)"),
+                            onTap: paused ? nil : {
+                                openClass = nil
+                                onChangeStatus(.transfer, e.enrollmentId)
+                            }
+                        ) { if !paused { DhChevron() } }
+                            .accessibilityIdentifier("class.transfer")
                     }
-                ) { DhChevron() }
-                    .accessibilityIdentifier("class.leave")
+                    DhListRow(
+                        title: others.isEmpty ? "status.leave" : "class.leave",
+                        subtitle: others.isEmpty ? String(localized: "class.leaveOnly") : String(localized: "class.leaveSub \(others.joined(separator: ", "))"),
+                        onTap: {
+                            openClass = nil
+                            if others.isEmpty { onChangeStatus(.leave, nil) } else { onChangeStatus(.leaveClass, e.enrollmentId) }
+                        }
+                    ) { DhChevron() }
+                        .accessibilityIdentifier("class.leave")
+                }
             }
         }
     }
@@ -431,14 +441,6 @@ struct StudentProfileView: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 rowText(line.title, sub: line.sub).accessibilityElement(children: .combine)
             }
-        }
-    }
-
-    private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(verbatim: label).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
-            Spacer(minLength: TeachHubTokens.Dimens.spacingControl)
-            Text(verbatim: value).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
         }
     }
 }
