@@ -17,6 +17,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Bản Debug không gửi báo cáo sập. -->
+	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<false/>
 	<key>GIDClientID</key>
 	<string>$(GID_CLIENT_ID)</string>
 	<key>GIDServerClientID</key>

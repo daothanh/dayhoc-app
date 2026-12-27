@@ -18,6 +18,9 @@ import vn.dayhoc.app.teacher.compliance.TaxThresholdDto
 import vn.dayhoc.app.teacher.compliance.highestAlerting
 import vn.dayhoc.app.teacher.payout.PayoutApi
 import vn.dayhoc.app.teacher.payout.last4
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanView
+import vn.dayhoc.app.teacher.plan.planView
 import vn.dayhoc.app.teacher.settings.DunningSettingsDto
 import vn.dayhoc.app.teacher.settings.QuietHoursDto
 import vn.dayhoc.app.teacher.settings.SettingsApi
@@ -53,7 +56,7 @@ data class MoreUiState(
 
 /** [T15] Tab Thêm. */
 class MoreViewModel(
-    private val api: MoreApi,
+    private val plan: PlanClient,
     private val zone: ZoneId,
     private val payoutApi: PayoutApi,
     private val settingsApi: SettingsApi,
@@ -77,8 +80,8 @@ class MoreViewModel(
         _state.update { it.copy(failed = false) }
         job = viewModelScope.launch {
             try {
-                val plan = planView(apiCall { api.planUsage() }.plan, zone)
-                _state.update { it.copy(plan = plan) }
+                val view = planView(plan.usage(), zone)
+                _state.update { it.copy(plan = view) }
             } catch (e: ApiError) {
                 _state.update { it.copy(failed = it.plan == null) }
             }

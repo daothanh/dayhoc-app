@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -20,6 +21,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import vn.dayhoc.app.teacher.plan.FakePlanApi
+import vn.dayhoc.app.teacher.plan.expiredPlan
 
 /**
  * E2E danh sách lớp → chi tiết lớp (D07), lớp chỉ đọc (D35, I22), lưu trữ từ tab Cài đặt (I13). Hermetic: NavHost thật
@@ -57,15 +60,16 @@ class ClassDetailFlowsTest {
     fun lop_chi_doc_hien_banner_chip_khoa_them_moi_va_cong_tac_nhung_van_luu_tru_duoc() {
         val api = fakeApi(classDetail(readOnly = true))
         compose.setContent { ClassesHarness(api, "detail", notice) }
-        compose.waitForText("Pro đã hết hạn · lớp ở chế độ chỉ đọc")
+        compose.waitForText("Lớp này chỉ xem")
 
-        compose.onNodeWithText("Chỉ đọc").assertIsDisplayed()
-        compose.onNodeWithText("Nâng cấp").assertIsDisplayed()
+        compose.onNodeWithText("Chỉ xem").assertIsDisplayed()
+        compose.onNodeWithText("Pro đã hết hạn, dữ liệu còn nguyên.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Xem gói của bạn").assertIsDisplayed()
         compose.onNodeWithText("+ Thêm học sinh").assertIsNotEnabled()
         compose.onNodeWithText("Mời").assertIsNotEnabled()
 
         openSettingsTab()
-        compose.waitForText("Lớp này đang ở chế độ chỉ xem")
+        compose.waitForText("Lớp này chỉ xem")
         compose.onNode(hasText("Bản tin tuần cho phụ huynh") and isToggleable()).assertIsNotEnabled()
         // Dòng sửa bị khóa: không còn node bấm được mang tên dòng.
         listOf("Thông tin lớp", "Lịch học", "Học phí", "Thông báo cho phụ huynh", "Nhắc trước buổi học").forEach {
@@ -75,6 +79,39 @@ class ClassDetailFlowsTest {
 
         compose.onNodeWithText("Lưu trữ lớp").performClick()
         compose.waitForText("Lưu trữ lớp Toán 9A?")
+        // Lớp này đang chỉ xem: lưu trữ nó không mở lớp nào.
+        compose.onAllNodesWithText(REOPENS).assertCountEquals(0)
+    }
+
+    @Test
+    fun lop_chi_xem_mo_man_goi_bat_thu_thi_quay_lai_lop_da_mo() {
+        val api = fakeApi(classDetail(readOnly = true))
+        val planApi = FakePlanApi(expiredPlan().let { it.copy(plan = it.plan.copy(trialAvailable = true)) })
+        planApi.beforeTrial = { api.detail = classDetail() }
+        compose.setContent { ClassesHarness(api, "detail", notice, planApi = planApi) }
+        compose.waitForText("Lớp này chỉ xem")
+        compose.onNodeWithContentDescription("Xem gói của bạn").performClick()
+        compose.waitForText("Dùng thử Pro 14 ngày")
+        compose.onNodeWithText("Dùng thử Pro 14 ngày").performClick()
+        compose.waitForText("Đang dùng thử Pro")
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        compose.waitForText("Nguyễn Văn An")
+        compose.waitGone("Lớp này chỉ xem")
+        compose.onNodeWithText("+ Thêm học sinh").assertIsEnabled()
+    }
+
+    @Test
+    fun luu_tru_lop_dang_dung_khi_co_lop_chi_xem_thi_noi_lop_nao_mo_lai() {
+        val api = fakeApi()
+        val base = api.page
+        api.page = { status -> base(status).let { p -> p.copy(items = p.items + p.items.map { it.copy(id = "c2", readOnly = true) }) } }
+        compose.setContent { ClassesHarness(api, "detail", notice) }
+        compose.waitForText("Nguyễn Văn An")
+        openSettingsTab()
+        compose.waitForText("Lưu trữ lớp")
+        compose.onNodeWithText("Lưu trữ lớp").performScrollTo().performClick()
+        compose.waitForText(REOPENS)
+        compose.onNodeWithText("Bản này chưa mở lại được lớp đã lưu trữ. Tháng đang học vẫn có thể được tính học phí.").assertExists()
     }
 
     @Test
@@ -100,3 +137,5 @@ class ClassDetailFlowsTest {
         assertTrue(archived)
     }
 }
+
+private const val REOPENS = "Lưu trữ xong, lớp chỉ xem tạo sớm nhất sẽ mở lại ngay."

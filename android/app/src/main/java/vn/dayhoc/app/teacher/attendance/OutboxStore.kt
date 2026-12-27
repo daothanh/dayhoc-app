@@ -60,7 +60,7 @@ interface OutboxStore {
     suspend fun addAttempt(idempotencyKey: String)
     suspend fun markFailed(idempotencyKey: String, code: String)
 
-    /** "Gửi lại": lô lỗi của buổi về chờ gửi, đếm lại từ 0. */
+    /** "Gửi lại": lô lỗi của buổi về chờ gửi, trừ lô hỏng và lô chỉ đọc cần đổi khóa. */
     suspend fun retryFailed(sessionId: String)
 }
 

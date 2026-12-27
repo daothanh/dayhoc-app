@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -97,6 +99,7 @@ import vn.dayhoc.app.core.designsystem.DhTextButton
 import vn.dayhoc.app.core.designsystem.DhTextField
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.format.ThousandsTransformation
 import vn.dayhoc.app.core.format.formatVnd
 
@@ -154,6 +157,10 @@ fun InvoiceDetailScreen(
         onReplaced(id)
     }
     val inv = s.invoice
+    val largeText = stackedText()
+    val issueBar: @Composable () -> Unit = {
+        if (inv != null && showIssue(inv)) IssueBar(inv, s, vm::askIssue, vm::loadNewTotal)
+    }
     BackHandler(enabled = s.issuing) {}
     Scaffold(
         topBar = {
@@ -165,12 +172,12 @@ fun InvoiceDetailScreen(
                 trailing = { if (inv != null) VoidMenu(voidAction(inv), vm::askVoid) },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { if (inv != null && showIssue(inv)) IssueBar(inv, s, vm::askIssue, vm::loadNewTotal) },
+        snackbarHost = { if (!largeText) SnackbarHost(snackbar) },
+        bottomBar = { if (!largeText) issueBar() },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        val body: @Composable (Boolean) -> Unit = { issueInScroll ->
             when {
-                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice, onOpenDebt, onOpenClaim)
+                inv != null -> InvoiceBody(inv, s, zone, vm, onOpenInvoice, onOpenDebt, onOpenClaim, issueInScroll)
                 s.loading -> Column(Modifier.padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent)) {
                     DhSkeletonText()
                     DhSkeletonCard()
@@ -190,6 +197,17 @@ fun InvoiceDetailScreen(
                 )
             }
         }
+        val modifier = Modifier.fillMaxSize().padding(padding)
+        if (largeText) {
+            LargeTextInvoiceLayout(modifier.consumeWindowInsets(padding), issueBar) { issueInScroll ->
+                Box(Modifier.fillMaxSize()) {
+                    body(issueInScroll)
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        } else {
+            Box(modifier) { body(false) }
+        }
     }
     // Tải lại thấy hóa đơn đã đổi (đã gửi, đủ 20 dòng, đã hủy): sheet / hộp thoại tự ẩn.
     val type = s.adjusting
@@ -207,6 +225,28 @@ fun InvoiceDetailScreen(
         PayoutMissingDialog(issueLabel, vm::noticeShown) {
             vm.noticeShown()
             onAddPayout()
+        }
+    }
+}
+
+/** Đo thanh Chốt trong phần cửa sổ còn lại sau app bar và lề hệ thống. */
+@Composable
+private fun LargeTextInvoiceLayout(
+    modifier: Modifier,
+    issueBar: @Composable () -> Unit,
+    body: @Composable (issueInScroll: Boolean) -> Unit,
+) {
+    SubcomposeLayout(modifier) { constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val bar = subcompose("issueBar", issueBar).singleOrNull()?.measure(loose)
+        val heightWithBar = constraints.maxHeight - (bar?.height ?: 0)
+        // Chừa chỗ cho một mục nhiều dòng trong vùng cuộn.
+        val issueInScroll = bar != null && heightWithBar < (Dimens.touchTarget * 3).roundToPx()
+        val bodyHeight = if (issueInScroll) constraints.maxHeight else heightWithBar
+        val content = subcompose("body") { body(issueInScroll) }.single().measure(loose.copy(maxHeight = bodyHeight))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            content.placeRelative(0, 0)
+            if (!issueInScroll) bar?.placeRelative(0, bodyHeight)
         }
     }
 }
@@ -254,6 +294,7 @@ private fun InvoiceBody(
     onOpenInvoice: (String) -> Unit,
     onOpenDebt: (studentId: String, name: String) -> Unit,
     onOpenClaim: () -> Unit,
+    issueInScroll: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val status = InvoiceStatus.fromWire(inv.status)
@@ -262,12 +303,14 @@ private fun InvoiceBody(
     // Nháp thường không có phát sinh: không có thanh nút nên lý do nằm dưới thẻ tổng.
     val explainZero = isDraft(inv) && !isReplacement && issueMode(inv) == IssueMode.Blocked
     val scroll = rememberScrollState()
-    // Nút chốt vừa biến mất: đưa lý do vào tầm nhìn.
-    LaunchedEffect(explainZero, s.totalChanged) { if (explainZero && s.totalChanged) scroll.animateScrollTo(0) }
+    val notesHere = stackedText() && showIssue(inv)
+    // Nút chốt vừa biến mất, hoặc số vừa đổi mà banner nằm ở đây: đưa lý do vào tầm nhìn.
+    LaunchedEffect(explainZero, notesHere, s.totalChanged) { if ((explainZero || notesHere) && s.totalChanged) scroll.animateScrollTo(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll).padding(Dimens.spacingPage),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
     ) {
+        if (notesHere) IssueNotes(inv, s, vm::loadNewTotal)
         if (status == InvoiceStatus.Void) {
             val parts = listOfNotNull(
                 inv.voidedAt?.let { stringResource(R.string.fees_void_banner_at, timeDay(it, zone)) },
@@ -350,6 +393,7 @@ private fun InvoiceBody(
             DhListGroup { groups.other.forEach { LineRow(it, inv) } }
         }
         if (!isReplacement) AdjustSection(inv, groups.adjustments, locked = s.issuing, vm)
+        if (issueInScroll) IssueButton(inv, s, vm::askIssue)
     }
 }
 
@@ -458,50 +502,66 @@ private fun ZeroBanner(changed: Boolean) {
     )
 }
 
-/** Nút chốt riêng; hóa đơn 0 đ thì có câu giải thích ngay trên nút. Số vừa đổi (Figma 329:2827): banner số cũ, số mới. */
+/**
+ * Số vừa đổi (Figma 329:2827): banner số cũ, số mới; câu giải thích hóa đơn 0 đ và mất mạng. Nằm trên nút chốt,
+ * chữ lớn thì vào đầu phần cuộn để thanh đáy không chiếm hết màn.
+ */
+@Composable
+private fun IssueNotes(inv: InvoiceDto, s: InvoiceDetailUiState, onRetryTotal: () -> Unit) {
+    if (s.totalChanged && (s.newTotalFailed || issueMode(inv) != IssueMode.Blocked)) {
+        DhInfoBanner(
+            stringResource(R.string.fees_one_changed_title),
+            if (s.newTotalFailed) stringResource(R.string.fees_one_changed_failed)
+            else stringResource(R.string.fees_one_changed_body, formatVnd(s.changedFrom ?: 0), formatVnd(inv.totalAmount)),
+            Modifier.padding(bottom = Dimens.spacingContent).semantics { liveRegion = LiveRegionMode.Polite },
+            actionText = if (s.newTotalFailed) stringResource(R.string.retry) else null,
+            onAction = onRetryTotal,
+            warning = true,
+            actionEnabled = !s.checkingIssue,
+        )
+    }
+    listOfNotNull(notSentReason(inv), offlineReason(inv, s)).forEach {
+        Text(
+            it,
+            Modifier.padding(bottom = Dimens.spacingControl),
+            style = TeachHubText.caption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun offlineReason(inv: InvoiceDto, s: InvoiceDetailUiState): String? =
+    if (s.offline && issueMode(inv) != IssueMode.Blocked) stringResource(R.string.fees_one_offline) else null
+
+/** Nút chốt riêng, kèm [IssueNotes] ngay trên nút ở cỡ chữ thường. */
 @Composable
 private fun IssueBar(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Unit, onRetryTotal: () -> Unit) {
+    DhBottomActionBar {
+        if (!stackedText()) IssueNotes(inv, s, onRetryTotal)
+        IssueButton(inv, s, onIssue)
+    }
+}
+
+@Composable
+private fun IssueButton(inv: InvoiceDto, s: InvoiceDetailUiState, onIssue: () -> Unit) {
     val mode = issueMode(inv)
-    val explain = notSentReason(inv)
-    val offline = if (s.offline && mode != IssueMode.Blocked) stringResource(R.string.fees_one_offline) else null
     // TalkBack đọc lý do nút bị khóa.
     val locked = when {
-        mode == IssueMode.Blocked -> explain
+        mode == IssueMode.Blocked -> notSentReason(inv)
         s.originalPending -> stringResource(R.string.fees_compare_loading)
-        else -> offline
+        else -> offlineReason(inv, s)
     }
     val label = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settle else R.string.fees_replacement_send)
     val sending = stringResource(if (mode == IssueMode.Settle) R.string.fees_replacement_settling else R.string.fees_issue_sending)
-    DhBottomActionBar {
-        if (s.totalChanged && (s.newTotalFailed || mode != IssueMode.Blocked)) {
-            DhInfoBanner(
-                stringResource(R.string.fees_one_changed_title),
-                if (s.newTotalFailed) stringResource(R.string.fees_one_changed_failed)
-                else stringResource(R.string.fees_one_changed_body, formatVnd(s.changedFrom ?: 0), formatVnd(inv.totalAmount)),
-                Modifier.padding(bottom = Dimens.spacingContent).semantics { liveRegion = LiveRegionMode.Polite },
-                actionText = if (s.newTotalFailed) stringResource(R.string.retry) else null,
-                onAction = onRetryTotal,
-                warning = true,
-                actionEnabled = !s.checkingIssue,
-            )
-        }
-        listOfNotNull(explain, offline).forEach {
-            Text(
-                it,
-                Modifier.padding(bottom = Dimens.spacingControl),
-                style = TeachHubText.caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        DhPrimaryButton(
-            label,
-            onIssue,
-            if (locked != null) Modifier.semantics { stateDescription = locked } else Modifier,
-            enabled = s.canIssue,
-            loading = s.checkingIssue || s.issuing,
-            loadingText = if (s.issuing) sending else label,
-        )
-    }
+    DhPrimaryButton(
+        label,
+        onIssue,
+        if (locked != null) Modifier.semantics { stateDescription = locked } else Modifier,
+        enabled = s.canIssue,
+        loading = s.checkingIssue || s.issuing,
+        loadingText = if (s.issuing) sending else label,
+    )
 }
 
 /** Xác nhận chốt riêng: còn phải thu (kèm cảnh báo hạn đã qua) hoặc 0 đ, không hủy được sau khi chốt. [missing] = số khoản chưa thêm lại. */

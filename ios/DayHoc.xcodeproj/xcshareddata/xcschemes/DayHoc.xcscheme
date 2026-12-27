@@ -96,5 +96,23 @@
    <ArchiveAction
       buildConfiguration = "Release"
       revealArchiveInOrganizer = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Tải dSYM lên Crashlytics"
+               scriptText = "# Tải dSYM lên Crashlytics, chỉ khi bản lưu trữ có cấu hình Firebase. Nhật ký ở cạnh bản lưu trữ.&#10;PLIST=&quot;$ARCHIVE_PRODUCTS_PATH/Applications/$WRAPPER_NAME/GoogleService-Info.plist&quot;&#10;[ -f &quot;$PLIST&quot; ] || exit 0&#10;&quot;${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols&quot; -gsp &quot;$PLIST&quot; -p ios &quot;$ARCHIVE_DSYMS_PATH&quot; &gt; &quot;$ARCHIVE_PATH/upload-symbols.log&quot; 2&gt;&amp;1&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "AA0000000000000000000010"
+                     BuildableName = "DayHoc.app"
+                     BlueprintName = "DayHoc"
+                     ReferencedContainer = "container:DayHoc.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
    </ArchiveAction>
 </Scheme>

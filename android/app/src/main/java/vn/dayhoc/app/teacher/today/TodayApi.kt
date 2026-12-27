@@ -57,6 +57,8 @@ data class ClassInfoDto(
     val mode: String? = null,
     val location: String? = null,
     val enrolledCount: Int = 0,
+    /** Lớp chỉ đọc vì vượt gói. */
+    val readOnly: Boolean = false,
 )
 
 @Serializable

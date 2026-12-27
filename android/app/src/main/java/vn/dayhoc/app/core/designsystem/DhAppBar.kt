@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 /**
  * App Bar `Root` (Figma Navigation/App Bar, A01): [leading] (chip vai trò), [title] H2 tuỳ chọn,
  * [trailing] bên phải. Khoảng cách giữa các phần tử 4 (Figma A02/A25); tiêu đề co trước, chip và nút không co, cắt bằng "…". Biến thể `Detail` (A03): [onBack] thêm nút quay lại 44 ở đầu, [subtitle] là dòng Caption dưới tiêu đề. Cao ít nhất 56 (chữ lớn thì cao theo chữ), nền surface, viền dưới outlineVariant 1.5. Tiêu đề nhường chỗ trước.
+ * Chữ lớn: tiêu đề và phụ đề xuống dòng; có [leading] thì tiêu đề xuống hàng riêng dưới chip và nút.
  */
 @Composable
 fun DhAppBar(
@@ -33,9 +35,25 @@ fun DhAppBar(
     backDescription: String? = null,
     /** App Bar `Modal` (Figma I05): nút đóng ✕ thay cho mũi tên quay lại. */
     backIcon: Int = R.drawable.ic_arrow_back,
-    leading: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    val stacked = stackedText()
+    val titleBelow = stacked && leading != null && title != null
+    val titleBlock: @Composable (Modifier) -> Unit = { m ->
+        Column(m) {
+            if (title != null) Text(title, style = TeachHubText.h2, maxLines = if (stacked) 3 else 1, overflow = TextOverflow.Ellipsis)
+            if (title != null && subtitle != null) {
+                Text(
+                    subtitle,
+                    style = TeachHubText.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (stacked) 3 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding()) {
             Row(
@@ -46,22 +64,11 @@ fun DhAppBar(
                 if (onBack != null) {
                     DhIconButton(backIcon, backDescription, onBack)
                 }
-                leading()
-                if (title != null && subtitle != null) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = TeachHubText.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            subtitle,
-                            style = TeachHubText.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else if (title != null) Text(title, style = TeachHubText.h2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                leading?.invoke()
+                if (titleBelow) Spacer(Modifier.weight(1f)) else titleBlock(Modifier.weight(1f))
                 trailing()
             }
+            if (titleBelow) titleBlock(Modifier.fillMaxWidth().padding(start = Dimens.spacingPage, end = Dimens.spacingPage, bottom = Dimens.spacingControl))
             HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }

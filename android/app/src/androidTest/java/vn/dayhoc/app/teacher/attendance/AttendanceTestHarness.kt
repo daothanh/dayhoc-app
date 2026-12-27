@@ -88,7 +88,9 @@ internal class InMemoryOutbox(initial: List<OutboxBatch>) : OutboxStore {
         update(idempotencyKey) { it.copy(state = OutboxState.Failed, errorCode = code) }
     override suspend fun retryFailed(sessionId: String) {
         state.value = state.value.map {
-            if (it.sessionId == sessionId && it.state == OutboxState.Failed) it.copy(state = OutboxState.Pending, errorCode = null, attempts = 0) else it
+            if (it.sessionId == sessionId && it.state == OutboxState.Failed && it.errorCode !in setOf("CORRUPT", ApiError.READONLY_PLAN_LIMIT)) {
+                it.copy(state = OutboxState.Pending, errorCode = null, attempts = 0)
+            } else it
         }
     }
 
@@ -178,6 +180,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
     /** Thẻ ở Hôm nay của các buổi gửi nền. */
     val followUps = MutableStateFlow<List<AttendanceFollowUp>>(emptyList())
     val openedDebts = mutableListOf<AttendanceFollowUp>()
+    var openedPlan = 0
 
     /** [start]: "today" hoặc "schedule"; chạm thẻ buổi hoặc nút "Điểm danh" mở màn điểm danh. */
     @Composable
@@ -215,7 +218,7 @@ internal class AttendanceEnv(vararg seed: OutboxBatch, online: Boolean = true) {
                         undoKey = undoKey.also { undoKey = null },
                     )
                 }
-                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onClose = { nav.popBackStack() })
+                AttendanceScreen(vm, null, ZONE, onOpenDebts = { openedDebts += it }, onOpenPlan = { openedPlan++ }, onClose = { nav.popBackStack() })
             }
         }
     }

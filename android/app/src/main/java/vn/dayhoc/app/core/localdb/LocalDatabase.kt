@@ -87,7 +87,7 @@ interface LocalDao {
     @Query("UPDATE outbox_batches SET state = 'failed', errorCode = :code WHERE idempotencyKey = :key")
     suspend fun markFailed(key: String, code: String)
 
-    @Query("UPDATE outbox_batches SET state = 'pending', errorCode = NULL, attempts = 0 WHERE sessionId = :sessionId AND state = 'failed' AND (errorCode IS NULL OR errorCode != 'CORRUPT')")
+    @Query("UPDATE outbox_batches SET state = 'pending', errorCode = NULL, attempts = 0 WHERE sessionId = :sessionId AND state = 'failed' AND (errorCode IS NULL OR errorCode NOT IN ('CORRUPT', 'READONLY_PLAN_LIMIT'))")
     suspend fun retryFailed(sessionId: String)
 
     @Query("SELECT json FROM roster_cache WHERE sessionId = :sessionId AND ownerUserId = :userId AND tenantId = :tenantId")

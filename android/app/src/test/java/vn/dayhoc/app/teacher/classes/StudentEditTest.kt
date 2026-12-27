@@ -368,7 +368,7 @@ class StudentProfileActionsTest {
         vm.setDunning(false)
         vm.setDunning(true)
         advanceUntilIdle()
-        assertEquals(listOf("profile:s1", "dunning:e1:false", "dunning:e2:false"), api.calls)
+        assertEquals(listOf("profile:s1", "list:active", "dunning:e1:false", "dunning:e2:false"), api.calls)
         assertFalse(vm.s.profile!!.receivables.dunningEnabled)
         assertEquals(R.string.student_dunning_done_off, vm.s.snack!!.res)
         assertEquals(DunningSwitch(), vm.s.dunning)

@@ -25,6 +25,20 @@ final class RoleFlowUITests: XCTestCase {
         XCTAssertTrue(chip(app, "Giáo viên").isHittable, "Quay lại phải thấy lại chip")
     }
 
+    /// Kiểm khói năm tab; chạy cả với cấu hình Release để bắt lỗi chỉ có ở bản tối ưu (xem README).
+    func testFiveTeacherTabsOpen() {
+        let app = launch("fees")
+        XCTAssertTrue(app.buttons["nav.0"].waitForExistence(timeout: 20))
+        for i in 0..<5 {
+            let tab = app.buttons["nav.\(i)"]
+            tab.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+            XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: 10), .completed, "Tab \(i) phải mở")
+            capture(app, "tab-\(i)")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testNewUserDoesNotSeeStudent() {
         let app = launch("role-picker")
         XCTAssertTrue(app.staticTexts["Bạn là…?"].waitForExistence(timeout: 15))

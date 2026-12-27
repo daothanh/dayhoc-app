@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -102,5 +103,14 @@ class AttendanceHistoryTest {
         assertTrue(hasHistory("taught"))
         assertFalse(hasHistory("planned"))
         assertFalse(hasHistory("cancelled"))
+    }
+
+    @Test
+    fun `chan sheet buoi bao ly do chi xem uu tien hon ngoai tuyen`() {
+        assertEquals(R.string.class_settings_read_only, sessionSheetNote(readOnly = true, usingSaved = false, hasChange = true))
+        assertEquals(R.string.class_settings_read_only, sessionSheetNote(readOnly = true, usingSaved = true, hasChange = true))
+        assertEquals(R.string.session_sheet_locked, sessionSheetNote(readOnly = false, usingSaved = true, hasChange = true))
+        assertEquals(R.string.session_sheet_note, sessionSheetNote(readOnly = true, usingSaved = true, hasChange = false))
+        assertEquals(R.string.session_sheet_note, sessionSheetNote(readOnly = false, usingSaved = false, hasChange = true))
     }
 }

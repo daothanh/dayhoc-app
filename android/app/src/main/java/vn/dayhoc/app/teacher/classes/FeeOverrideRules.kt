@@ -120,14 +120,14 @@ fun feeAfter(e: StudentProfileEnrollmentDto, o: FeeOverrideDto): FeeAfter {
 }
 
 /** Kỳ giảm số tiền: tháng, hoặc đợt với lớp trọn khóa. */
-private fun discountUnit(feeType: String?) = if (feeType == FeeTypes.COURSE) R.string.fee_override_unit_installment else R.string.student_fee_unit_monthly
+internal fun discountUnit(feeType: String?) = if (feeType == FeeTypes.COURSE) R.string.fee_override_unit_installment else R.string.student_fee_unit_monthly
 
 private fun ruleText(on: Boolean, excused: Boolean) = when {
     excused -> if (on) R.string.fee_override_excused_on else R.string.fee_override_excused_off
     else -> if (on) R.string.fee_override_unexcused_on else R.string.fee_override_unexcused_off
 }
 
-private fun ruleParts(e: StudentProfileEnrollmentDto, o: FeeOverrideDto, str: Str): List<String> {
+internal fun ruleParts(e: StudentProfileEnrollmentDto, o: FeeOverrideDto, str: Str): List<String> {
     val c = e.classFeeRules ?: return emptyList()
     if (e.feeType != FeeTypes.PER_SESSION) return emptyList()
     return listOfNotNull(

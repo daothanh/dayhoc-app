@@ -43,12 +43,10 @@ import vn.dayhoc.app.core.designsystem.TeachHubTheme
 import vn.dayhoc.app.core.scrollAndClick
 import vn.dayhoc.app.core.session.Roles
 import vn.dayhoc.app.teacher.compliance.FakeComplianceApi
+import vn.dayhoc.app.teacher.plan.plan
 import vn.dayhoc.app.teacher.settings.FakeSettingsApi
-import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.more.MoreContent
 import vn.dayhoc.app.teacher.more.MoreViewModel
-import vn.dayhoc.app.teacher.more.PlanDto
-import vn.dayhoc.app.teacher.more.PlanUsageDto
 import vn.dayhoc.app.teacher.payout.PayoutAccountListDto
 import vn.dayhoc.app.teacher.payout.PayoutApi
 import vn.dayhoc.app.teacher.today.OutboxSessions
@@ -88,8 +86,8 @@ class DeleteAccountFlowTest {
             LaunchedEffect(deleted) { if (deleted) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } } }
             NavHost(nav, startDestination = "more") {
                 composable("more") {
-                    val more = viewModel { MoreViewModel(FreePlan, ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, FakeSettingsApi(), FakeComplianceApi()) { emptyList() }.also { it.refresh() } }
-                    MoreContent(more, onPayout = {}, onDunning = {}, onQuietHours = {}, onCompliance = {}, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
+                    val more = viewModel { MoreViewModel(plan(), ZoneId.of("Asia/Ho_Chi_Minh"), NoPayout, FakeSettingsApi(), FakeComplianceApi()) { emptyList() }.also { it.refresh() } }
+                    MoreContent(more, onPlan = {}, onPayout = {}, onDunning = {}, onQuietHours = {}, onCompliance = {}, onLogout = {}, onDeleteAccount = { nav.navigate("delete") })
                 }
                 composable("login") {
                     LoginScreen(
@@ -136,7 +134,7 @@ class DeleteAccountFlowTest {
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun openWarning() {
-        waitForText("Gói Miễn phí")
+        waitForText("Phiên bản")
         button("Xóa tài khoản").scrollAndClick()
         waitForText("Xóa tài khoản này?")
     }
@@ -311,9 +309,6 @@ private object NoPayout : PayoutApi {
 /** Không gọi API đăng nhập nào trong các ca này. */
 private val NoAuth = Proxy.newProxyInstance(AuthApi::class.java.classLoader, arrayOf(AuthApi::class.java)) { _, m, _ -> error(m.name) } as AuthApi
 
-private object FreePlan : MoreApi {
-    override suspend fun planUsage() = PlanUsageDto(PlanDto())
-}
 
 /** Ném lần lượt [replies]; hết kịch bản thì trả 204. */
 private class ScriptedAccountApi : AccountApi {

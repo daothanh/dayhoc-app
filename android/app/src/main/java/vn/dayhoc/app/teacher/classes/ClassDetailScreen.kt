@@ -76,7 +76,7 @@ import vn.dayhoc.app.teacher.settings.QuietHoursDto
  * Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
  * Tab Cài đặt: [ClassSettingsTab].
  * Chạm dòng học sinh mở hồ sơ học sinh ([T07], [onOpenStudent]). tab Bài tập báo "đang hoàn thiện".
- * Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Nâng cấp", chip "Chỉ đọc", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
+ * Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Xem gói", chip "Chỉ xem", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -97,6 +97,7 @@ fun ClassDetailScreen(
     onNotices: () -> Unit,
     /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
     onInviteAll: (className: String) -> Unit,
+    onOpenPlan: () -> Unit,
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -110,9 +111,15 @@ fun ClassDetailScreen(
     // Quay lại từ form sửa: tải lại thông tin lớp.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val saved by notice.collectAsStateWithLifecycle()
-    val savedText = stringResource(if (saved == ClassFormDone.Created) R.string.class_form_done_created else R.string.class_form_done_saved)
+    val savedText = stringResource(
+        when (saved) {
+            ClassFormDone.Created -> R.string.class_form_done_created
+            ClassFormDone.CreatedWithPro -> R.string.plan_saved_class
+            else -> R.string.class_form_done_saved
+        },
+    )
     LaunchedEffect(saved) {
-        if (saved == ClassFormDone.Saved || saved == ClassFormDone.Created) {
+        if (saved != null && saved != ClassFormDone.Archived) {
             // Xóa trước để rời màn rồi quay lại không hiện lần hai; hiện trong scope của màn vì xóa đổi khóa và hủy effect này.
             notice.value = null
             scope.launch { snackbar.showSnackbar(savedText) }
@@ -127,6 +134,7 @@ fun ClassDetailScreen(
     }
 
     val d = s.detail
+    LaunchedEffect(tab, d?.id) { if (tab == 2 && d != null) viewModel.settingsShown() }
     val res = LocalResources.current
     val str: Str = { id, args -> res.getString(id, *args.toTypedArray()) }
     Scaffold(
@@ -162,13 +170,13 @@ fun ClassDetailScreen(
                         item { SummaryCard(d, s.rows.size, feeLine(d, withType = false, str)) { tab = 2 } }
                         if (d.readOnly) {
                             item {
-                                val settings = tab == 2
                                 DhInfoBanner(
-                                    title = stringResource(if (settings) R.string.class_read_only_settings_title else R.string.class_read_only_title),
-                                    description = stringResource(if (settings) R.string.class_read_only_settings_body else R.string.class_read_only_body),
+                                    title = stringResource(R.string.class_read_only_title),
+                                    description = stringResource(R.string.class_read_only_body),
                                     modifier = Modifier.padding(start = Dimens.spacingPage, end = Dimens.spacingPage, bottom = Dimens.spacingPage),
-                                    actionText = stringResource(R.string.class_read_only_upgrade),
-                                    onAction = viewModel::upgrade,
+                                    actionText = stringResource(R.string.plan_open),
+                                    onAction = onOpenPlan,
+                                    actionDescription = stringResource(R.string.plan_open_description),
                                     warning = true,
                                 )
                             }
@@ -233,7 +241,7 @@ fun ClassDetailScreen(
         )
     }
     if (confirmArchive && d != null) {
-        ArchiveDialog(d.name, onDismiss = { confirmArchive = false }) {
+        ArchiveDialog(d.name, s.archiveReopens && !d.readOnly, onDismiss = { confirmArchive = false }) {
             confirmArchive = false
             viewModel.archive()
         }

@@ -188,6 +188,34 @@ class AttendanceSyncEngineTest {
     }
 
     @Test
+    fun `lo gui lai sau chi doc nhan 422 thi luu ma loi moi`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT)))
+        val e = readOnlyEngine(outbox)
+        api.syncHandler = { _, _ -> throw ApiError.Http(ApiError.VALIDATION_FAILED, 422) }
+
+        val report = e.resumeReadOnly()
+        assertEquals(BatchOutcome.Failed(ApiError.VALIDATION_FAILED), report.outcomes["new-1"])
+        assertEquals(ApiError.VALIDATION_FAILED, outbox.all().single().errorCode)
+        e.resumeReadOnly()
+        assertEquals(listOf("new-1"), api.syncCalls.map { it.first })
+    }
+
+    @Test
+    fun `lo gui lai sau chi doc het luot thu thi luu MAX_ATTEMPTS`() = runTest {
+        val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = ApiError.READONLY_PLAN_LIMIT)))
+        val e = readOnlyEngine(outbox)
+        api.syncHandler = { _, _ -> throw ApiError.Http(ApiError.SERVICE_UNAVAILABLE, 503) }
+
+        e.resumeReadOnly()
+        repeat(MAX_ATTEMPTS - 2) { e.flush() }
+        val report = e.flush()
+        assertEquals(BatchOutcome.Failed("MAX_ATTEMPTS"), report.outcomes["new-1"])
+        assertEquals("MAX_ATTEMPTS", outbox.all().single().errorCode)
+        e.resumeReadOnly()
+        assertEquals(List(MAX_ATTEMPTS) { "new-1" }, api.syncCalls.map { it.first })
+    }
+
+    @Test
     fun `resumeReadOnly khong co lo chi doc thi khong goi mang, khong dung lo loi khac`() = runTest {
         val outbox = InMemoryOutbox(listOf(batch("k1", state = OutboxState.Failed, errorCode = "FORBIDDEN")))
         readOnlyEngine(outbox).resumeReadOnly()
@@ -203,6 +231,8 @@ class AttendanceSyncEngineTest {
         ))
         val e = readOnlyEngine(outbox)
         assertEquals(listOf("new-1"), e.retryFailed("sess-1").map { it.idempotencyKey })
+        assertEquals(ApiError.READONLY_PLAN_LIMIT, e.retryFailed("sess-1").single().errorCode)
+        assertEquals("new-1", outbox.all().first { it.sessionId == "sess-1" }.idempotencyKey)
         assertEquals(listOf("k2"), e.retryFailed("sess-2").map { it.idempotencyKey })
     }
 

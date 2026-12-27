@@ -32,6 +32,8 @@ data class StudentProfileUiState(
     val dunning: DunningSwitch = DunningSwitch(),
     /** Đang hủy lịch chờ. */
     val cancelling: Boolean = false,
+    /** Mọi lớp đang mở của em đều chỉ xem (vượt gói): khóa Mời / Gửi lại. */
+    val inviteLocked: Boolean = false,
     val share: ShareInvite? = null,
     val snack: Snack? = null,
 ) {
@@ -51,6 +53,7 @@ class StudentProfileViewModel(
     val state: StateFlow<StudentProfileUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var lockJob: Job? = null
     private var keys = IdempotencyKeys()
 
     /** Riêng với khóa mời vì phải còn sau khi tải lại. */
@@ -81,11 +84,25 @@ class StudentProfileViewModel(
         }
     }
 
+    /** Chạy riêng để hồ sơ hiện ngay và không chặn lần tải sau; lỗi thì để mở, server vẫn chặn. */
+    private fun updateInviteLock(p: StudentProfileDto) {
+        lockJob?.cancel()
+        lockJob = viewModelScope.launch {
+            val locked = p.guardians.any { it.inviteStatus != "activated" } && try {
+                allClassesReadOnly(p, apiCall { api.list("active") }.items.filter { it.readOnly }.map { it.id }.toSet())
+            } catch (_: ApiError) {
+                false
+            }
+            _state.update { it.copy(inviteLocked = locked) }
+        }
+    }
+
     private fun loaded(p: StudentProfileDto) {
         // Đã thấy trạng thái mời mới nhất. Giữ khóa của lần mời mất phản hồi thì sau khi đổi SĐT, server trả lại link đã bị thu hồi.
         keys = IdempotencyKeys()
         _state.update { it.copy(profile = p, loading = false, refreshing = false) }
         concludeDunning(p)
+        updateInviteLock(p)
     }
 
     private fun gone(e: ApiError): Boolean {
@@ -205,7 +222,7 @@ class StudentProfileViewModel(
     /** "Mời" / "Gửi lại" cho một phụ huynh: tạo link mới rồi mở bảng chia sẻ; xong tải lại để chip đổi trạng thái. */
     fun invite(g: GuardianDto) {
         val action = inviteActionFor(g) ?: return
-        if (_state.value.busy) return
+        if (_state.value.busy || _state.value.inviteLocked) return
         _state.update { it.copy(invitingGuardianId = g.id) }
         viewModelScope.launch {
             try {
@@ -232,14 +249,21 @@ class StudentProfileViewModel(
             } catch (e: ApiError) {
                 // Phụ huynh vừa kích hoạt ở máy khác: tải lại để nút biến mất.
                 val stale = e is ApiError.Http && e.code == ApiError.CONFLICT_STALE
+                val readOnly = e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT
                 val res = when {
                     e == ApiError.Network || e == ApiError.Timeout -> R.string.error_network
                     familyAccessEnded(e) -> R.string.invite_family_ended
                     stale -> R.string.class_detail_invite_stale
-                    e is ApiError.Http && e.code == ApiError.READONLY_PLAN_LIMIT -> R.string.class_settings_read_only
+                    readOnly -> R.string.class_settings_read_only
                     else -> R.string.onboarding_error_generic
                 }
-                _state.update { it.copy(invitingGuardianId = null, snack = Snack(res, args = if (familyAccessEnded(e)) listOf(it.profile?.fullName.orEmpty()) else emptyList())) }
+                _state.update {
+                    it.copy(
+                        invitingGuardianId = null,
+                        inviteLocked = it.inviteLocked || readOnly,
+                        snack = Snack(res, args = if (familyAccessEnded(e)) listOf(it.profile?.fullName.orEmpty()) else emptyList()),
+                    )
+                }
                 if (stale) refresh()
             }
         }
