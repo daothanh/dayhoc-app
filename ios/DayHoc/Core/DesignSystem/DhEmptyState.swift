@@ -23,8 +23,12 @@ struct DhEmptyState: View {
                     .frame(maxWidth: 300)
             }
             if let actionTitle, let action {
-                DhPrimaryButton(title: actionTitle, loadingTitle: loadingTitle, isLoading: loading, small: true, action: action)
-                    .fixedSize(horizontal: true, vertical: false)
+                let button = DhPrimaryButton(title: actionTitle, loadingTitle: loadingTitle, isLoading: loading, small: true, action: action)
+                // Ôm chữ; chữ lớn không vừa bề ngang thì xuống dòng.
+                ViewThatFits(in: .horizontal) {
+                    button.fixedSize(horizontal: true, vertical: false)
+                    button
+                }
             }
             if let error {
                 Text(error).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.error)
