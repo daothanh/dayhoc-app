@@ -141,6 +141,9 @@ import vn.dayhoc.app.core.notifications.NotificationsApi
 import vn.dayhoc.app.core.notifications.NotificationsViewModel
 import vn.dayhoc.app.teacher.payout.PayoutScreen
 import vn.dayhoc.app.teacher.payout.PayoutViewModel
+import vn.dayhoc.app.teacher.plan.PlanClient
+import vn.dayhoc.app.teacher.plan.PlanScreen
+import vn.dayhoc.app.teacher.plan.PlanViewModel
 import vn.dayhoc.app.teacher.schedule.ScheduleViewModel
 import vn.dayhoc.app.teacher.settings.DunningScreen
 import vn.dayhoc.app.teacher.settings.DunningViewModel
@@ -255,7 +258,7 @@ data class StudentChangeRoute(val kind: String, val enrollmentId: String? = null
 
 /** [T06c] Tạo lớp ([classId] `null`) hoặc sửa một khối [section] của lớp (J02, J03, J05). */
 @Serializable
-data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null)
+data class ClassFormRoute(val classId: String? = null, val section: ClassSection? = null, val pro: Boolean = false)
 
 /** [endsAt] = giờ kết thúc buổi (ISO) từ thẻ ở T03, chỉ để hiện "17:30–19:00" ở tiêu đề; API T04 không trả giờ kết thúc. [notified] = mở từ thông báo. */
 @Serializable
@@ -274,6 +277,10 @@ data object StudentRoute
 /** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
+
+/** [T14] Gói của bạn. */
+@Serializable
+data object PlanRoute
 
 /** [T12b] Khoản thu của tháng [month] (`YYYY-MM`). */
 @Serializable
@@ -557,7 +564,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     debts = viewModel { ReceivablesViewModel(container.receivablesApi) },
                     claims = viewModel { PendingClaimsViewModel(container.transferClaimApi) },
                     overview = viewModel { OverviewViewModel(container.reportsApi) },
-                    more = viewModel { MoreViewModel(container.moreApi, zone, container.payoutApi, container.settingsApi, container.complianceApi, container.bankCatalog::get) },
+                    more = viewModel { MoreViewModel(container.planClient(), zone, container.payoutApi, container.settingsApi, container.complianceApi, container.bankCatalog::get) },
                     landing = container.teacherLanding,
                     invoiceChanged = container.invoiceChanged,
                     onOpenInvoice = { id -> nav.navigate(TeacherInvoiceRoute(id)) { launchSingleTop = true } },
@@ -587,6 +594,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
+                    onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
                     onOpenPayout = { nav.navigate(PayoutRoute()) { launchSingleTop = true } },
                     onAddPayout = { nav.navigate(PayoutRoute(adding = true)) { launchSingleTop = true } },
                     onOpenDunning = { nav.navigate(DunningRoute) { launchSingleTop = true } },
@@ -601,6 +609,10 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val route = entry.toRoute<AttendanceHistoryRoute>()
                 val vm = viewModel { AttendanceHistoryViewModel(container.attendanceApi, route.sessionId) }
                 AttendanceHistoryScreen(vm, route.subtitle, route.pending, LocalTenantZone.current, onBack = { nav.popBackStack() })
+            }
+            composable<PlanRoute> {
+                val zone = LocalTenantZone.current
+                PlanScreen(viewModel { PlanViewModel(container.planClient(), zone) }, onBack = { nav.popBackStack() })
             }
             composable<DunningRoute> {
                 DunningScreen(viewModel { DunningViewModel(container.settingsApi) }, container.connectivity.online, onBack = { nav.popBackStack() })
@@ -688,6 +700,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                             }
                         }
                     },
+                    onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
                     onClose = rememberWhenTop(nav, entry) { nav.popBackStack() },
                 )
             }
@@ -699,19 +712,19 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
             teacherNotifications(nav, container.notificationsApi, container.push.openNotificationId, container.claimDone, container.teacherLanding, { container.membershipStore.state.value.active?.id }, container.membershipStore::onRoleError)
             composable<ClassFormRoute> { entry ->
                 val route = entry.toRoute<ClassFormRoute>()
-                val vm = viewModel { ClassFormViewModel(container.classesApi, route.classId, route.section) }
+                val vm = viewModel { ClassFormViewModel(container.classesApi, container.planClient(), route.classId, route.section) }
                 val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
-                ClassFormScreen(vm, onClose = close, onOpenCreated = { id, edit ->
+                ClassFormScreen(vm, onClose = close, onOpenCreated = { (id, edit, pro) ->
                     if (nav.currentBackStackEntry?.id == entry.id) {
-                        if (!edit) container.classNotice.value = ClassFormDone.Created
+                        if (!edit) container.classNotice.value = if (pro) ClassFormDone.CreatedWithPro else ClassFormDone.Created
                         nav.navigate(ClassDetailRoute(id, warned = !edit)) { popUpTo<ClassFormRoute> { inclusive = true } }
-                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info))
+                        if (edit) nav.navigate(ClassFormRoute(id, ClassSection.Info, pro = pro))
                     }
                 }, onDone = { done ->
                     // Sửa xong: T06 tải lại khi resume và báo "Đã lưu thay đổi". Từ onboarding thì không có T06 để báo.
                     if (nav.previousBackStackEntry?.destination?.hasRoute<OnboardingRoute>() != true) container.classNotice.value = done
                     close()
-                })
+                }, pro = route.pro)
             }
             composable<ClassDetailRoute> { entry ->
                 val route = entry.toRoute<ClassDetailRoute>()
@@ -731,6 +744,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onOpenStudent = { sid -> nav.navigate(StudentProfileRoute(sid)) { launchSingleTop = true } },
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
                     onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
+                    onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
                 )
             }
             composable<ParentNoticesRoute> { entry ->
@@ -748,23 +762,23 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 }
                 ParentNoticesScreen(vm, quiet, onBack = { nav.popBackStack() })
             }
-            studentProfile(nav, container.classesApi, container.connectivity.online, container.pendingAttendance)
+            studentProfile(nav, container.classesApi, container.connectivity.online, container.pendingAttendance, container::planClient)
             inviteAll(nav, container.classesApi, container.connectivity.online)
             composable<StudentImportRoute> { entry ->
                 val id = entry.toRoute<StudentImportRoute>().classId
-                val vm = viewModel { StudentImportViewModel(container.classesApi, id) }
+                val vm = viewModel { StudentImportViewModel(container.classesApi, container.planClient(), id) }
                 StudentImportScreen(vm, onDone = { nav.popBackStack() })
             }
             composable<AddStudentRoute> { entry ->
                 val route = entry.toRoute<AddStudentRoute>()
                 val zone = LocalTenantZone.current
-                val vm = viewModel { AddStudentViewModel(container.onboardingApi, route.classId) { LocalDate.now(zone) } }
+                val vm = viewModel { AddStudentViewModel(container.onboardingApi, container.planClient(), route.classId, createSavedStateHandle()) { LocalDate.now(zone) } }
                 AddStudentScreen(vm, route.fromContacts, onDone = { nav.popBackStack() })
             }
             composable<OnboardingRoute> { entry ->
                 val start = OnboardingStep.fromWire(entry.toRoute<OnboardingRoute>().startStep)
                 val zone = LocalTenantZone.current
-                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.pendingFeeStore, startStep = start) { LocalDate.now(zone) } }
+                val vm = viewModel { OnboardingViewModel(container.onboardingApi, container.planClient(), container.pendingFeeStore, startStep = start) { LocalDate.now(zone) } }
                 OnboardingScreen(viewModel = vm, onEditClass = { nav.navigate(ClassFormRoute(it, ClassSection.Info)) { launchSingleTop = true } }, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
@@ -1093,7 +1107,10 @@ internal fun NavGraphBuilder.teacherNotifications(
                 // Thông báo không có giờ kết thúc buổi: tiêu đề chỉ hiện giờ bắt đầu.
                 is NotificationTarget.Attendance -> nav.navigate(AttendanceRoute(to.sessionId, endsAt = "", notified = true))
                 is NotificationTarget.Period -> land(TeacherLanding(TAB_FEES, to.periodId))
-                NotificationTarget.More -> land(TeacherLanding(TAB_MORE))
+                NotificationTarget.Plan -> {
+                    if (pushed) land(TeacherLanding(TAB_MORE))
+                    nav.navigate(PlanRoute)
+                }
                 // Từ danh sách thì Back về danh sách; từ push thì về tab Thêm.
                 // shortcut: hệ thống tắt app lúc ở T13 thì Back về tab đầu, lưu landing khi có người gặp.
                 is NotificationTarget.Tax -> {
@@ -1130,7 +1147,7 @@ internal fun NavGraphBuilder.inviteAll(nav: NavHostController, api: ClassesApi, 
 }
 
 /** [T07] và form sửa [T07f]. */
-internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>, pending: PendingAttendance) {
+internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>, pending: PendingAttendance, plan: () -> PlanClient) {
     composable<StudentProfileRoute> { entry ->
         val sid = entry.toRoute<StudentProfileRoute>().studentId
         val vm = viewModel { StudentProfileViewModel(api, sid) }
@@ -1146,7 +1163,7 @@ internal fun NavGraphBuilder.studentProfile(nav: NavHostController, api: Classes
         )
     }
     feeOverride(nav, api, online)
-    studentChange(nav, api, online, pending)
+    studentChange(nav, api, online, pending, plan)
     composable<StudentEditRoute> { entry ->
         val parent = remember(entry) { nav.getBackStackEntry<StudentProfileRoute>() }
         val sid = parent.toRoute<StudentProfileRoute>().studentId
@@ -1190,14 +1207,14 @@ private fun NavGraphBuilder.feeOverride(nav: NavHostController, api: ClassesApi,
 }
 
 /** [T07h], [T07i]. Trả kết quả cho ViewModel của T07 như [feeOverride]. */
-private fun NavGraphBuilder.studentChange(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>, pending: PendingAttendance) {
+private fun NavGraphBuilder.studentChange(nav: NavHostController, api: ClassesApi, online: StateFlow<Boolean>, pending: PendingAttendance, plan: () -> PlanClient) {
     composable<StudentChangeRoute> { entry ->
         val parent = remember(entry) { nav.getBackStackEntry<StudentProfileRoute>() }
         val sid = parent.toRoute<StudentProfileRoute>().studentId
         val profileVm = viewModel(parent) { StudentProfileViewModel(api, sid) }
         val route = entry.toRoute<StudentChangeRoute>()
         val app = LocalContext.current.applicationContext
-        val vm = viewModel { StudentChangeViewModel(api, pending, sid, route.kind, route.enrollmentId) { app.getString(it) } }
+        val vm = viewModel { StudentChangeViewModel(api, pending, plan(), sid, route.kind, route.enrollmentId) { app.getString(it) } }
         var result by remember { mutableStateOf<EditResult?>(null) }
         val close = rememberWhenTop(nav, entry) {
             result?.let(profileVm::edited)

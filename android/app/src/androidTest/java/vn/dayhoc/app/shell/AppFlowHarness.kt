@@ -96,6 +96,7 @@ abstract class AppFlowHarness {
 internal class AppServer {
     /** Trả lời riêng của từng ca, trước các đường có sẵn. */
     @Volatile var extra: (RecordedRequest) -> String? = { null }
+    @Volatile var extraResponse: (RecordedRequest) -> MockResponse? = { null }
 
     @Volatile var roles = listOf(TEACHER)
     @Volatile var lastMembership: String? = null
@@ -133,6 +134,7 @@ internal class AppServer {
     private fun answer(r: RecordedRequest): MockResponse {
         val path = r.url.encodedPath.removePrefix("/v1/")
         calls += path
+        extraResponse(r)?.let { return it }
         extra(r)?.let { return json(200, it) }
         return when (path) {
             "auth/otp/send" -> MockResponse.Builder().code(204).build()

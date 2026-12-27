@@ -20,10 +20,19 @@ final class ManualClock {
         try Task.checkCancellation()
     }
 
+    /// Mốc kế tiếp tới `end`; chưa thấy thì chờ thêm một nhịp thật, vì máy chậm có khi chưa kịp gọi lại `sleep`.
+    private func nextDue(by end: Duration) async -> Duration? {
+        func due() -> Duration? { waiters.map(\.until).min().flatMap { $0 <= end ? $0 : nil } }
+        if let next = due() { return next }
+        try? await Task.sleep(for: .milliseconds(30))
+        await runPending()
+        return due()
+    }
+
     func advance(_ total: Duration) async {
         await runPending()
         let end = now + total
-        while let next = waiters.map(\.until).min(), next <= end {
+        while let next = await nextDue(by: end) {
             now = max(now, next)
             let due = waiters.filter { $0.until <= now }
             waiters.removeAll { $0.until <= now }

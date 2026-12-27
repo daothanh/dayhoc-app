@@ -122,6 +122,7 @@ fun TeacherSpace(
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
+    onOpenPlan: () -> Unit,
     onOpenPayout: () -> Unit,
     onOpenDunning: () -> Unit,
     onOpenQuietHours: () -> Unit,
@@ -260,6 +261,7 @@ fun TeacherSpace(
         stringResource(
             when (it) {
                 ClassFormDone.Created -> R.string.class_form_done_created
+                ClassFormDone.CreatedWithPro -> R.string.plan_saved_class
                 ClassFormDone.Saved -> R.string.class_form_done_saved
                 ClassFormDone.Archived -> R.string.class_form_done_archived
             },
@@ -346,7 +348,7 @@ fun TeacherSpace(
                 OverviewContent(overview, list, snackbar, onOpenPeriod, onOpenPayments, onOpenDebts, onOpenClass)
             }, onOpenInvoice)
         } else {
-            MoreContent(more, onOpenPayout, onOpenDunning, onOpenQuietHours, onOpenCompliance, onLogout, onDeleteAccount)
+            MoreContent(more, onOpenPlan, onOpenPayout, onOpenDunning, onOpenQuietHours, onOpenCompliance, onLogout, onDeleteAccount)
         }
         sheet?.let { session ->
             SessionSheet(

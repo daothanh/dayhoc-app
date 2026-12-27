@@ -84,6 +84,7 @@ sealed class ApiError : Exception() {
         const val CLASS_HAS_ATTENDANCE = "CLASS_HAS_ATTENDANCE"
         const val STUDENT_POSSIBLE_DUPLICATE = "STUDENT_POSSIBLE_DUPLICATE"
         const val IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS"
+        const val TRIAL_ALREADY_USED = "TRIAL_ALREADY_USED"
     }
 }
 

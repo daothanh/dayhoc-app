@@ -46,7 +46,6 @@ import vn.dayhoc.app.parent.InviteFlow
 import vn.dayhoc.app.parent.ParentApi
 import vn.dayhoc.app.shell.AccountApi
 import vn.dayhoc.app.shell.AccountDeletion
-import vn.dayhoc.app.teacher.more.MoreApi
 import vn.dayhoc.app.teacher.onboarding.OnboardingApi
 import vn.dayhoc.app.teacher.attendance.AttendanceApi
 import vn.dayhoc.app.teacher.attendance.AttendanceNotice
@@ -60,6 +59,8 @@ import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.plan.PlanApi
+import vn.dayhoc.app.teacher.plan.PlanClient
 import vn.dayhoc.app.teacher.schedule.OfflineSchedule
 import vn.dayhoc.app.teacher.payout.PayoutApi
 import vn.dayhoc.app.teacher.payout.PayoutSender
@@ -186,7 +187,11 @@ class AppContainer(
     /** T11c đóng sau khi xử lý một lần báo chuyển khoản: màn trước (T10a, T11d) báo một lần. */
     val claimDone = MutableStateFlow<ClaimDone?>(null)
 
-    val moreApi: MoreApi = network.retrofit.create(MoreApi::class.java)
+    // Không tự gửi lại: lỗi mạng cho biết lệnh bật dùng thử đã rời máy chưa.
+    private val planApi: PlanApi = network.noResendRetrofit.create(PlanApi::class.java)
+
+    /** Có Pro thì điểm danh giữ trên máy vì lớp chỉ xem được gửi ngay. */
+    fun planClient() = PlanClient(planApi, ::resumeReadOnlyAttendance)
 
     val complianceApi: ComplianceApi = network.retrofit.create(ComplianceApi::class.java)
 

@@ -61,8 +61,10 @@ import vn.dayhoc.app.core.designsystem.DhIconButton
 import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSecondaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
+import vn.dayhoc.app.core.designsystem.DhTextWithChips
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.teacher.classes.SelectInput
 import vn.dayhoc.app.teacher.onboarding.DateDialog
 import vn.dayhoc.app.teacher.onboarding.TimeDialog
@@ -182,8 +184,10 @@ private fun DayStrip(week: LocalDate, selected: LocalDate, dots: Map<LocalDate, 
 private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSession: (TodaySession) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val cancelled = s.kind == SessionKind.Cancelled
+    val stacked = stackedText()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(formatTime(s.start, zone), style = TeachHubText.caption, color = colors.onSurfaceVariant, modifier = Modifier.width(48.dp).padding(top = 14.dp))
+        // Chữ lớn: cột giờ hẹp làm "18:00" gãy đôi, mà giờ đã có trong thẻ.
+        if (!stacked) Text(formatTime(s.start, zone), style = TeachHubText.caption, color = colors.onSurfaceVariant, modifier = Modifier.width(48.dp).padding(top = 14.dp))
         val subtitle = buildList {
             add(formatTimeRange(s.start, s.end, zone))
             if (cancelled) {
@@ -195,22 +199,13 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                 s.location?.let { add(it) }
             }
         }.joinToString(" · ")
+        val maxLines = if (stacked) Int.MAX_VALUE else 1
         DhCard(
             Modifier.weight(1f),
             style = if (cancelled || s.kind == SessionKind.Taught) DhCardStyle.Muted else DhCardStyle.Default,
             onClick = { onSession(s) },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        s.className,
-                        style = TeachHubText.bodyBold,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        textDecoration = if (cancelled) TextDecoration.LineThrough else null,
-                    )
-                    Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
-                }
+            DhTextWithChips(chips = {
                 if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
                 when {
                     cancelled -> DhChip(stringResource(R.string.today_chip_cancelled), style = DhChipStyle.DangerFilled)
@@ -221,6 +216,15 @@ private fun SessionRow(s: TodaySession, zone: ZoneId, clashWith: String?, onSess
                     s.kind == SessionKind.Missed -> DhChip(stringResource(R.string.today_chip_missed), style = DhChipStyle.Filled)
                     else -> DhChip(stringResource(R.string.today_chip_upcoming))
                 }
+            }) {
+                Text(
+                    s.className,
+                    style = TeachHubText.bodyBold,
+                    color = colors.onSurface,
+                    maxLines = maxLines,
+                    textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+                )
+                Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = maxLines)
             }
             if (s.syncFailed) {
                 DhChip(stringResource(R.string.today_chip_sync_failed), style = DhChipStyle.Danger)

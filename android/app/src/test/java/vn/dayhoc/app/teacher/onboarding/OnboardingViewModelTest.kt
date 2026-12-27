@@ -18,6 +18,7 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -28,6 +29,7 @@ import vn.dayhoc.app.teacher.classes.AcknowledgeRequest
 import vn.dayhoc.app.teacher.classes.ClassWarningDto
 import vn.dayhoc.app.teacher.classes.TT29
 import vn.dayhoc.app.teacher.classes.WarningAnswer
+import vn.dayhoc.app.teacher.plan.plan
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
@@ -41,7 +43,7 @@ class OnboardingViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = OnboardingViewModel(api, fees) { today }
+    private fun vm() = OnboardingViewModel(api, plan(), fees) { today }
 
     @Test
     fun `chi bao con noi dung chua luu khi da go hoac doi lich`() = runTest {
@@ -62,7 +64,7 @@ class OnboardingViewModelTest {
         api.onboarding = OnboardingDto(
             listOf(OnboardingDto.StepDto("create_class", "done"), OnboardingDto.StepDto("add_students", "skipped"), OnboardingDto.StepDto("set_schedule", "skipped")),
         )
-        val vm = OnboardingViewModel(api, fees, OnboardingStep.SetSchedule) { today }
+        val vm = OnboardingViewModel(api, plan(), fees, OnboardingStep.SetSchedule) { today }
         advanceUntilIdle()
         assertEquals(OnboardingStep.SetSchedule, vm.state.value.step)
     }
@@ -156,7 +158,7 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun `ghi danh bi tu choi het han muc thi bao ly do va cho them em khac`() = runTest {
+    fun `ghi danh bi tu choi het han muc thi mo hop thoai va cho them em khac`() = runTest {
         api.onboarding = onboarding("add_students")
         api.classes += ClassDto("c1", "Toán 9A", "2026-11-23")
         api.enrollError = ApiError.Http(ApiError.PLAN_LIMIT_EXCEEDED, 402)
@@ -167,7 +169,8 @@ class OnboardingViewModelTest {
         vm.adder.add("Phụ huynh của Nguyễn Văn Nam")
         advanceUntilIdle()
 
-        assertEquals(R.string.students_error_limit, vm.state.value.snack?.res)
+        assertNotNull(vm.gate.state.value.dialog)
+        assertNull(vm.state.value.snack)
         assertEquals(false, vm.state.value.students.enrollFailed)
         assertEquals(false, vm.state.value.students.busy)
         assertTrue(vm.state.value.students.added.isEmpty())
@@ -359,6 +362,7 @@ internal class FakeOnboardingApi : OnboardingApi {
     var enrollError: ApiError? = null
     var stepError: ApiError? = null
     var createStudentError: ApiError? = null
+    var failStudent: (CreateStudentRequest) -> ApiError? = { null }
     val createCalls = mutableListOf<Pair<String, CreateClassRequest>>()
     val feeCalls = mutableListOf<Triple<String, FeePatch, String>>()
     val stepCalls = mutableListOf<Pair<String, String>>()
@@ -414,6 +418,7 @@ internal class FakeOnboardingApi : OnboardingApi {
 
     override suspend fun createStudent(key: String, body: CreateStudentRequest): StudentDto {
         studentCalls += body
+        failStudent(body)?.let { throw it }
         createStudentError?.let { throw it }
         return StudentDto(body.id, body.fullName)
     }

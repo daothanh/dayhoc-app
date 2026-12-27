@@ -45,6 +45,18 @@ open ios/DayHoc.xcodeproj
 
 Cấu hình `Debug` gọi `http://localhost:3000/v1`, chạy được trên simulator.
 
+## Bản phát hành iOS
+
+```bash
+cd ios && xcodebuild archive -project DayHoc.xcodeproj -scheme DayHoc -destination 'generic/platform=iOS' -archivePath build/DayHoc.xcarchive CURRENT_PROJECT_VERSION=42
+```
+
+- Số build mặc định 1, phiên bản mặc định `0.1.0`; đổi phiên bản bằng `MARKETING_VERSION=<x.y.z>`, giữ trùng `versionName` của Android. Mỗi lần tải lên App Store Connect, số build phải lớn hơn lần trước của cùng phiên bản.
+- Dựng thử không ký: thêm `CODE_SIGNING_ALLOWED=NO`.
+- Kiểm khói bản tối ưu với server giả: `xcodebuild test … -configuration Release ENABLE_TESTABILITY=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG' -only-testing:DayHocUITests/RoleFlowUITests`.
+- Crashlytics và push chỉ chạy khi có `ios/Config/Firebase/<cấu hình>/GoogleService-Info.plist`; bản Debug không gửi báo cáo sập. Khi có file, archive cũng tải dSYM lên Firebase, kết quả ở `upload-symbols.log` trong `.xcarchive`. Thiếu file thì build vẫn qua.
+- `ios/DayHoc/Resources/PrivacyInfo.xcprivacy` khai dữ liệu app thu thập: thêm loại dữ liệu mới thì sửa cả file này và App Privacy trên App Store Connect.
+
 ## Bản phát hành Android
 
 ```bash

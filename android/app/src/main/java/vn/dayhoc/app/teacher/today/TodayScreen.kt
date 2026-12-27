@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -29,7 +28,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
@@ -69,8 +67,10 @@ import vn.dayhoc.app.core.designsystem.DhPrimaryButton
 import vn.dayhoc.app.core.designsystem.DhSkeletonCard
 import vn.dayhoc.app.core.designsystem.DhSkeletonRow
 import vn.dayhoc.app.core.designsystem.DhSkeletonText
+import vn.dayhoc.app.core.designsystem.DhTextWithChips
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.teacher.attendance.AttendanceFollowUp
 import vn.dayhoc.app.teacher.attendance.FollowUpCard
 import vn.dayhoc.app.teacher.onboarding.OnboardingStep
@@ -206,12 +206,9 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
             s.location?.let { add(it) }
         }
     }.joinToString(" · ")
+    val maxLines = if (stackedText()) Int.MAX_VALUE else 1
     DhCard(style = style, onClick = { if (s.kind == SessionKind.Taught) onAttendance(s) else onSession(s) }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.spacingControl)) {
-            Column(Modifier.weight(1f)) {
-                Text(s.className, style = TeachHubText.bodyBold, color = colors.onSurface, maxLines = 1)
-                Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1)
-            }
+        DhTextWithChips(chips = {
             if (s.isMakeup) DhChip(stringResource(R.string.today_chip_makeup))
             if (s.showsNeedsNetwork) DhChip(stringResource(R.string.session_chip_needs_network))
             else when (s.kind) {
@@ -228,6 +225,9 @@ private fun SessionCard(s: TodaySession, zone: ZoneId, onSession: (TodaySession)
                     style = DhChipStyle.Success,
                 )
             }
+        }) {
+            Text(s.className, style = TeachHubText.bodyBold, color = colors.onSurface, maxLines = maxLines)
+            Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = maxLines)
         }
         // Lô chờ đồng bộ: phụ huynh chưa được báo (US-3.5), đọc từ outbox nên không cần mạng.
         if (s.syncFailed) DhChip(stringResource(R.string.today_chip_sync_failed), style = DhChipStyle.Danger)

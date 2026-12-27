@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.attendance
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,13 +90,22 @@ fun SessionSheet(
                 )
             }
             val can = changeActions(session)
-            if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule.takeUnless { usingSaved })
-            if (can.makeup) Chevron(stringResource(R.string.session_sheet_makeup), null, onMakeup.takeUnless { usingSaved })
-            if (can.cancel) Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onCancel.takeUnless { usingSaved })
-            val locked = usingSaved && (can.reschedule || can.makeup || can.cancel)
-            Text(stringResource(if (locked) R.string.session_sheet_locked else R.string.session_sheet_note), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            val lockChange = usingSaved || session.readOnly
+            if (can.reschedule) Chevron(stringResource(R.string.session_sheet_reschedule), stringResource(R.string.session_sheet_reschedule_hint), onReschedule.takeUnless { lockChange })
+            if (can.makeup) Chevron(stringResource(R.string.session_sheet_makeup), null, onMakeup.takeUnless { lockChange })
+            if (can.cancel) Chevron(stringResource(R.string.session_sheet_cancel), stringResource(R.string.session_sheet_cancel_hint), onCancel.takeUnless { lockChange })
+            val hasChange = can.reschedule || can.makeup || can.cancel
+            Text(stringResource(sessionSheetNote(session.readOnly, usingSaved, hasChange)), style = TeachHubText.caption, color = colors.onSurfaceVariant)
         }
     }
+}
+
+/** Lý do chân sheet Chi tiết buổi: lớp chỉ xem ưu tiên hơn dữ liệu cũ vì có mạng vẫn không sửa được. */
+@StringRes
+internal fun sessionSheetNote(readOnly: Boolean, usingSaved: Boolean, hasChange: Boolean): Int = when {
+    readOnly && hasChange -> R.string.class_settings_read_only
+    usingSaved && hasChange -> R.string.session_sheet_locked
+    else -> R.string.session_sheet_note
 }
 
 @Composable

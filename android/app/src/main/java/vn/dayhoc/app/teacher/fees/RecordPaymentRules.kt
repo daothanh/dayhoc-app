@@ -78,6 +78,8 @@ data class RecordForm(
     /** Hóa đơn vừa đổi nên chưa ghi; [changedFrom] = số còn nợ trước đó, `null` khi số không đổi. */
     val stale: Boolean = false,
     val changedFrom: Long? = null,
+    /** Tải lại thấy hóa đơn chuyển sang chờ xác nhận chuyển khoản: giữ bản nháp, khóa nút ghi. */
+    val claimPending: Boolean = false,
 ) {
     val amount: Long get() = if (full) invoice.remainingAmount else typed.toLongOrNull() ?: 0
     val busy: Boolean get() = sending || reload == Reload.Loading
@@ -124,11 +126,13 @@ sealed interface RecordBanner {
     data class Over(val excess: Long) : RecordBanner
     data class Changed(val from: Long?, val to: Long, val excess: Long?) : RecordBanner
     data object ReloadFailed : RecordBanner
+    data object ClaimPending : RecordBanner
 }
 
 fun recordBanner(f: RecordForm, debt: StudentReceivableHistoryDto): RecordBanner? {
     val excess = (amountNote(f, debt) as? AmountNote.Over)?.excess
     return when {
+        f.claimPending -> RecordBanner.ClaimPending
         f.reload == Reload.Failed -> RecordBanner.ReloadFailed
         f.stale -> RecordBanner.Changed(f.changedFrom, f.invoice.remainingAmount, excess)
         excess != null -> RecordBanner.Over(excess)

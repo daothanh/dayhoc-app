@@ -152,7 +152,7 @@ internal fun ClassSettingsTab(
 
 /** Cả hàng là một công tắc (TalkBack đọc tên, phụ đề và trạng thái một lần). */
 @Composable
-private fun SwitchListRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchListRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     DhListRow(
         title,
         subtitle = subtitle,

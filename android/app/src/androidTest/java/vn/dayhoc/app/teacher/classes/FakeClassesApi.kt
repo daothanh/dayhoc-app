@@ -38,7 +38,10 @@ open class FakeClassesApi : ClassesApi {
         return detail!!
     }
 
+    val createKeys = mutableListOf<String>()
+
     override suspend fun create(key: String, body: JsonObject): ClassDetailDto {
+        createKeys += key
         hit("create", body)
         return detail ?: ClassDetailDto("x", "", "", 1, "offline", startDate = "2026-12-01")
     }
@@ -101,8 +104,12 @@ open class FakeClassesApi : ClassesApi {
     var profile: StudentProfileDto? = null
     val profileIds = mutableListOf<String>()
 
+    /** Giữ lần tải hồ sơ đang chờ. */
+    var profileGate: suspend () -> Unit = {}
+
     override suspend fun studentProfile(studentId: String): StudentProfileDto {
         profileIds += studentId
+        profileGate()
         hit("profile:$studentId")
         return profile!!
     }
