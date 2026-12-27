@@ -114,8 +114,14 @@ struct InvoiceDetailView: View {
     let timeZone: TimeZone
     /// Ảnh biên lai giả cho UI test (thay PhotosPicker).
     var testReceipt: PickedFile?
+    /// Danh mục ngân hàng, chỉ tải khi hóa đơn không có tên ngân hàng.
+    let loadBanks: () async throws -> [BankDTO]
     let onToast: (String) -> Void
     let onClose: () -> Void
+
+    @State private var banks: [BankDTO]?
+
+    private var needsBanks: Bool { model.invoice?.payout.map { payoutBankName($0, nil) == nil } ?? false }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -156,6 +162,7 @@ struct InvoiceDetailView: View {
         .navigationBarBackButtonHidden()
         .dhScreen()
         .task { await model.load() }
+        .task(id: needsBanks) { if needsBanks, banks == nil { banks = try? await loadBanks() } }
         .onChange(of: model.consentRequired) { if model.consentRequired { onClose() } }
         .onChange(of: model.copyCount) {
             guard let field = model.copied else { return }
@@ -170,7 +177,7 @@ struct InvoiceDetailView: View {
 
     @ViewBuilder private var content: some View {
         if let invoice = model.invoice {
-            InvoiceBody(invoice: invoice, timeZone: timeZone, onRetryQr: { Task { await model.load() } }) { field in
+            InvoiceBody(invoice: invoice, timeZone: timeZone, banks: banks, onRetryQr: { Task { await model.load() } }) { field in
                 if let value = model.copy(field) { UIPasteboard.general.string = value }
             }
         } else if model.loading {
@@ -191,6 +198,7 @@ struct InvoiceDetailView: View {
 private struct InvoiceBody: View {
     let invoice: FamilyInvoiceDTO
     let timeZone: TimeZone
+    let banks: [BankDTO]?
     let onRetryQr: () -> Void
     let onCopy: (CopyField) -> Void
 
@@ -233,7 +241,7 @@ private struct InvoiceBody: View {
                         DhInfoBanner(title: "invoice.partial.title", description: String(localized: "invoice.partial.body"))
                     }
                 }
-                if showPaySection(invoice) { PaySection(invoice: invoice, onRetryQr: onRetryQr, onCopy: onCopy) }
+                if showPaySection(invoice) { PaySection(invoice: invoice, banks: banks, onRetryQr: onRetryQr, onCopy: onCopy) }
                 section("invoice.section.details")
                 DhListGroup {
                     ForEach(Array(invoice.lines.enumerated()), id: \.offset) { _, line in
@@ -273,6 +281,7 @@ private struct InvoiceBody: View {
 /// Khối "Quét để chuyển khoản" (C07): QR, rồi số tài khoản, số tiền, nội dung kèm nút Sao chép. Lỗi tạo QR → banner C23.
 private struct PaySection: View {
     let invoice: FamilyInvoiceDTO
+    let banks: [BankDTO]?
     let onRetryQr: () -> Void
     let onCopy: (CopyField) -> Void
 
@@ -311,7 +320,7 @@ private struct PaySection: View {
         }
         DhListGroup {
             if let p = invoice.payout {
-                copyRow("invoice.account", "\(bankLabel(p)) · \(p.accountNo) · \(p.accountName)", .account)
+                copyRow("invoice.account", "\(bankTitle(payoutBankName(p, banks), p.bankBin)) · \(p.accountNo) · \(p.accountName)", .account)
             }
             copyRow("invoice.amount", formatVnd(invoice.remainingAmount), .amount)
             copyRow("invoice.note", invoice.transferNote, .note)

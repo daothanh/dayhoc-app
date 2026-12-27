@@ -331,7 +331,8 @@ class ParentSpaceFlowTest {
         val next = compose.onNode(hasText("Tiếp tục") and hasClickAction())
         next.assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("7k3q-z9xm")
-        next.assertIsEnabled().performClick()
+        // Bấm qua semantics: bàn phím có thể đang đẩy sheet.
+        next.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
 
         compose.waitForText("Đã thêm Nguyễn Nam")
         compose.waitForText("Tuần này")
@@ -632,7 +633,7 @@ private class MemoryDataStore : DataStore<Preferences> {
 private class FlowNotificationsApi : NotificationsApi {
     val read = mutableListOf<String>()
 
-    override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+    override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
         val payload = """{"invoiceId":"i1","studentId":"s1","studentName":"Nguyễn Nam","periodMonth":"2026-11-01","totalAmount":1200000,"dueDate":"2026-11-20"}"""
         val items = listOf(
             NotificationDto("n1", "invoice_issued", "normal", Json.parseToJsonElement(payload) as JsonObject, if ("n1" in read) "2026-11-09T09:00:00+07:00" else null, "2026-11-09T08:05:00+07:00"),

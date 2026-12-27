@@ -16,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
+import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.teacher.onboarding.FeeTypes
 
 private val NOW = Instant.parse("2026-12-10T02:00:00Z")
@@ -168,6 +169,11 @@ class StudentProfileViewModelTest {
         assertEquals(R.string.class_detail_invite_stale, vm.state.value.snack!!.res)
         assertNull(vm.state.value.share)
         assertEquals(2, api.calls.count { it == "profile:s1" })
+
+        api.fail = { if (it == "invite:s1") api.conflict("family_access_ended") else null }
+        vm.invite(vm.state.value.profile!!.guardians[0])
+        advanceUntilIdle()
+        assertEquals(Snack(R.string.invite_family_ended, args = listOf(vm.state.value.profile!!.fullName)), vm.state.value.snack)
     }
 
     @Test

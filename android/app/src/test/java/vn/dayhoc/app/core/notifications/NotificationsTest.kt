@@ -233,14 +233,33 @@ class NotificationsViewModelTest {
     }
 
     @Test
-    fun `cho server biet vai tro moi roi moi tai`() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        api.pages["first"] = NotificationPageDto(emptyList(), null, 0)
-        val vm = NotificationsViewModel(api, zone) { gate.await() }
-        vm.refresh(); advanceUntilIdle()
-        assertTrue(api.cursors.isEmpty())
-        gate.complete(Unit); advanceUntilIdle()
-        assertEquals(1, api.cursors.size)
+    fun `hai may hai vai tro, moi may chi thay tin va so cua vai tro minh`() = runTest {
+        val server = TwoRoles()
+        val teacher = NotificationsViewModel(server, zone, membershipId = "gv")
+        val parent = NotificationsViewModel(server, zone, membershipId = "ph")
+        teacher.refresh(); parent.refresh(); advanceUntilIdle()
+        assertEquals(listOf("gv1"), teacher.state.value.items.map { it.id })
+        assertEquals(listOf("ph1"), parent.state.value.items.map { it.id })
+        teacher.loadMore(); parent.loadMore(); advanceUntilIdle()
+        assertEquals(listOf("gv1", "gv2"), teacher.state.value.items.map { it.id })
+        assertEquals(listOf("ph1", "ph2"), parent.state.value.items.map { it.id })
+        teacher.markRead("gv1"); parent.markAllRead(); advanceUntilIdle()
+        assertEquals(1, teacher.state.value.unreadCount)
+        assertEquals(0, parent.state.value.unreadCount)
+        assertEquals(setOf("gv1", "ph1", "ph2"), server.read)
+        // Chạm push cũng tìm trong đúng vai trò.
+        teacher.openPushed("gv2"); advanceUntilIdle()
+        assertEquals(0, teacher.state.value.unreadCount)
+        assertEquals(setOf("gv", "ph"), server.asked)
+    }
+
+    @Test
+    fun `vai tro bi thu hoi thi bao loi 404 len tren`() = runTest {
+        val errors = mutableListOf<ApiError>()
+        api.error = ApiError.Http("NOT_FOUND", 404)
+        NotificationsViewModel(api, zone, { errors += it }, "ph").refresh()
+        advanceUntilIdle()
+        assertEquals(listOf<ApiError?>(api.error), errors)
     }
 
     @Test
@@ -279,6 +298,30 @@ class NotificationsViewModelTest {
         assertTrue(vm.state.value.hiddenUnreadIds.isEmpty())
     }
 
+    /** Mỗi vai trò hai tin ở hai trang. Không gửi vai trò thì trả của `gv` (vai trò server lưu). */
+    private class TwoRoles : NotificationsApi {
+        val read = mutableSetOf<String>()
+        val asked = mutableSetOf<String?>()
+
+        private fun unread(m: String) = listOf("${m}1", "${m}2").count { it !in read }
+
+        override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
+            asked += membershipId
+            val m = membershipId ?: "gv"
+            val id = if (cursor == null) "${m}1" else "${m}2"
+            val item = dto(if (m == "gv") "subscription_activated" else "schedule_changed", id = id, readAt = "2026-11-09T09:00:00+07:00".takeIf { id in read })
+            return NotificationPageDto(listOf(item), if (cursor == null) "c2" else null, unread(m))
+        }
+
+        override suspend fun markRead(key: String, body: MarkReadRequest): MarkReadResult {
+            asked += body.membershipId
+            val m = body.membershipId ?: "gv"
+            val mine = body.ids.filter { it.startsWith(m) }
+            read += mine
+            return MarkReadResult(mine.size, unread(m))
+        }
+    }
+
     private class FakeApi : NotificationsApi {
         val pages = mutableMapOf<String, NotificationPageDto>()
         val cursors = mutableListOf<String?>()
@@ -287,7 +330,7 @@ class NotificationsViewModelTest {
         var readError: ApiError? = null
         var unread = 0
 
-        override suspend fun list(cursor: String?, limit: Int): NotificationPageDto {
+        override suspend fun list(membershipId: String?, cursor: String?, limit: Int): NotificationPageDto {
             error?.let { throw it }
             cursors += cursor
             return pages[cursor ?: "first"]!!.also { unread = it.unreadCount }
