@@ -61,9 +61,9 @@ internal fun changeApi() = fakeApi().apply {
     }
 }
 
-/** Trần Bình học Toán 9A (giá riêng, giảm 20%) và Lý 9; chuyển được sang Toán 9B đã đủ sĩ số. Văn 9 chỉ đọc. */
+/** Trần Bình học Toán 9A (giá riêng, giảm 20% và 200.000 đ) và Lý 9; chuyển được sang Toán 9B đã đủ sĩ số. Văn 9 chỉ đọc. */
 internal fun transferApi() = changeApi().apply {
-    profile = feeStudent(OWN_FEE).let { p -> p.copy(enrollments = p.enrollments.take(2), changes = emptyList()) }
+    profile = feeStudent(OWN_FEE.copy(discounts = OWN_FEE.discounts + FeeDiscountDto("amount", "Hỗ trợ", amount = 200_000))).let { p -> p.copy(enrollments = p.enrollments.take(2), changes = emptyList()) }
     detail = classDetail().copy(id = "c5", name = "Toán 9B")
     val rules = listOf(ClassRuleDto(2, "17:30", 90), ClassRuleDto(4, "17:30", 90))
     page = {
@@ -307,6 +307,7 @@ class StudentChangeFlowTest {
         compose.waitForText("2.440.000 đ")
         compose.waitForText("Giá riêng 150.000 đ/buổi ở Toán 9A không mang sang.")
         compose.waitForText("Phụ huynh nhận một thông báo đổi lớp.")
+        compose.waitForText("Khoản giảm theo số tiền chỉ trừ tổng 200.000 đ cho cả hai lớp trong tháng chuyển. Giảm theo % vẫn tính riêng.")
         // Tắt "Giữ giảm trừ": server tính lại.
         press(hasText("Giữ giảm trừ"))
         compose.waitForText("2.520.000 đ")

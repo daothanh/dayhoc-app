@@ -6,7 +6,8 @@ import java.io.File
 val resourceStr: (Int, List<Any>) -> String = { id, args ->
     val name = NAMES.getValue(id)
     val text = TEXTS[name] ?: error("Thiếu chuỗi $name")
-    if (args.isEmpty()) text else text.format(*args.toTypedArray())
+    // Như `rememberStr()` của app: luôn qua định dạng, nên "%" trần cũng lỗi ở đây.
+    text.format(*args.toTypedArray())
 }
 
 private val NAMES by lazy { R.string::class.java.fields.associate { it.getInt(null) to it.name } }

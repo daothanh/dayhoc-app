@@ -948,7 +948,7 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="change_class_changed">%1$s vừa thay đổi. Chọn lại lớp.</string>
     <string name="change_keep_discounts">Giữ giảm trừ</string>
     <string name="change_keep_discounts_cap">Khoản giảm theo số tiền chỉ trừ tổng %1$s cho cả hai lớp trong tháng chuyển.</string>
-    <string name="change_keep_discounts_percent">Giảm theo % vẫn tính riêng.</string>
+    <string name="change_keep_discounts_percent">Giảm theo %% vẫn tính riêng.</string>
     <string name="change_no_class_title">Chưa có lớp khác để chọn</string>
     <string name="change_no_class_body">Tạo lớp mới rồi quay lại.</string>
     <string name="change_return_locked">%1$s đang chỉ xem nên %2$s chưa học lại được. Nâng cấp Pro hoặc cho em rời %1$s trước.</string>
