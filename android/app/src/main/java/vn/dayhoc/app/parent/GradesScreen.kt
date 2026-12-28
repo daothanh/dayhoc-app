@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -206,7 +207,8 @@ private fun ClassGrades(c: FamilyGradeClassDto, itemId: String?) {
         }
         DhSectionLabel(stringResource(R.string.parent_grades_list))
         DhListGroup {
-            c.items.forEach { g -> GradeRow(g, isNew = g.id == itemId, if (g.id == itemId) Modifier.bringIntoViewRequester(target) else Modifier) }
+            // Khung nhóm vẽ đè lên mép 1,5 của dòng: dòng tô lùi vào để thấy đủ viền.
+            c.items.forEach { g -> GradeRow(g, isNew = g.id == itemId, if (g.id == itemId) Modifier.bringIntoViewRequester(target).padding(1.5.dp) else Modifier) }
         }
     }
 }
