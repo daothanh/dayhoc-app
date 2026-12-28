@@ -1,8 +1,6 @@
 package vn.dayhoc.app.teacher.grades
 
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -22,11 +20,6 @@ const val GRADE_WEIGHT_MAX = 10
 val GRADE_KINDS = listOf("homework" to R.string.grade_kind_homework, "test" to R.string.grade_kind_test, "mock_exam" to R.string.grade_kind_mock_exam)
 
 internal val DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-private val SAVED_AT = DateTimeFormatter.ofPattern("HH:mm, dd/MM")
-
-/** "19:40, 12/11" cho câu "Đang xem bản tải lúc …". */
-fun savedAtText(at: Instant, zone: ZoneId): String = SAVED_AT.format(at.atZone(zone))
-
 /** Hai dòng phụ của một đầu điểm: "Kiểm tra · 05/11/2026 · hệ số 1" và "Thang 10 · 19 em có điểm, gồm 1 em đã rời lớp". */
 fun gradeItemSubtitle(d: GradeItemDto, str: Str): String {
     val kind = GRADE_KINDS.firstOrNull { it.first == d.kind }?.let { str(it.second, emptyList()) }
