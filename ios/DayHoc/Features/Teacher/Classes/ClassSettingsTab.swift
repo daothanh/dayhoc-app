@@ -85,7 +85,7 @@ func reminderLabel(_ minutes: Int?, inSheet: Bool = false) -> String {
         : String(localized: "classSettings.reminderValue \(minutes)")
 }
 
-/// [T06i] Màn "Thông báo cho phụ huynh" (Figma I18): 6 loại theo thứ tự Figma, mỗi hàng là công tắc; chạm tên loại (gạch chân)
+/// [T06i] Màn "Thông báo cho phụ huynh" (Figma I18): 5 loại theo thứ tự Figma, mỗi hàng là công tắc; chạm tên loại (gạch chân)
 /// mở sheet xem trước (I20). Tắt Hóa đơn mới phải xác nhận (I19). Dùng chung `ClassDetailModel` với màn chi tiết lớp nên công tắc,
 /// PATCH tuần tự và trả về khi lỗi giống hệt; lỗi báo toast ngay trên màn này.
 struct ParentNoticesView: View {
@@ -255,6 +255,7 @@ struct NoticePreviewSheet: View {
                     Text(LocalizedStringKey("notice.\(notice.rawValue).pushTitle")).dhText(TeachHubTokens.Typo.bodyBold).foregroundStyle(colors.onSurface)
                     Text(LocalizedStringKey("notice.\(notice.rawValue).pushBody")).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                 }
+                if notice == .grade { Text("notice.grade.once").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant) }
                 Text("classSettings.previewChannel").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
                 DhListGroup {
                     SwitchRow(

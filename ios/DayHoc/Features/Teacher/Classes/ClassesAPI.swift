@@ -54,11 +54,10 @@ let defaultReminderMinutes = 60
 /// Các mốc của sheet [T06h], theo thứ tự hiển thị; `nil` = Tắt.
 let reminderOptions: [Int?] = [nil, 15, 30, 60, 120]
 
-/// Bật/tắt 6 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật.
+/// Bật/tắt 5 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật.
 struct NotificationSettingsDTO: Decodable, Equatable, Sendable {
     var absence = true
     var schedule = true
-    var homework = true
     var grade = true
     var invoice = true
     var dunning = true
@@ -77,7 +76,6 @@ struct NotificationSettingsDTO: Decodable, Equatable, Sendable {
             switch n {
             case .absence: absence
             case .schedule: schedule
-            case .homework: homework
             case .grade: grade
             case .invoice: invoice
             case .dunning: dunning
@@ -87,7 +85,6 @@ struct NotificationSettingsDTO: Decodable, Equatable, Sendable {
             switch n {
             case .absence: absence = newValue
             case .schedule: schedule = newValue
-            case .homework: homework = newValue
             case .grade: grade = newValue
             case .invoice: invoice = newValue
             case .dunning: dunning = newValue

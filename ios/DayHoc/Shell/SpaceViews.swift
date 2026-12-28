@@ -157,6 +157,10 @@ struct TeacherSpaceView: View {
     @State private var classDetail: ClassDetailRoute?
     /// T06c Tạo, sửa lớp (màn đẩy, mở từ danh sách lớp hoặc từ T06).
     @State private var classForm: ClassFormRoute?
+    /// [T20] Sổ điểm của lớp đã lưu trữ (màn đẩy từ danh sách lớp).
+    @State private var archivedGrades: ArchivedGradesRoute?
+    /// Đang tìm form đầu điểm dở để mở lại; push chờ xong để phủ lên form chứ không bị form che.
+    @State private var restoring = true
     /// [T06L] Danh sách lớp, giữ suốt đời không gian giáo viên để đổi tab không tải lại từ đầu.
     @State private var classes: ClassesModel
     /// [T05] Lịch tuần, giữ suốt đời không gian giáo viên.
@@ -254,7 +258,7 @@ struct TeacherSpaceView: View {
             }
             // Chạm vào push (kể cả lúc app khởi động nguội) → mở Thông báo, tiêu thụ một lần.
             // Màn Xóa tài khoản đang mở thì chờ nó đóng.
-            .onChange(of: app.push.openRequested(for: Roles.teacher) && !app.deletingAccount, initial: true) { _, due in if due { openPushed() } }
+            .onChange(of: app.push.openRequested(for: Roles.teacher) && !app.deletingAccount && !restoring, initial: true) { _, due in if due { openPushed() } }
             .onChange(of: today.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
             .onChange(of: classes.errorCount) { app.toast = String(localized: "today.refreshFailed") }
             .onChange(of: fees.refreshFailures) { app.toast = String(localized: "today.refreshFailed") }
@@ -296,6 +300,7 @@ struct TeacherSpaceView: View {
                     classId: route.classId,
                     warned: route.warned,
                     edit: route.edit,
+                    grade: route.grade,
                     onBack: { classDetail = nil },
                     onFormDone: classFormDone,
                     // Sĩ số ở danh sách lớp đổi theo.
@@ -303,6 +308,9 @@ struct TeacherSpaceView: View {
                     onInvoiceChanged: feesContext.onChanged,
                     onMessage: { app.toast = $0 }
                 )
+            }
+            .navigationDestination(item: $archivedGrades) { route in
+                ArchivedGradesHost(app: app, route: route, onBack: { archivedGrades = nil }, onMessage: { app.toast = $0 })
             }
             .navigationDestination(item: $invoiceRoute) { route in
                 TeacherInvoiceHost(context: feesContext, invoiceId: route.invoiceId, onClose: { invoiceRoute = nil })
@@ -382,7 +390,7 @@ struct TeacherSpaceView: View {
                 ClassesView(
                     model: classes,
                     onOpenClass: { classDetail = ClassDetailRoute(classId: $0) },
-                    onOpenArchived: comingSoon,
+                    onOpenArchived: { archivedGrades = ArchivedGradesRoute(classId: $0.id, className: $0.name) },
                     onCreate: { classForm = ClassFormRoute(classId: nil) }
                 )
             } else if tab == 3 {
@@ -430,6 +438,7 @@ struct TeacherSpaceView: View {
             if tab != 0, today.data == nil, !Task.isCancelled { await today.refresh() }
         }
         .task { app.attendance.requestSync() }
+        .task { await restoreGradeForm() }
         // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.
         .task {
             for await event in app.attendance.engine.events() {
@@ -530,12 +539,23 @@ struct TeacherSpaceView: View {
         return s.needsNetwork
     }
 
+    /// [L11] App bị dừng khi form đầu điểm còn dở: mở lại đúng lớp và form đó. Chạy một lần cho mỗi không gian.
+    private func restoreGradeForm() async {
+        guard restoring else { return }
+        let kept = await app.gradeDrafts.load()
+        if let kept, classDetail == nil {
+            tab = 2
+            classDetail = ClassDetailRoute(classId: kept.classId, grade: kept)
+        }
+        restoring = false
+    }
+
     /// Màn Thông báo đang mở thì nó tự nhận push. Đang ở màn đẩy khác thì phủ lên, không đóng việc đang làm.
     private func openPushed() {
         guard !notifications, !notificationsOver, app.push.consumeOpenRequest() else { return }
         sheet = nil
         let pushed = attendance != nil || change != nil || classDetail != nil || classForm != nil || invoiceRoute != nil || debtRoute != nil || claimRoute != nil
-            || payout != nil || paymentsRoute != nil || history != nil || plan || dunning || quietHours || compliance != nil
+            || archivedGrades != nil || payout != nil || paymentsRoute != nil || history != nil || plan || dunning || quietHours || compliance != nil
         if pushed { notificationsOver = true } else { notifications = true }
     }
 
@@ -560,11 +580,13 @@ struct TeacherSpaceView: View {
     /// Thông báo `billing_ready`: đóng Thông báo, về tab Học phí và mở kỳ đó (`nil` = kỳ mới nhất).
     /// Mở từ màn Thông báo phủ lên (push lúc đang ở màn đẩy khác) thì cũng về gốc tab để thấy kỳ vừa mở.
     private func openPeriod(_ periodId: String?) {
+        app.dropGradeDraft()
         attendance = nil
         history = nil
         change = nil
         classDetail = nil
         classForm = nil
+        archivedGrades = nil
         invoiceRoute = nil
         debtRoute = nil
         payout = nil
@@ -584,8 +606,6 @@ struct TeacherSpaceView: View {
     private func isFailed(_ n: ScheduleNotice) -> Bool {
         if case .failed = n { true } else { false }
     }
-
-    private func comingSoon() { app.toast = String(localized: "coming.soon") }
 
     private func droppedText(_ code: String) -> String {
         switch code {

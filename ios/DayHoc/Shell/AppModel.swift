@@ -75,9 +75,19 @@ final class AppModel {
         return .ask(membershipId: target.id, role: role, sent: prompt == .sent)
     }
 
+    /// Form đầu điểm đang dở của người và vai trò đang mở.
+    var gradeDrafts: GradeDraftStore { GradeDraftStore(cache: env.attendance.store, owner: env.attendance.currentOwner) }
+
+    /// Người dùng đã đồng ý bỏ phần chưa lưu và cả màn bị thay: lần mở sau không mở lại form nữa.
+    func dropGradeDraft() {
+        let drafts = gradeDrafts
+        Task { await drafts.keep(nil) }
+    }
+
     /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra.
     func openPushRole(_ membershipId: String) async {
         guard let target = memberships.items.first(where: { $0.id == membershipId }) else { return }
+        await gradeDrafts.keep(nil)
         addingRole = nil
         await switchTo(target)
     }
@@ -269,6 +279,7 @@ final class AppModel {
 
     /// Nhận xong lời mời: đóng mọi thứ đang mở, sang không gian phụ huynh mới.
     private func inviteConnected(_ child: String) {
+        dropGradeDraft()
         invites.close()
         addingRole = nil
         toastAction = nil
