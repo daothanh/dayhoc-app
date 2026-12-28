@@ -42,6 +42,7 @@ import vn.dayhoc.app.core.push.PushApi
 import vn.dayhoc.app.core.push.PushManager
 import vn.dayhoc.app.core.session.MembershipStore
 import vn.dayhoc.app.core.session.SessionApi
+import vn.dayhoc.app.parent.FamilyCache
 import vn.dayhoc.app.parent.InviteFlow
 import vn.dayhoc.app.parent.ParentApi
 import vn.dayhoc.app.shell.AccountApi
@@ -158,6 +159,9 @@ class AppContainer(
     val gradesApi: GradesApi = gradesApi(network)
 
     val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
+
+    /** Danh sách con và điểm lưu trên máy để xem khi mất mạng. */
+    val familyCache = FamilyCache(localStore)
 
     private val filesApi: FilesApi = network.retrofit.create(FilesApi::class.java)
 

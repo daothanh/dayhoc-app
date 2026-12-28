@@ -24,7 +24,7 @@ enum class NotificationKind {
     AbsenceReported, PaymentClaim, BillingReady, TaxThreshold, SubscriptionExpiring, SubscriptionActivated,
     StudentAbsent, AbsentCorrection, ScheduleChanged,
     InvoiceIssued, PaymentRecorded, PaymentReminder, PaymentClaimRejected, ScheduleRulesChanged,
-    SessionReminder, WeeklyDigest, ClassTransferred, ClassTransferCancelled, Unknown,
+    SessionReminder, WeeklyDigest, ClassTransferred, ClassTransferCancelled, GradePosted, Unknown,
 }
 
 /** Màn mở khi chạm thông báo (push và trong app). */
@@ -45,10 +45,13 @@ sealed interface NotificationTarget {
 
     /**
      * [studentIds] rỗng = server không nói em nào: giữ em đang chọn. [name] chỉ để báo khi không còn xem được.
-     * [day] = ngày của buổi đổi lịch: mở tuần có ngày này; `null` = tuần này.
+     * [day] = ngày của buổi đổi lịch: mở tuần có ngày này; `null` = tuần này. [grade]: mở tiếp điểm của em ở lớp đó.
      */
-    data class Child(val studentIds: List<String>, val name: String?, val day: LocalDate? = null) : NotificationTarget
+    data class Child(val studentIds: List<String>, val name: String?, val day: LocalDate? = null, val grade: GradeRef? = null) : NotificationTarget
 }
+
+/** Đầu điểm của tin "có điểm mới"; [itemId] `null` = chỉ biết lớp. */
+data class GradeRef(val classId: String, val className: String, val itemId: String?)
 
 /**
  * Một dòng thông báo đã đọc xong payload. Chuỗi hiển thị nằm ở resources: màn chọn chuỗi theo [kind],
@@ -112,7 +115,8 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
         target: NotificationTarget? = null,
     ) = NotificationItem(dto.id, kind, title, sub, reason, name, time, at.toLocalDate(), dto.readAt == null, target)
 
-    fun child(day: LocalDate? = null) = NotificationTarget.Child(p.str("studentId")?.let(::listOf) ?: p.strings("studentIds"), p.str("studentName"), day)
+    fun child(day: LocalDate? = null, grade: GradeRef? = null) =
+        NotificationTarget.Child(p.str("studentId")?.let(::listOf) ?: p.strings("studentIds"), p.str("studentName"), day, grade)
     fun invoice() = p.str("invoiceId")?.let { NotificationTarget.Invoice(it, p.str("studentId")) }
     fun attendance() = p.str("sessionId")?.let(NotificationTarget::Attendance)
     fun dayTime(key: String) = p.str(key)?.let(::toInstantOrNull)?.let { "${formatShortDay(it.atZone(zone).toLocalDate())} ${formatTime(it, zone)}" }
@@ -196,6 +200,13 @@ private fun knownItem(dto: NotificationDto, p: JsonObject, at: ZonedDateTime, zo
                 )
             }
         }
+        "grade_posted" -> {
+            val name = p.str("studentName") ?: return null
+            val cls = p.str("className") ?: return null
+            // Không biết em nào thì không được mở điểm của em đang chọn.
+            val grade = p.str("classId")?.takeIf { p.str("studentId") != null }?.let { GradeRef(it, cls, p.str("gradeItemId")) }
+            item(NotificationKind.GradePosted, listOf(name, cls), listOfNotNull(p.str("gradeItemName")), name = name, target = child(grade = grade))
+        }
         "invoice_issued" -> {
             p.str("invoiceId") ?: return null
             val name = p.str("studentName") ?: return null
@@ -244,6 +255,8 @@ private val PARENT_TYPES = setOf(
     "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",
     "invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected",
     "weekly_digest", "class_transferred",
+    // 4C gửi cả cho học sinh: khi đó phải đọc `role` trong push.
+    "grade_posted",
 )
 
 /** Vai trò nhận loại thông báo [type] (`Roles.*`); loại lạ hoặc thiếu → `null` (không đoán). */

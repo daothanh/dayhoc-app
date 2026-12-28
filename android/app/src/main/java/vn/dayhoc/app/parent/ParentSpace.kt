@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +51,7 @@ import java.time.format.DateTimeFormatter
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAvatar
@@ -79,6 +82,7 @@ import vn.dayhoc.app.core.designsystem.LocalWarningColor
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
+import vn.dayhoc.app.core.notifications.GradeRef
 import vn.dayhoc.app.core.notifications.NotificationItem
 import vn.dayhoc.app.core.notifications.NotificationTarget
 import vn.dayhoc.app.core.notifications.NotificationsList
@@ -114,6 +118,11 @@ fun ParentSpace(
     bellRefresh: Flow<Unit> = emptyFlow(),
     /** Tab Học phí (P03). */
     invoices: InvoicesViewModel,
+    /** Khối Điểm ở tab Con; P20 dùng chung. */
+    grades: FamilyGradesViewModel,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
+    /** Mở P20: chạm lớp ở khối Điểm, hoặc tin "có điểm mới" (có `itemId`). */
+    onOpenGrades: (FamilyStudentDto, GradeRef) -> Unit = { _, _ -> },
     /** Mở chi tiết hóa đơn: chạm thẻ ở tab Học phí. */
     onOpenInvoice: (String) -> Unit = {},
     /** Mở hóa đơn của thông báo; không còn xem được thì gọi [ParentViewModel.invoiceGone]. */
@@ -123,6 +132,8 @@ fun ParentSpace(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notif by notifications.state.collectAsStateWithLifecycle()
+    val scores by grades.state.collectAsStateWithLifecycle()
+    val hasNetwork by online.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(TAB_CHILD) }
     // Chờ biết đã đồng ý điều khoản; rồi tải một lần cho huy hiệu và tải lại mỗi lần mở tab Thông báo.
     val canLoad = state.phase == ParentPhase.Ready || state.phase == ParentPhase.Failed
@@ -152,6 +163,21 @@ fun ParentSpace(
     }
     LaunchedEffect(canLoad, tab) { if (canLoad && (tab == TAB_NOTIFICATIONS || !notif.loaded)) notifications.refresh() }
     LaunchedEffect(tab) { if (tab == TAB_CHILD) vm.refreshChildren() }
+    LaunchedEffect(hasNetwork) { if (hasNetwork && state.offline) vm.reconnected() }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(state.phase, state.selectedId, tab, hasNetwork) {
+        val id = state.selectedId?.takeIf { state.phase == ParentPhase.Ready && tab == TAB_CHILD } ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { grades.show(id) }
+    }
+    LaunchedEffect(state.openGrade) {
+        val ref = state.openGrade ?: return@LaunchedEffect
+        vm.gradeOpened()
+        // Đã sang tab khác trong lúc chờ thì thôi.
+        val child = state.selected?.takeIf { tab == TAB_CHILD } ?: return@LaunchedEffect
+        // Tải lại trước khi mở: bản đang có trong bộ nhớ cũ hơn tin, chưa có điểm này không có nghĩa là đã xóa.
+        grades.show(child.id)
+        onOpenGrades(child, ref)
+    }
     // Em đang lọc ở tab Học phí vừa bị gỡ: chip của em biến mất, bỏ lọc kẻo kẹt ở danh sách không gỡ được.
     LaunchedEffect(state.phase, state.children) { if (state.phase == ParentPhase.Ready) invoices.select(invoiceFilter(invoices.state.value.studentId, state.children)) }
     LaunchedEffect(canLoad) { if (canLoad) bellRefresh.collect { notifications.refresh() } }
@@ -183,6 +209,7 @@ fun ParentSpace(
     val goneText = when (val gone = state.gone) {
         is Gone.Child -> gone.name?.let { stringResource(R.string.notif_child_gone, it) } ?: stringResource(R.string.notif_child_gone_unknown)
         is Gone.Invoice -> stringResource(R.string.notif_invoice_gone)
+        Gone.Grade -> stringResource(R.string.parent_grades_gone)
         null -> null
     }
     LaunchedEffect(state.gone) {
@@ -240,7 +267,9 @@ fun ParentSpace(
                 InvoicesList(invoices, state.children, vm.zone, onOpenInvoice, Modifier.weight(1f), bottomPadding = DhBottomNavHeight)
             }
         } else Column(Modifier.fillMaxSize()) {
-            if (state.offline && !noData) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
+            val saved = state.phase == ParentPhase.Ready && scores.studentId == state.selectedId && scores.classes != null && (scores.offline || scores.stale)
+            if (saved) SavedGradesBanner(scores, scores.offline, vm.zone)
+            else if (state.offline && !noData) DhOfflineBanner(stringResource(R.string.parent_offline_title), stringResource(R.string.parent_offline_body))
             when (state.phase) {
                 ParentPhase.Loading -> Skeleton()
                 ParentPhase.Failed -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DhBottomNavHeight)) {
@@ -257,6 +286,8 @@ fun ParentSpace(
                 else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, vm::showThisWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount, onOpenFees = { id ->
                     tab = TAB_FEES
                     invoices.select(invoiceFilter(id, state.children))
+                }, grades = { child ->
+                    GradesBlock(scores, child.id, vm.zone, grades::refresh) { onOpenGrades(child, GradeRef(it.classId, it.className, null)) }
                 }) { onDismiss ->
                     val redeem = { raw: String ->
                         when (val input = parseInviteInput(raw)) {
@@ -371,6 +402,7 @@ private fun ChildContent(
     onDeleteAccount: () -> Unit,
     /** Tab Học phí của em đang nghỉ. */
     onOpenFees: (studentId: String) -> Unit,
+    grades: @Composable (FamilyStudentDto) -> Unit,
     /** P05a (#45), mở từ màn trống P05 và "Kết nối thêm con" ở C18. */
     inviteSheet: @Composable (onDismiss: () -> Unit) -> Unit,
 ) {
@@ -398,6 +430,7 @@ private fun ChildContent(
             // C15: báo vắng đang hiệu lực ở đầu trang, mỗi dòng có "Hủy".
             state.absences.forEach { a -> ReportedAbsence(a, zone, cancelling = state.cancelling == a.id) { confirmCancel = a } }
             if (child.away) AwayCard(child) { onOpenFees(child.id) } else WeekCard(state, zone, onRetryWeek, onThisWeek) { onReportAbsence(child) }
+            grades(child)
         }
         AccountSection(onLogout, onDeleteAccount)
     }

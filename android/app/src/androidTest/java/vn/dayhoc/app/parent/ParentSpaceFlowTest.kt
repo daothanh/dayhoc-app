@@ -104,6 +104,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -152,6 +153,7 @@ class ParentSpaceFlowTest {
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             invoices = viewModel { InvoicesViewModel(api) },
+                            grades = viewModel { FamilyGradesViewModel(api) },
                         )
                     }
                     composable("absence") {
@@ -208,6 +210,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -282,6 +285,7 @@ class ParentSpaceFlowTest {
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -321,6 +325,7 @@ class ParentSpaceFlowTest {
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -366,6 +371,7 @@ class ParentSpaceFlowTest {
                             onReportAbsence = {},
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             invoices = viewModel { InvoicesViewModel(api) },
+                            grades = viewModel { FamilyGradesViewModel(api) },
                             onOpenInvoice = { id ->
                                 opened += id
                                 nav.navigate("invoice/$id")
@@ -539,6 +545,8 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
     /** Buổi sắp tới (ngày mai) để báo vắng; ngoài lưới tuần cố định cũng không sao. */
     private val tomorrow = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS)
     private val upcoming = FamilySessionDto("up1", "c1", "Toán 9A", tomorrow.toString(), tomorrow.plus(90, ChronoUnit.MINUTES).toString(), "planned", false, null)
+
+    override suspend fun grades(studentId: String) = FamilyGradesDto(emptyList())
 
     override suspend fun absences(studentId: String) = AbsenceListDto(reported.toList())
 

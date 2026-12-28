@@ -8,6 +8,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
+import vn.dayhoc.app.core.notifications.GradeRef
 import vn.dayhoc.app.core.notifications.NotificationTarget
 
 enum class ParentPhase { Loading, Consent, Failed, Ready }
@@ -26,6 +28,9 @@ sealed interface Gone {
 
     /** [studentId]: em của hóa đơn, để lọc tab Học phí. */
     data class Invoice(val studentId: String?) : Gone
+
+    /** Lớp của tin "có điểm mới" không còn điểm nào để xem. */
+    data object Grade : Gone
 }
 
 data class ParentUiState(
@@ -60,6 +65,8 @@ data class ParentUiState(
     val added: String? = null,
     /** Màn báo một lần rồi gọi [ParentViewModel.goneShown]. */
     val gone: Gone? = null,
+    /** Tin "có điểm mới" của con đang chọn: màn mở P20 rồi gọi [ParentViewModel.gradeOpened]. */
+    val openGrade: GradeRef? = null,
 ) {
     val selected: FamilyStudentDto? get() = children.firstOrNull { it.id == selectedId }
 }
@@ -75,6 +82,8 @@ class ParentViewModel(
     private val now: () -> Instant = Instant::now,
     /** shortcut: múi giờ máy vì vai trò phụ huynh không gắn tenant (membership.timezone = null); cần múi giờ theo lớp từ API nếu con học lớp ở múi giờ khác. */
     val zone: ZoneId = ZoneId.systemDefault(),
+    /** Danh sách con để vào được tab Con khi mất mạng. */
+    private val cache: FamilyCache? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ParentUiState())
     val state: StateFlow<ParentUiState> = _state.asStateFlow()
@@ -103,28 +112,80 @@ class ParentViewModel(
         childrenJob?.cancel()
         _state.update { if (it.phase == ParentPhase.Failed && it.offline) it.copy(retrying = true) else it.copy(phase = ParentPhase.Loading) }
         job = viewModelScope.launch {
+            val slow = launch {
+                delay(ApiError.CACHE_WAIT_MS)
+                cache?.children()?.let { showChildren(it, fresh = false) }
+            }
             try {
-                val children = apiCall { api.students() }.items
-                val target = opening
-                opening = null
-                val wanted = target?.let { childToOpen(it.studentIds, children, selectedChild.value) }
-                val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
-                val day = target?.day.takeIf { wanted != null }
+                val children = fetchChildren()
+                slow.cancel()
                 // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
                 ensureActive()
-                selectedChild.value = selected
-                _state.update {
-                    it.copy(phase = ParentPhase.Ready, children = children, selectedId = selected, offline = false, retrying = false, week = null, weekDay = otherWeek(day, today()))
-                }
-                if (target != null && wanted == null && target.studentIds.isNotEmpty()) _state.update { it.copy(gone = Gone.Child(target.name)) }
-                selected?.let(::loadWeek)
+                if (_state.value.phase == ParentPhase.Ready) mergeChildren(children) else showChildren(children, fresh = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
+                slow.cancel()
                 _state.update { it.copy(retrying = false) }
-                if (!toConsent(e)) _state.update { it.copy(phase = ParentPhase.Failed, offline = e.isOffline()) }
+                if (toConsent(e)) return@launch
+                val saved = if (e.allowsCache) cache?.children() else null
+                when {
+                    saved == null -> _state.update { it.copy(phase = ParentPhase.Failed, offline = e.isOffline()) }
+                    _state.value.phase == ParentPhase.Ready -> _state.update { it.copy(offline = e.isOffline()) }
+                    else -> showChildren(saved, fresh = false, offline = e.isOffline())
+                }
             }
         }
+    }
+
+    /** Tải danh sách con và lưu lại. 403: không còn quyền xem con nào, bỏ bản lưu. */
+    private suspend fun fetchChildren(): List<FamilyStudentDto> {
+        val user = cache?.userId()
+        try {
+            return apiCall { api.students() }.items.also { cache?.saveChildren(user, it) }
+        } catch (e: ApiError.Http) {
+            if (e.httpStatus == 403) cache?.clear(user)
+            throw e
+        }
+    }
+
+    /** [fresh] `false` = bản lưu: em của thông báo chưa có trong đó thì có thể vừa được thêm, chờ bản mới chứ không báo mất. */
+    private fun showChildren(children: List<FamilyStudentDto>, fresh: Boolean, offline: Boolean = false) {
+        val target = opening
+        val wanted = target?.let { childToOpen(it.studentIds, children, selectedChild.value) }
+        if (fresh || wanted != null) opening = null
+        val found = target.takeIf { wanted != null }
+        val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
+        selectedChild.value = selected
+        _state.update {
+            it.copy(
+                phase = ParentPhase.Ready, children = children, selectedId = selected, offline = offline, retrying = false,
+                week = null, weekDay = otherWeek(found?.day, today()), absences = if (selected == it.selectedId) it.absences else emptyList(),
+                openGrade = found?.grade,
+                gone = if (fresh && target != null && wanted == null && target.studentIds.isNotEmpty()) Gone.Child(target.name) else it.gone,
+            )
+        }
+        selected?.let(::loadWeek)
+    }
+
+    /** Danh sách mới khi tab Con đang hiện: em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
+    private fun mergeChildren(children: List<FamilyStudentDto>) {
+        if (opening != null) return showChildren(children, fresh = true)
+        val selected = childToOpen(emptyList(), children, selectedChild.value)
+        selectedChild.value = selected
+        val before = _state.value.selected
+        val after = children.firstOrNull { it.id == selected }
+        val backOnline = _state.value.offline
+        _state.update { it.copy(children = children, offline = false) }
+        if (after?.id == before?.id && after?.away == before?.away) {
+            if (backOnline && _state.value.weekFailed) retryWeek()
+            return
+        }
+        weekJob?.cancel()
+        absencesJob?.cancel()
+        val gone = before?.takeIf { b -> children.none { it.id == b.id } }?.let { Gone.Child(it.fullName) }
+        _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList(), gone = gone ?: it.gone) }
+        selected?.let(::loadWeek)
     }
 
     /** Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ. */
@@ -133,24 +194,14 @@ class ParentViewModel(
         load()
     }
 
-    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
+    /** Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ. */
     fun refreshChildren() {
         if (_state.value.phase != ParentPhase.Ready || childrenJob?.isActive == true) return
         childrenJob = viewModelScope.launch {
             try {
-                val children = apiCall { api.students() }.items
-                val selected = childToOpen(emptyList(), children, selectedChild.value)
+                val children = fetchChildren()
                 ensureActive()
-                selectedChild.value = selected
-                val before = _state.value.selected
-                val after = children.firstOrNull { it.id == selected }
-                _state.update { it.copy(children = children) }
-                if (after?.id == before?.id && after?.away == before?.away) return@launch
-                weekJob?.cancel()
-                absencesJob?.cancel()
-                val gone = before?.takeIf { b -> children.none { it.id == b.id } }?.let { Gone.Child(it.fullName) }
-                _state.update { it.copy(selectedId = selected, week = null, weekDay = null, absences = emptyList(), gone = gone ?: it.gone) }
-                selected?.let(::loadWeek)
+                mergeChildren(children)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {
@@ -168,11 +219,21 @@ class ParentViewModel(
     /** Hóa đơn mở từ thông báo trả 404. */
     fun invoiceGone(studentId: String?) = _state.update { it.copy(gone = Gone.Invoice(studentId)) }
 
+    /** Lớp mở từ thông báo, hoặc đang xem ở P20, không còn điểm nào. */
+    fun gradeGone() = _state.update { it.copy(gone = Gone.Grade) }
+
+    fun gradeOpened() = _state.update { it.copy(openGrade = null) }
+
+    /** Mạng vừa có lại. */
+    fun reconnected() = if (_state.value.phase == ParentPhase.Failed) load() else refreshChildren()
+
     fun goneShown() = _state.update { it.copy(gone = null) }
 
     /** Chọn con ở sheet C18. */
     fun select(id: String) {
         if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
+        // Tự chọn con khác thì thôi mở em của thông báo còn đang chờ mạng.
+        opening = null
         selectedChild.value = id
         _state.update { it.copy(selectedId = id, week = null, weekDay = null, absences = emptyList()) }
         loadWeek(id)

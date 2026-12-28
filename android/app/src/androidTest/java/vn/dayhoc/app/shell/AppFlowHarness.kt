@@ -207,7 +207,7 @@ internal class AppServer {
                 200,
                 if (linked) """{"items":[{"id":"s1","fullName":"Nguyễn Nam","classes":[{"id":"c1","name":"Toán 9A","teacherName":"Cô Minh Hạnh"}]}]}""" else """{"items":[]}""",
             )
-            else -> MockResponse.Builder().code(404).build()
+            else -> if (Regex("family/students/[^/]+/grades").matches(path)) json(200, """{"classes":[]}""") else MockResponse.Builder().code(404).build()
         }
     }
 

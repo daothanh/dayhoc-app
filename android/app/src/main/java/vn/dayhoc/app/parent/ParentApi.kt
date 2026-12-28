@@ -10,7 +10,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.dayhoc.app.core.billing.PayoutDto
 
-// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
+// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance, family_grades,
 // familyInvoices_list, familyInvoices_get, paymentClaims_create).
 // Mọi các API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
@@ -28,6 +28,10 @@ interface ParentApi {
     /** [week] = một ngày bất kỳ trong tuần (`YYYY-MM-DD`); `null` = tuần hiện tại theo múi giờ tenant. */
     @GET("family/students/{id}/attendance")
     suspend fun attendance(@Path("id") studentId: String, @Query("week") week: String? = null): FamilyWeekDto
+
+    /** Lớp con đang học (kể cả chưa có điểm) và lớp cũ con có điểm hoặc nhận xét. 404 khi không còn được xem con này. */
+    @GET("family/students/{id}/grades")
+    suspend fun grades(@Path("id") studentId: String): FamilyGradesDto
 
     /** Báo vắng đang hiệu lực của con cho các buổi chưa bắt đầu, buổi gần nhất trước. */
     @GET("family/absence-requests")
@@ -145,6 +149,36 @@ data class FamilySessionDto(
     val isMakeup: Boolean = false,
     /** present | late | excused | unexcused; `null` = chưa điểm danh hoặc buổi đã hủy. */
     val attendanceStatus: String? = null,
+)
+
+@Serializable
+data class FamilyGradesDto(val classes: List<FamilyGradeClassDto>)
+
+@Serializable
+data class FamilyGradeClassDto(
+    val classId: String,
+    val className: String,
+    /** `current` | `left` | `archived`. */
+    val status: String = "current",
+    /** Máy chủ tính, thang 10, một số lẻ; `null` = chưa có điểm nào. */
+    val average: Double? = null,
+    /** Chỉ đầu điểm con có điểm hoặc nhận xét, ngày mới nhất trước. */
+    val items: List<FamilyGradeDto> = emptyList(),
+)
+
+@Serializable
+data class FamilyGradeDto(
+    val id: String,
+    val name: String,
+    /** `homework` | `test` | `mock_exam`; loại lạ vẫn hiện, chỉ thiếu tên loại. */
+    val kind: String,
+    /** `YYYY-MM-DD`. */
+    val date: String,
+    val scale: Double,
+    val weight: Double = 1.0,
+    /** `null` = chỉ có nhận xét. */
+    val score: Double? = null,
+    val comment: String? = null,
 )
 
 /**

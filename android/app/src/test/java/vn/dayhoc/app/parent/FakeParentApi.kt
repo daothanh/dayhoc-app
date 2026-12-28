@@ -49,6 +49,13 @@ class FakeParentApi : ParentApi {
         return attendanceWeek?.invoke(studentId, week) ?: attendance.invoke(studentId)
     }
 
+    var grades: suspend (String) -> FamilyGradesDto = { FamilyGradesDto(emptyList()) }
+
+    override suspend fun grades(studentId: String): FamilyGradesDto {
+        calls += "grades:$studentId"
+        return grades.invoke(studentId)
+    }
+
     override suspend fun absences(studentId: String): AbsenceListDto {
         calls += "absences:$studentId"
         absenceGate?.await()
