@@ -19,3 +19,17 @@ protocol JsonCache: Sendable {
     /// Xóa bản lưu của `userId` ở tenant ngoài `tenantIds` (không còn vai trò ở đó); bản không gắn tenant giữ nguyên.
     func keepTenants(userId: String, tenantIds: Set<String>) async
 }
+
+extension JsonCache {
+    /// Bản lưu đã giải mã kèm lúc lưu; chưa có hoặc hỏng thì `nil`.
+    func load<T: Decodable>(_ type: T.Type, kind: String, userId: String, tenantId: String) async -> (value: T, at: Date)? {
+        guard let entry = await cached(kind: kind, userId: userId, tenantId: tenantId),
+              let value = try? JSONDecoder().decode(type, from: Data(entry.json.utf8)) else { return nil }
+        return (value, Date(timeIntervalSince1970: Double(entry.cachedAt) / 1000))
+    }
+
+    func save(_ value: some Encodable, kind: String, userId: String, tenantId: String) async {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        await cache(kind: kind, userId: userId, tenantId: tenantId, json: String(decoding: data, as: UTF8.self))
+    }
+}

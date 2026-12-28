@@ -11,7 +11,8 @@ struct DhTabs: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            // Chữ lớn: nhãn xuống dòng, gạch chân vẫn thẳng hàng.
+            HStack(alignment: .bottom, spacing: 0) {
                 ForEach(labels.indices, id: \.self) { i in
                     let on = i == selected
                     Button { onSelect(i) } label: {
@@ -20,6 +21,7 @@ struct DhTabs: View {
                             Text(labels[i])
                                 .dhText(on ? TeachHubTokens.Typo.bodyBold : TeachHubTokens.Typo.body)
                                 .foregroundStyle(on ? colors.onSurface : colors.onSurfaceVariant)
+                                .multilineTextAlignment(.center)
                                 .padding(.vertical, 10)
                             Rectangle().fill(on ? colors.onSurface : .clear).frame(height: 2)
                         }

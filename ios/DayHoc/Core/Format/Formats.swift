@@ -48,6 +48,12 @@ func formatShortDay(_ date: Date, _ tz: TimeZone) -> String {
     return "\(i == 7 ? "CN" : "T\(i + 1)") \(d[2])/\(d[1])"
 }
 
+/// Số lẻ kiểu Việt, bỏ số 0 thừa: 10.0 → "10", 8.25 → "8,25".
+func formatDecimal(_ n: Double) -> String {
+    let s = "\(n)"
+    return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s).replacing(".", with: ",")
+}
+
 /// "6.800.000 đ".
 func formatVnd(_ amount: Int) -> String {
     let digits = Array(String(amount))
