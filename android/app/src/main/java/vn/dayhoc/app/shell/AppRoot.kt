@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import vn.dayhoc.app.AppContainer
 import vn.dayhoc.app.BuildConfig
 import vn.dayhoc.app.R
@@ -174,6 +175,7 @@ import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
 import vn.dayhoc.app.teacher.grades.ArchivedGradesScreen
 import vn.dayhoc.app.teacher.grades.GradeBookViewModel
 import vn.dayhoc.app.teacher.grades.GradeFormDone
+import vn.dayhoc.app.teacher.grades.GradeItemDto
 import vn.dayhoc.app.teacher.grades.GradeItemScreen
 import vn.dayhoc.app.teacher.grades.GradeItemViewModel
 import vn.dayhoc.app.teacher.grades.GradesApi
@@ -235,9 +237,12 @@ data class ClassDetailRoute(val classId: String, val warned: Boolean = false)
 @Serializable
 data class ParentNoticesRoute(val classId: String)
 
-/** [T20a] Thêm ([itemId] `null`) hoặc sửa đầu điểm, con của [ClassDetailRoute]: sửa đúng dòng sổ điểm vừa tải. */
+/**
+ * [T20a] Thêm ([item] `null`) hoặc sửa đầu điểm, con của [ClassDetailRoute]. [item]: JSON của dòng vừa chạm, để hệ thống dựng lại app
+ * thì mở được form ngay, không chờ tải sổ điểm.
+ */
 @Serializable
-data class GradeItemRoute(val classId: String, val className: String, val itemId: String? = null)
+data class GradeItemRoute(val classId: String, val className: String, val item: String? = null)
 
 /** Sổ điểm của lớp đã lưu trữ (Figma G04). */
 @Serializable
@@ -763,7 +768,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
                     onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
                     onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
-                    onGradeItem = { name, itemId -> nav.navigate(GradeItemRoute(id, name, itemId)) { launchSingleTop = true } },
+                    onGradeItem = { name, item -> nav.navigate(GradeItemRoute(id, name, item?.let { Json.encodeToString(it) })) { launchSingleTop = true } },
                 )
             }
             grades(nav, container.gradesApi, gradeBook, container.connectivity.online)
@@ -1172,19 +1177,13 @@ private fun NavGraphBuilder.grades(nav: NavHostController, api: GradesApi, grade
         val route = entry.toRoute<GradeItemRoute>()
         val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
         val book = viewModel(parent) { gradeBook(route.classId) }
-        val item = remember(entry) { book.state.value.items?.firstOrNull { it.id == route.itemId } }
         var result by remember { mutableStateOf<GradeFormDone?>(null) }
         val close = rememberWhenTop(nav, entry) {
             result?.let(book::formClosed)
             nav.popBackStack()
         }
-        if (route.itemId != null && item == null) {
-            // Hệ thống dựng lại app ngay ở form: nội dung đang nhập đã mất, về sổ điểm tải lại.
-            LaunchedEffect(Unit) { close() }
-            return@composable
-        }
         val today = LocalDate.now(LocalTenantZone.current)
-        val vm = viewModel { GradeItemViewModel(api, route.classId, item, today) }
+        val vm = viewModel { GradeItemViewModel(api, route.classId, route.item?.let { Json.decodeFromString<GradeItemDto>(it) }, today, createSavedStateHandle()) }
         GradeItemScreen(vm, route.className, online, onClose = close, onDone = {
             result = it
             close()

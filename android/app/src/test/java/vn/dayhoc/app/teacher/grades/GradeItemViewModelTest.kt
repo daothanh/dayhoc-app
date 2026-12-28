@@ -1,5 +1,6 @@
 package vn.dayhoc.app.teacher.grades
 
+import androidx.lifecycle.SavedStateHandle
 import java.io.IOException
 import java.net.UnknownHostException
 import java.time.LocalDate
@@ -31,7 +32,13 @@ class GradeItemViewModelTest {
 
     private val api = FakeGradesApi(listOf(gradeItem()))
 
-    private fun form(item: GradeItemDto? = null) = GradeItemViewModel(api, "c1", item, TODAY)
+    private val saved = SavedStateHandle()
+
+    private fun form(item: GradeItemDto? = null, saved: SavedStateHandle = SavedStateHandle()) = GradeItemViewModel(api, "c1", item, TODAY, saved)
+
+    /** Hệ thống dừng app rồi dựng lại sang ngày hôm sau: chỉ còn những gì nằm trong [saved]. */
+    private fun reborn(item: GradeItemDto? = null) =
+        GradeItemViewModel(api, "c1", item, TODAY.plusDays(1), SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
     private fun GradeItemViewModel.name(v: String) = update { it.copy(name = v) }
     private val GradeItemViewModel.s get() = state.value
 
@@ -294,5 +301,202 @@ class GradeItemViewModelTest {
         vm.delete()
         advanceUntilIdle()
         assertEquals(GradeFormDone.Deleted, vm.s.done)
+    }
+
+    @Test
+    fun `L11 dung lai app giua form them thi con nguyen noi dung`() = runTest {
+        val vm = form(saved = saved)
+        assertFalse(reborn().s.unsaved)
+        vm.update { it.copy(name = "Giữa kỳ", kind = "homework", date = TODAY.minusDays(3), scale = "8,", weight = "2") }
+        val again = reborn()
+        assertEquals(vm.s.fields, again.s.fields)
+        assertTrue(again.s.unsaved && !again.s.unsure)
+        // Trở về đúng nội dung lúc mở form thì không còn gì để hỏi.
+        again.update { GradeFields(date = TODAY) }
+        assertFalse(again.s.unsaved)
+    }
+
+    @Test
+    fun `L11 dung lai app giua form sua thi giu ban goc, chi gui truong doi`() = runTest {
+        val vm = form(gradeItem(), saved)
+        vm.name("Tên mới")
+        val again = reborn(gradeItem(name = "Bản khác"))
+        assertEquals(gradeItem(), again.s.base)
+        press(again)
+        assertEquals("""{"name":"Tên mới"}""", api.writes.single().body.toString())
+        assertEquals(GradeFormDone.Saved, again.s.done)
+    }
+
+    @Test
+    fun `L11 dung lai khi lenh tao chua ro thi gui lai dung khoa cu, khong tao trung`() = runTest {
+        api.loseNext = true
+        val vm = form(saved = saved)
+        vm.name("A")
+        press(vm)
+        vm.name("B")
+        val again = reborn()
+        assertTrue(again.s.saveUnsure && again.s.canSave)
+        assertEquals("B", again.s.fields.name)
+        press(again)
+        assertEquals(listOf("create", "create", "update"), api.writes.map { it.op })
+        assertEquals(api.writes[0], api.writes[1])
+        assertEquals(listOf("Kiểm tra 15 phút", "B"), api.items.map { it.name })
+        assertEquals(GradeFormDone.Saved, again.s.done)
+    }
+
+    @Test
+    fun `L11 app bi dung luc dang gui thi la chua ro, gui lai cung khoa`() = runTest {
+        api.onWrite = { CompletableDeferred<Unit>().await() }
+        val vm = form(saved = saved)
+        vm.name("A")
+        press(vm)
+        val again = reborn()
+        assertTrue(again.s.saveUnsure)
+        assertNull(again.s.sending)
+        api.onWrite = {}
+        press(again)
+        assertEquals(api.writes[0], api.writes[1])
+        assertEquals(GradeFormDone.Saved, again.s.done)
+    }
+
+    @Test
+    fun `L11 dung lai sau lan chua roi may thi khong bao chua ro, van dung khoa cu`() = runTest {
+        api.answers += { throw UnknownHostException() }
+        val vm = form(saved = saved)
+        vm.name("A")
+        press(vm)
+        val again = reborn()
+        assertFalse(again.s.unsure)
+        press(again)
+        assertEquals(api.writes[0], api.writes[1])
+    }
+
+    @Test
+    fun `L11 dung lai khi lenh xoa chua ro thi thu lai dung khoa va force cu`() = runTest {
+        val item = gradeItem(graded = 3)
+        api.items = listOf(item)
+        api.loseNext = true
+        val vm = form(item, saved)
+        vm.delete()
+        advanceUntilIdle()
+        val again = reborn(item)
+        assertTrue(again.s.deleteUnsure && again.s.unsaved)
+        again.delete()
+        advanceUntilIdle()
+        assertEquals(api.writes[0], api.writes[1])
+        assertEquals(true, api.writes[1].body)
+        assertEquals(GradeFormDone.Deleted, again.s.done)
+    }
+
+    @Test
+    fun `L11 dung lai ngay sau khi luu xong thi dong form, khong mo thanh form sua`() = runTest {
+        val vm = form(saved = saved)
+        vm.name("A")
+        press(vm)
+        assertEquals(GradeFormDone.Saved, reborn().s.done)
+    }
+
+    @Test
+    fun `A14 luu chua ro roi 402 khi xoa thi van gui lai duoc lenh cu`() = runTest {
+        api.loseNext = true
+        val vm = form(gradeItem())
+        vm.name("A")
+        press(vm)
+        api.answers += { refusal<Unit>(402, "READONLY_PLAN_LIMIT") }
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(GradeProblem.ReadOnly, vm.s.deleteProblem)
+        assertTrue(vm.s.closed && vm.s.saveUnsure && vm.s.canSave)
+        press(vm)
+        assertEquals(api.writes[0], api.writes[2])
+        assertEquals(GradeFormDone.Saved, vm.s.done)
+    }
+
+    @Test
+    fun `A14 lop chi xem thi gui lai lenh cu xong khong gui phan sua them`() = runTest {
+        api.loseNext = true
+        val vm = form(gradeItem())
+        vm.name("A")
+        press(vm)
+        api.answers += { refusal<Unit>(402, "READONLY_PLAN_LIMIT") }
+        vm.delete()
+        advanceUntilIdle()
+        vm.name("B")
+        press(vm)
+        assertEquals(listOf("update", "delete", "update"), api.writes.map { it.op })
+        assertEquals("A" to "B", vm.s.base!!.name to vm.s.fields.name)
+        assertEquals(GradeProblem.ReadOnly, vm.s.problem)
+        assertFalse(vm.s.saveUnsure || vm.s.canSave)
+        assertNull(vm.s.done)
+    }
+
+    @Test
+    fun `A14 xoa chua ro roi 402 khi luu thi van thu xoa lai duoc cung khoa`() = runTest {
+        api.loseNext = true
+        val vm = form(gradeItem())
+        vm.delete()
+        advanceUntilIdle()
+        api.answers += { refusal<GradeItemDto>(402, "READONLY_PLAN_LIMIT") }
+        vm.name("A")
+        press(vm)
+        assertTrue(vm.s.closed && vm.s.deleteUnsure)
+        assertFalse(vm.s.canSave)
+        // Lần thử lại vẫn 402 thì vẫn chưa rõ, nút lưu vẫn khóa.
+        api.answers += { refusal<Unit>(402, "READONLY_PLAN_LIMIT") }
+        vm.delete()
+        advanceUntilIdle()
+        assertTrue(vm.s.closed && vm.s.deleteUnsure)
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(1, api.writes.filter { it.op == "delete" }.distinct().size)
+        assertEquals(GradeFormDone.Deleted, vm.s.done)
+    }
+
+    @Test
+    fun `luu chua ro roi xoa thi xoa xong la xong, khong hoi them`() = runTest {
+        api.loseNext = true
+        val vm = form(gradeItem())
+        vm.name("A")
+        press(vm)
+        vm.askDelete()
+        assertTrue(vm.s.confirmDelete)
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(listOf("update", "delete"), api.writes.map { it.op })
+        assertEquals(GradeFormDone.Deleted, vm.s.done)
+        assertFalse(vm.s.unsaved || vm.s.saveUnsure)
+        assertTrue(api.items.isEmpty())
+    }
+
+    @Test
+    fun `gui lai lenh chua ro thi khong de len o may khac vua doi`() = runTest {
+        api.answers += { throw IOException() }
+        val vm = form(gradeItem())
+        vm.name("A")
+        press(vm)
+        // Lần đầu chưa tới máy chủ, trong lúc đó máy khác đổi hệ số.
+        api.items = listOf(gradeItem(weight = 2.0))
+        press(vm)
+        assertEquals(2, api.writes.size)
+        assertEquals("A" to 2.0, api.items.single().run { name to weight })
+        assertEquals(GradeFormDone.Saved, vm.s.done)
+    }
+
+    @Test
+    fun `gui lai lenh chua ro roi gui phan sua them, o khong dong toi lay theo may chu`() = runTest {
+        api.answers += { throw IOException() }
+        val vm = form(gradeItem())
+        vm.name("A")
+        press(vm)
+        vm.name("B")
+        api.items = listOf(gradeItem(weight = 2.0))
+        api.answers += null
+        api.answers += { throw UnknownHostException() }
+        press(vm)
+        assertEquals(GradeProblem.Partly, vm.s.problem)
+        assertEquals("B" to "2", vm.s.fields.name to vm.s.fields.weight)
+        press(vm)
+        assertEquals("""{"name":"B"}""", api.writes.last().body.toString())
+        assertEquals("B" to 2.0, api.items.single().run { name to weight })
     }
 }

@@ -6,6 +6,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.formatDecimal
@@ -110,6 +112,31 @@ fun gradeBody(base: GradeItemDto?, f: GradeFields): JsonObject? {
         if (scale != base?.scale) put("scale", scale)
         if (weight != base?.weight) put("weight", weight)
     }
+}
+
+/**
+ * Form sau khi lệnh [sent] (soạn từ bản [base], `null` = tạo) được lưu thành [server]: ô giáo viên sửa thêm từ lúc gửi giữ nguyên, ô khác lấy
+ * theo máy chủ để không ghi đè điều máy khác vừa đổi.
+ */
+fun afterSaved(f: GradeFields, base: GradeItemDto?, sent: JsonObject, server: GradeItemDto): GradeFields {
+    val was = (base ?: server).let {
+        it.copy(
+            name = sent["name"]?.jsonPrimitive?.content ?: it.name,
+            kind = sent["kind"]?.jsonPrimitive?.content ?: it.kind,
+            date = sent["date"]?.jsonPrimitive?.content ?: it.date,
+            scale = sent["scale"]?.jsonPrimitive?.double ?: it.scale,
+            weight = sent["weight"]?.jsonPrimitive?.double ?: it.weight,
+        )
+    }
+    val edited = gradeBody(was, f) ?: return f
+    val now = gradeFieldsOf(server, f.date)
+    return GradeFields(
+        if ("name" in edited) f.name else now.name,
+        if ("kind" in edited) f.kind else now.kind,
+        if ("date" in edited) f.date else now.date,
+        if ("scale" in edited) f.scale else now.scale,
+        if ("weight" in edited) f.weight else now.weight,
+    )
 }
 
 /**

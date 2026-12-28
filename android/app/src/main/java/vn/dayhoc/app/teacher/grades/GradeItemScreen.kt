@@ -25,10 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -124,11 +126,14 @@ fun GradeItemScreen(viewModel: GradeItemViewModel, className: String, online: St
                 if (base != null) {
                     DhSectionLabel(stringResource(R.string.class_form_section_danger), Modifier.padding(top = Dimens.spacingInline))
                     DhListGroup {
+                        val deleting = s.sending == GradeSending.Delete
+                        val canDelete = hasNetwork && !s.locked && !s.closed
                         DhListRow(
                             stringResource(R.string.grade_delete),
+                            if (canDelete || deleting) Modifier else Modifier.alpha(0.38f).semantics(mergeDescendants = true) { disabled() },
                             subtitle = gradedNow(base, str),
-                            onClick = if (hasNetwork && !s.locked && !s.closed) viewModel::askDelete else null,
-                            trailing = { if (s.sending == GradeSending.Delete) DhSpinner(small = true) else DhChevron() },
+                            onClick = if (canDelete) viewModel::askDelete else null,
+                            trailing = if (deleting) ({ DhSpinner(small = true) }) else if (canDelete) ({ DhChevron() }) else null,
                         )
                     }
                 }
@@ -202,7 +207,7 @@ private fun Problems(s: GradeItemUiState, online: Boolean, onRetryDelete: () -> 
         delete?.let { (title, body) ->
             DhInfoBanner(
                 stringResource(title), stringResource(body), Live,
-                actionText = if (s.closed) null else stringResource(R.string.retry), onAction = onRetryDelete, actionEnabled = online, warning = true,
+                actionText = if (s.closed && !s.deleteUnsure) null else stringResource(R.string.retry), onAction = onRetryDelete, actionEnabled = online, warning = true,
             )
         }
     }

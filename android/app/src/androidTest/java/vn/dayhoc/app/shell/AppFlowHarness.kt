@@ -2,17 +2,24 @@ package vn.dayhoc.app.shell
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -74,12 +81,35 @@ abstract class AppFlowHarness {
     }
 
     protected fun launch(signedIn: Boolean = true) {
-        container = AppContainer(context, api.url, MemoryTokens(if (signedIn) Tokens("a", "r") else null), LocalStore(context, PREFIX + "key"), MemoryDataStore())
+        container = newContainer(signedIn)
         runBlocking { container.push.markPermissionAsked() }
         compose.setContent {
             UnsavedChanges.Report(unsaved = formSaving, saving = formSaving)
             TeachHubTheme { AppRoot(container) }
         }
+    }
+
+    private val prefs = MemoryDataStore()
+
+    private fun newContainer(signedIn: Boolean = true) =
+        AppContainer(context, api.url, MemoryTokens(if (signedIn) Tokens("a", "r") else null), LocalStore(context, PREFIX + "key"), prefs)
+
+    /**
+     * Như [launch], nhưng `emulateSavedInstanceStateRestore` là hệ thống dừng app rồi mở lại: container và ViewModel đều mới, chỉ còn
+     * trạng thái đã lưu và dữ liệu trên máy.
+     */
+    protected fun launchRestorable(): StateRestorationTester {
+        var first: AppContainer? = newContainer()
+        runBlocking { first!!.push.markPermissionAsked() }
+        val tester = StateRestorationTester(compose)
+        tester.setContent {
+            val app = remember { (first ?: newContainer()).also { first = null; container = it } }
+            // Kho ViewModel của Activity sống qua lần khôi phục giả, nên mỗi lần dựng dùng kho riêng.
+            val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+            DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) { TeachHubTheme { AppRoot(app) } }
+        }
+        return tester
     }
 
     protected fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()

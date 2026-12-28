@@ -73,6 +73,7 @@ import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhTabs
 import vn.dayhoc.app.teacher.grades.GradeBookLoad
 import vn.dayhoc.app.teacher.grades.GradeBookViewModel
+import vn.dayhoc.app.teacher.grades.GradeItemDto
 import vn.dayhoc.app.teacher.grades.gradeBook
 import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
@@ -110,8 +111,8 @@ fun ClassDetailScreen(
     /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
     onInviteAll: (className: String) -> Unit,
     onOpenPlan: () -> Unit,
-    /** Mở form đầu điểm ([T20a]); [itemId] `null` = thêm. */
-    onGradeItem: (className: String, itemId: String?) -> Unit,
+    /** Mở form đầu điểm ([T20a]); [item] `null` = thêm. */
+    onGradeItem: (className: String, item: GradeItemDto?) -> Unit,
 ) {
     val g by grades.state.collectAsStateWithLifecycle()
     val hasNetwork by online.collectAsStateWithLifecycle()
@@ -241,7 +242,7 @@ fun ClassDetailScreen(
                             }
                         } else {
                             val writable = editable(d)
-                            gradeBook(g, gradesOffline, writable, grades::refresh, if (writable && !gradesOffline) ({ onGradeItem(d.name, it.id) }) else null)
+                            gradeBook(g, gradesOffline, writable, grades::refresh, if (writable && !gradesOffline) ({ onGradeItem(d.name, it) }) else null)
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -82,6 +83,7 @@ class GradesLargeTextTest {
         val vm = GradeItemViewModel(NoGrades, "c1", item, LocalDate.of(2026, 11, 12))
         show(scale) { GradeItemScreen(vm, "Toán 9A", MutableStateFlow(false), onClose = {}, onDone = {}) }
         compose.onNode(hasText("Cần có mạng để lưu.")).assertExists()
+        compose.onNode(hasText("Xóa đầu điểm")).assertIsNotEnabled()
         assertNothingCut()
     }
 

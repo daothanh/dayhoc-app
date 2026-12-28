@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,6 +26,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 
 /** [T20], [T20a] qua điều hướng thật của app: tab Điểm, thêm, sửa, xóa đầu điểm; lớp chỉ xem, lớp lưu trữ. */
 class GradeItemsFlowTest : AppFlowHarness() {
@@ -51,7 +53,13 @@ class GradeItemsFlowTest : AppFlowHarness() {
         api.extraResponse = ::respond
     }
 
+    /** Mất mạng ở tầng HTTP: mọi kết nối đứt trước khi trả lời. */
+    @Volatile private var offline = false
+
+    private fun drop() = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+
     private fun respond(r: RecordedRequest): MockResponse? {
+        if (offline) return drop()
         val path = r.url.encodedPath.removePrefix("/v1/")
         val write = path.contains("grade-items") && r.method != "GET"
         if (write) {
@@ -79,21 +87,24 @@ class GradeItemsFlowTest : AppFlowHarness() {
         }
     }
 
-    private fun field(label: String) = compose.onNode(hasSetTextAction() and hasContentDescription(label))
+    /** Ô bị khóa không còn thao tác nhập, nên chỉ tìm theo nhãn. */
+    private fun field(label: String) = compose.onNode(hasContentDescription(label))
     private fun close() = compose.onNode(hasContentDescription("Đóng") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
 
-    private fun openClasses() {
-        launch()
+    private fun openClasses(start: () -> Unit = { launch() }) {
+        start()
         waitTeacher()
         tap("Lớp")
         waitForText("Toán 9A")
     }
 
-    private fun openGrades() {
-        openClasses()
+    private fun tab(name: String) = compose.onNode(hasText(name) and isSelectable()).performClick()
+
+    private fun openGrades(start: () -> Unit = { launch() }) {
+        openClasses(start)
         tap("Toán 9A")
         waitForText("Lớp chưa có học sinh")
-        compose.onNode(hasText("Điểm") and isSelectable()).performClick()
+        tab("Điểm")
     }
 
     @Test
@@ -176,7 +187,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         press("+ Thêm đầu điểm")
         waitForText("Thêm đầu điểm · Toán 9A")
         field("Tên").performTextReplacement("Giữa kỳ")
-        answer = { MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() }
+        answer = { drop() }
         press("Tạo")
         waitForText("Chưa rõ đã lưu chưa")
         close()
@@ -255,5 +266,155 @@ class GradeItemsFlowTest : AppFlowHarness() {
         compose.onAllNodes(hasText("Thi thử cuối kỳ") and hasClickAction()).assertCountEquals(0)
         pressBack()
         waitForText("Lớp lưu trữ không hiện trên lịch.")
+    }
+
+    private fun openGradesRestorable(): StateRestorationTester {
+        lateinit var tester: StateRestorationTester
+        openGrades { tester = launchRestorable() }
+        return tester
+    }
+
+    private fun waitField(text: String) =
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasSetTextAction() and hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun l11_he_thong_dung_app_o_form_them_mo_lai_khi_mat_mang_con_nguyen_noi_dung() {
+        val tester = openGradesRestorable()
+        waitForText("Chưa có điểm nào")
+        press("+ Thêm đầu điểm")
+        waitForText("Thêm đầu điểm · Toán 9A")
+        field("Tên").performTextReplacement("Giữa kỳ")
+        field("Thang điểm").performTextReplacement("8,25")
+        offline = true
+        tester.emulateSavedInstanceStateRestore()
+        waitForText("Thêm đầu điểm · Toán 9A")
+        waitField("Giữa kỳ")
+        waitField("8,25")
+        offline = false
+        press("Tạo")
+        waitForText("Đã lưu đầu điểm")
+        compose.runOnIdle { assertTrue(writes.single().body.contains("8.25")) }
+    }
+
+    @Test
+    fun l11_he_thong_dung_app_o_form_sua_mo_lai_khi_mat_mang_chi_gui_truong_doi() {
+        items = listOf(item("Kiểm tra 15 phút", graded = 2))
+        val tester = openGradesRestorable()
+        waitForText("2 em có điểm")
+        press("Kiểm tra 15 phút")
+        waitForText("Sửa đầu điểm")
+        field("Tên").performTextReplacement("Tên mới")
+        offline = true
+        tester.emulateSavedInstanceStateRestore()
+        waitForText("Sửa đầu điểm")
+        waitField("Tên mới")
+        field("Thang điểm").assertIsNotEnabled()
+        offline = false
+        press("Lưu thay đổi")
+        waitForText("Đã lưu đầu điểm")
+        compose.runOnIdle { assertEquals("""{"name":"Tên mới"}""", writes.single().body) }
+    }
+
+    @Test
+    fun l11_he_thong_dung_app_khi_lenh_tao_chua_ro_thi_gui_lai_dung_khoa_cu() {
+        val tester = openGradesRestorable()
+        waitForText("Chưa có điểm nào")
+        press("+ Thêm đầu điểm")
+        waitForText("Thêm đầu điểm · Toán 9A")
+        field("Tên").performTextReplacement("Giữa kỳ")
+        answer = { drop() }
+        press("Tạo")
+        waitForText("Chưa rõ đã lưu chưa")
+        tester.emulateSavedInstanceStateRestore()
+        waitForText("Chưa rõ đã lưu chưa")
+        press("Thử lại")
+        waitForText("Đã lưu đầu điểm")
+        compose.runOnIdle {
+            assertEquals(2, writes.size)
+            assertEquals(writes[0].key, writes[1].key)
+            assertEquals(writes[0].body, writes[1].body)
+        }
+    }
+
+    @Test
+    fun l11_mo_lai_app_bang_nguoi_khac_thi_khong_thay_noi_dung_cua_nguoi_truoc() {
+        val tester = openGradesRestorable()
+        waitForText("Chưa có điểm nào")
+        press("+ Thêm đầu điểm")
+        waitForText("Thêm đầu điểm · Toán 9A")
+        field("Tên").performTextReplacement("Giữa kỳ")
+        api.roles = listOf(AppServer.TEACHER.replace("\"m1\"", "\"m9\"").replace("\"t1\"", "\"t9\""))
+        tester.emulateSavedInstanceStateRestore()
+        waitTeacher()
+        assertFalse(shown("Giữa kỳ") || shown("Thêm đầu điểm"))
+    }
+
+    @Test
+    fun l11_mat_mang_o_tab_diem_xem_ban_luu_khong_sua_duoc_co_mang_thi_mo_lai() {
+        items = listOf(item("Kiểm tra 15 phút"))
+        openGrades()
+        waitForText("Chưa nhập điểm")
+        offline = true
+        tab("Học sinh")
+        tab("Điểm")
+        waitForText("Đang ngoại tuyến")
+        compose.onAllNodes(hasText("Kiểm tra 15 phút")).assertCountEquals(1)
+        compose.onAllNodes(hasText("Kiểm tra 15 phút") and hasClickAction()).assertCountEquals(0)
+        compose.onNodeWithText("+ Thêm đầu điểm").assertIsNotEnabled()
+        offline = false
+        tab("Học sinh")
+        tab("Điểm")
+        waitGone("Đang ngoại tuyến")
+        press("Kiểm tra 15 phút")
+        waitForText("Sửa đầu điểm")
+    }
+
+    @Test
+    fun l11_mat_mang_chua_co_ban_luu_thi_bao_va_thu_lai_duoc() {
+        openClasses()
+        tap("Toán 9A")
+        waitForText("Lớp chưa có học sinh")
+        offline = true
+        tab("Điểm")
+        waitForText("Đang ngoại tuyến")
+        compose.onNodeWithText("+ Thêm đầu điểm").assertIsNotEnabled()
+        offline = false
+        press("Thử lại")
+        waitForText("Chưa có điểm nào")
+    }
+
+    @Test
+    fun sua_dau_diem_da_bi_xoa_o_may_khac_thi_bao_roi_ve_danh_sach() {
+        items = listOf(item("Kiểm tra 15 phút"))
+        openGrades()
+        waitForText("Chưa nhập điểm")
+        press("Kiểm tra 15 phút")
+        waitForText("Sửa đầu điểm")
+        field("Tên").performTextReplacement("Tên mới")
+        answer = { json(404, """{"code":"NOT_FOUND"}""").also { items = emptyList() } }
+        press("Lưu thay đổi")
+        waitForText(target.getString(R.string.grade_gone_title))
+        waitForText(target.getString(R.string.grade_gone_body))
+        press(target.getString(R.string.grade_gone_back))
+        waitForText("Chưa có điểm nào")
+    }
+
+    @Test
+    fun luu_chua_ro_roi_xoa_thi_xoa_xong_ve_danh_sach() {
+        items = listOf(item("Kiểm tra 15 phút"))
+        openGrades()
+        waitForText("Chưa nhập điểm")
+        press("Kiểm tra 15 phút")
+        waitForText("Sửa đầu điểm")
+        field("Tên").performTextReplacement("Tên mới")
+        answer = { drop() }
+        press("Lưu thay đổi")
+        waitForText("Chưa rõ đã lưu chưa")
+        press("Xóa đầu điểm")
+        waitForText("Giữ lại")
+        confirmDelete()
+        waitForText("Đã xóa đầu điểm")
+        waitForText("Chưa có điểm nào")
+        compose.runOnIdle { assertEquals(listOf("PATCH", "DELETE"), writes.map { it.method }) }
     }
 }
