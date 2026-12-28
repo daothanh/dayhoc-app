@@ -405,9 +405,12 @@ class GradeEntryViewModel(
             reason == "scale_changed" && scale != null -> s.copy(item = s.item.copy(scale = scale), scale = scale, scaleFrom = s.scale)
             reason == "cells_stale" -> {
                 val found = applyConflicts(s.cells.orEmpty(), conflictsOf(e))
-                // Câu trả lời rỗng hoặc hỏng: không đổi được gì.
-                if (found.conflicts.isEmpty() && found.cells == s.cells) s.copy(problem = EntryProblem.Later)
-                else s.copy(cells = found.cells, conflicts = found.conflicts, resolving = found.conflicts.isNotEmpty(), left = found.left)
+                // Không có gì để hỏi mà vẫn còn ô chưa lưu, hoặc câu trả lời rỗng, hỏng: phải nói là chưa lưu.
+                val silent = found.conflicts.isEmpty() && found.left.isEmpty() && (found.cells == s.cells || found.cells.any { it.dirty })
+                s.copy(
+                    cells = found.cells, conflicts = found.conflicts, resolving = found.conflicts.isNotEmpty(), left = found.left,
+                    problem = if (silent) EntryProblem.Later else s.problem,
+                )
             }
             else -> s.copy(problem = EntryProblem.Later)
         }

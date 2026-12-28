@@ -806,6 +806,19 @@ class GradeEntryViewModelTest {
     }
 
     @Test
+    fun `lech ma khong con gi de hoi nhung con o khac chua luu thi phai bao`() = runTest {
+        val vm = opened()
+        vm.score("a", "8")
+        vm.score("c", "5")
+        api.answers += { refusal<PutGradesResultDto>(409, "CONFLICT_STALE", """{"reason":"cells_stale","conflicts":[{"studentId":"a","reason":"stale","fields":["score"],"current":{"score":8,"comment":null}}]}""") }
+        press(vm)
+        assertEquals(EntryProblem.Later, vm.s.problem)
+        assertTrue(vm.s.canSave)
+        assertFalse(vm.cell("a").dirty)
+        assertEquals("5", vm.cell("c").scoreText)
+    }
+
+    @Test
     fun `lop thanh chi xem khi dang chua ro va con o sai thi van gui lai duoc lenh cu`() = runTest {
         api.loseNext = true
         val vm = opened()

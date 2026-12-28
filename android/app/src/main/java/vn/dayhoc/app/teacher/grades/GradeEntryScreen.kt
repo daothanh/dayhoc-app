@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -237,6 +238,7 @@ private fun EntryTable(
         var barHeight by remember { mutableIntStateOf(0) }
         val ime = WindowInsets.isImeVisible
         val crowded by remember(density) { derivedStateOf { height - barHeight < with(density) { LIST_MIN.roundToPx() } } }
+        val showBar = active.isNotEmpty() && !archived && !(ime && crowded)
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding().onSizeChanged { height = it.height }) {
             Box(Modifier.weight(1f)) {
                 when {
@@ -262,10 +264,10 @@ private fun EntryTable(
                     }
                     else -> Rows(s, vm, active, online, archived, list, target, onOpenPlan, onTargetReached = { target = null }, moveTo = moveTo, modifier = Modifier.fillMaxSize())
                 }
-                // Trên thanh Lưu, không che nút.
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                // Trên thanh Lưu, không che nút; không có thanh Lưu thì chừa thanh điều hướng của máy.
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).then(if (showBar) Modifier else Modifier.navigationBarsPadding()))
             }
-            if (active.isNotEmpty() && !archived && !(ime && crowded)) {
+            if (showBar) {
                 Column(Modifier.onSizeChanged { barHeight = it.height }) {
                     SaveProblem(s)
                     SaveBar(s, online, noParents, keyboard = ime) { vm.save()?.let(moveTo) }
