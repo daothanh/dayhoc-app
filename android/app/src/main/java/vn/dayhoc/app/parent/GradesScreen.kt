@@ -74,7 +74,8 @@ internal fun GradesBlock(s: FamilyGradesUiState, studentId: String, zone: ZoneId
             classes != null -> DhListGroup {
                 classes.forEach { c ->
                     val open = c.items.isNotEmpty()
-                    DhListRow(c.className, subtitle = classSubtitle(c, today), onClick = if (open) ({ onOpen(c) }) else null, trailing = if (open) ({ DhChevron() }) else null)
+                    // Dòng không chạm được thì không tự gộp: TalkBack đọc rời tên lớp với "Chưa có điểm".
+                    DhListRow(c.className, if (open) Modifier else Modifier.semantics(mergeDescendants = true) {}, subtitle = classSubtitle(c, today), onClick = if (open) ({ onOpen(c) }) else null, trailing = if (open) ({ DhChevron() }) else null)
                 }
             }
             failed -> DhCard {

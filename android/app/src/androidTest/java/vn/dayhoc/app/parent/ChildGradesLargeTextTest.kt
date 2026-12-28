@@ -80,7 +80,8 @@ class ChildGradesLargeTextTest {
     fun khoi_diem_chu_200() {
         val s = FamilyGradesUiState("s1", listOf(klass, klass.copy("c2", "Tiếng Anh 9 – Nhóm 2", "current", null, emptyList())), Instant.EPOCH)
         show(2f) { Column(Modifier.verticalScroll(rememberScrollState())) { GradesBlock(s, "s1", ZoneId.systemDefault(), {}, {}) } }
-        compose.onNodeWithText("Tiếng Anh 9 – Nhóm 2").assertIsDisplayed()
+        // TalkBack đọc cả dòng một lần, kể cả lớp chưa có điểm nên không chạm được.
+        compose.onNode(hasText("Tiếng Anh 9 – Nhóm 2") and hasText("Chưa có điểm")).assertIsDisplayed()
         assertNothingCut()
     }
 }

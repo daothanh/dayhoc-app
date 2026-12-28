@@ -283,7 +283,7 @@ fun ParentSpace(
                     )
                     Box(Modifier.padding(Dimens.spacingPage)) { AccountSection(onLogout, onDeleteAccount) }
                 }
-                else -> ChildContent(state, vm.zone, vm::select, vm::retryWeek, vm::showThisWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount, onOpenFees = { id ->
+                else -> ChildContent(state, vm.zone, vm::select, { vm.retryWeek(); grades.refresh() }, vm::showThisWeek, onReportAbsence, vm::cancelAbsence, onLogout, onDeleteAccount, onOpenFees = { id ->
                     tab = TAB_FEES
                     invoices.select(invoiceFilter(id, state.children))
                 }, grades = { child ->

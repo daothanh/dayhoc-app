@@ -156,7 +156,8 @@ class ParentViewModel(
         if (fresh || wanted != null) opening = null
         val found = target.takeIf { wanted != null }
         val selected = wanted ?: childToOpen(emptyList(), children, selectedChild.value)
-        selectedChild.value = selected
+        // Bản lưu có thể thiếu con vừa thêm: chỉ đổi con đang chọn khi tin nói rõ con nào.
+        if (fresh || selected in target?.studentIds.orEmpty()) selectedChild.value = selected
         _state.update {
             it.copy(
                 phase = ParentPhase.Ready, children = children, selectedId = selected, offline = offline, retrying = false,
@@ -171,7 +172,8 @@ class ParentViewModel(
     /** Danh sách mới khi tab Con đang hiện: em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác. */
     private fun mergeChildren(children: List<FamilyStudentDto>) {
         if (opening != null) return showChildren(children, fresh = true)
-        val selected = childToOpen(emptyList(), children, selectedChild.value)
+        // Con đã chọn chưa có trong bản lưu thì giờ mới sang được; không thì giữ con đang hiện.
+        val selected = childToOpen(emptyList(), children, selectedChild.value.takeIf { id -> children.any { it.id == id } } ?: _state.value.selectedId)
         selectedChild.value = selected
         val before = _state.value.selected
         val after = children.firstOrNull { it.id == selected }
@@ -191,6 +193,8 @@ class ParentViewModel(
     /** Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ. */
     fun openChild(target: NotificationTarget.Child) {
         opening = target
+        // Lời gọi đang treo không giải quyết được tin này khi nó lỗi.
+        job?.cancel()
         load()
     }
 
@@ -231,10 +235,11 @@ class ParentViewModel(
 
     /** Chọn con ở sheet C18. */
     fun select(id: String) {
-        if (id == _state.value.selectedId || _state.value.children.none { it.id == id }) return
-        // Tự chọn con khác thì thôi mở em của thông báo còn đang chờ mạng.
+        if (_state.value.children.none { it.id == id }) return
+        // Tự chọn con thì thôi sang em của thông báo, em vừa thêm còn đang chờ mạng.
         opening = null
         selectedChild.value = id
+        if (id == _state.value.selectedId) return
         _state.update { it.copy(selectedId = id, week = null, weekDay = null, absences = emptyList()) }
         loadWeek(id)
     }
