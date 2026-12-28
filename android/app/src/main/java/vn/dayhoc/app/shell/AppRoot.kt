@@ -59,6 +59,7 @@ import vn.dayhoc.app.core.designsystem.DhDialogButtons
 import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.format.formatShortDay
+import vn.dayhoc.app.core.localdb.JsonCache
 import vn.dayhoc.app.core.localdb.PaymentAttemptStore
 import vn.dayhoc.app.core.network.ApiError
 import vn.dayhoc.app.core.network.apiCall
@@ -174,6 +175,8 @@ import vn.dayhoc.app.teacher.fees.TransferClaimScreen
 import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
 import vn.dayhoc.app.teacher.grades.ArchivedGradesScreen
 import vn.dayhoc.app.teacher.grades.GradeBookViewModel
+import vn.dayhoc.app.teacher.grades.GradeEntryScreen
+import vn.dayhoc.app.teacher.grades.GradeEntryViewModel
 import vn.dayhoc.app.teacher.grades.GradeFormDone
 import vn.dayhoc.app.teacher.grades.GradeItemDto
 import vn.dayhoc.app.teacher.grades.GradeItemScreen
@@ -243,6 +246,10 @@ data class ParentNoticesRoute(val classId: String)
  */
 @Serializable
 data class GradeItemRoute(val classId: String, val className: String, val item: String? = null)
+
+/** [T20b] Nhập điểm cả lớp. [item]: JSON của đầu điểm (không có điểm hay tên học sinh) để có tiêu đề ngay khi mở. */
+@Serializable
+data class GradeEntryRoute(val classId: String, val className: String, val item: String, val archived: Boolean = false, val noParents: Boolean = false)
 
 /** Sổ điểm của lớp đã lưu trữ (Figma G04). */
 @Serializable
@@ -768,10 +775,13 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
                     onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
                     onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
-                    onGradeItem = { name, item -> nav.navigate(GradeItemRoute(id, name, item?.let { Json.encodeToString(it) })) { launchSingleTop = true } },
+                    onAddGrade = { name -> nav.navigate(GradeItemRoute(id, name)) { launchSingleTop = true } },
+                    onOpenGrade = { name, item, noParents ->
+                        nav.navigate(GradeEntryRoute(id, name, Json.encodeToString(item), noParents = noParents)) { launchSingleTop = true }
+                    },
                 )
             }
-            grades(nav, container.gradesApi, gradeBook, container.connectivity.online)
+            grades(nav, container.gradesApi, container.localStore, container::currentOwner, gradeBook, container.connectivity.online)
             composable<ParentNoticesRoute> { entry ->
                 val id = entry.toRoute<ParentNoticesRoute>().classId
                 // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
@@ -1171,27 +1181,77 @@ internal fun NavGraphBuilder.inviteAll(nav: NavHostController, api: ClassesApi, 
     }
 }
 
-/** [T20a] và sổ điểm của lớp lưu trữ. */
-private fun NavGraphBuilder.grades(nav: NavHostController, api: GradesApi, gradeBook: (classId: String) -> GradeBookViewModel, online: StateFlow<Boolean>) {
+/** [T20a], [T20b] và sổ điểm của lớp lưu trữ. */
+internal fun NavGraphBuilder.grades(
+    nav: NavHostController,
+    api: GradesApi,
+    cache: JsonCache,
+    owner: suspend () -> OutboxOwner?,
+    gradeBook: (classId: String) -> GradeBookViewModel,
+    online: StateFlow<Boolean>,
+) {
     composable<GradeItemRoute> { entry ->
         val route = entry.toRoute<GradeItemRoute>()
         val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
         val book = viewModel(parent) { gradeBook(route.classId) }
+        // Sửa từ T20b: ViewModel của màn đó nằm ngay dưới trong back stack.
+        val entryBelow = remember(entry) { nav.previousBackStackEntry?.takeIf { it.destination.hasRoute<GradeEntryRoute>() } }
+        val entryVm = entryBelow?.let { gradeEntryViewModel(it, api, cache, owner) }
         var result by remember { mutableStateOf<GradeFormDone?>(null) }
-        val close = rememberWhenTop(nav, entry) {
-            result?.let(book::formClosed)
-            nav.popBackStack()
-        }
         val today = LocalDate.now(LocalTenantZone.current)
         val vm = viewModel { GradeItemViewModel(api, route.classId, route.item?.let { Json.decodeFromString<GradeItemDto>(it) }, today, createSavedStateHandle()) }
-        GradeItemScreen(vm, route.className, online, onClose = close, onDone = {
+        val done = rememberWhenTop(nav, entry) {
+            val item = vm.state.value.base
+            when {
+                result == GradeFormDone.Saved && entryVm != null -> {
+                    entryVm.itemSaved()
+                    nav.popBackStack()
+                }
+                result == GradeFormDone.Saved && item != null ->
+                    nav.navigate(GradeEntryRoute(route.classId, route.className, Json.encodeToString(item))) { popUpTo<GradeItemRoute> { inclusive = true } }
+                // Đã xóa, ở đây hoặc ở máy khác: bỏ cả T20b nằm dưới.
+                else -> {
+                    result?.let(book::formClosed)
+                    nav.popBackStack<ClassDetailRoute>(inclusive = false)
+                }
+            }
+        }
+        GradeItemScreen(vm, route.className, online, onClose = rememberWhenTop(nav, entry) { nav.popBackStack() }, onDone = {
             result = it
-            close()
+            done()
         })
+    }
+    composable<GradeEntryRoute> { entry ->
+        val route = entry.toRoute<GradeEntryRoute>()
+        val back = rememberWhenTop(nav, entry) { nav.popBackStack() }
+        GradeEntryScreen(
+            gradeEntryViewModel(entry, api, cache, owner),
+            route.className,
+            online,
+            onBack = back,
+            onEditItem = { nav.navigate(GradeItemRoute(route.classId, route.className, Json.encodeToString(it))) { launchSingleTop = true } },
+            onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
+            archived = route.archived,
+            noParents = route.noParents,
+        )
     }
     composable<ArchivedGradesRoute> { entry ->
         val route = entry.toRoute<ArchivedGradesRoute>()
-        ArchivedGradesScreen(viewModel { gradeBook(route.classId) }, route.className, online, onBack = { nav.popBackStack() })
+        ArchivedGradesScreen(
+            viewModel { gradeBook(route.classId) },
+            route.className,
+            online,
+            onOpen = { nav.navigate(GradeEntryRoute(route.classId, route.className, Json.encodeToString(it), archived = true)) { launchSingleTop = true } },
+            onBack = { nav.popBackStack() },
+        )
+    }
+}
+
+@Composable
+private fun gradeEntryViewModel(entry: NavBackStackEntry, api: GradesApi, cache: JsonCache, owner: suspend () -> OutboxOwner?): GradeEntryViewModel {
+    val zone = LocalTenantZone.current
+    return viewModel(entry) {
+        GradeEntryViewModel(api, Json.decodeFromString(entry.toRoute<GradeEntryRoute>().item), cache, owner, createSavedStateHandle(), zone)
     }
 }
 

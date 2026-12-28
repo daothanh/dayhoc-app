@@ -7,12 +7,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.pressBack
@@ -42,6 +44,13 @@ class GradeItemsFlowTest : AppFlowHarness() {
 
     private fun item(name: String, graded: Int = 0, left: Int = 0) =
         """{"id":"g1","classId":"c1","name":"$name","kind":"test","date":"2026-11-05","scale":10,"weight":1,"gradedCount":$graded,"gradedLeftCount":$left,"commentCount":0,"scaleLocked":${graded > 0}}"""
+
+    @Volatile private var students = 1
+
+    /** 12 em đầu của lớp đông có điểm. */
+    private val rows get() = (1..students).joinToString(",", "[", "]") {
+        """{"studentId":"s$it","fullName":"${if (it == 1) "Nguyễn An" else "Em $it"}","status":"active","editable":${!readOnly},"score":${if (students > 1 && it <= 12) 8 else null},"comment":null,"willNotify":false,"average":null}"""
+    }
 
     private fun cls(id: String, name: String, status: String) =
         """{"id":"$id","name":"$name","subject":"Toán","grade":9,"mode":"offline","startDate":"2026-09-01","enrolledCount":2,"status":"$status","readOnly":$readOnly}"""
@@ -77,6 +86,9 @@ class GradeItemsFlowTest : AppFlowHarness() {
         }
         return when {
             path.endsWith("grade-items") -> json(200, """{"items":[${items.joinToString(",")}]}""")
+            path.endsWith("/gradebook") -> items.firstOrNull()?.let {
+                json(200, """{"item":$it,"rows":$rows}""")
+            } ?: json(404, """{"code":"NOT_FOUND"}""")
             path.endsWith("/roster") -> json(200, """{"items":[]}""")
             path == "classes" -> {
                 val archived = r.url.queryParameter("status") == "archived"
@@ -98,6 +110,14 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitForText("Toán 9A")
     }
 
+    /** Danh sách → T20b → form sửa. */
+    private fun openForm(name: String = "Kiểm tra 15 phút") {
+        press(name)
+        waitForText("Đã nhập")
+        press("Sửa đầu điểm")
+        waitForText("Lưu thay đổi")
+    }
+
     private fun tab(name: String) = compose.onNode(hasText(name) and isSelectable()).performClick()
 
     private fun openGrades(start: () -> Unit = { launch() }) {
@@ -108,21 +128,22 @@ class GradeItemsFlowTest : AppFlowHarness() {
     }
 
     @Test
-    fun a1_them_dau_diem_loi_duoi_o_roi_tao_xong_ve_danh_sach() {
+    fun a1_them_dau_diem_loi_duoi_o_roi_tao_xong_mo_man_nhap_diem_back_ve_danh_sach() {
         openGrades()
         waitForText("Chưa có điểm nào")
         compose.onAllNodes(hasText("Bài tập") and isSelectable()).assertCountEquals(0)
         press("+ Thêm đầu điểm")
         waitForText("Thêm đầu điểm · Toán 9A")
-        press("Tạo")
+        press("Tạo và nhập điểm")
         waitForText("Vui lòng nhập tên")
         field("Thang điểm").performTextReplacement("100.5")
         waitForText("Nhập số lớn hơn 0, tối đa 100")
         compose.runOnIdle { assertTrue(writes.isEmpty()) }
         field("Thang điểm").performTextReplacement("10")
         field("Tên").performTextReplacement("Giữa kỳ")
-        press("Tạo")
-        waitForText("Đã lưu đầu điểm")
+        press("Tạo và nhập điểm")
+        waitForText("Đã nhập 0/1 em")
+        pressBack()
         waitForText("Chưa nhập điểm")
         compose.runOnIdle {
             assertEquals("POST", writes.single().method)
@@ -136,7 +157,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút", graded = 19, left = 1))
         openGrades()
         waitForText("19 em có điểm, gồm 1 em đã rời lớp")
-        press("Kiểm tra 15 phút")
+        openForm()
         waitForText("Đã có điểm, không đổi được")
         field("Thang điểm").assertIsNotEnabled()
         compose.onNodeWithText("Lưu thay đổi").assertIsNotEnabled()
@@ -164,7 +185,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút"))
         openGrades()
         waitForText("Chưa nhập điểm")
-        press("Kiểm tra 15 phút")
+        openForm()
         waitForText("Chưa em nào có điểm")
         press("Xóa đầu điểm")
         waitForText("Giữ lại")
@@ -188,14 +209,14 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitForText("Thêm đầu điểm · Toán 9A")
         field("Tên").performTextReplacement("Giữa kỳ")
         answer = { drop() }
-        press("Tạo")
+        press("Tạo và nhập điểm")
         waitForText("Chưa rõ đã lưu chưa")
         close()
         waitForText("Lệnh vừa gửi có thể đã được lưu.")
         press("Tiếp tục sửa")
         waitGone("Lệnh vừa gửi có thể đã được lưu.")
         press("Thử lại")
-        waitForText("Đã lưu đầu điểm")
+        waitForText("Đã nhập 0/1 em")
         compose.runOnIdle {
             assertEquals(2, writes.size)
             assertEquals(writes[0].key, writes[1].key)
@@ -208,8 +229,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút"))
         openGrades()
         waitForText("Chưa nhập điểm")
-        press("Kiểm tra 15 phút")
-        waitForText("Sửa đầu điểm")
+        openForm()
         field("Tên").performTextReplacement("Tên mới")
         field("Thang điểm").performTextReplacement("100")
         answer = { json(409, """{"code":"GRADE_ITEM_HAS_GRADES","details":{"gradedCount":1,"gradedLeftCount":0,"commentCount":0}}""") }
@@ -243,18 +263,23 @@ class GradeItemsFlowTest : AppFlowHarness() {
     }
 
     @Test
-    fun a14_lop_chi_xem_do_goi_khoa_nut_va_dong_khong_cham_duoc() {
+    fun a14_lop_chi_xem_do_goi_khoa_nut_van_mo_xem_duoc() {
         readOnly = true
         items = listOf(item("Kiểm tra 15 phút", graded = 2))
         openGrades()
         waitForText("2 em có điểm")
         waitForText("Lớp này chỉ xem")
         compose.onNodeWithText("+ Thêm đầu điểm").assertIsNotEnabled()
-        compose.onAllNodes(hasText("Kiểm tra 15 phút") and hasClickAction()).assertCountEquals(0)
+        press("Kiểm tra 15 phút")
+        waitForText("Lớp đang chỉ xem nên chưa nhập điểm được.")
+        compose.onNodeWithText("Sửa đầu điểm").assertIsNotEnabled()
+        compose.onNodeWithText("Lưu").assertIsNotEnabled()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        waitForText("Xem gói")
     }
 
     @Test
-    fun a14_the_lop_luu_tru_mo_so_diem_chi_xem_khong_co_nut_ghi() {
+    fun a14_a15_the_lop_luu_tru_mo_so_diem_va_bang_du_20_em_khong_co_nut_ghi() {
         items = listOf(item("Thi thử cuối kỳ", graded = 12))
         openClasses()
         compose.onNode(hasContentDescription("Đã lưu trữ 1") and hasClickAction()).performClick()
@@ -263,7 +288,16 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitForText("Lớp đã lưu trữ")
         waitForText("12 em có điểm")
         compose.onAllNodes(hasText("Thêm đầu điểm", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("Thi thử cuối kỳ") and hasClickAction()).assertCountEquals(0)
+        readOnly = true
+        students = 20
+        press("Thi thử cuối kỳ")
+        waitForText("12/20 em có điểm")
+        waitForText("Lớp đã lưu trữ")
+        compose.onAllNodes(hasText("Sửa đầu điểm") or hasText("Lưu") or hasSetTextAction()).assertCountEquals(0)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Em 20"))
+        waitForText("Em 20")
+        pressBack()
+        waitForText("12 em có điểm")
         pressBack()
         waitForText("Lớp lưu trữ không hiện trên lịch.")
     }
@@ -291,8 +325,8 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitField("Giữa kỳ")
         waitField("8,25")
         offline = false
-        press("Tạo")
-        waitForText("Đã lưu đầu điểm")
+        press("Tạo và nhập điểm")
+        waitForText("Đã nhập 0/1 em")
         compose.runOnIdle { assertTrue(writes.single().body.contains("8.25")) }
     }
 
@@ -301,12 +335,11 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút", graded = 2))
         val tester = openGradesRestorable()
         waitForText("2 em có điểm")
-        press("Kiểm tra 15 phút")
-        waitForText("Sửa đầu điểm")
+        openForm()
         field("Tên").performTextReplacement("Tên mới")
         offline = true
         tester.emulateSavedInstanceStateRestore()
-        waitForText("Sửa đầu điểm")
+        waitForText("Lưu thay đổi")
         waitField("Tên mới")
         field("Thang điểm").assertIsNotEnabled()
         offline = false
@@ -323,12 +356,12 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitForText("Thêm đầu điểm · Toán 9A")
         field("Tên").performTextReplacement("Giữa kỳ")
         answer = { drop() }
-        press("Tạo")
+        press("Tạo và nhập điểm")
         waitForText("Chưa rõ đã lưu chưa")
         tester.emulateSavedInstanceStateRestore()
         waitForText("Chưa rõ đã lưu chưa")
         press("Thử lại")
-        waitForText("Đã lưu đầu điểm")
+        waitForText("Đã nhập 0/1 em")
         compose.runOnIdle {
             assertEquals(2, writes.size)
             assertEquals(writes[0].key, writes[1].key)
@@ -359,14 +392,16 @@ class GradeItemsFlowTest : AppFlowHarness() {
         tab("Điểm")
         waitForText("Đang ngoại tuyến")
         compose.onAllNodes(hasText("Kiểm tra 15 phút")).assertCountEquals(1)
-        compose.onAllNodes(hasText("Kiểm tra 15 phút") and hasClickAction()).assertCountEquals(0)
         compose.onNodeWithText("+ Thêm đầu điểm").assertIsNotEnabled()
+        press("Kiểm tra 15 phút")
+        waitForText("Cần có mạng để xem điểm này.")
+        pressBack()
+        waitForText("+ Thêm đầu điểm")
         offline = false
         tab("Học sinh")
         tab("Điểm")
         waitGone("Đang ngoại tuyến")
-        press("Kiểm tra 15 phút")
-        waitForText("Sửa đầu điểm")
+        openForm()
     }
 
     @Test
@@ -388,8 +423,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút"))
         openGrades()
         waitForText("Chưa nhập điểm")
-        press("Kiểm tra 15 phút")
-        waitForText("Sửa đầu điểm")
+        openForm()
         field("Tên").performTextReplacement("Tên mới")
         answer = { json(404, """{"code":"NOT_FOUND"}""").also { items = emptyList() } }
         press("Lưu thay đổi")
@@ -404,8 +438,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         items = listOf(item("Kiểm tra 15 phút"))
         openGrades()
         waitForText("Chưa nhập điểm")
-        press("Kiểm tra 15 phút")
-        waitForText("Sửa đầu điểm")
+        openForm()
         field("Tên").performTextReplacement("Tên mới")
         answer = { drop() }
         press("Lưu thay đổi")

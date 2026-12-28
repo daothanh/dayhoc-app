@@ -18,7 +18,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertFalse
@@ -28,12 +30,16 @@ import org.junit.Test
 import retrofit2.Response
 import vn.dayhoc.app.core.designsystem.DhTabs
 import vn.dayhoc.app.core.designsystem.TeachHubTheme
+import vn.dayhoc.app.core.localdb.CachedJson
+import vn.dayhoc.app.core.localdb.JsonCache
 
 private object NoGrades : GradesApi {
     override suspend fun list(classId: String) = GradeItemListDto(emptyList())
     override suspend fun create(classId: String, key: String, body: JsonObject): Response<GradeItemDto> = error("không gọi")
     override suspend fun update(id: String, key: String, body: JsonObject): Response<GradeItemDto> = error("không gọi")
     override suspend fun delete(id: String, key: String, force: Boolean?): Response<Unit> = error("không gọi")
+    override suspend fun gradebook(id: String): GradebookDto = error("không gọi")
+    override suspend fun putGrades(id: String, key: String, body: JsonObject): Response<PutGradesResultDto> = error("không gọi")
 }
 
 /** Chữ 130% và 200% ở màn rộng 360dp: sổ điểm và form đầu điểm không cắt chữ nào. */
@@ -98,4 +104,52 @@ class GradesLargeTextTest {
 
     @Test
     fun form_dau_diem_chu_200_khong_cat_chu() = form(2f)
+
+    private fun entry(id: String, name: String, score: Double? = null, comment: String? = null, status: String = "active", average: Double? = 7.1) =
+        GradebookRowDto(id, name, status, status != "left", score, comment, willNotify = true, average)
+
+    private val rows = listOf(
+        entry("a", "Nguyễn Hoàng Bảo Ngọc Anh Thư Diệu Linh"),
+        entry("b", "Phạm Dũng", 0.0, status = "paused", average = 5.5),
+        entry("c", "Cao Quân", 6.0, "Cần đọc kỹ đề", status = "left"),
+    )
+
+    private fun entryTable(scale: Float) {
+        val api = object : GradesApi by NoGrades {
+            override suspend fun gradebook(id: String) = GradebookDto(item.copy(scale = 10.0), rows)
+        }
+        val vm = GradeEntryViewModel(api, item, NoCache, { null }, SavedStateHandle(), ZoneId.of("Asia/Ho_Chi_Minh"))
+        show(scale) { GradeEntryScreen(vm, "Toán 9A", MutableStateFlow(true), onBack = {}, onEditItem = {}, onOpenPlan = {}) }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Phạm Dũng", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { vm.score("a", "12") }
+        compose.waitForIdle()
+        assertNothingCut()
+    }
+
+    private fun conflicts(scale: Float) {
+        val cells = listOf(GradeCell(rows[0], ScoreEdit(7.5, "7"), CommentEdit("Bài làm tốt hơn lần trước", "Trình bày sạch, cần xem lại hằng đẳng thức")))
+        val s = GradeEntryUiState(item, cells = cells, conflicts = listOf(GradeConflict("a", listOf(GradePart.Score, GradePart.Comment))), resolving = true, left = listOf("Phạm Dũng", "Lê Chi"))
+        show(scale) { GradeConflictScreen(s, online = true, noParents = false, onChoose = { _, _, _ -> }, onBack = {}, onSave = {}) }
+        compose.onNode(hasText("Còn 2 chỗ chưa chọn")).assertExists()
+        assertNothingCut()
+    }
+
+    @Test
+    fun nhap_diem_chu_130_khong_cat_chu() = entryTable(1.3f)
+
+    @Test
+    fun nhap_diem_chu_200_khong_cat_chu() = entryTable(2f)
+
+    @Test
+    fun man_chon_chu_130_khong_cat_chu() = conflicts(1.3f)
+
+    @Test
+    fun man_chon_chu_200_khong_cat_chu() = conflicts(2f)
+}
+
+private object NoCache : JsonCache {
+    override fun userId(): String? = null
+    override suspend fun cached(kind: String, userId: String, tenantId: String): CachedJson? = null
+    override suspend fun cache(kind: String, userId: String, tenantId: String, json: String) = Unit
+    override suspend fun keepTenants(userId: String, tenantIds: Set<String>) = Unit
 }

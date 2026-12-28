@@ -2,7 +2,11 @@ package vn.dayhoc.app.teacher.grades
 
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -20,6 +24,17 @@ internal fun gradeItem(
     left: Int = 0,
     comments: Int = 0,
 ) = GradeItemDto(id, name, kind, date, scale, weight, graded, left, comments, scaleLocked = graded > 0)
+
+internal fun gradeRow(
+    id: String,
+    score: Double? = null,
+    comment: String? = null,
+    status: String = "active",
+    editable: Boolean = status != "left",
+    willNotify: Boolean = false,
+    average: Double? = null,
+    name: String = "Em $id",
+) = GradebookRowDto(id, name, status, editable, score, comment, willNotify, average)
 
 internal fun <T> refusal(status: Int, code: String, details: String = "{}"): Response<T> =
     Response.error(status, """{"code":"$code","details":$details}""".toResponseBody("application/json".toMediaType()))
@@ -39,6 +54,56 @@ internal class FakeGradesApi(var items: List<GradeItemDto> = emptyList()) : Grad
     var loseNext = false
     var onWrite: suspend () -> Unit = {}
     private val done = mutableMapOf<String, Response<*>>()
+
+    /** Bảng điểm của mọi đầu điểm. */
+    var rows: List<GradebookRowDto> = emptyList()
+    var bookCalls = 0
+    var onBook: suspend () -> Unit = {}
+    var parents = 0
+    var notifyAt: String? = null
+
+    override suspend fun gradebook(id: String): GradebookDto {
+        bookCalls++
+        onBook()
+        return GradebookDto(items.firstOrNull { it.id == id } ?: throw httpError(404, "NOT_FOUND"), rows)
+    }
+
+    /** So gốc từng phần rồi ghi cả lô hoặc không ghi gì, như máy chủ thật. */
+    override suspend fun putGrades(id: String, key: String, body: JsonObject): Response<PutGradesResultDto> = write("put", key, body) {
+        val item = items.firstOrNull { it.id == id } ?: return@write refusal(404, "NOT_FOUND")
+        if (body.getValue("expectedScale").jsonPrimitive.double != item.scale) {
+            return@write refusal(409, "CONFLICT_STALE", """{"reason":"scale_changed","scale":${item.scale}}""")
+        }
+        val conflicts = mutableListOf<String>()
+        var next = rows
+        body.getValue("cells").jsonArray.map { it.jsonObject }.forEach { cell ->
+            val sid = cell.getValue("studentId").jsonPrimitive.content
+            val row = rows.firstOrNull { it.studentId == sid && it.status != "left" }
+            if (row == null) {
+                conflicts += """{"studentId":"$sid","reason":"not_enrolled","fields":[],"current":null}"""
+                return@forEach
+            }
+            val fields = mutableListOf<String>()
+            var new: GradebookRowDto = row
+            cell["score"]?.jsonObject?.let {
+                val value = it.getValue("value").jsonPrimitive.doubleOrNull
+                if (row.score != value && row.score != it.getValue("base").jsonPrimitive.doubleOrNull) fields += "score" else new = new.copy(score = value)
+            }
+            cell["comment"]?.jsonObject?.let {
+                val value = it.getValue("value").jsonPrimitive.contentOrNull
+                if (row.comment != value && row.comment != it.getValue("base").jsonPrimitive.contentOrNull) fields += "comment" else new = new.copy(comment = value)
+            }
+            if (fields.isEmpty()) {
+                next = next.map { if (it.studentId == sid) new else it }
+            } else {
+                val comment = row.comment?.let { "\"$it\"" }
+                conflicts += """{"studentId":"$sid","reason":"stale","fields":[${fields.joinToString { "\"$it\"" }}],"current":{"score":${row.score},"comment":$comment}}"""
+            }
+        }
+        if (conflicts.isNotEmpty()) return@write refusal(409, "CONFLICT_STALE", """{"reason":"cells_stale","conflicts":[${conflicts.joinToString()}]}""")
+        rows = next
+        Response.success(PutGradesResultDto(rows, parents, notifyAt))
+    }
 
     override suspend fun list(classId: String): GradeItemListDto {
         listCalls++
