@@ -286,6 +286,7 @@ class ReceivablesFlowTest {
                     classNotice = remember { MutableStateFlow(null) },
                     onOpenClassForm = {},
                     onOpenClass = {},
+                    onOpenArchived = {},
                     onOpenOnboarding = {},
                     onSwitched = {},
                     onAddRole = {},

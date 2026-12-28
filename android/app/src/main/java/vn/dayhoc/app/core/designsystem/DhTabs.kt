@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,22 +26,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * Tab gạch chân (Figma D07 C, T10): mục chọn đậm + gạch 2. Nền màn để dính lên đầu khi cuộn.
  * Cao tối thiểu 48 (vùng chạm Material; token `touchTarget` = 44 là mức của iOS). Đệm chữ 10, gạch 2: DS chưa có token.
+ * Chữ lớn thì nhãn xuống dòng, các gạch chân vẫn thẳng hàng.
  */
 @Composable
 fun DhTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().background(colors.background).padding(horizontal = Dimens.spacingPage)) {
-        Row {
+        Row(Modifier.height(IntrinsicSize.Min)) {
             labels.forEachIndexed { i, label ->
                 val on = i == selected
                 Column(
-                    Modifier.weight(1f).heightIn(min = 48.dp).selectable(on, role = Role.Tab) { onSelect(i) },
+                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).selectable(on, role = Role.Tab) { onSelect(i) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
@@ -47,6 +51,7 @@ fun DhTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
                         label,
                         style = TeachHubText.body.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
                         color = if (on) colors.onSurface else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) colors.onSurface else colors.background))

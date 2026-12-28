@@ -48,21 +48,23 @@ class ParentNoticesFlowTest {
         compose.setContent { ClassesHarness(api, "detail", notice) }
         compose.waitForText("Nguyễn Văn An")
         compose.onNode(hasText("Cài đặt") and isSelectable()).performClick()
-        compose.waitForText("Đang bật cả 6 loại")
+        compose.waitForText("Đang bật cả 5 loại")
 
         compose.onNode(hasText("Thông báo cho phụ huynh") and hasClickAction()).performScrollTo().performClick()
         compose.waitFor(hasContentDescription("Xem trước Vắng học"))
 
         // Giờ yên lặng theo cài đặt của giáo viên, không ghi cứng.
         compose.onNode(hasText("Giờ yên lặng 22:00–06:30", substring = true)).performScrollTo().assertIsDisplayed()
-        // Tắt Bài tập: đổi ngay, PATCH chỉ gửi khóa đổi.
-        row("Bài tập").toggle()
-        row("Bài tập").assertIsOff()
+        // Loại "Bài tập" ẩn tới khi có bài tập (L18).
+        compose.onNode(hasContentDescription("Bài tập")).assertDoesNotExist()
+        // Tắt Nhắc nợ: đổi ngay, PATCH chỉ gửi khóa đổi.
+        row("Nhắc nợ").toggle()
+        row("Nhắc nợ").assertIsOff()
         compose.waitUntil(TIMEOUT_MS) { api.calls.contains("notify") }
         compose.runOnIdle {
             val body = api.bodies.filterIsInstance<JsonObject>().single()["notificationSettings"]!!.jsonObject
-            assertEquals(setOf("homework"), body.keys)
-            assertFalse(body["homework"]!!.jsonPrimitive.boolean)
+            assertEquals(setOf("dunning"), body.keys)
+            assertFalse(body["dunning"]!!.jsonPrimitive.boolean)
         }
 
         // Tắt Hóa đơn mới: hỏi trước, "Giữ bật" thì giữ nguyên và không gửi gì.
@@ -79,9 +81,14 @@ class ParentNoticesFlowTest {
         compose.onNodeWithText("Gửi thông báo vắng học").assertIsDisplayed()
         compose.onNode(hasText("Đóng") and hasClickAction() and !hasContentDescription("Đóng")).performClick()
         compose.waitGone("Xem trước · Vắng học")
+        compose.onNode(hasText("Khi em có điểm lần đầu")).assertExists()
+        compose.onNodeWithContentDescription("Xem trước Điểm mới").performClick()
+        compose.waitForText("Mỗi đầu điểm chỉ báo phụ huynh một lần cho mỗi em.", substring = true)
+        compose.onNode(hasText("Đóng") and hasClickAction() and !hasContentDescription("Đóng")).performClick()
+        compose.waitGone("Xem trước · Điểm mới")
 
         // Quay về tab Cài đặt: dòng tóm tắt đổi theo.
         compose.onNodeWithContentDescription("Quay lại").performClick()
-        compose.waitForText("5/6 loại đang bật · đã tắt: Bài tập")
+        compose.waitForText("4/5 loại đang bật · đã tắt: Nhắc nợ")
     }
 }

@@ -89,7 +89,6 @@ class ClassDetailRulesTest {
             R.string.class_settings_notify_all_off to "Đã tắt cả %d loại",
             R.string.notice_absence to "Vắng học",
             R.string.notice_grade to "Điểm mới",
-            R.string.notice_homework to "Bài tập",
             R.string.notice_invoice to "Hóa đơn mới",
             R.string.notice_dunning to "Nhắc nợ",
             R.string.notice_schedule to "Đổi lịch",
@@ -118,14 +117,17 @@ class ClassDetailRulesTest {
     @Test
     fun `tom tat thong bao cho phu huynh theo thu tu Figma`() {
         val all = NotificationSettingsDto()
-        assertEquals("Đang bật cả 6 loại", noticeSummary(all, str))
-        assertEquals("5/6 loại đang bật · đã tắt: Bài tập", noticeSummary(all.copy(homework = false), str))
+        assertEquals("Đang bật cả 5 loại", noticeSummary(all, str))
+        assertEquals("4/5 loại đang bật · đã tắt: Nhắc nợ", noticeSummary(all.copy(dunning = false), str))
         // Liệt kê theo thứ tự hàng ở I18, không theo thứ tự tắt.
-        assertEquals("4/6 loại đang bật · đã tắt: Điểm mới, Đổi lịch", noticeSummary(all.copy(schedule = false, grade = false), str))
-        val none = NotificationSettingsDto(false, false, false, false, false, false)
-        assertEquals("Đã tắt cả 6 loại", noticeSummary(none, str))
+        assertEquals("3/5 loại đang bật · đã tắt: Điểm mới, Đổi lịch", noticeSummary(all.copy(schedule = false, grade = false), str))
+        val none = NotificationSettingsDto(false, false, false, false, false)
+        assertEquals("Đã tắt cả 5 loại", noticeSummary(none, str))
+        // Loại "Bài tập" (`homework`) đã tắt trên máy chủ không lọt vào tóm tắt (L18).
+        val hidden = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<NotificationSettingsDto>("""{"homework":false}""")
+        assertEquals("Đang bật cả 5 loại", noticeSummary(hidden, str))
         assertEquals(
-            listOf("absence", "grade", "homework", "invoice", "dunning", "schedule"),
+            listOf("absence", "grade", "invoice", "dunning", "schedule"),
             ParentNotice.entries.map { it.key },
         )
     }

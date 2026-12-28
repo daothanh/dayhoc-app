@@ -120,7 +120,6 @@
     <string name="nav_classes">Lớp</string>
     <string name="nav_fees">Học phí</string>
     <string name="nav_more">Thêm</string>
-    <string name="space_coming">Màn này đang được chuyển sang bản mới.</string>
     <string name="account_section">Tài khoản</string>
     <string name="account_signed_in_as">Đang đăng nhập: %1$s</string>
     <string name="space_no_invite">Chưa kết nối với lớp nào. Nhờ thầy cô gửi link mời.</string>
@@ -219,7 +218,6 @@
     <string name="session_needs_network">Cần có mạng để tải danh sách học sinh của buổi này.</string>
     <string name="session_sheet_locked">Cần có mạng để dời, hủy hoặc tạo buổi bù.</string>
     <string name="today_refresh_failed">Không làm mới được, thử lại sau.</string>
-    <string name="coming_soon">Tính năng đang hoàn thiện</string>
 
     <!-- [T02] Onboarding giáo viên (Figma B07–B09) -->
     <string name="onboarding_title">Thiết lập lớp học</string>
@@ -523,7 +521,7 @@
     <!-- T06 Chi tiết lớp -->
     <string name="class_detail_open_settings">mở cài đặt lớp</string>
     <string name="class_detail_tab_students">Học sinh</string>
-    <string name="class_detail_tab_homework">Bài tập</string>
+    <string name="class_detail_tab_grades">Điểm</string>
     <string name="class_detail_tab_settings">Cài đặt</string>
     <string name="class_detail_no_schedule">Chưa có lịch học</string>
     <string name="class_detail_fee_none">Chưa đặt học phí</string>
@@ -579,12 +577,9 @@
     <string name="notice_schedule_sub">Khi dời, hủy hoặc dạy bù</string>
     <string name="notice_schedule_push_title">Lịch học thay đổi</string>
     <string name="notice_schedule_push_body">Lịch học có thay đổi. Mở DayHoc để xem.</string>
-    <string name="notice_homework">Bài tập</string>
-    <string name="notice_homework_sub">Khi có bài tập mới hoặc bài sắp hết hạn</string>
-    <string name="notice_homework_push_title">Bài tập mới</string>
-    <string name="notice_homework_push_body">Con bạn có bài tập mới. Mở DayHoc để xem.</string>
     <string name="notice_grade">Điểm mới</string>
-    <string name="notice_grade_sub">Khi bạn chấm điểm</string>
+    <string name="notice_grade_sub">Khi em có điểm lần đầu</string>
+    <string name="notice_grade_once">Mỗi đầu điểm chỉ báo phụ huynh một lần cho mỗi em.</string>
     <string name="notice_grade_push_title">Điểm mới</string>
     <string name="notice_grade_push_body">Con bạn vừa có điểm mới. Mở DayHoc để xem.</string>
     <string name="notice_invoice">Hóa đơn mới</string>
@@ -2300,4 +2295,70 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="pay_empty">Chưa có khoản thu trong tháng này</string>
     <string name="pay_failed">Chưa tải được danh sách khoản thu.</string>
     <string name="pay_offline_body">Cần có mạng để tải khoản thu.</string>
+
+    <!-- [T20] Sổ điểm, [T20a] Thêm, sửa đầu điểm -->
+    <string name="grade_kind_homework">Bài tập</string>
+    <string name="grade_kind_test">Kiểm tra</string>
+    <string name="grade_kind_mock_exam">Thi thử</string>
+    <string name="grade_item_weight">hệ số %1$s</string>
+    <string name="grade_item_scale">Thang %1$s</string>
+    <string name="grade_item_none">Chưa nhập điểm</string>
+    <string name="grade_item_graded">%1$d em có điểm</string>
+    <string name="grade_item_graded_left">%1$d em có điểm, gồm %2$d em đã rời lớp</string>
+    <string name="grades_section">Sổ điểm</string>
+    <string name="grades_add">Thêm đầu điểm</string>
+    <string name="grades_add_offline">Cần có mạng để thêm đầu điểm.</string>
+    <string name="grades_empty_title">Chưa có điểm nào</string>
+    <string name="grades_empty_body">Thêm một đầu điểm như bài kiểm tra 15 phút, rồi nhập điểm cho cả lớp.</string>
+    <string name="grades_empty_view_only">Lớp này chưa có điểm nào</string>
+    <string name="grades_load_failed">Không tải được sổ điểm. Kiểm tra mạng rồi thử lại.</string>
+    <string name="grades_offline_none">Cần có mạng để xem sổ điểm.</string>
+    <string name="grades_saved_at">Đang xem bản tải lúc %1$s.</string>
+    <string name="grades_archived_title">Lớp đã lưu trữ</string>
+    <string name="grades_archived_body">Chỉ xem điểm, không sửa được.</string>
+    <string name="grade_form_add_title">Thêm đầu điểm · %1$s</string>
+    <string name="grade_form_edit_title">Sửa đầu điểm</string>
+    <string name="grade_form_name">Tên</string>
+    <string name="grade_form_name_hint">VD: Kiểm tra 15 phút số 1</string>
+    <string name="grade_form_kind">Loại</string>
+    <string name="grade_form_date">Ngày</string>
+    <string name="grade_form_date_value">Ngày %1$s</string>
+    <string name="grade_form_scale">Thang điểm</string>
+    <string name="grade_form_weight">Hệ số</string>
+    <string name="grade_form_max">Tối đa %1$d</string>
+    <string name="grade_form_error_name">Vui lòng nhập tên</string>
+    <string name="grade_form_error_name_long">Tối đa 120 ký tự</string>
+    <string name="grade_form_error_range">Nhập số lớn hơn 0, tối đa %1$d</string>
+    <string name="grade_form_error_decimals">Tối đa 2 số sau dấu phẩy</string>
+    <string name="grade_form_scale_locked">Đã có điểm, không đổi được</string>
+    <string name="grade_form_scale_note">Cần thang khác thì tạo đầu điểm mới. Đổi hệ số thì trung bình của các em được tính lại.</string>
+    <string name="grade_form_create">Tạo</string>
+    <string name="grade_form_saved">Đã lưu đầu điểm</string>
+    <string name="grade_form_deleted">Đã xóa đầu điểm</string>
+    <string name="grade_scale_kept_title">Thang chưa đổi</string>
+    <string name="grade_scale_kept_body">Đầu điểm này vừa có điểm nên không đổi được thang.</string>
+    <string name="grade_unsure_title">Chưa rõ đã lưu chưa</string>
+    <string name="grade_unsure_body">Bấm Thử lại để kiểm tra. Nội dung bạn nhập vẫn còn.</string>
+    <string name="grade_not_saved_title">Chưa lưu được</string>
+    <string name="grade_not_saved_network">Nội dung bạn nhập vẫn còn. Kiểm tra mạng rồi thử lại.</string>
+    <string name="grade_not_saved_later">Nội dung bạn nhập vẫn còn. Thử lại sau ít phút.</string>
+    <string name="grade_not_saved_partly">Lần trước đã lưu. Phần sửa thêm chưa lưu, vẫn còn ở đây.</string>
+    <string name="grade_not_saved_read_only">Lớp vừa chuyển sang chỉ xem.</string>
+    <string name="grade_not_saved_archived">Lớp vừa được lưu trữ.</string>
+    <string name="grade_delete">Xóa đầu điểm</string>
+    <string name="grade_delete_title">Xóa “%1$s”?</string>
+    <string name="grade_delete_none">Chưa em nào có điểm</string>
+    <string name="grade_delete_graded">%1$d em đang có điểm</string>
+    <string name="grade_delete_graded_left">%1$d em đang có điểm, gồm %2$d em đã rời lớp</string>
+    <string name="grade_delete_warning">Phụ huynh sẽ không còn thấy điểm và nhận xét này, trung bình của các em được tính lại. Xóa rồi không lấy lại được.</string>
+    <string name="grade_delete_comments">%1$d nhận xét đã ghi cũng bị xóa.</string>
+    <string name="grade_delete_keep">Giữ lại</string>
+    <string name="grade_delete_unsure_title">Chưa rõ đã xóa chưa</string>
+    <string name="grade_delete_unsure_body">Bấm Thử lại để kiểm tra.</string>
+    <string name="grade_not_deleted_title">Chưa xóa được</string>
+    <string name="grade_not_deleted_network">Kiểm tra mạng rồi thử lại.</string>
+    <string name="grade_not_deleted_later">Thử lại sau ít phút.</string>
+    <string name="grade_gone_title">Đầu điểm này đã bị xóa</string>
+    <string name="grade_gone_body">Nội dung bạn vừa nhập chưa được lưu.</string>
+    <string name="grade_gone_back">Về sổ điểm</string>
 </resources>

@@ -45,6 +45,7 @@ import vn.dayhoc.app.teacher.attendance.AttendanceNotice
 import vn.dayhoc.app.teacher.attendance.AttendanceNoticeEffect
 import vn.dayhoc.app.teacher.attendance.FollowUpStore
 import vn.dayhoc.app.teacher.attendance.SessionSheet
+import vn.dayhoc.app.teacher.classes.ClassCard
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesContent
 import vn.dayhoc.app.teacher.classes.ClassesViewModel
@@ -119,6 +120,7 @@ fun TeacherSpace(
     /** `null` = tạo lớp mới. */
     onOpenClassForm: (classId: String?) -> Unit,
     onOpenClass: (classId: String) -> Unit,
+    onOpenArchived: (ClassCard) -> Unit,
     onOpenOnboarding: (OnboardingStep?) -> Unit,
     onSwitched: (MembershipDto) -> Unit,
     onAddRole: () -> Unit,
@@ -195,7 +197,6 @@ fun TeacherSpace(
     val snackbar = remember { SnackbarHostState() }
     val isOnline by online.collectAsStateWithLifecycle()
     ClaimDoneEffect(claimDone, snackbar)
-    val comingSoon = stringResource(R.string.coming_soon)
     val land by landing.collectAsStateWithLifecycle()
     val landNotice = land?.notice?.let { stringResource(it) }
     LaunchedEffect(land) {
@@ -212,13 +213,6 @@ fun TeacherSpace(
             snackbar.showSnackbar(landNotice)
         }
     }
-    val showComingSoon: () -> Unit = {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(comingSoon)
-        }
-    }
-
     val needsNetwork = stringResource(R.string.session_needs_network)
     val showNeedsNetwork: () -> Unit = {
         scope.launch {
@@ -340,7 +334,7 @@ fun TeacherSpace(
                 classesState,
                 classes::refresh,
                 onOpenClass = onOpenClass,
-                onOpenArchived = { showComingSoon() },
+                onOpenArchived = onOpenArchived,
                 onCreate = { onOpenClassForm(null) },
             )
         } else if (tab == 3) {
