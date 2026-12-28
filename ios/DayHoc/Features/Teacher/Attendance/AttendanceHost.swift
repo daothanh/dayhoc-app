@@ -12,16 +12,20 @@ struct AttendanceRoute: Hashable, Identifiable {
 
 /// Giữ `AttendanceModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
 struct AttendanceHost: View {
+    let app: AppModel
     let route: AttendanceRoute
     let timeZone: TimeZone
     let onClose: () -> Void
     let onOpenDebts: (AttendanceFollowUp) -> Void
 
     @State private var model: AttendanceModel
+    /// [T14] Gói của bạn.
+    @State private var plan = false
 
     /// `onUndo`: bấm "Hoàn tác" trên toast: mở lại T04 với khóa lô (T04 tự bỏ lô nếu vẫn chưa gửi).
     init(app: AppModel, route: AttendanceRoute, timeZone: TimeZone, onClose: @escaping () -> Void, onUndo: @escaping (AttendanceRoute) -> Void,
          onOpenDebts: @escaping (AttendanceFollowUp) -> Void) {
+        self.app = app
         self.route = route
         self.timeZone = timeZone
         self.onClose = onClose
@@ -61,6 +65,9 @@ struct AttendanceHost: View {
     }
 
     var body: some View {
-        AttendanceView(model: model, endsAt: route.endsAt, timeZone: timeZone, onClose: onClose, onOpenDebts: onOpenDebts)
+        AttendanceView(model: model, endsAt: route.endsAt, timeZone: timeZone, onClose: onClose, onOpenDebts: onOpenDebts, onOpenPlan: { plan = true })
+            .navigationDestination(isPresented: $plan) {
+                PlanHost(app: app, onBack: { plan = false }, onMessage: { app.toast = $0 })
+            }
     }
 }

@@ -189,10 +189,6 @@ final class ClassDetailModel {
         await patch(\.weeklyDigest, on, weeklyDigestBody(on))
     }
 
-    /// "Nâng cấp" trên banner chỉ đọc (D35, I22).
-    /// shortcut: app chưa có màn gói/nâng cấp (T14) nên báo "đang hoàn thiện"; mở T14 khi có màn đó.
-    func upgrade() { message = String(localized: "coming.soon") }
-
     /// Lớp chỉ đọc (D35, I22): màn đã khóa nút, đây là chốt chặn cuối; báo toast như khi server từ chối.
     private func readOnlyBlocked() -> Bool {
         guard detail?.readOnly == true else { return false }

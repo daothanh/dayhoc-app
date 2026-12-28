@@ -1503,7 +1503,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lớp lưu trữ không hiện trên lịch và không tính học phí. Điểm danh, điểm số và hóa đơn cũ vẫn giữ nguyên."
+            "value": "Lớp lưu trữ không hiện trên lịch. Tháng đang học vẫn có thể được tính học phí. Điểm danh, điểm số và hóa đơn cũ vẫn giữ nguyên."
           }
         }
       }
@@ -1669,17 +1669,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hủy"
-          }
-        }
-      }
-    },
-    "coming.soon": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tính năng đang hoàn thiện"
           }
         }
       }
@@ -7377,7 +7366,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pro đã hết hạn · lớp ở chế độ chỉ đọc"
+            "value": "Lớp này chỉ xem"
           }
         }
       }
@@ -7388,40 +7377,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nâng cấp để chỉnh sửa."
-          }
-        }
-      }
-    },
-    "classReadOnly.settingsTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lớp này đang ở chế độ chỉ xem"
-          }
-        }
-      }
-    },
-    "classReadOnly.settingsBody": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cần gói Pro để đổi cài đặt. Dữ liệu vẫn giữ nguyên."
-          }
-        }
-      }
-    },
-    "classReadOnly.upgrade": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nâng cấp"
+            "value": "Pro đã hết hạn, dữ liệu còn nguyên."
           }
         }
       }
@@ -7432,7 +7388,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉ đọc"
+            "value": "Chỉ xem"
           }
         }
       }
@@ -13736,6 +13692,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Không có mạng"
+          }
+        }
+      }
+    },
+    "plan.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem gói"
+          }
+        }
+      }
+    },
+    "plan.openDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem gói của bạn"
           }
         }
       }

@@ -236,6 +236,7 @@ struct ArchiveDialog: View {
         }) {
             Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
             Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            Text("classArchive.final").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
         }
     }
 }

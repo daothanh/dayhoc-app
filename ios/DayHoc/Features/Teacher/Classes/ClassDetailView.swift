@@ -31,6 +31,8 @@ struct ClassDetailHost: View {
     @State private var importing: StudentImportRoute?
     /// [T06i] Màn Thông báo cho phụ huynh, dùng chung `model`.
     @State private var notices = false
+    /// [T14] Gói của bạn.
+    @State private var plan = false
     @State private var profile: StudentProfileRoute?
     /// [T06i] Mời phụ huynh cả lớp.
     @State private var inviteAll: InviteAllRoute?
@@ -78,6 +80,7 @@ struct ClassDetailHost: View {
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onNotices: { notices = true },
+            onOpenPlan: { plan = true },
             onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
             onInviteAll: { inviteAll = InviteAllRoute(classId: classId, className: model.detail?.name ?? "") },
             onGradeItem: { gradeForm = GradeItemRoute(item: $0) },
@@ -112,6 +115,9 @@ struct ClassDetailHost: View {
         }
         .navigationDestination(isPresented: $notices) {
             ParentNoticesView(model: model) { notices = false }
+        }
+        .navigationDestination(isPresented: $plan) {
+            PlanHost(app: app, onBack: { plan = false }, onMessage: onMessage)
         }
         .navigationDestination(item: $editing) { route in
             ClassFormHost(
@@ -176,7 +182,7 @@ struct ActivityView: UIViewControllerRepresentable {
 /// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Điểm | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
 /// Mời / gửi lại mở sheet [T06b] (InviteShareSheet); chạm dòng học sinh mở hồ sơ [T07]. Tab Cài đặt: `ClassSettingsTab`.
-/// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Nâng cấp", chip "Chỉ đọc", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
+/// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Xem gói", chip "Chỉ xem", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
 /// Tab Điểm: `GradeBook` ([T20], Figma G01–G03).
 struct ClassDetailView: View {
     static let gradesTab = 1
@@ -192,6 +198,8 @@ struct ClassDetailView: View {
     let onImportExcel: () -> Void
     /// Mở màn Thông báo cho phụ huynh ([T06i], Figma I18).
     let onNotices: () -> Void
+    /// Mở [T14] từ banner lớp chỉ xem.
+    let onOpenPlan: () -> Void
     let onOpenStudent: (String) -> Void
     let onInviteAll: () -> Void
     /// Mở form đầu điểm; `nil` = thêm.
@@ -213,12 +221,12 @@ struct ClassDetailView: View {
     init(
         model: ClassDetailModel, grades: GradeBookModel, online: Bool, startTab: Int, onBack: @escaping () -> Void,
         onEdit: @escaping (ClassSection) -> Void, onAddStudent: @escaping (Bool) -> Void, onImportExcel: @escaping () -> Void,
-        onNotices: @escaping () -> Void, onOpenStudent: @escaping (String) -> Void, onInviteAll: @escaping () -> Void,
+        onNotices: @escaping () -> Void, onOpenPlan: @escaping () -> Void, onOpenStudent: @escaping (String) -> Void, onInviteAll: @escaping () -> Void,
         onGradeItem: @escaping (GradeItemDTO?) -> Void, onMessage: @escaping (String) -> Void, onArchived: @escaping () -> Void
     ) {
         (self.model, self.grades, self.online) = (model, grades, online)
         (self.onBack, self.onEdit, self.onAddStudent, self.onImportExcel) = (onBack, onEdit, onAddStudent, onImportExcel)
-        (self.onNotices, self.onOpenStudent, self.onInviteAll) = (onNotices, onOpenStudent, onInviteAll)
+        (self.onNotices, self.onOpenPlan, self.onOpenStudent, self.onInviteAll) = (onNotices, onOpenPlan, onOpenStudent, onInviteAll)
         (self.onGradeItem, self.onMessage, self.onArchived) = (onGradeItem, onMessage, onArchived)
         _tab = State(initialValue: startTab)
     }
@@ -294,13 +302,13 @@ struct ClassDetailView: View {
                 SummaryCard(detail: d, enrolled: model.rows.count) { tab = 2 }
                     .padding(TeachHubTokens.Dimens.spacingPage)
                 if d.readOnly {
-                    let settings = tab == 2
                     DhInfoBanner(
-                        title: settings ? "classReadOnly.settingsTitle" : "classReadOnly.title",
-                        description: String(localized: settings ? "classReadOnly.settingsBody" : "classReadOnly.body"),
-                        actionTitle: "classReadOnly.upgrade",
-                        onAction: model.upgrade,
-                        warning: true
+                        title: "classReadOnly.title",
+                        description: String(localized: "classReadOnly.body"),
+                        actionTitle: "plan.open",
+                        onAction: onOpenPlan,
+                        warning: true,
+                        actionDescription: String(localized: "plan.openDescription")
                     )
                     .padding([.horizontal, .bottom], TeachHubTokens.Dimens.spacingPage)
                 }

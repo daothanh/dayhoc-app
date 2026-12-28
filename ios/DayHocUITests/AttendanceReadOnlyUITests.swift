@@ -18,6 +18,10 @@ final class AttendanceReadOnlyUITests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "Phải báo điểm danh vẫn lưu trên máy")
         XCTAssertTrue(app.buttons["Gửi lại"].exists)
         XCTAssertTrue(app.buttons["Bỏ điểm danh này"].exists)
+        app.press(app.buttons["Xem gói của bạn"])
+        app.see("Gói của bạn")
+        app.press(app.buttons["Quay lại"].firstMatch)
+        XCTAssertTrue(app.buttons["Bỏ điểm danh này"].waitForExistence(timeout: 10), "Quay lại thì lô vẫn còn")
 
         app.buttons["Quay lại"].tap()
         XCTAssertTrue(app.staticTexts["Chờ nâng cấp"].waitForExistence(timeout: 10), "Thẻ buổi phải hiện Chờ nâng cấp")

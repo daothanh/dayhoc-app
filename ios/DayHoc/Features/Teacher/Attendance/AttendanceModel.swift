@@ -21,8 +21,6 @@ enum AttendanceLocalError {
     static let ownerMissing = "OWNER_MISSING"
     /// Không xóa được lô đã lưu trên máy khi bỏ thay đổi.
     static let discardFailed = "DISCARD_FAILED"
-    /// "Nâng cấp": màn gói chưa có, báo "đang hoàn thiện".
-    static let comingSoon = "COMING_SOON"
     /// "Hoàn tác" khi lô đã (có thể) tới server.
     static let undoSent = "UNDO_SENT"
 }
@@ -394,9 +392,6 @@ final class AttendanceModel {
             expandedId = nil
         }
     }
-
-    /// "Nâng cấp" (lớp chỉ đọc): màn gói chưa có, báo "đang hoàn thiện" như banner của chi tiết lớp.
-    func upgrade() { error = SaveError(code: AttendanceLocalError.comingSoon, retry: false) }
 
     private func finishLocal(_ batch: OutboxBatch) async {
         // Hỏi trước khi hẹn gửi: lần gửi vừa hẹn có thể đang chờ mạng khi toast hiện.
