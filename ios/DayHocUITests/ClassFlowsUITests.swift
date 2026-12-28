@@ -134,7 +134,7 @@ final class ClassFlowsUITests: XCTestCase {
     func testParentNoticesToggleConfirmAndPreview() {
         let app = openSettings("Toán 9A")
         let notify = app.buttons["classSettings.notify"]
-        XCTAssertTrue(notify.label.contains("Đang bật cả 6 loại"), "Ban đầu bật cả 6 loại, có: \(notify.label)")
+        XCTAssertTrue(notify.label.contains("Đang bật cả 5 loại"), "Ban đầu bật cả 5 loại, có: \(notify.label)")
         notify.tap()
 
         let invoice = app.switches["classSettings.notice.invoice"]
@@ -146,6 +146,7 @@ final class ClassFlowsUITests: XCTestCase {
         alert.buttons["Giữ bật"].tap()
         XCTAssertEqual(invoice.value as? String, onValue, "Giữ bật thì công tắc hóa đơn vẫn bật")
 
+        XCTAssertFalse(app.switches["classSettings.notice.homework"].exists, "Bài tập chưa có màn nên không hiện")
         app.buttons["classSettings.preview.absence"].tap()
         XCTAssertTrue(app.staticTexts["Xem trước · Vắng học"].waitForExistence(timeout: 5), "Chạm tên loại phải mở sheet xem trước")
         app.buttons["classSettings.previewClose"].tap()
@@ -157,7 +158,7 @@ final class ClassFlowsUITests: XCTestCase {
         app.buttons["Quay lại"].tap()
 
         XCTAssertTrue(
-            waitUntil(notify, "label CONTAINS %@", "5/6 loại đang bật · đã tắt: Điểm mới"),
+            waitUntil(notify, "label CONTAINS %@", "4/5 loại đang bật · đã tắt: Điểm mới"),
             "Tóm tắt phải đổi theo, có: \(notify.label)"
         )
     }
