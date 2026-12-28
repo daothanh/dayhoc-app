@@ -5,9 +5,12 @@ import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,8 +44,8 @@ class GradeEntryViewModelTest {
     private val cache = MemoryJsonCache().apply { now = NOW.toEpochMilli() }
     private val saved = SavedStateHandle()
 
-    private fun entry(saved: SavedStateHandle = SavedStateHandle(), user: String = "u1") =
-        GradeEntryViewModel(api, gradeItem(), cache, { OutboxOwner(user, "t1") }, saved, ZoneId.of("Asia/Ho_Chi_Minh")) { NOW }
+    private fun entry(saved: SavedStateHandle = SavedStateHandle(), user: String = "u1", encoder: CoroutineDispatcher = Dispatchers.Main) =
+        GradeEntryViewModel(api, gradeItem(), cache, { OutboxOwner(user, "t1") }, saved, ZoneId.of("Asia/Ho_Chi_Minh"), encoder) { NOW }
 
     private fun TestScope.opened(saved: SavedStateHandle = SavedStateHandle(), user: String = "u1") = entry(saved, user).also {
         it.refresh()
@@ -702,5 +705,171 @@ class GradeEntryViewModelTest {
         advanceUntilIdle()
         assertEquals("8", vm.cell("a").scoreText)
         assertEquals(1, api.writes.size)
+    }
+
+    /** Lưu a=8 mất phản hồi, rồi máy khác sửa a=6 và nhập c=5. */
+    private fun TestScope.lostThenOtherEdits() = opened().also { vm ->
+        api.loseNext = true
+        vm.score("a", "8")
+        press(vm)
+        assertTrue(vm.s.unsure)
+        api.rows = api.rows.map { if (it.studentId == "a") it.copy(score = 6.0) else if (it.studentId == "c") it.copy(score = 5.0) else it }
+    }
+
+    private fun scores(vm: GradeEntryViewModel) = vm.s.cells!!.map { it.scoreText }
+
+    private fun kept() = cache.entries.filterKeys { it.first.startsWith("gradebook/") }.values.single().json
+
+    @Test
+    fun `gui lai lenh chua ro, cau tra loi phat lai khong de len bang moi hon`() = runTest {
+        val vm = lostThenOtherEdits()
+        vm.refresh()
+        advanceUntilIdle()
+        val before = kept()
+        val calls = api.bookCalls
+        // Tải lại sau khi gửi thì hỏng: vẫn là bảng đã thấy, ghi rõ là bản cũ.
+        api.onBook = { throw UnknownHostException() }
+        press(vm)
+        assertEquals(calls + 1, api.bookCalls)
+        assertEquals(listOf("6", "7", "5"), scores(vm))
+        assertEquals(before, kept())
+        assertTrue(vm.s.fromCache && vm.s.offline)
+        assertFalse(vm.s.unsaved || vm.s.saving)
+        assertEquals(NOW, vm.s.loadedAt)
+        assertEquals(Snack(R.string.grade_entry_saved, args = listOf(1)), vm.s.snack)
+        api.onBook = {}
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("6", "7", "5"), scores(vm))
+        assertFalse(vm.s.fromCache)
+    }
+
+    @Test
+    fun `gui lai lenh chua ro khi chua tai lai thi tai lai ngay sau do`() = runTest {
+        val vm = lostThenOtherEdits()
+        press(vm)
+        assertEquals(listOf("6", "7", "5"), scores(vm))
+        assertTrue("\"score\":6.0" in kept() && "\"score\":5.0" in kept())
+        assertFalse(vm.s.fromCache || vm.s.unsaved)
+    }
+
+    @Test
+    fun `gui lai lenh chua ro ma tai lai hong thi hien ket qua cua lenh do, ghi la ban cu`() = runTest {
+        val vm = lostThenOtherEdits()
+        val before = kept()
+        api.onBook = { throw httpError(500, "INTERNAL_ERROR") }
+        press(vm)
+        assertEquals(listOf("8", "7", ""), scores(vm))
+        assertTrue(vm.s.fromCache)
+        assertEquals(before, kept())
+    }
+
+    @Test
+    fun `gui lai lenh chua ro kem phan sua them thi bang theo cau tra loi moi`() = runTest {
+        val vm = lostThenOtherEdits()
+        vm.comment("b", "Mới")
+        press(vm)
+        assertEquals(3, api.writes.size)
+        assertEquals(listOf("6", "7", "5"), scores(vm))
+        assertEquals("Mới", vm.cell("b").commentText)
+        assertTrue("\"score\":6.0" in kept())
+    }
+
+    @Test
+    fun `gui lai lenh chua ro, phan sua them bi tu choi thi bang van duoc tai lai`() = runTest {
+        val vm = lostThenOtherEdits()
+        vm.comment("b", "Mới")
+        api.answers += null
+        api.answers += { refusal<PutGradesResultDto>(422, "VALIDATION_FAILED") }
+        press(vm)
+        assertEquals(listOf("6", "7", "5"), scores(vm))
+        assertEquals("Mới", vm.cell("b").commentText)
+        assertEquals(EntryProblem.Later, vm.s.problem)
+    }
+
+    @Test
+    fun `lech ma khong con gi de hoi thi van lay gia tri moi, khong bao thu lai sau`() = runTest {
+        val vm = opened()
+        vm.score("a", "8")
+        // Máy khác vừa ghi đúng giá trị đang nhập.
+        api.answers += { refusal<PutGradesResultDto>(409, "CONFLICT_STALE", """{"reason":"cells_stale","conflicts":[{"studentId":"a","reason":"stale","fields":["score"],"current":{"score":8,"comment":"Tốt"}}]}""") }
+        press(vm)
+        assertNull(vm.s.problem)
+        assertFalse(vm.s.resolving || vm.s.unsaved)
+        assertEquals("8" to "Tốt", vm.cell("a").run { scoreText to commentText })
+        listOf("[]", "\"x\"", """[{"studentId":"la","reason":"stale","fields":["score"],"current":null}]""").forEach { bad ->
+            vm.score("a", "9")
+            api.answers += { refusal<PutGradesResultDto>(409, "CONFLICT_STALE", """{"reason":"cells_stale","conflicts":$bad}""") }
+            press(vm)
+            assertEquals(EntryProblem.Later, vm.s.problem)
+        }
+    }
+
+    @Test
+    fun `lop thanh chi xem khi dang chua ro va con o sai thi van gui lai duoc lenh cu`() = runTest {
+        api.loseNext = true
+        val vm = opened()
+        vm.score("a", "8")
+        press(vm)
+        vm.score("b", "12")
+        api.rows = api.rows.map { it.copy(editable = false) }
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(EntryProblem.ReadOnly, vm.s.problem)
+        press(vm)
+        assertEquals(2, api.writes.size)
+        assertEquals(api.writes[0], api.writes[1])
+        assertFalse(vm.s.unsure || vm.s.canSave)
+        assertEquals("12", vm.cell("b").scoreText)
+    }
+
+    @Test
+    fun `A20 thang 10 thanh 100 thi o cu van hop le, luu lai voi thang moi`() = runTest {
+        val vm = opened()
+        vm.score("a", "8,5")
+        api.items = listOf(gradeItem(scale = 100.0))
+        press(vm)
+        assertEquals(10.0 to 100.0, vm.s.scaleFrom to vm.s.scale)
+        assertNull(vm.cell("a").error(vm.s.scale))
+        assertNull(api.rows[0].score)
+        vm.score("a", "85")
+        press(vm)
+        assertTrue(puts().last().startsWith("""{"expectedScale":100.0"""))
+        assertEquals(85.0, api.rows[0].score)
+        assertNull(vm.s.scaleFrom)
+    }
+
+    /** Chỉ chạy khi được bảo. */
+    private class Held : CoroutineDispatcher() {
+        val queue = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) = queue.addLast(block)
+        fun run() = generateSequence { queue.removeFirstOrNull() }.forEach { it.run() }
+    }
+
+    @Test
+    fun `ma hoa nhap ngoai luong chinh, ghi xong moi gui, nhap moi khong bi nhap cu de`() = runTest {
+        val held = Held()
+        fun drain() = repeat(6) {
+            advanceUntilIdle()
+            held.run()
+        }
+        val vm = entry(encoder = held)
+        vm.refresh()
+        drain()
+        vm.score("a", "8")
+        advanceUntilIdle()
+        assertTrue(held.queue.isNotEmpty())
+        vm.score("a", "9")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(api.writes.isEmpty())
+        var atSend: String? = null
+        api.onWrite = {
+            atSend = draft()
+            throw IOException()
+        }
+        drain()
+        assertTrue("\"text\":\"9\"" in atSend!! && "\"maybeSent\":true" in atSend!!)
+        assertTrue("\"text\":\"9\"" in draft()!!)
     }
 }

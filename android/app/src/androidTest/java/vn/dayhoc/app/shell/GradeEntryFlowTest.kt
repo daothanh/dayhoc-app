@@ -1,5 +1,6 @@
 package vn.dayhoc.app.shell
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,6 +9,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -15,7 +18,9 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
 import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.MockResponse
@@ -313,6 +318,50 @@ class GradeEntryFlowTest : AppFlowHarness() {
         waitForText("Đã lưu điểm 1 em")
         waitGone("Thang điểm vừa đổi")
         assertTrue(puts.last().body.startsWith("""{"expectedScale":5.0"""))
+    }
+
+    @Test
+    fun a20_thang_10_doi_thanh_100_giu_o_va_luu_lai() {
+        openEntry()
+        score("Nguyễn An").performTextReplacement("8,5")
+        answer = {
+            scale = "100"
+            json(409, """{"code":"CONFLICT_STALE","details":{"reason":"scale_changed","scale":100}}""")
+        }
+        press("Lưu và báo phụ huynh")
+        waitForText("Thang điểm vừa đổi từ 10 thành 100")
+        waitForText("Điểm /100")
+        waitField("Nguyễn An", "8,5")
+        assertFalse(shown("Nhập điểm từ 0 đến"))
+        assertEquals("null", students[0].score)
+        score("Nguyễn An").performTextReplacement("85")
+        press("Lưu và báo phụ huynh")
+        waitForText("Đã lưu điểm 1 em")
+        assertEquals("""{"expectedScale":100.0,"cells":[{"studentId":"s1","score":{"base":null,"value":85.0}}]}""", puts.last().body)
+    }
+
+    @Test
+    fun a3_o_sai_khuat_duoi_dau_cot_dinh_thi_van_cuon_toi() {
+        (4..25).forEach { students += Student("s$it", "Em $it") }
+        openEntry("Đã nhập 1/25 em")
+        score("Nguyễn An").performTextReplacement("12")
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(compose.density) { 45.dp.toPx() }) }
+        compose.waitForIdle()
+        press("Lưu và báo phụ huynh")
+        compose.waitForIdle()
+        score("Nguyễn An").assertIsFocused()
+        val head = compose.onNodeWithText("Điểm /10").getUnclippedBoundsInRoot().bottom
+        assertTrue(score("Nguyễn An").getUnclippedBoundsInRoot().top >= head)
+    }
+
+    @Test
+    fun thong_bao_da_luu_khong_che_nut_luu() {
+        openEntry()
+        score("Nguyễn An").performTextReplacement("8")
+        press("Lưu và báo phụ huynh")
+        waitForText("Đã lưu điểm 1 em")
+        val snack = compose.onNode(hasText("Đã lưu điểm 1 em", substring = true)).getUnclippedBoundsInRoot()
+        assertTrue(snack.bottom <= compose.onNodeWithText("Lưu").getUnclippedBoundsInRoot().top)
     }
 
     @Test

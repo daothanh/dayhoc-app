@@ -108,6 +108,7 @@ import vn.dayhoc.app.teacher.classes.Str
 
 /** Mục đầu danh sách: banner, rồi đầu cột dính; sau đó là các em. */
 private const val FIRST_ROW = 2
+private const val COLUMNS = "columns"
 
 /** Bàn phím mở mà danh sách còn thấp hơn mức này thì ẩn thanh Lưu. */
 private val LIST_MIN = 200.dp
@@ -203,8 +204,10 @@ private fun EntryTable(
     val moveTo: (String) -> Unit = { id ->
         scope.launch {
             val index = FIRST_ROW + active.indexOfFirst { it.id == id }
+            val shown = list.layoutInfo.visibleItemsInfo
+            val headBottom = shown.firstOrNull { it.key == COLUMNS }?.run { offset + size } ?: 0
             // Cuộn tới em ngay trước: đầu cột dính che đúng em đó.
-            if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index - 1)
+            if (shown.none { it.index == index && it.offset >= headBottom }) list.scrollToItem(index - 1)
             target = id
         }
     }
@@ -229,35 +232,38 @@ private fun EntryTable(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         var height by remember { mutableIntStateOf(0) }
         var barHeight by remember { mutableIntStateOf(0) }
         val ime = WindowInsets.isImeVisible
         val crowded by remember(density) { derivedStateOf { height - barHeight < with(density) { LIST_MIN.roundToPx() } } }
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding().onSizeChanged { height = it.height }) {
-            when {
-                cells == null && s.failed -> Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                    DhEmptyState(
-                        title = stringResource(if (s.offline) R.string.today_offline_title else R.string.grade_entry_load_failed),
-                        description = stringResource(if (s.offline) R.string.grade_entry_offline_none else R.string.grade_entry_load_failed_body),
-                        actionText = stringResource(R.string.retry),
-                        onAction = vm::refresh,
-                        illustration = DhIllustrationType.Error,
-                    )
+            Box(Modifier.weight(1f)) {
+                when {
+                    cells == null && s.failed -> Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                        DhEmptyState(
+                            title = stringResource(if (s.offline) R.string.today_offline_title else R.string.grade_entry_load_failed),
+                            description = stringResource(if (s.offline) R.string.grade_entry_offline_none else R.string.grade_entry_load_failed_body),
+                            actionText = stringResource(R.string.retry),
+                            onAction = vm::refresh,
+                            illustration = DhIllustrationType.Error,
+                        )
+                    }
+                    cells == null -> Column(Modifier.fillMaxSize().padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage)) { repeat(6) { DhSkeletonRow() } }
+                    cells.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        TopBanners(s, online, archived, onOpenPlan)
+                        DhEmptyState(
+                            title = stringResource(R.string.grade_entry_empty_title),
+                            description = if (archived) null else stringResource(R.string.grade_entry_empty_body),
+                            actionText = null,
+                            onAction = {},
+                            illustration = DhIllustrationType.Notebook,
+                        )
+                    }
+                    else -> Rows(s, vm, active, online, archived, list, target, onOpenPlan, onTargetReached = { target = null }, moveTo = moveTo, modifier = Modifier.fillMaxSize())
                 }
-                cells == null -> Column(Modifier.weight(1f).padding(Dimens.spacingPage), verticalArrangement = Arrangement.spacedBy(Dimens.spacingPage)) { repeat(6) { DhSkeletonRow() } }
-                cells.isEmpty() -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    TopBanners(s, online, archived, onOpenPlan)
-                    DhEmptyState(
-                        title = stringResource(R.string.grade_entry_empty_title),
-                        description = if (archived) null else stringResource(R.string.grade_entry_empty_body),
-                        actionText = null,
-                        onAction = {},
-                        illustration = DhIllustrationType.Notebook,
-                    )
-                }
-                else -> Rows(s, vm, active, online, archived, list, target, onOpenPlan, onTargetReached = { target = null }, moveTo = moveTo, modifier = Modifier.weight(1f))
+                // Trên thanh Lưu, không che nút.
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
             if (active.isNotEmpty() && !archived && !(ime && crowded)) {
                 Column(Modifier.onSizeChanged { barHeight = it.height }) {
@@ -292,7 +298,7 @@ private fun Rows(
     val toggle: (String) -> Unit = { open = if (open == it) null else it }
     LazyColumn(modifier.fillMaxWidth(), state = list) {
         item(key = "top") { TopBanners(s, online, archived, onOpenPlan) }
-        stickyHeader(key = "columns") { ColumnHeads(active, s.scale, archived) }
+        stickyHeader(key = COLUMNS) { ColumnHeads(active, s.scale, archived) }
         itemsIndexed(active, key = { _, c -> c.id }) { i, c ->
             val next = active.drop(i + 1).firstOrNull { it.row.editable }?.id
             EntryRow(

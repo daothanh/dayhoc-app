@@ -7,12 +7,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.pressBack
@@ -42,6 +44,13 @@ class GradeItemsFlowTest : AppFlowHarness() {
 
     private fun item(name: String, graded: Int = 0, left: Int = 0) =
         """{"id":"g1","classId":"c1","name":"$name","kind":"test","date":"2026-11-05","scale":10,"weight":1,"gradedCount":$graded,"gradedLeftCount":$left,"commentCount":0,"scaleLocked":${graded > 0}}"""
+
+    @Volatile private var students = 1
+
+    /** 12 em đầu của lớp đông có điểm. */
+    private val rows get() = (1..students).joinToString(",", "[", "]") {
+        """{"studentId":"s$it","fullName":"${if (it == 1) "Nguyễn An" else "Em $it"}","status":"active","editable":${!readOnly},"score":${if (students > 1 && it <= 12) 8 else null},"comment":null,"willNotify":false,"average":null}"""
+    }
 
     private fun cls(id: String, name: String, status: String) =
         """{"id":"$id","name":"$name","subject":"Toán","grade":9,"mode":"offline","startDate":"2026-09-01","enrolledCount":2,"status":"$status","readOnly":$readOnly}"""
@@ -78,7 +87,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
         return when {
             path.endsWith("grade-items") -> json(200, """{"items":[${items.joinToString(",")}]}""")
             path.endsWith("/gradebook") -> items.firstOrNull()?.let {
-                json(200, """{"item":$it,"rows":[{"studentId":"s1","fullName":"Nguyễn An","status":"active","editable":${!readOnly},"score":null,"comment":null,"willNotify":false,"average":null}]}""")
+                json(200, """{"item":$it,"rows":$rows}""")
             } ?: json(404, """{"code":"NOT_FOUND"}""")
             path.endsWith("/roster") -> json(200, """{"items":[]}""")
             path == "classes" -> {
@@ -270,7 +279,7 @@ class GradeItemsFlowTest : AppFlowHarness() {
     }
 
     @Test
-    fun a14_the_lop_luu_tru_mo_so_diem_chi_xem_khong_co_nut_ghi() {
+    fun a14_a15_the_lop_luu_tru_mo_so_diem_va_bang_du_20_em_khong_co_nut_ghi() {
         items = listOf(item("Thi thử cuối kỳ", graded = 12))
         openClasses()
         compose.onNode(hasContentDescription("Đã lưu trữ 1") and hasClickAction()).performClick()
@@ -280,10 +289,13 @@ class GradeItemsFlowTest : AppFlowHarness() {
         waitForText("12 em có điểm")
         compose.onAllNodes(hasText("Thêm đầu điểm", substring = true)).assertCountEquals(0)
         readOnly = true
+        students = 20
         press("Thi thử cuối kỳ")
-        waitForText("0/1 em có điểm")
+        waitForText("12/20 em có điểm")
         waitForText("Lớp đã lưu trữ")
         compose.onAllNodes(hasText("Sửa đầu điểm") or hasText("Lưu") or hasSetTextAction()).assertCountEquals(0)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Em 20"))
+        waitForText("Em 20")
         pressBack()
         waitForText("12 em có điểm")
         pressBack()

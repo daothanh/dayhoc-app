@@ -129,6 +129,16 @@ fun afterGradesSaved(cells: List<GradeCell>, body: JsonObject, rows: List<Gradeb
     )
 }
 
+/** Bảng đã được tải lại sau khi máy chủ nhận [body]: có phần đã gửi không còn ở giá trị gốc. */
+fun seesSent(cells: List<GradeCell>, body: JsonObject): Boolean {
+    val sent = sentCells(body)
+    return cells.any { c ->
+        val s = sent[c.id] ?: return@any false
+        s["score"]?.let { it.jsonObject.getValue("base").jsonPrimitive.doubleOrNull != c.row.score } == true ||
+            s["comment"]?.let { it.jsonObject.getValue("base").jsonPrimitive.contentOrNull != cleanNote(c.row.comment) } == true
+    }
+}
+
 /** Số đếm của đầu điểm theo bảng vừa lưu, để form sửa biết thang đã khóa. */
 fun counted(item: GradeItemDto, rows: List<GradebookRowDto>): GradeItemDto {
     val graded = rows.filter { it.score != null }

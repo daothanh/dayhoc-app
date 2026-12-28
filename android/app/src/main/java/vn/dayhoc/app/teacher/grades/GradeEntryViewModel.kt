@@ -7,7 +7,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -108,6 +110,7 @@ private data class GradesDraft(
     val conflicts: List<GradeConflict>,
     val resolving: Boolean,
     val savedSoFar: SavedSoFar?,
+    val loadedAt: Long,
 )
 
 /**
@@ -124,6 +127,7 @@ class GradeEntryViewModel(
     private val owner: suspend () -> OutboxOwner?,
     private val saved: SavedStateHandle,
     private val zone: ZoneId,
+    private val encoder: CoroutineDispatcher = Dispatchers.Default,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val itemId = item.id
@@ -133,6 +137,9 @@ class GradeEntryViewModel(
     private var command: GradesCommand? = null
     private var me: OutboxOwner? = null
     private var job: Job? = null
+
+    /** Bảng đang hiện lấy từ câu trả lời phát lại của lần gửi cũ, có thể cũ hơn máy chủ: phải tải lại. */
+    private var replayed = false
 
     private val changed = Channel<Unit>(Channel.CONFLATED)
     private val writing = Mutex()
@@ -171,7 +178,7 @@ class GradeEntryViewModel(
         if (d.item.id != itemId) return
         command = d.command
         _state.value = GradeEntryUiState(
-            d.item, d.scale, d.cells, loading = false, unsure = d.command?.maybeSent == true, problem = d.problem, scaleFrom = d.scaleFrom,
+            d.item, d.scale, d.cells, Instant.ofEpochMilli(d.loadedAt), loading = false, unsure = d.command?.maybeSent == true, problem = d.problem, scaleFrom = d.scaleFrom,
             left = d.left, conflicts = d.conflicts, resolving = d.resolving, savedSoFar = d.savedSoFar,
         )
     }
@@ -181,9 +188,11 @@ class GradeEntryViewModel(
         val me = me ?: return@withLock
         val s = _state.value
         val json = if (!s.unsaved && command?.maybeSent != true || s.gone) "" else {
-            JSON.encodeToString(
-                GradesDraft(s.item, s.scale, s.cells.orEmpty(), command, s.problem, s.scaleFrom, s.left, s.conflicts, s.resolving, s.savedSoFar),
+            val draft = GradesDraft(
+                s.item, s.scale, s.cells.orEmpty(), command, s.problem, s.scaleFrom, s.left, s.conflicts, s.resolving, s.savedSoFar, s.loadedAt.toEpochMilli(),
             )
+            // Cả lớp có thể tới 1 MB. Vẫn trong khóa [writing] nên lần ghi sau không bị lần này đè.
+            withContext(encoder) { JSON.encodeToString(draft) }
         }
         if (json == written) return@withLock
         cache.cache(DRAFT, me.userId, me.tenantId, json)
@@ -205,6 +214,7 @@ class GradeEntryViewModel(
             try {
                 val book = apiCall { api.gradebook(itemId) }
                 slow.cancel()
+                replayed = false
                 change { loaded(it, book) }
                 keep(book)
             } catch (e: CancellationException) {
@@ -218,6 +228,7 @@ class GradeEntryViewModel(
                 }
                 val old = _state.value
                 when {
+                    replayed && !old.dirty -> _state.update { it.copy(loading = false, fromCache = true, offline = offline) }
                     old.cells != null && !old.fromCache ->
                         _state.update { it.copy(loading = false, offline = offline, snack = if (offline) it.snack else Snack(R.string.today_refresh_failed)) }
                     e is ApiError && e.allowsCache && (old.cells != null || showCached(offline)) -> _state.update { it.copy(loading = false, offline = offline) }
@@ -264,7 +275,7 @@ class GradeEntryViewModel(
     }
 
     private suspend fun keep(book: GradebookDto) {
-        me?.let { cache.cache(bookKind, it.userId, it.tenantId, JSON.encodeToString(book)) }
+        me?.let { cache.cache(bookKind, it.userId, it.tenantId, withContext(encoder) { JSON.encodeToString(book) }) }
     }
 
     fun score(studentId: String, text: String) = edit(studentId, GradePart.Score) {
@@ -311,7 +322,8 @@ class GradeEntryViewModel(
         val s = _state.value
         val cells = s.cells.orEmpty()
         if (!s.canSave) return null
-        cells.firstOrNull { it.error(s.scale) != null }?.let { return it.id }
+        // Lớp đã khóa thì chỉ gửi lại lệnh chưa rõ, ô sai không sửa được nữa và không chặn.
+        if (!s.closed) cells.firstOrNull { it.error(s.scale) != null }?.let { return it.id }
         if (!s.resolving && hasQuestions(cells, s.conflicts)) {
             change { it.copy(resolving = true) }
             return null
@@ -324,26 +336,26 @@ class GradeEntryViewModel(
             )
         }
         viewModelScope.launch {
-            val lost = command?.takeIf { it.maybeSent }
-            if (lost != null && !send(lost)) return@launch
-            val next = gradesBody(_state.value.cells.orEmpty(), _state.value.scale)
-            when {
-                next == null -> Unit
-                s.closed -> {
-                    change { it.copy(saving = false) }
-                    return@launch
-                }
-                tooBig(next) -> {
-                    change { it.copy(saving = false, problem = EntryProblem.TooBig) }
-                    return@launch
-                }
-                // Nội dung như lần chưa gửi được thì dùng lại khóa.
-                !send(command?.takeIf { it.body == next } ?: GradesCommand(UUID.randomUUID().toString(), next)) -> return@launch
-            }
-            command = null
-            change { it.copy(saving = false, scaleFrom = null, savedSoFar = null, snack = it.savedSoFar?.let { done -> savedSnack(done, now(), zone) } ?: it.snack) }
+            sendAll(s.closed)
+            if (replayed) refresh()
         }
         return null
+    }
+
+    /** Lệnh chưa rõ trước, rồi phần đang sửa; [closed] thì chỉ lệnh chưa rõ. */
+    private suspend fun sendAll(closed: Boolean) {
+        val lost = command?.takeIf { it.maybeSent }
+        if (lost != null && !send(lost)) return
+        val next = gradesBody(_state.value.cells.orEmpty(), _state.value.scale)
+        when {
+            next == null -> Unit
+            closed -> return change { it.copy(saving = false) }
+            tooBig(next) -> return change { it.copy(saving = false, problem = EntryProblem.TooBig) }
+            // Nội dung như lần chưa gửi được thì dùng lại khóa.
+            !send(command?.takeIf { it.body == next } ?: GradesCommand(UUID.randomUUID().toString(), next)) -> return
+        }
+        command = null
+        change { it.copy(saving = false, scaleFrom = null, savedSoFar = null, snack = it.savedSoFar?.let { done -> savedSnack(done, now(), zone) } ?: it.snack) }
     }
 
     private suspend fun send(c: GradesCommand): Boolean {
@@ -355,14 +367,18 @@ class GradeEntryViewModel(
         val answer = result
         if (failure == null && answer != null) {
             command = null
+            // Gửi lại cùng khóa thì máy chủ phát lại nguyên câu trả lời của lần đầu.
+            replayed = c.maybeSent
             change {
                 val done = SavedSoFar(sentCells(c.body).keys, answer.parentsToNotify, answer.notifyAt)
+                val old = it.cells.orEmpty()
+                val rows = if (replayed && seesSent(old, c.body)) old.map { cell -> cell.row } else answer.rows
                 it.copy(
-                    item = counted(it.item, answer.rows), cells = afterGradesSaved(it.cells.orEmpty(), c.body, answer.rows),
-                    loadedAt = now(), unsure = false, savedSoFar = it.savedSoFar?.plus(done) ?: done,
+                    item = counted(it.item, rows), cells = afterGradesSaved(old, c.body, rows),
+                    loadedAt = if (replayed) it.loadedAt else now(), unsure = false, savedSoFar = it.savedSoFar?.plus(done) ?: done,
                 )
             }
-            keep(GradebookDto(_state.value.item, answer.rows))
+            if (!replayed) keep(GradebookDto(_state.value.item, answer.rows))
             return true
         }
         val error = failure?.error ?: ApiError.InvalidResponse
@@ -389,7 +405,8 @@ class GradeEntryViewModel(
             reason == "scale_changed" && scale != null -> s.copy(item = s.item.copy(scale = scale), scale = scale, scaleFrom = s.scale)
             reason == "cells_stale" -> {
                 val found = applyConflicts(s.cells.orEmpty(), conflictsOf(e))
-                if (found.conflicts.isEmpty() && found.left.isEmpty()) s.copy(problem = EntryProblem.Later)
+                // Câu trả lời rỗng hoặc hỏng: không đổi được gì.
+                if (found.conflicts.isEmpty() && found.cells == s.cells) s.copy(problem = EntryProblem.Later)
                 else s.copy(cells = found.cells, conflicts = found.conflicts, resolving = found.conflicts.isNotEmpty(), left = found.left)
             }
             else -> s.copy(problem = EntryProblem.Later)
