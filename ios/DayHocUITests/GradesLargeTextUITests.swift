@@ -115,6 +115,26 @@ final class GradesLargeTextUITests: XCTestCase {
         shot(app, "\(size)-man-chon-cuon")
     }
 
+    /// Ghi nhầm em là lỗi nặng: mỗi lần chuyển ô phải thấy cả tên em lẫn ô điểm.
+    func testNameAndCellStayVisibleTogetherAtLargestText() {
+        let app = openGrades("+entry+longname", "AX5")
+        app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        app.press(app.textFields["gradeEntry.score.s1"])
+        for n in 1...3 {
+            if n > 1 { app.buttons["gradeEntry.next"].tap() }
+            let (name, cell) = (app.buttons["gradeEntry.student.s\(n)"], app.textFields["gradeEntry.score.s\(n)"])
+            XCTAssertTrue(cell.waitUntil("hasKeyboardFocus == true"))
+            Thread.sleep(forTimeInterval: 1.5)
+            shot(app, "AX5-go-diem-\(n)")
+            let (top, bottom) = (app.staticTexts["gradeEntry.scale"].frame.maxY, app.buttons["gradeEntry.done"].frame.minY)
+            XCTAssertGreaterThanOrEqual(name.frame.minY, top, "Tên em \(n) bị đầu cột che")
+            XCTAssertLessThanOrEqual(cell.frame.maxY, bottom, "Ô của em \(n) bị bàn phím che")
+        }
+        app.press(app.buttons["gradeEntry.done"])
+        XCTAssertTrue(app.buttons["Quay lại"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["gradeEntry.save"].exists)
+    }
+
     func testEntryAtXXXL() { entry("XXXL") }
     func testEntryAtLargestText() { entry("AX5") }
     func testBookAtXXXL() { book("XXXL") }

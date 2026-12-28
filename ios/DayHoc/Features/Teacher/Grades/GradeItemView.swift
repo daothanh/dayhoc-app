@@ -283,7 +283,7 @@ private struct GradeFieldsForm: View {
 }
 
 /// Ô nhập có lọc chữ. `onChange` luôn nhận chữ đã lọc (`clean`), còn chữ trong ô thì để tới lúc rời ô mới viết lại:
-/// viết lại lúc đang gõ có thể nuốt phím kế tiếp hoặc phá bộ gõ tiếng Việt. `rewrites`: chữ có ký tự phải bỏ ngay.
+/// viết lại lúc đang gõ có thể nuốt phím kế tiếp hoặc phá bộ gõ tiếng Việt. `rewrites`: chữ có phần phải bỏ ngay.
 struct CleanedInput: View {
     let label: LocalizedStringKey
     let value: String
@@ -297,6 +297,7 @@ struct CleanedInput: View {
 
     @State private var text = ""
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         DhTextField(label: nil, text: $text, prompt: prompt, identifier: identifier, invalid: error != nil, maxLines: maxLines, spokenLabel: label)
@@ -304,10 +305,13 @@ struct CleanedInput: View {
             .accessibilityHint(Text(verbatim: error ?? ""))
             .onChange(of: value, initial: true) { _, v in if v != clean(text) { text = v } }
             .onChange(of: text) { _, typed in
+                // Ô đã khóa để gửi: tự sửa chính tả đến muộn không được làm chữ hiện khác chữ đã gửi.
+                guard isEnabled else { return text = value }
                 let kept = clean(typed)
                 if rewrites(typed) { text = kept }
                 if kept != value { onChange(kept) }
             }
             .onChange(of: focused) { _, now in if !now { text = clean(text) } }
+            .onChange(of: isEnabled) { text = value }
     }
 }

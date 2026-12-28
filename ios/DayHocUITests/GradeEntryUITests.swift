@@ -140,6 +140,40 @@ final class GradeEntryUITests: XCTestCase {
         XCTAssertTrue(student(app, 2).label.contains("nhận xét: Tiến bộ"))
     }
 
+    func testPastedCommentOverLimitIsCutInPlace() {
+        let app = openEntry()
+        app.press(student(app, 1))
+        let field = comment(app, 1)
+        app.press(field)
+        focused(field)
+        UIPasteboard.general.string = String(repeating: "Tiến bộ ", count: 70)
+        field.typeKey("v", modifierFlags: .command)
+        let kept = String(String(repeating: "Tiến bộ ", count: 70).prefix(500))
+        app.hasValue(field, kept)
+        app.see("500/500")
+        done(app)
+        save(app, "Lưu")
+        app.see("Đã lưu điểm 1 em")
+        // Máy chủ bỏ khoảng trắng thừa ở cuối.
+        XCTAssertTrue(field.waitUntil("value == %@ OR value == %@", kept, kept.trimmingCharacters(in: .whitespaces)))
+    }
+
+    func testFailedSaveKeepsTypedCommentWhenFieldReopens() {
+        let app = openEntry("+lost")
+        app.press(student(app, 1))
+        app.replaceText(comment(app, 1), "Cần đọc kĩ đề")
+        // Bấm Lưu ngay khi con trỏ còn ở cuối từ đang gõ.
+        save(app, "Lưu")
+        app.see("Chưa rõ đã lưu chưa")
+        XCTAssertTrue(comment(app, 1).waitUntil("enabled == true"))
+        let shown = comment(app, 1).value as? String ?? ""
+        XCTAssertTrue(shown.hasPrefix("Cần đọc"), shown)
+        save(app, "Thử lại")
+        app.see("Đã lưu điểm 1 em")
+        app.hasValue(comment(app, 1), shown)
+        XCTAssertTrue(student(app, 1).label.contains("nhận xét: \(shown)"))
+    }
+
     func testSavedToastDoesNotCoverSaveButton() {
         let app = openEntry()
         app.replaceText(score(app, 1), "8")
@@ -300,6 +334,7 @@ final class GradeEntryUITests: XCTestCase {
         again.see("Đã lưu đầu điểm")
         again.see("Đã nhập 1/3 em")
         again.see("Tên mới")
+        again.seePart("Toán 9A · 12/11/2026")
     }
 
     func testL11OfflineShowsSavedCopyWithoutInputs() {

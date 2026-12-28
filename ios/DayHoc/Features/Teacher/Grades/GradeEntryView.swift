@@ -44,7 +44,7 @@ struct GradeEntryHost: View {
         (self.noParents, self.onBack, self.onGone) = (noParents, onBack, onGone)
         let store = app.gradeEntryDrafts
         _model = State(initialValue: GradeEntryModel(
-            source: GradesAPI(api: app.api), classId: classId, className: route.entry?.className ?? className, item: item, kept: route.entry,
+            source: GradesAPI(api: app.api), classId: classId, className: route.entry?.className ?? route.form?.className ?? className, item: item, kept: route.entry,
             cache: app.attendance.store, owner: { await app.currentOwner() }, timeZone: app.today.timeZone
         ) { await store.keep($0) })
         _form = State(initialValue: route.form.map { GradeItemRoute(kept: $0) })
@@ -135,6 +135,12 @@ private struct GradeEntryView: View {
 
 private enum EntryField: Hashable { case score(String), comment(String) }
 
+/// Ô đang có con trỏ và chỗ trống của bảng.
+private struct Spot: Equatable {
+    let field: EntryField?
+    let height: CGFloat
+}
+
 private struct EntryTable: View {
     @Bindable var model: GradeEntryModel
     let online: Bool
@@ -160,17 +166,24 @@ private struct EntryTable: View {
     var body: some View {
         let s = model.s
         let active = s.rows.filter { !$0.left }
-        let showBar = !active.isEmpty && !archived && !(focus != nil && height - barHeight < listMin)
+        // Cỡ trợ năng: bàn phím mở thì nhường hết chỗ để tên em và ô đang gõ cùng thấy; bấm Xong là hiện lại.
+        let compact = focus != nil && typeSize.isAccessibilitySize
+        let showBar = !active.isEmpty && !archived && !compact && !(focus != nil && height - barHeight < listMin)
         VStack(spacing: 0) {
-            DhAppBar(
-                verbatimTitle: s.item.name, subtitle: String(localized: "gradeEntry.subtitle \(model.className) \(gradeDay(s.item.date)) \(formatDecimal(s.item.weight))"),
-                onBack: onBack, leading: { EmptyView() }, trailing: { if !archived, s.cells != nil { editButton(s) } }
-            )
+            if !compact || typeSize < .accessibility3 {
+                let subtitle = String(localized: "gradeEntry.subtitle \(model.className) \(gradeDay(s.item.date)) \(formatDecimal(s.item.weight))")
+                DhAppBar(
+                    verbatimTitle: s.item.name, subtitle: compact ? nil : subtitle, onBack: onBack, leading: { EmptyView() },
+                    trailing: { if !archived, s.cells != nil { editButton(s) } }
+                )
+            }
             ScrollViewReader { proxy in
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
                         list(s, active)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            // Lúc không có app bar, dòng cuộn qua không lộ dưới thanh trạng thái.
+                            .clipped()
                             // Trên thanh Lưu, không che nút.
                             .overlay(alignment: .bottom) { DhToast(text: $model.message, bottomInset: TeachHubTokens.Dimens.spacingControl) }
                         if showBar {
@@ -183,6 +196,12 @@ private struct EntryTable: View {
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     if let focus { keyboardBar(focus, active, proxy) }
+                }
+                // Chỗ trống và chiều cao dòng đổi sau khi có con trỏ: cuộn lại khi đã yên.
+                .task(id: Spot(field: compact ? focus : nil, height: height)) {
+                    guard compact, case let .score(id) = focus else { return }
+                    try? await Task.sleep(for: .milliseconds(150))
+                    if !Task.isCancelled { withAnimation { proxy.scrollTo(id, anchor: .center) } }
                 }
                 .onChange(of: s.scaleFrom) { _, from in if from != nil { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
             }
@@ -381,6 +400,9 @@ private struct EntryRow: View {
     @Environment(\.dhColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Đang gõ điểm ở cỡ trợ năng: dòng chỉ còn tên, lỗi và ô nhập.
+    private var compact: Bool { typeSize.isAccessibilitySize && focus.wrappedValue == .score(c.id) }
+
     private var problem: String? {
         switch c.error(scale) {
         case nil: nil
@@ -397,7 +419,7 @@ private struct EntryRow: View {
             : AnyLayout(HStackLayout(spacing: TeachHubTokens.Dimens.spacingContent))
         DhExpandableRow(expanded: expanded) {
             layout {
-                StudentButton(c: c, comment: comment, problem: problem, input: input, expanded: expanded, onTap: input || comment != nil ? onToggle : nil)
+                StudentButton(c: c, comment: comment, problem: problem, input: input, expanded: expanded, compact: compact, onTap: input || comment != nil ? onToggle : nil)
                 score
             }
         } expandedContent: {
@@ -436,7 +458,7 @@ private struct EntryRow: View {
             Text("gradeEntry.comment").dhText(TeachHubTokens.Typo.label).foregroundStyle(colors.onSurface).accessibilityHidden(true)
             let spoken = String(localized: "gradeEntry.commentSpoken \(c.row.fullName)")
             CleanedInput(
-                label: "\(spoken)", value: c.commentText, error: nil, identifier: "gradeEntry.comment.\(c.id)", maxLines: 4, clean: commentInput, rewrites: { _ in false }, onChange: onComment
+                label: "\(spoken)", value: c.commentText, error: nil, identifier: "gradeEntry.comment.\(c.id)", maxLines: 4, clean: commentInput, rewrites: { $0.utf16.count > gradeCommentMax }, onChange: onComment
             )
             .textInputAutocapitalization(.sentences)
             .focused(focus, equals: .comment(c.id))
@@ -458,6 +480,7 @@ private struct StudentButton: View {
     let problem: String?
     let input: Bool
     let expanded: Bool
+    let compact: Bool
     let onTap: (() -> Void)?
 
     @Environment(\.dhColors) private var colors
@@ -491,7 +514,7 @@ private struct StudentButton: View {
         return VStack(alignment: .leading, spacing: paused ? TeachHubTokens.Dimens.spacingInline : 0) {
             Text(verbatim: c.row.fullName).dhText(TeachHubTokens.Typo.body).foregroundStyle(c.left ? colors.onSurfaceVariant : colors.onSurface).lineLimit(stacked ? nil : 2)
             layout {
-                if paused { DhChip(text: String(localized: "studentProfile.statusPaused"), style: .dashed) }
+                if paused, !compact { DhChip(text: String(localized: "studentProfile.statusPaused"), style: .dashed) }
                 if let detail {
                     detail
                         .dhText(TeachHubTokens.Typo.caption)
@@ -508,6 +531,7 @@ private struct StudentButton: View {
 
     private var detail: Text? {
         if let problem { return Text(verbatim: problem) }
+        if compact { return nil }
         if expanded { return average.map { Text(verbatim: $0) } }
         if let comment {
             return Text(verbatim: [average, comment.replacing("\n", with: " ")].compactMap(\.self).joined(separator: " · "))

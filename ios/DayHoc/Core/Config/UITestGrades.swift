@@ -7,7 +7,7 @@ import Foundation
 /// lần ghi đầu: `lost` (đã ghi nhưng mất phản hồi, cùng khóa và nội dung mới trả lại kết quả), `race` (máy khác vừa nhập điểm cho 3 em),
 /// `gone` (máy khác vừa xóa), `down` (503 mãi), `held` (chưa trả lời tới tín hiệu `release`).
 /// Bảng điểm: mặc định ba em chưa có điểm; `entry` (một đầu điểm, một em đã có điểm và nhận xét), `big` (thêm cho đủ 25 em), `left` (một em đã rời lớp),
-/// `ro` (lớp chỉ xem), `nobody` (chưa có học sinh). Lần lưu điểm đầu, trước khi ghi: `stale` (máy khác sửa điểm Trần Bình, Phạm Dũng rời lớp),
+/// `ro` (lớp chỉ xem), `nobody` (chưa có học sinh), `longname` (Trần Bình có tên dài). Lần lưu điểm đầu, trước khi ghi: `stale` (máy khác sửa điểm Trần Bình, Phạm Dũng rời lớp),
 /// `staleboth` (máy khác sửa cả điểm lẫn nhận xét), `scale5`, `scale100` (máy khác đổi thang), `lock` (402, lớp thành chỉ xem).
 /// `bill` (Thông báo có tin học phí sẵn sàng của kỳ 11/2026), `push` (chạm push ngay khi mở lại app bằng `-uiTestKeepData`).
 /// Danh sách và khóa đã nhận sống qua lần mở lại có `-uiTestKeepData`. Gọi trong `lock` của `UITestBackend`.
@@ -169,7 +169,7 @@ struct UITestGradeServer {
         let graded = v.contains("entry")
         var all = [
             row("s1", "Nguyễn An", notify: true, average: 7.3),
-            row("s2", "Trần Bình", graded ? 7 : nil, graded ? "Trình bày sạch" : nil, average: 7), row("s3", "Phạm Dũng", status: "paused"),
+            row("s2", v.contains("longname") ? "Nguyễn Hoàng Bảo Ngọc Anh Thư Diệu Linh" : "Trần Bình", graded ? 7 : nil, graded ? "Trình bày sạch" : nil, average: 7), row("s3", "Phạm Dũng", status: "paused"),
         ]
         if v.contains("big") { all += more.enumerated().map { i, name in row("s\(i + 4)", name, average: Double(i % 5) + 5.5) } }
         if v.contains("left") { all.append(row("s99", "Mai Sương", nil, "Vắng buổi thi, có báo trước", status: "left")) }
