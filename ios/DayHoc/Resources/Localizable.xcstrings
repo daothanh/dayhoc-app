@@ -24592,7 +24592,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tạo"
+            "value": "Tạo và nhập điểm"
           }
         }
       }
@@ -24901,6 +24901,754 @@
           "stringUnit": {
             "state": "translated",
             "value": "Về sổ điểm"
+          }
+        }
+      }
+    },
+    "gradeEntry.subtitle %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · hệ số %3$@"
+          }
+        }
+      }
+    },
+    "gradeEntry.progress %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập %1$lld/%2$lld em"
+          }
+        }
+      }
+    },
+    "gradeEntry.progressArchived %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld em có điểm"
+          }
+        }
+      }
+    },
+    "gradeEntry.scale %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm /%@"
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleShort %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/%@"
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleSpoken %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm, thang %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.average %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trung bình %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.noAverage": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có điểm"
+          }
+        }
+      }
+    },
+    "gradeEntry.addComment": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm nhận xét"
+          }
+        }
+      }
+    },
+    "gradeEntry.noScore": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "–"
+          }
+        }
+      }
+    },
+    "gradeEntry.errorRange %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập điểm từ 0 đến %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.comment": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận xét"
+          }
+        }
+      }
+    },
+    "gradeEntry.commentNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh của em đọc được nhận xét này."
+          }
+        }
+      }
+    },
+    "gradeEntry.scoreSpoken %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm của %1$@, thang %2$@"
+          }
+        }
+      }
+    },
+    "gradeEntry.commentSpoken %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận xét của %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.commentValue %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nhận xét: %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.notSavedYet": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chưa lưu"
+          }
+        }
+      }
+    },
+    "gradeEntry.leftTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã rời lớp"
+          }
+        }
+      }
+    },
+    "gradeEntry.leftBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ xem, không sửa được."
+          }
+        }
+      }
+    },
+    "gradeEntry.emptyTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp chưa có học sinh"
+          }
+        }
+      }
+    },
+    "gradeEntry.emptyBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm học sinh ở tab Học sinh rồi nhập điểm."
+          }
+        }
+      }
+    },
+    "gradeEntry.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được điểm của lớp"
+          }
+        }
+      }
+    },
+    "gradeEntry.loadFailedBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.offlineNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem điểm này."
+          }
+        }
+      }
+    },
+    "gradeEntry.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu"
+          }
+        }
+      }
+    },
+    "gradeEntry.saveNotify": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu và báo phụ huynh"
+          }
+        }
+      }
+    },
+    "gradeEntry.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xong"
+          }
+        }
+      }
+    },
+    "gradeEntry.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp"
+          }
+        }
+      }
+    },
+    "gradeEntry.unsaved %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld em chưa lưu"
+          }
+        }
+      }
+    },
+    "gradeEntry.unsavedCleared %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld em chưa lưu, xóa điểm %2$lld em"
+          }
+        }
+      }
+    },
+    "gradeEntry.parentsSee": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phụ huynh đã kết nối xem được ngay"
+          }
+        }
+      }
+    },
+    "gradeEntry.offlineView": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để nhập và lưu điểm."
+          }
+        }
+      }
+    },
+    "gradeEntry.offlineEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để lưu. Điểm bạn nhập vẫn còn."
+          }
+        }
+      }
+    },
+    "gradeEntry.locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đang chỉ xem nên chưa nhập điểm được."
+          }
+        }
+      }
+    },
+    "gradeEntry.unsureBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bấm Thử lại để kiểm tra. Điểm bạn nhập vẫn còn."
+          }
+        }
+      }
+    },
+    "gradeEntry.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm bạn nhập vẫn còn."
+          }
+        }
+      }
+    },
+    "gradeEntry.checkNetwork": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.tooBig": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần này sửa quá nhiều để lưu một lượt. Xóa bớt vài nhận xét dài, lưu, rồi nhập tiếp phần còn lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.noneSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu em nào."
+          }
+        }
+      }
+    },
+    "gradeEntry.savedBefore %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần trước đã lưu %lld em. Phần sửa thêm chưa lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleTitle %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thang điểm vừa đổi từ %1$@ thành %2$@"
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleReview": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại điểm bạn nhập rồi lưu lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleReviewErrors": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại điểm bạn nhập, sửa ô báo đỏ rồi lưu lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.scaleNote %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thang mới là %@ · Xem lại điểm trước khi lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftOne %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vừa rời lớp"
+          }
+        }
+      }
+    },
+    "gradeEntry.leftMany %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld em vừa rời lớp"
+          }
+        }
+      }
+    },
+    "gradeEntry.leftUnsaved %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu: %@"
+          }
+        }
+      }
+    },
+    "gradeEntry.leftDropped": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bỏ điểm của em này."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftDroppedMany %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã bỏ điểm của: %@."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftSaveRest %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bấm lưu lại cho %lld em còn lại."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftLost": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm bạn nhập cho em này sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftLostPartly": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần sửa thêm của em này sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftLostMany %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Điểm bạn nhập cho các em này sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.leftLostPartlyMany %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Phần sửa thêm của các em này sẽ không được lưu."
+          }
+        }
+      }
+    },
+    "gradeEntry.saved %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điểm %lld em"
+          }
+        }
+      }
+    },
+    "gradeEntry.savedNotify %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điểm %1$lld em · sẽ báo %2$lld phụ huynh"
+          }
+        }
+      }
+    },
+    "gradeEntry.savedNotifyAt %lld %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điểm %1$lld em · sẽ báo %2$lld phụ huynh lúc %3$@"
+          }
+        }
+      }
+    },
+    "gradeEntry.savedNotifyTomorrow %lld %lld %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điểm %1$lld em · sẽ báo %2$lld phụ huynh lúc %3$@ ngày mai"
+          }
+        }
+      }
+    },
+    "gradeEntry.savedNotifyDate %lld %lld %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu điểm %1$lld em · sẽ báo %2$lld phụ huynh lúc %3$@ %4$@"
+          }
+        }
+      }
+    },
+    "gradeEntry.goneBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm bạn vừa nhập chưa được lưu."
+          }
+        }
+      }
+    },
+    "gradeConflict.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vừa được sửa ở máy khác"
+          }
+        }
+      }
+    },
+    "gradeConflict.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn điểm, nhận xét đúng cho từng em rồi lưu lại, các em khác vẫn giữ như bạn nhập."
+          }
+        }
+      }
+    },
+    "gradeConflict.scoreTheirs": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm máy khác vừa lưu"
+          }
+        }
+      }
+    },
+    "gradeConflict.scoreMine": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm bạn vừa nhập"
+          }
+        }
+      }
+    },
+    "gradeConflict.commentTheirs": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận xét máy khác vừa lưu"
+          }
+        }
+      }
+    },
+    "gradeConflict.commentMine": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận xét bạn vừa ghi"
+          }
+        }
+      }
+    },
+    "gradeConflict.noComment": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có nhận xét"
+          }
+        }
+      }
+    },
+    "gradeConflict.open %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn %lld chỗ chưa chọn"
           }
         }
       }

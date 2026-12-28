@@ -76,20 +76,30 @@ final class AppModel {
     }
 
     /// Form đầu điểm đang dở của người và vai trò đang mở.
-    var gradeDrafts: GradeDraftStore {
-        GradeDraftStore(cache: env.attendance.store, owner: env.attendance.currentOwner) { [weak self, mine = gradeDrops] in self?.gradeDrops == mine }
+    var gradeDrafts: GradeDraftStore<KeptGradeItem> { drafts("grade_item_form") }
+    /// Bảng điểm đang nhập dở, tách khỏi form để không đè nhau.
+    var gradeEntryDrafts: GradeDraftStore<KeptGrades> { drafts("grade_draft") }
+
+    private func drafts<Kept>(_ kind: String) -> GradeDraftStore<Kept> {
+        GradeDraftStore(kind: kind, cache: env.attendance.store, owner: env.attendance.currentOwner, queue: draftQueue) { [weak self, mine = gradeDrops] in
+            self?.gradeDrops == mine
+        }
     }
 
-    /// Đổi mỗi lần bỏ form: form mở từ trước đó không được ghi bản giữ nữa.
+    @ObservationIgnored private let draftQueue = DraftQueue()
+    /// Đổi mỗi lần bỏ nội dung dở: màn mở từ trước đó không được ghi bản giữ nữa.
     @ObservationIgnored private var gradeDrops = 0
 
-    /// Người dùng đã đồng ý bỏ phần chưa lưu và cả màn bị thay: lần mở sau không mở lại form nữa.
-    /// Chỉ khi đang ở không gian giáo viên: đồng ý bỏ nội dung của màn vai trò khác không phải là bỏ form này.
+    /// Người dùng đã đồng ý bỏ phần chưa lưu và cả màn bị thay: lần mở sau không mở lại form hay bảng điểm nữa.
+    /// Chỉ khi đang ở không gian giáo viên: đồng ý bỏ nội dung của màn vai trò khác không phải là bỏ của sổ điểm.
     func dropGradeDraft() {
         guard case .teacher = route else { return }
         gradeDrops += 1
-        let drafts = gradeDrafts
-        Task { await drafts.keep(nil) }
+        let (form, entry) = (gradeDrafts, gradeEntryDrafts)
+        Task {
+            await form.keep(nil)
+            await entry.keep(nil)
+        }
     }
 
     /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra. `discard`: người dùng đã đồng ý bỏ nội dung chưa lưu.

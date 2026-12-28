@@ -12,7 +12,7 @@ private extension GradeItemModel {
 @MainActor
 struct GradeItemTests {
     private let api = FakeGrades([gradeItem()])
-    private let store = GradeDraftStore(cache: MemoryJsonCache(), owner: OutboxOwner(userId: "u1", tenantId: "t1"))
+    private let store = GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: MemoryJsonCache(), owner: OutboxOwner(userId: "u1", tenantId: "t1"))
 
     private func form(_ item: GradeItemDTO? = nil) -> GradeItemModel {
         let store = store
@@ -365,13 +365,13 @@ struct GradeItemTests {
     @Test("L11 form đang dở chỉ của đúng người và đúng vai trò")
     func keptPerOwner() async {
         let cache = MemoryJsonCache()
-        let mine = GradeDraftStore(cache: cache, owner: OutboxOwner(userId: "u1", tenantId: "t1"))
+        let mine = GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: cache, owner: OutboxOwner(userId: "u1", tenantId: "t1"))
         let m = GradeItemModel(source: api, classId: "c1", className: "Toán 9A", item: nil, today: today) { await mine.keep($0) }
         m.name("A")
         await m.settled()
         #expect(await mine.load() != nil)
         for other in [OutboxOwner(userId: "u2", tenantId: "t1"), OutboxOwner(userId: "u1", tenantId: "t2"), nil] {
-            #expect(await GradeDraftStore(cache: cache, owner: other).load() == nil)
+            #expect(await GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: cache, owner: other).load() == nil)
         }
     }
 

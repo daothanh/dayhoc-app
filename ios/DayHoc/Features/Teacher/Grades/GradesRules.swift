@@ -81,11 +81,11 @@ func firstGradeError(_ f: GradeFields) -> GradeField? {
 
 private func decimalError(_ text: String, max: Int) -> GradeFieldError? {
     if let comma = text.firstIndex(of: ","), text[comma...].count > 3 { return .decimals }
-    guard let n = decimal(text), n > 0, n <= Double(max) else { return .range }
+    guard let n = decimalOf(text), n > 0, n <= Double(max) else { return .range }
     return nil
 }
 
-private func decimal(_ text: String) -> Double? { Double(text.replacing(",", with: ".")) }
+func decimalOf(_ text: String) -> Double? { Double(text.replacing(",", with: ".")) }
 
 /// Chữ của ô số: nhận cả chấm và phẩy, luôn hiện phẩy; phẩy thứ hai trở đi bị bỏ.
 func decimalInput(_ text: String) -> String {
@@ -99,7 +99,7 @@ func decimalInput(_ text: String) -> String {
 func gradeBody(_ base: GradeItemDTO?, _ f: GradeFields) -> GradeItemBody? {
     guard gradeErrors(f).isEmpty else { return nil }
     let name = f.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    let (scale, weight) = (decimal(f.scale), decimal(f.weight))
+    let (scale, weight) = (decimalOf(f.scale), decimalOf(f.weight))
     return GradeItemBody(
         name: name == base?.name ? nil : name, kind: f.kind == base?.kind ? nil : f.kind, date: f.date == base?.date ? nil : f.date,
         scale: scale == base?.scale ? nil : scale, weight: weight == base?.weight ? nil : weight
