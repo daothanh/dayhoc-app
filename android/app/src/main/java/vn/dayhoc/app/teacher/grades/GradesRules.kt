@@ -87,7 +87,7 @@ private fun decimalError(text: String, max: Int): GradeFieldError? {
     return if (decimalOf(text).let { it != null && it > 0 && it <= max }) null else GradeFieldError.Range
 }
 
-private fun decimalOf(text: String): Double? = text.replace(',', '.').toDoubleOrNull()
+internal fun decimalOf(text: String): Double? = text.replace(',', '.').toDoubleOrNull()
 
 /** Chữ của ô số: nhận cả chấm và phẩy, luôn hiện phẩy; phẩy thứ hai trở đi bị bỏ. */
 fun decimalInput(text: String): String {

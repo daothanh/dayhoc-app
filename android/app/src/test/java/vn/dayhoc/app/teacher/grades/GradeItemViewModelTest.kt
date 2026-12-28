@@ -360,6 +360,25 @@ class GradeItemViewModelTest {
     }
 
     @Test
+    fun `L11 app bi dung luc dang gui lenh xoa thi la chua ro, gui lai cung khoa`() = runTest {
+        val item = gradeItem(graded = 3)
+        api.items = listOf(item)
+        api.onWrite = { CompletableDeferred<Unit>().await() }
+        val vm = form(item, saved)
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(GradeSending.Delete, vm.s.sending)
+        val again = reborn(item)
+        assertTrue(again.s.deleteUnsure && again.s.unsaved)
+        assertNull(again.s.sending)
+        api.onWrite = {}
+        again.delete()
+        advanceUntilIdle()
+        assertEquals(api.writes[0], api.writes[1])
+        assertEquals(GradeFormDone.Deleted, again.s.done)
+    }
+
+    @Test
     fun `L11 dung lai sau lan chua roi may thi khong bao chua ro, van dung khoa cu`() = runTest {
         api.answers += { throw UnknownHostException() }
         val vm = form(saved = saved)
