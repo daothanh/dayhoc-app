@@ -20,6 +20,8 @@ struct NotificationsHost: View {
     @State private var tax: ComplianceRoute?
     /// [T04] mở từ thông báo buổi học; Back về danh sách.
     @State private var attendance: AttendanceRoute?
+    /// Kỳ vừa chạm khi còn lệnh đang gửi: gửi xong mới mở (hoặc hỏi), như `AppModel.pushTurn`.
+    @State private var waitingPeriod: PeriodTarget?
     /// Kỳ chờ người dùng đồng ý bỏ nội dung chưa lưu ở màn bên dưới.
     @State private var askPeriod: PeriodTarget?
     @Environment(\.dhColors) private var colors
@@ -66,14 +68,15 @@ struct NotificationsHost: View {
             )
         }
         .overlay {
-            // Lệnh đang gửi xong giữa chừng thì hết chuyện để hỏi, vẫn giữ hộp cho người dùng chọn.
-            if let target = askPeriod { discardDialog(discardPrompt ?? .sent, target) }
+            if let target = askPeriod { discardDialog(UnsavedChanges.shared.prompt ?? .form, target) }
         }
+        .onChange(of: UnsavedChanges.shared.saving, openWaitingPeriod)
         .onChange(of: app.push.openRequested(for: Roles.teacher), initial: true, takePush)
         .notificationsCover(app: app, context: context, isPresented: $over, onOpenPeriod: onOpenPeriod, onOpenDebts: onOpenDebts)
     }
 
     private func open(_ item: NotificationItem) {
+        waitingPeriod = nil
         if let target = item.claim, claim == nil {
             claim = TransferClaimRoute(invoiceId: target.invoiceId, claimId: target.claimId)
         } else if item.plan {
@@ -83,13 +86,16 @@ struct NotificationsHost: View {
         } else if let sessionId = item.attendance, attendance == nil {
             attendance = AttendanceRoute(sessionId: sessionId, endsAt: nil)
         } else if let target = item.period {
-            // Mở kỳ là đóng mọi màn bên dưới: còn gì chưa lưu thì hỏi trước.
-            if discardPrompt == nil { onOpenPeriod(target.periodId) } else { askPeriod = target }
+            waitingPeriod = target
+            openWaitingPeriod()
         }
     }
 
-    private var discardPrompt: DiscardPrompt? {
-        UnsavedChanges.shared.prompt ?? (UnsavedChanges.shared.saving ? .sent : nil)
+    /// Mở kỳ là đóng mọi màn bên dưới: đang gửi thì chờ, còn gì chưa lưu thì hỏi trước.
+    private func openWaitingPeriod() {
+        guard let target = waitingPeriod, !UnsavedChanges.shared.saving else { return }
+        waitingPeriod = nil
+        if UnsavedChanges.shared.prompt == nil { onOpenPeriod(target.periodId) } else { askPeriod = target }
     }
 
     private func discardDialog(_ prompt: DiscardPrompt, _ target: PeriodTarget) -> some View {

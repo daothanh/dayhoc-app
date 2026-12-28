@@ -59,6 +59,9 @@ final class InviteFlow {
     /// `nil` = không có lời mời.
     private(set) var state: InviteUIState?
 
+    /// Người dùng đã đồng ý bỏ nội dung chưa lưu để nhận lời mời này; hỏi một lần.
+    @ObservationIgnored private(set) var discardAgreed = false
+
     /// Vừa mở xong vai trò Phụ huynh (tên con): app đóng lời mời và mở không gian phụ huynh.
     @ObservationIgnored var onConnected: (String) -> Void = { _ in }
 
@@ -102,6 +105,7 @@ final class InviteFlow {
 
     private func start(_ invite: Invite) {
         current = invite
+        discardAgreed = false
         state = InviteUIState(id: invite.stateId, phase: invite.token == nil ? .invalid : .loading)
     }
 
@@ -131,9 +135,10 @@ final class InviteFlow {
         }
     }
 
-    /// "Kết nối", cả khi thử lại.
-    func connect() {
+    /// "Kết nối", cả khi thử lại. `discarding`: vừa đồng ý bỏ nội dung chưa lưu.
+    func connect(discarding: Bool = false) {
         guard let current, let state, state.phase == .card, !state.connecting else { return }
+        if discarding { discardAgreed = true }
         edit {
             $0.connecting = true
             $0.error = nil
@@ -187,6 +192,7 @@ final class InviteFlow {
     /// Hết phiên: giữ lời mời cho lần đăng nhập sau, bỏ những gì thuộc về người vừa rời đi.
     func sessionEnded() {
         reloading?.cancel()
+        discardAgreed = false
         guard let current else { return }
         job?.cancel()
         if current.accepted != nil {

@@ -306,6 +306,23 @@ struct GradeItemTests {
         _ = await dying.value
     }
 
+    @Test("L11 lệnh lưu, lệnh xóa chỉ rời máy sau khi đã ghi xuống", arguments: [false, true])
+    func keptBeforeSending(deleting: Bool) async {
+        let (gate, store) = (AsyncGate(), store)
+        let m = GradeItemModel(source: api, classId: "c1", className: "Toán 9A", item: gradeItem(), today: today) {
+            await gate.wait()
+            await store.keep($0)
+        }
+        if !deleting { m.name("A") }
+        let sending = Task { if deleting { await m.delete() } else { await m.save() } }
+        await eventually { m.sending != nil }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(api.writes.isEmpty)
+        await gate.open()
+        await sending.value
+        #expect(api.writes.count == 1 && m.done != nil)
+    }
+
     @Test("L11 dựng lại sau lần chưa rời máy thì không báo chưa rõ, vẫn dùng khóa cũ")
     func restoreNeverSent() async throws {
         api.answers = [noNetwork]

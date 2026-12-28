@@ -5,7 +5,8 @@ import Foundation
 /// thì không trả lời gì. Cùng dữ liệu với `GradeItemsFlowTest` bên Android. Mặc định chưa có đầu điểm.
 /// `one` (một đầu điểm chưa ai có điểm), `graded` (như trên, 19 em có điểm gồm 1 em đã rời lớp), `many` (danh sách của Figma G01);
 /// lần ghi đầu: `lost` (đã ghi nhưng mất phản hồi, cùng khóa và nội dung mới trả lại kết quả), `race` (máy khác vừa nhập điểm cho 3 em),
-/// `gone` (máy khác vừa xóa), `down` (503 mãi).
+/// `gone` (máy khác vừa xóa), `down` (503 mãi), `held` (chưa trả lời tới tín hiệu `release`).
+/// `bill` (Thông báo có tin học phí sẵn sàng của kỳ 11/2026), `push` (chạm push ngay khi mở lại app bằng `-uiTestKeepData`).
 /// Danh sách và khóa đã nhận sống qua lần mở lại có `-uiTestKeepData`. Gọi trong `lock` của `UITestBackend`.
 struct UITestGradeServer {
     static let on = UITestLaunch.variants.contains("grades")
@@ -26,6 +27,7 @@ struct UITestGradeServer {
     }
 
     func respond(_ method: String, _ path: String, _ request: URLRequest) -> UITestStub? {
+        if UITestLaunch.variants.contains("bill"), let stub = Self.billing(method, path) { return stub }
         let parts = path.split(separator: "/").map(String.init)
         guard parts.contains("grade-items") else { return nil }
         if method == "GET" {
@@ -58,7 +60,7 @@ struct UITestGradeServer {
             return UITestStub(status: 409, json: #"{"code":"GRADE_ITEM_HAS_GRADES","message":"","requestId":"ui-test","details":{"gradedCount":\#(d.gradedCount),"gradedLeftCount":\#(d.gradedLeftCount),"commentCount":\#(d.commentCount)}}"#)
         }
         now.taken[key] = sent
-        let answer: UITestStub
+        var answer: UITestStub
         if method == "DELETE", let index {
             now.items.remove(at: index)
             answer = .noContent
@@ -72,7 +74,19 @@ struct UITestGradeServer {
             if let index { now.items[index] = d } else { now.items.insert(d, at: 0) }
             answer = UITestStub(status: index == nil ? 201 : 200, json: Self.json(d))
         }
+        answer.held = UITestLaunch.variants.contains("held")
         return first && UITestLaunch.variants.contains("lost") ? .lost : answer
+    }
+
+    private static func billing(_ method: String, _ path: String) -> UITestStub? {
+        let period = #""id":"p1","periodMonth":"2026-11-01","closeDate":"2026-11-30","dueDate":"2026-12-05","status":"closed","draftCount":0,"issuedCount":0,"voidCount":0,"draftTotalAmount":0,"issuedTotalAmount":0"#
+        return switch (method, path) {
+        case ("GET", "/v1/notifications"):
+            .ok(#"{"items":[{"id":"n-bill","type":"billing_ready","createdAt":"2026-11-30T03:00:00Z","payload":{"periodMonth":"2026-11-01","draftCount":12,"draftTotalAmount":2500000,"periodId":"p1"}}],"unreadCount":1}"#)
+        case ("GET", "/v1/billing-periods"): .ok(#"{"items":[{\#(period)}],"total":1,"page":1,"pageSize":1}"#)
+        case ("GET", "/v1/billing-periods/p1"): .ok(#"{"invoices":{"items":[],"total":0,"page":1,"pageSize":20}}"#)
+        default: nil
+        }
     }
 
     private static func json(_ value: some Encodable) -> String { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "{}" }

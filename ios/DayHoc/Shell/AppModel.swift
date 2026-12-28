@@ -76,18 +76,26 @@ final class AppModel {
     }
 
     /// Form đầu điểm đang dở của người và vai trò đang mở.
-    var gradeDrafts: GradeDraftStore { GradeDraftStore(cache: env.attendance.store, owner: env.attendance.currentOwner) }
+    var gradeDrafts: GradeDraftStore {
+        GradeDraftStore(cache: env.attendance.store, owner: env.attendance.currentOwner) { [weak self, mine = gradeDrops] in self?.gradeDrops == mine }
+    }
+
+    /// Đổi mỗi lần bỏ form: form mở từ trước đó không được ghi bản giữ nữa.
+    @ObservationIgnored private var gradeDrops = 0
 
     /// Người dùng đã đồng ý bỏ phần chưa lưu và cả màn bị thay: lần mở sau không mở lại form nữa.
+    /// Chỉ khi đang ở không gian giáo viên: đồng ý bỏ nội dung của màn vai trò khác không phải là bỏ form này.
     func dropGradeDraft() {
+        guard case .teacher = route else { return }
+        gradeDrops += 1
         let drafts = gradeDrafts
         Task { await drafts.keep(nil) }
     }
 
-    /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra.
-    func openPushRole(_ membershipId: String) async {
+    /// Đổi sang vai trò của push; không gian mới tự nhận lần chạm khi hiện ra. `discard`: người dùng đã đồng ý bỏ nội dung chưa lưu.
+    func openPushRole(_ membershipId: String, discard: Bool = false) async {
         guard let target = memberships.items.first(where: { $0.id == membershipId }) else { return }
-        await gradeDrafts.keep(nil)
+        if discard { dropGradeDraft() }
         addingRole = nil
         await switchTo(target)
     }
@@ -279,7 +287,7 @@ final class AppModel {
 
     /// Nhận xong lời mời: đóng mọi thứ đang mở, sang không gian phụ huynh mới.
     private func inviteConnected(_ child: String) {
-        dropGradeDraft()
+        if invites.discardAgreed { dropGradeDraft() }
         invites.close()
         addingRole = nil
         toastAction = nil

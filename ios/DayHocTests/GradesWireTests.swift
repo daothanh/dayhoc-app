@@ -52,6 +52,29 @@ struct GradesWireTests {
         #expect(server.requests(to: "classes/c1/grade-items").map { $0.value(forHTTPHeaderField: "Idempotency-Key") } == ["k", "k"])
     }
 
+    @Test func redirectIsNotFollowedAndIsUnknown() async {
+        let server = MockServer { _ in Stub(status: 302, location: "/v1/khac") }
+        let error = await #expect(throws: APIError.self) { _ = try await api(server).create(classId: "c1", key: "k", body: GradeItemBody(name: "A")) }
+        #expect(error.map(SendFailure.init)?.maybeApplied == true)
+        #expect(server.requests.count == 1)
+    }
+
+    /// Hủy khi lệnh đã rời máy: máy chủ có thể đã nhận.
+    @Test func cancelledTaskIsUnknown() async {
+        let answer = DispatchSemaphore(value: 0)
+        let server = MockServer { _ in
+            answer.wait()
+            return Stub(status: 201, json: one)
+        }
+        let api = api(server)
+        let sending = Task { try await api.create(classId: "c1", key: "k", body: GradeItemBody(name: "A")) }
+        await eventually { server.requests.count == 1 }
+        sending.cancel()
+        let error = await #expect(throws: APIError.self) { _ = try await sending.value }
+        #expect(error.map(SendFailure.init)?.maybeApplied == true)
+        answer.signal()
+    }
+
     /// Trang chặn mạng trả 200, hay 201 không đọc được, không phải là đã lưu cũng không phải là chưa lưu.
     @Test func oddSuccessIsUnknownAndRefusalIsNot() async {
         #expect(await failure(Stub(status: 200, json: one))?.maybeApplied == true)

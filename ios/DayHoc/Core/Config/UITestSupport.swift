@@ -249,6 +249,9 @@ enum UITestSignals {
 
     static func observe(openLink: @escaping (String) -> Void) {
         self.openLink = openLink
+        if UITestGradeServer.on, UITestLaunch.keepData, UITestLaunch.variants.contains("push") {
+            PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "khac")
+        }
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in

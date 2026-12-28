@@ -45,6 +45,8 @@ struct GradeDraftStore: Sendable {
     private static let kind = "grade_item_form"
     let cache: any JsonCache
     let owner: OutboxOwner?
+    /// `false` = form đã bị bỏ cùng cả màn: lệnh cũ xong muộn không được ghi lại.
+    var alive: @MainActor @Sendable () -> Bool = { true }
 
     func load() async -> KeptGradeItem? {
         guard let owner else { return nil }
@@ -52,8 +54,8 @@ struct GradeDraftStore: Sendable {
     }
 
     /// `nil` = không còn gì để giữ.
-    func keep(_ item: KeptGradeItem?) async {
-        guard let owner else { return }
+    @MainActor func keep(_ item: KeptGradeItem?) async {
+        guard let owner, alive() else { return }
         await cache.save(item, kind: Self.kind, userId: owner.userId, tenantId: owner.tenantId)
     }
 }

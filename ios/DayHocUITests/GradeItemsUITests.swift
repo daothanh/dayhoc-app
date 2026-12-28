@@ -264,6 +264,57 @@ final class GradeItemsUITests: XCTestCase {
         XCTAssertFalse(field(other, "name").exists)
     }
 
+    // MARK: - Thông báo mở khi form còn dở
+
+    private func billing(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Học phí tháng 11")).firstMatch
+    }
+
+    private func reopensWithoutForm(_ app: XCUIApplication, _ variants: String) {
+        kill(app)
+        let again = open(variants, kept: true)
+        XCTAssertTrue(again.buttons["nav.2"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(field(again, "name").exists, "Form đã bỏ không được mở lại")
+    }
+
+    func testOpeningPeriodAfterDiscardForgetsForm() {
+        let app = openAdd("+bill")
+        app.replaceText(field(app, "name"), "Giữa kỳ")
+        postSignal("push")
+        app.press(billing(app))
+        app.press(app.buttons["notifications.discard.confirm"])
+        app.see("Kỳ tháng 11/2026")
+        reopensWithoutForm(app, "+bill")
+    }
+
+    func testOpeningPeriodWaitsForSaveInFlight() {
+        let app = openAdd("+bill+held")
+        app.replaceText(field(app, "name"), "Giữa kỳ")
+        save(app, "Tạo")
+        postSignal("push")
+        app.press(billing(app))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.buttons["notifications.discard.confirm"].exists, "Đang gửi thì chờ, không hỏi")
+        XCTAssertFalse(app.staticTexts["Kỳ tháng 11/2026"].exists, "Chưa gửi xong thì chưa mở kỳ")
+        postSignal("release")
+        app.see("Kỳ tháng 11/2026")
+        reopensWithoutForm(app, "+bill")
+    }
+
+    func testPushAtLaunchOpensOverRestoredForm() {
+        let app = openAdd("+bill+push")
+        app.replaceText(field(app, "name"), "Giữa kỳ")
+        kill(app)
+        let again = open("+bill+push", kept: true)
+        XCTAssertTrue(billing(again).waitForExistence(timeout: 30), "Tin của push phải nằm trên form")
+        again.press(again.buttons["Quay lại"].firstMatch)
+        again.see("Thêm đầu điểm · Toán 9A")
+        again.hasValue(field(again, "name"), "Giữa kỳ")
+    }
+
+    // MARK: - Bản lưu của danh sách
+
     func testL11OfflineShowsSavedCopyWithoutEditing() {
         let app = openGrades("+one")
         app.seePart("Chưa nhập điểm")
