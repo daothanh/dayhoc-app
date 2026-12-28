@@ -200,12 +200,11 @@ const val DEFAULT_REMINDER_MINUTES = 60
 /** Các mốc của sheet [T06h], theo thứ tự hiển thị; `null` = Tắt. */
 val REMINDER_OPTIONS = listOf(null, 15, 30, 60, 120)
 
-/** Bật/tắt 6 loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật. */
+/** Bật/tắt từng loại thông báo cho phụ huynh của lớp (US-6.2). Thiếu khóa coi như bật. */
 @Serializable
 data class NotificationSettingsDto(
     val absence: Boolean = true,
     val schedule: Boolean = true,
-    val homework: Boolean = true,
     val grade: Boolean = true,
     val invoice: Boolean = true,
     val dunning: Boolean = true,

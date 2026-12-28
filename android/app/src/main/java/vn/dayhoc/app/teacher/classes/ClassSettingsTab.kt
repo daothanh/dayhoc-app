@@ -57,7 +57,6 @@ private data class NoticeText(@param:StringRes val subtitle: Int, @param:StringR
 private fun ParentNotice.text() = when (this) {
     ParentNotice.Absence -> NoticeText(R.string.notice_absence_sub, R.string.notice_absence_push_title, R.string.notice_absence_push_body)
     ParentNotice.Grade -> NoticeText(R.string.notice_grade_sub, R.string.notice_grade_push_title, R.string.notice_grade_push_body)
-    ParentNotice.Homework -> NoticeText(R.string.notice_homework_sub, R.string.notice_homework_push_title, R.string.notice_homework_push_body)
     ParentNotice.Invoice -> NoticeText(R.string.notice_invoice_sub, R.string.notice_invoice_push_title, R.string.notice_invoice_push_body)
     ParentNotice.Dunning -> NoticeText(R.string.notice_dunning_sub, R.string.notice_dunning_push_title, R.string.notice_dunning_push_body)
     ParentNotice.Schedule -> NoticeText(R.string.notice_schedule_sub, R.string.notice_schedule_push_title, R.string.notice_schedule_push_body)
@@ -170,7 +169,7 @@ private fun reminderLabel(minutes: Int?, inSheet: Boolean): String = when {
 }
 
 /**
- * [T06i] Màn "Thông báo cho phụ huynh" (Figma I18): 6 loại theo thứ tự Figma, mỗi hàng là công tắc; chạm tên loại (gạch chân)
+ * [T06i] Màn "Thông báo cho phụ huynh" (Figma I18): các loại theo thứ tự Figma, mỗi hàng là công tắc; chạm tên loại (gạch chân)
  * mở sheet xem trước (I20). Tắt Hóa đơn mới phải xác nhận (I19). Dùng chung [ClassDetailViewModel] với màn chi tiết lớp.
  */
 @Composable
@@ -293,7 +292,8 @@ internal fun NoticePreviewSheet(n: ParentNotice, on: Boolean, onToggle: (Boolean
                 Text(stringResource(t.pushTitle), style = TeachHubText.bodyBold)
                 Text(stringResource(t.pushBody), style = TeachHubText.body)
             }
-            Text(stringResource(R.string.class_settings_preview_channel), style = TeachHubText.caption, color = colors.onSurfaceVariant)
+            val once = if (n == ParentNotice.Grade) " " + stringResource(R.string.notice_grade_once) else ""
+            Text(stringResource(R.string.class_settings_preview_channel) + once, style = TeachHubText.caption, color = colors.onSurfaceVariant)
             DhListGroup {
                 SwitchListRow(
                     stringResource(R.string.class_settings_preview_switch, title.lowercase(Locale.forLanguageTag("vi"))),

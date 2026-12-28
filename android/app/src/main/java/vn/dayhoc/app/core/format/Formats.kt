@@ -1,5 +1,6 @@
 package vn.dayhoc.app.core.format
 
+import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -28,6 +29,9 @@ private fun weekdayShort(d: DayOfWeek) = if (d == DayOfWeek.SUNDAY) "CN" else "T
 
 /** "T2 16/11" cho dòng "Buổi tiếp theo". */
 fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.format(date)}"
+
+/** Số lẻ kiểu Việt, bỏ số 0 thừa: 10.0 → "10", 8.25 → "8,25". */
+fun formatDecimal(n: Double): String = BigDecimal.valueOf(n).stripTrailingZeros().toPlainString().replace('.', ',')
 
 /** "6.800.000 đ". */
 fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"

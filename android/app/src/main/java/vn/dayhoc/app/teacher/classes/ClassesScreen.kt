@@ -38,7 +38,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 
 /**
  * [T06L] Danh sách lớp (Figma I01 đang mở, I02 trống, I03 đã lưu trữ), nội dung tab Lớp.
- * Chạm thẻ lớp đang mở → [T06] Chi tiết lớp. shortcut: chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
+ * Chạm thẻ lớp đang mở → [T06] Chi tiết lớp; thẻ lớp lưu trữ → sổ điểm chỉ xem. shortcut: chưa có "Khôi phục" vì backend chưa có API bỏ lưu trữ;
  * chưa có banner hết Pro (I04) vì app chưa đọc gói. Làm khi có các màn và API đó.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,7 +47,7 @@ fun ClassesContent(
     state: ClassesUiState,
     onRefresh: () -> Unit,
     onOpenClass: (String) -> Unit,
-    onOpenArchived: (String) -> Unit,
+    onOpenArchived: (ClassCard) -> Unit,
     onCreate: () -> Unit,
 ) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
@@ -110,7 +110,7 @@ fun ClassesContent(
                             )
                         }
                     }
-                    items(if (archived) state.archived else state.active, key = { it.id }) { c -> ClassCardView(c, archived) { if (archived) onOpenArchived(c.id) else onOpenClass(c.id) } }
+                    items(if (archived) state.archived else state.active, key = { it.id }) { c -> ClassCardView(c, archived) { if (archived) onOpenArchived(c) else onOpenClass(c.id) } }
                 }
             }
             if (!archived) {

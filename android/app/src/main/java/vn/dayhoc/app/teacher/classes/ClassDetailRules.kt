@@ -161,22 +161,20 @@ private val MONTH_YEAR = DateTimeFormatter.ofPattern("MM/yyyy")
 fun editable(d: ClassDetailDto) = !d.readOnly
 
 /**
- * Sáu loại thông báo cho phụ huynh (US-6.2), theo thứ tự của Figma I18; [key] là khóa của API, [title] là tên loại.
- * shortcut: Figma đổi Bài tập thành "Bài chưa nộp · 1 giờ sau hạn nộp" nhưng backend chưa có thông báo đó; giữ tên và nghĩa
- * "Bài tập" (bài mới, sắp hết hạn) tới khi backend gửi nhắc bài chưa nộp.
+ * Các loại thông báo cho phụ huynh đang hiện (US-6.2), theo thứ tự của Figma I18; [key] là khóa của API, [title] là tên loại.
+ * Khóa `homework` của máy chủ chưa hiện tới khi có bài tập (L18); PATCH chỉ gửi khóa đổi nên giá trị đó giữ nguyên.
  */
 enum class ParentNotice(val key: String, @param:StringRes val title: Int) {
     Absence("absence", R.string.notice_absence),
     Grade("grade", R.string.notice_grade),
-    Homework("homework", R.string.notice_homework),
     Invoice("invoice", R.string.notice_invoice),
     Dunning("dunning", R.string.notice_dunning),
     Schedule("schedule", R.string.notice_schedule),
 }
 
 /**
- * Dòng tóm tắt "Thông báo cho phụ huynh" ở tab Cài đặt (Figma I17): "5/6 loại đang bật · đã tắt: Bài tập".
- * Bật hết: "Đang bật cả 6 loại"; tắt hết: "Đã tắt cả 6 loại".
+ * Dòng tóm tắt "Thông báo cho phụ huynh" ở tab Cài đặt (Figma I17): "4/5 loại đang bật · đã tắt: Nhắc nợ".
+ * Bật hết: "Đang bật cả 5 loại"; tắt hết: "Đã tắt cả 5 loại".
  */
 fun noticeSummary(s: NotificationSettingsDto, str: Str): String {
     val all = ParentNotice.entries
@@ -197,7 +195,6 @@ fun confirmsNotice(n: ParentNotice, on: Boolean) = n == ParentNotice.Invoice && 
 fun NotificationSettingsDto.isOn(n: ParentNotice) = when (n) {
     ParentNotice.Absence -> absence
     ParentNotice.Schedule -> schedule
-    ParentNotice.Homework -> homework
     ParentNotice.Grade -> grade
     ParentNotice.Invoice -> invoice
     ParentNotice.Dunning -> dunning
@@ -206,7 +203,6 @@ fun NotificationSettingsDto.isOn(n: ParentNotice) = when (n) {
 fun NotificationSettingsDto.with(n: ParentNotice, on: Boolean) = when (n) {
     ParentNotice.Absence -> copy(absence = on)
     ParentNotice.Schedule -> copy(schedule = on)
-    ParentNotice.Homework -> copy(homework = on)
     ParentNotice.Grade -> copy(grade = on)
     ParentNotice.Invoice -> copy(invoice = on)
     ParentNotice.Dunning -> copy(dunning = on)

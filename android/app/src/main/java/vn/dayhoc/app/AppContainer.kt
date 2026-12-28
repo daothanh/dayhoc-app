@@ -59,6 +59,8 @@ import vn.dayhoc.app.teacher.attendance.SyncEvent
 import vn.dayhoc.app.teacher.TeacherLanding
 import vn.dayhoc.app.teacher.classes.ClassFormDone
 import vn.dayhoc.app.teacher.classes.ClassesApi
+import vn.dayhoc.app.teacher.grades.GradesApi
+import vn.dayhoc.app.teacher.grades.gradesApi
 import vn.dayhoc.app.teacher.plan.PlanApi
 import vn.dayhoc.app.teacher.plan.PlanClient
 import vn.dayhoc.app.teacher.schedule.OfflineSchedule
@@ -152,6 +154,8 @@ class AppContainer(
     val notificationsApi: NotificationsApi = network.retrofit.create(NotificationsApi::class.java)
 
     val classesApi: ClassesApi = network.retrofit.create(ClassesApi::class.java)
+
+    val gradesApi: GradesApi = gradesApi(network)
 
     val parentApi: ParentApi = network.retrofit.create(ParentApi::class.java)
 

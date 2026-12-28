@@ -17,6 +17,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import vn.dayhoc.app.teacher.attendance.PendingAttendance
 import vn.dayhoc.app.teacher.attendance.WaitingSession
+import vn.dayhoc.app.teacher.grades.GradeBookViewModel
 import vn.dayhoc.app.teacher.plan.FakePlanApi
 import vn.dayhoc.app.teacher.plan.PlanApi
 import vn.dayhoc.app.teacher.plan.PlanScreen
@@ -105,6 +106,9 @@ internal fun ClassesHarness(
             val vm = viewModel { ClassDetailViewModel(api, CLASS_ID) }
             ClassDetailScreen(
                 vm,
+                // Tab Điểm có test riêng ở GradeItemsFlowTest.
+                grades = viewModel { GradeBookViewModel(unused(), CLASS_ID, unused(), { null }) },
+                online = online,
                 notice = notice,
                 onBack = { nav.popBackStack() },
                 onEdit = { section -> nav.navigate("form/${section.name}") },
@@ -115,6 +119,7 @@ internal fun ClassesHarness(
                 onNotices = { nav.navigate("notices") },
                 onInviteAll = { nav.navigate("invites") },
                 onOpenPlan = { nav.navigate("plan") },
+                onGradeItem = { _, _ -> },
             )
         }
         composable("plan") {
@@ -148,3 +153,6 @@ internal object NoPendingAttendance : PendingAttendance {
     override suspend fun send() = Unit
     override suspend fun discard(sessionIds: Set<String>) = Unit
 }
+
+private inline fun <reified T> unused(): T =
+    java.lang.reflect.Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("Không được gọi ${method.name}") } as T

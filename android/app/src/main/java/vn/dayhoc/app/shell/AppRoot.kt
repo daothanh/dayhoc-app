@@ -171,6 +171,12 @@ import vn.dayhoc.app.teacher.fees.StudentDebtViewModel
 import vn.dayhoc.app.teacher.fees.TransferClaimApi
 import vn.dayhoc.app.teacher.fees.TransferClaimScreen
 import vn.dayhoc.app.teacher.fees.TransferClaimViewModel
+import vn.dayhoc.app.teacher.grades.ArchivedGradesScreen
+import vn.dayhoc.app.teacher.grades.GradeBookViewModel
+import vn.dayhoc.app.teacher.grades.GradeFormDone
+import vn.dayhoc.app.teacher.grades.GradeItemScreen
+import vn.dayhoc.app.teacher.grades.GradeItemViewModel
+import vn.dayhoc.app.teacher.grades.GradesApi
 import vn.dayhoc.app.core.files.ImageLoader
 import vn.dayhoc.app.teacher.today.formatTimeRange
 
@@ -228,6 +234,14 @@ data class ClassDetailRoute(val classId: String, val warned: Boolean = false)
 /** [T06i] Thông báo cho phụ huynh của lớp (Figma I18), con của [ClassDetailRoute]: dùng chung ViewModel của chi tiết lớp. */
 @Serializable
 data class ParentNoticesRoute(val classId: String)
+
+/** [T20a] Thêm ([itemId] `null`) hoặc sửa đầu điểm, con của [ClassDetailRoute]: sửa đúng dòng sổ điểm vừa tải. */
+@Serializable
+data class GradeItemRoute(val classId: String, val className: String, val itemId: String? = null)
+
+/** Sổ điểm của lớp đã lưu trữ (Figma G04). */
+@Serializable
+data class ArchivedGradesRoute(val classId: String, val className: String)
 
 @Serializable
 data class AddStudentRoute(val classId: String, val fromContacts: Boolean = false)
@@ -591,6 +605,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     classNotice = container.classNotice,
                     onOpenClassForm = { id -> nav.navigate(ClassFormRoute(id)) { launchSingleTop = true } },
                     onOpenClass = { id -> nav.navigate(ClassDetailRoute(id)) { launchSingleTop = true } },
+                    onOpenArchived = { c -> nav.navigate(ArchivedGradesRoute(c.id, c.name)) { launchSingleTop = true } },
                     onOpenOnboarding = { step -> nav.navigate(OnboardingRoute(step?.wire)) { launchSingleTop = true } },
                     onSwitched = { m -> nav.resetTo(spaceRoute(m.role)) },
                     onAddRole = { nav.navigate(RolePickerRoute(adding = true)) },
@@ -726,12 +741,15 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     close()
                 }, pro = route.pro)
             }
+            val gradeBook = { classId: String -> GradeBookViewModel(container.gradesApi, classId, container.localStore, container::currentOwner) }
             composable<ClassDetailRoute> { entry ->
                 val route = entry.toRoute<ClassDetailRoute>()
                 val id = route.classId
                 val vm = viewModel { ClassDetailViewModel(container.classesApi, id, warned = route.warned) }
                 ClassDetailScreen(
                     vm,
+                    grades = viewModel { gradeBook(id) },
+                    online = container.connectivity.online,
                     notice = container.classNotice,
                     onBack = { nav.popBackStack() },
                     onEdit = { section -> nav.navigate(ClassFormRoute(id, section)) { launchSingleTop = true } },
@@ -745,8 +763,10 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     onNotices = { nav.navigate(ParentNoticesRoute(id)) { launchSingleTop = true } },
                     onInviteAll = { name -> nav.navigate(InviteAllRoute(id, name)) { launchSingleTop = true } },
                     onOpenPlan = { nav.navigate(PlanRoute) { launchSingleTop = true } },
+                    onGradeItem = { name, itemId -> nav.navigate(GradeItemRoute(id, name, itemId)) { launchSingleTop = true } },
                 )
             }
+            grades(nav, container.gradesApi, gradeBook, container.connectivity.online)
             composable<ParentNoticesRoute> { entry ->
                 val id = entry.toRoute<ParentNoticesRoute>().classId
                 // ViewModel của chi tiết lớp nằm dưới trong back stack: công tắc đổi ở đây hiện ngay khi quay lại.
@@ -1143,6 +1163,36 @@ internal fun NavGraphBuilder.inviteAll(nav: NavHostController, api: ClassesApi, 
             onBack = rememberWhenTop(nav, entry) { nav.popBackStack() },
             onOpenStudent = { id -> nav.navigate(StudentProfileRoute(id)) { launchSingleTop = true } },
         )
+    }
+}
+
+/** [T20a] và sổ điểm của lớp lưu trữ. */
+private fun NavGraphBuilder.grades(nav: NavHostController, api: GradesApi, gradeBook: (classId: String) -> GradeBookViewModel, online: StateFlow<Boolean>) {
+    composable<GradeItemRoute> { entry ->
+        val route = entry.toRoute<GradeItemRoute>()
+        val parent = remember(entry) { nav.getBackStackEntry<ClassDetailRoute>() }
+        val book = viewModel(parent) { gradeBook(route.classId) }
+        val item = remember(entry) { book.state.value.items?.firstOrNull { it.id == route.itemId } }
+        var result by remember { mutableStateOf<GradeFormDone?>(null) }
+        val close = rememberWhenTop(nav, entry) {
+            result?.let(book::formClosed)
+            nav.popBackStack()
+        }
+        if (route.itemId != null && item == null) {
+            // Hệ thống dựng lại app ngay ở form: nội dung đang nhập đã mất, về sổ điểm tải lại.
+            LaunchedEffect(Unit) { close() }
+            return@composable
+        }
+        val today = LocalDate.now(LocalTenantZone.current)
+        val vm = viewModel { GradeItemViewModel(api, route.classId, item, today) }
+        GradeItemScreen(vm, route.className, online, onClose = close, onDone = {
+            result = it
+            close()
+        })
+    }
+    composable<ArchivedGradesRoute> { entry ->
+        val route = entry.toRoute<ArchivedGradesRoute>()
+        ArchivedGradesScreen(viewModel { gradeBook(route.classId) }, route.className, online, onBack = { nav.popBackStack() })
     }
 }
 

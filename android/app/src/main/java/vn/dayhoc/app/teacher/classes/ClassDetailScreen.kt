@@ -41,11 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import vn.dayhoc.app.R
 import vn.dayhoc.app.core.designsystem.DhAppBar
@@ -69,19 +71,29 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.teacher.onboarding.Snack
 import vn.dayhoc.app.core.designsystem.DhFilterPill
 import vn.dayhoc.app.core.designsystem.DhTabs
+import vn.dayhoc.app.teacher.grades.GradeBookLoad
+import vn.dayhoc.app.teacher.grades.GradeBookViewModel
+import vn.dayhoc.app.teacher.grades.gradeBook
 import vn.dayhoc.app.teacher.settings.QuietHoursDto
 
+private const val TAB_STUDENTS = 0
+private const val TAB_GRADES = 1
+private const val TAB_SETTINGS = 2
+
 /**
- * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
+ * [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Điểm | Cài đặt (dính khi cuộn).
  * Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
  * Tab Cài đặt: [ClassSettingsTab].
- * Chạm dòng học sinh mở hồ sơ học sinh ([T07], [onOpenStudent]). tab Bài tập báo "đang hoàn thiện".
+ * Tab Điểm: [gradeBook] ([T20], Figma G01–G03).
+ * Chạm dòng học sinh mở hồ sơ học sinh ([T07], [onOpenStudent]).
  * Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Xem gói", chip "Chỉ xem", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ClassDetailScreen(
     viewModel: ClassDetailViewModel,
+    grades: GradeBookViewModel,
+    online: StateFlow<Boolean>,
     notice: MutableStateFlow<ClassFormDone?>,
     onBack: () -> Unit,
     /** Mở màn sửa một khối của lớp (J02, J03, J05). */
@@ -98,11 +110,15 @@ fun ClassDetailScreen(
     /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
     onInviteAll: (className: String) -> Unit,
     onOpenPlan: () -> Unit,
+    /** Mở form đầu điểm ([T20a]); [itemId] `null` = thêm. */
+    onGradeItem: (className: String, itemId: String?) -> Unit,
 ) {
+    val g by grades.state.collectAsStateWithLifecycle()
+    val hasNetwork by online.collectAsStateWithLifecycle()
     val s by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(TAB_STUDENTS) }
     var addSheet by rememberSaveable { mutableStateOf(false) }
     var confirmArchive by rememberSaveable { mutableStateOf(false) }
     var reminderSheet by rememberSaveable { mutableStateOf(false) }
@@ -126,6 +142,8 @@ fun ClassDetailScreen(
         }
     }
     SnackEffect(s.snack, snackbar, viewModel::snackShown)
+    SnackEffect(g.snack, snackbar, grades::snackShown)
+    GradeBookLoad(grades, visible = tab == TAB_GRADES, hasNetwork)
     WarningDialog(viewModel.warning)
     LaunchedEffect(s.editInfo) {
         if (!s.editInfo) return@LaunchedEffect
@@ -134,7 +152,12 @@ fun ClassDetailScreen(
     }
 
     val d = s.detail
-    LaunchedEffect(tab, d?.id) { if (tab == 2 && d != null) viewModel.settingsShown() }
+    val gradesOffline = !hasNetwork || g.offline
+    val refresh = {
+        viewModel.refresh()
+        if (tab == TAB_GRADES) grades.refresh()
+    }
+    LaunchedEffect(tab, d?.id) { if (tab == TAB_SETTINGS && d != null) viewModel.settingsShown() }
     val res = LocalResources.current
     val str: Str = { id, args -> res.getString(id, *args.toTypedArray()) }
     Scaffold(
@@ -148,9 +171,22 @@ fun ClassDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (d != null && tab == 0) {
+            if (d != null && tab == TAB_STUDENTS) {
                 DhBottomActionBar {
                     DhPrimaryButton("+ " + stringResource(R.string.class_detail_add_student), { addSheet = true }, enabled = editable(d))
+                }
+            } else if (d != null && tab == TAB_GRADES) {
+                DhBottomActionBar {
+                    if (gradesOffline && editable(d)) {
+                        Text(
+                            stringResource(R.string.grades_add_offline),
+                            Modifier.fillMaxWidth().padding(bottom = Dimens.spacingControl),
+                            style = TeachHubText.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    DhPrimaryButton("+ " + stringResource(R.string.grades_add), { onGradeItem(d.name, null) }, enabled = editable(d) && !gradesOffline)
                 }
             }
         },
@@ -165,9 +201,9 @@ fun ClassDetailScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
                 d == null -> DhSpinner(Modifier.align(Alignment.Center))
-                else -> PullToRefreshBox(s.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
+                else -> PullToRefreshBox(s.refreshing, refresh, Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.spacingPage)) {
-                        item { SummaryCard(d, s.rows.size, feeLine(d, withType = false, str)) { tab = 2 } }
+                        item { SummaryCard(d, s.rows.size, feeLine(d, withType = false, str)) { tab = TAB_SETTINGS } }
                         if (d.readOnly) {
                             item {
                                 DhInfoBanner(
@@ -183,14 +219,14 @@ fun ClassDetailScreen(
                         }
                         stickyHeader {
                             DhTabs(
-                                listOf(R.string.class_detail_tab_students, R.string.class_detail_tab_homework, R.string.class_detail_tab_settings).map { stringResource(it) },
+                                listOf(R.string.class_detail_tab_students, R.string.class_detail_tab_grades, R.string.class_detail_tab_settings).map { stringResource(it) },
                                 tab,
                                 { tab = it },
                             )
                         }
-                        if (tab == 0) {
+                        if (tab == TAB_STUDENTS) {
                             studentsTab(s, viewModel, editable(d), onOpenStudent, { onInviteAll(d.name) }) { addSheet = true }
-                        } else if (tab == 2) {
+                        } else if (tab == TAB_SETTINGS) {
                             item {
                                 ClassSettingsTab(
                                     d,
@@ -204,14 +240,8 @@ fun ClassDetailScreen(
                                 )
                             }
                         } else {
-                            item {
-                                Text(
-                                    stringResource(R.string.space_coming),
-                                    style = TeachHubText.body,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(Dimens.spacingPage),
-                                )
-                            }
+                            val writable = editable(d)
+                            gradeBook(g, gradesOffline, writable, grades::refresh, if (writable && !gradesOffline) ({ onGradeItem(d.name, it.id) }) else null)
                         }
                     }
                 }
