@@ -137,6 +137,26 @@ class OfflineFamilyTest {
         assertEquals(shown, picked.state.value.selectedId)
     }
 
+    @Test
+    fun `luot tai cu treo roi loi sau khi co mang lai thi khong bao ngoai tuyen`() = runTest {
+        kids("a")
+        vm(); advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val slowFirst = object : ParentApi by api {
+            override suspend fun students(): FamilyStudentListDto {
+                if (calls++ == 0) { gate.await(); throw ApiError.Network }
+                return FamilyStudentListDto(listOf(child("a")))
+            }
+        }
+        val vm = ParentViewModel(slowFirst, MutableStateFlow(null), { now }, VN, cache)
+        advanceUntilIdle()
+        vm.reconnected(); advanceUntilIdle()
+        assertEquals(2, calls)
+        gate.complete(Unit); advanceUntilIdle()
+        assertFalse(vm.state.value.offline)
+    }
+
     /** Lượt đầu treo, bản lưu đã hiện; chạm tin thì lượt sau lỗi mạng hoặc treo tiếp. */
     @Test
     fun `cham tin luc loi goi dang treo thi mo tu ban luu, khong tu nhay ve sau`() = runTest {

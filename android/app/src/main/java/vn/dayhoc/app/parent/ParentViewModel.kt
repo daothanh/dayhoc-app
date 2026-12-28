@@ -205,6 +205,8 @@ class ParentViewModel(
             try {
                 val children = fetchChildren()
                 ensureActive()
+                // Lượt đầu có thể còn treo: lỗi muộn của nó không được báo ngoại tuyến đè lên bản mới.
+                job?.cancel()
                 mergeChildren(children)
             } catch (e: CancellationException) {
                 throw e
