@@ -119,7 +119,8 @@ internal fun ClassesHarness(
                 onNotices = { nav.navigate("notices") },
                 onInviteAll = { nav.navigate("invites") },
                 onOpenPlan = { nav.navigate("plan") },
-                onGradeItem = { _, _ -> },
+                onAddGrade = {},
+                onOpenGrade = { _, _, _ -> },
             )
         }
         composable("plan") {
