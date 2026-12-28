@@ -150,7 +150,6 @@ fun GradeItemScreen(viewModel: GradeItemViewModel, className: String, online: St
                     )
                 }
                 DhPrimaryButton(
-                    // shortcut: tạo xong về danh sách; PR màn nhập điểm (T20b) đổi nhãn thành "Tạo và nhập điểm" và mở màn đó.
                     stringResource(
                         when {
                             s.saveUnsure || s.problem in RETRY -> R.string.retry

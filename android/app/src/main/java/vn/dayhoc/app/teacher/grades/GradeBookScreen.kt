@@ -51,9 +51,9 @@ internal fun GradeBookLoad(viewModel: GradeBookViewModel, visible: Boolean, onli
 
 /**
  * [T20] Nội dung sổ điểm (Figma G01–G04), đặt trong danh sách cuộn của màn chứa nó. [writable]: lớp còn tạo, sửa được đầu điểm.
- * shortcut: [onOpen] mở form sửa vì chưa có màn nhập điểm; PR T20b cho mở màn đó, kể cả khi lớp chỉ xem, lưu trữ (`null` = dòng không chạm được).
+ * [onOpen] mở màn nhập điểm ([T20b]), kể cả khi mất mạng, lớp chỉ xem hoặc lưu trữ.
  */
-internal fun LazyListScope.gradeBook(s: GradeBookUiState, offline: Boolean, writable: Boolean, onRetry: () -> Unit, onOpen: ((GradeItemDto) -> Unit)?) {
+internal fun LazyListScope.gradeBook(s: GradeBookUiState, offline: Boolean, writable: Boolean, onRetry: () -> Unit, onOpen: (GradeItemDto) -> Unit) {
     val items = s.items
     when {
         items == null && s.failed -> item {
@@ -95,7 +95,7 @@ internal fun LazyListScope.gradeBook(s: GradeBookUiState, offline: Boolean, writ
 }
 
 @Composable
-private fun Items(items: List<GradeItemDto>, onOpen: ((GradeItemDto) -> Unit)?) {
+private fun Items(items: List<GradeItemDto>, onOpen: (GradeItemDto) -> Unit) {
     val res = LocalResources.current
     val str: Str = { id, args -> res.getString(id, *args.toTypedArray()) }
     DhListGroup(Modifier.padding(Dimens.spacingPage)) {
@@ -103,8 +103,8 @@ private fun Items(items: List<GradeItemDto>, onOpen: ((GradeItemDto) -> Unit)?) 
             DhListRow(
                 d.name,
                 subtitle = gradeItemSubtitle(d, str),
-                onClick = onOpen?.let { { it(d) } },
-                trailing = onOpen?.let { { DhChevron() } },
+                onClick = { onOpen(d) },
+                trailing = { DhChevron() },
             )
         }
     }
@@ -113,7 +113,7 @@ private fun Items(items: List<GradeItemDto>, onOpen: ((GradeItemDto) -> Unit)?) 
 /** Sổ điểm của lớp đã lưu trữ (Figma G04): chỉ xem, không có tab. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArchivedGradesScreen(viewModel: GradeBookViewModel, className: String, online: StateFlow<Boolean>, onBack: () -> Unit) {
+fun ArchivedGradesScreen(viewModel: GradeBookViewModel, className: String, online: StateFlow<Boolean>, onOpen: (GradeItemDto) -> Unit, onBack: () -> Unit) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val hasNetwork by online.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -133,7 +133,7 @@ fun ArchivedGradesScreen(viewModel: GradeBookViewModel, className: String, onlin
                     )
                 }
                 item { DhSectionLabel(stringResource(R.string.grades_section), Modifier.padding(horizontal = Dimens.spacingPage)) }
-                gradeBook(s, offline = !hasNetwork || s.offline, writable = false, onRetry = viewModel::refresh, onOpen = null)
+                gradeBook(s, offline = !hasNetwork || s.offline, writable = false, onRetry = viewModel::refresh, onOpen = onOpen)
             }
         }
     }

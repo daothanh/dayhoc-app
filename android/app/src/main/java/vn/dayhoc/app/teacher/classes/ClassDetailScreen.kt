@@ -111,8 +111,10 @@ fun ClassDetailScreen(
     /** Mời phụ huynh cả lớp ([InviteAllScreen]). */
     onInviteAll: (className: String) -> Unit,
     onOpenPlan: () -> Unit,
-    /** Mở form đầu điểm ([T20a]); [item] `null` = thêm. */
-    onGradeItem: (className: String, item: GradeItemDto?) -> Unit,
+    /** Mở form thêm đầu điểm ([T20a]). */
+    onAddGrade: (className: String) -> Unit,
+    /** Mở màn nhập điểm ([T20b]); [noParents]: chưa em nào có phụ huynh kết nối. */
+    onOpenGrade: (className: String, item: GradeItemDto, noParents: Boolean) -> Unit,
 ) {
     val g by grades.state.collectAsStateWithLifecycle()
     val hasNetwork by online.collectAsStateWithLifecycle()
@@ -187,7 +189,7 @@ fun ClassDetailScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
-                    DhPrimaryButton("+ " + stringResource(R.string.grades_add), { onGradeItem(d.name, null) }, enabled = editable(d) && !gradesOffline)
+                    DhPrimaryButton("+ " + stringResource(R.string.grades_add), { onAddGrade(d.name) }, enabled = editable(d) && !gradesOffline)
                 }
             }
         },
@@ -241,8 +243,9 @@ fun ClassDetailScreen(
                                 )
                             }
                         } else {
-                            val writable = editable(d)
-                            gradeBook(g, gradesOffline, writable, grades::refresh, if (writable && !gradesOffline) ({ onGradeItem(d.name, it) }) else null)
+                            gradeBook(g, gradesOffline, editable(d), grades::refresh) { item ->
+                                onOpenGrade(d.name, item, s.rows.isNotEmpty() && s.rows.none { it.state == InviteState.Activated })
+                            }
                         }
                     }
                 }
