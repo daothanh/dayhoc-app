@@ -57,7 +57,7 @@ struct GradeEntryHost: View {
             onOpenPlan: { plan = true }, onGone: { onGone(nil) }
         )
         .trackOnline(app.connectivity, $online)
-        .refreshesWhenShown(visible: form == nil && !plan, online: online) { await model.refresh() }
+        .refreshesWhenShown(online: online) { await model.refresh() }
         .navigationDestination(item: $form) { route in
             GradeItemHost(app: app, classId: classId, className: className, route: route, onClose: { form = nil }, onDone: { done, _ in
                 guard done == .saved else { return onGone(done) }
@@ -296,7 +296,13 @@ private struct EntryTable: View {
     private func take(_ id: String) {
         guard target == id else { return }
         target = nil
-        focus = .score(id)
+        // Dòng vừa được dựng thì ô chưa nhận con trỏ ngay, SwiftUI bỏ qua lần gán quá sớm.
+        Task {
+            for _ in 0..<20 where focus != .score(id) {
+                focus = .score(id)
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 
     private func columnHeads(_ s: GradeEntryState, _ active: [GradeCell]) -> some View {
@@ -430,7 +436,7 @@ private struct EntryRow: View {
             Text("gradeEntry.comment").dhText(TeachHubTokens.Typo.label).foregroundStyle(colors.onSurface).accessibilityHidden(true)
             let spoken = String(localized: "gradeEntry.commentSpoken \(c.row.fullName)")
             CleanedInput(
-                label: "\(spoken)", value: c.commentText, error: nil, identifier: "gradeEntry.comment.\(c.id)", maxLines: 4, clean: commentInput, onChange: onComment
+                label: "\(spoken)", value: c.commentText, error: nil, identifier: "gradeEntry.comment.\(c.id)", maxLines: 4, clean: commentInput, rewrites: { _ in false }, onChange: onComment
             )
             .textInputAutocapitalization(.sentences)
             .focused(focus, equals: .comment(c.id))

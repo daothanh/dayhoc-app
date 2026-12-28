@@ -51,9 +51,11 @@ final class GradeEntryUITests: XCTestCase {
         let app = openEntry()
         XCTAssertFalse(app.buttons["gradeEntry.save"].isEnabled)
         app.replaceText(score(app, 1), "8.5")
-        app.hasValue(score(app, 1), "8,5")
+        app.hasValue(score(app, 1), "8.5")
         app.press(app.buttons["gradeEntry.next"])
         focused(score(app, 2))
+        // Rời ô mới đổi chấm thành phẩy.
+        app.hasValue(score(app, 1), "8,5")
         app.press(app.buttons["gradeEntry.next"])
         focused(score(app, 3))
         score(app, 3).typeText("0")
@@ -68,6 +70,19 @@ final class GradeEntryUITests: XCTestCase {
         app.press(app.buttons["Quay lại"].firstMatch)
         app.seePart("3 em có điểm")
         XCTAssertTrue(app.buttons["grades.add"].exists)
+    }
+
+    func testDotTypedThenSavedStraightAwayReachesServerWhole() {
+        let app = openEntry()
+        app.replaceText(score(app, 1), "8.5")
+        app.hasValue(score(app, 1), "8.5")
+        save(app)
+        app.see("Đã lưu điểm 1 em · sẽ báo 2 phụ huynh")
+        // Mở lại bảng: số đang hiện là của máy chủ.
+        app.press(app.buttons["Quay lại"].firstMatch)
+        app.press(app.buttons["grades.item.g1"])
+        app.see("Đã nhập 2/3 em")
+        app.hasValue(score(app, 1), "8,5")
     }
 
     func testA3NextScrollsToHiddenStudentsAndSaveScrollsBackToBadCell() {

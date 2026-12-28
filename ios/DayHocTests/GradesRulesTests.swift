@@ -69,6 +69,12 @@ struct GradesRulesTests {
         #expect(decimalInput("1.000") == "1,000")
     }
 
+    @Test("Lúc đang gõ chỉ viết lại ô số khi có ký tự phải bỏ, dấu chấm để tới khi rời ô")
+    func decimalsWhileTyping() {
+        for kept in ["", "8", "8.", "8.5", "8,5", "100.5"] { #expect(!dropsDecimalInput(kept), "\(kept)") }
+        for dropped in ["8,5,", "8.5.", "8a", "8 ", "123456789"] { #expect(dropsDecimalInput(dropped), "\(dropped)") }
+    }
+
     @Test("Tạo gửi đủ trường, sửa chỉ gửi trường đổi")
     func bodies() throws {
         #expect(try json(gradeBody(nil, form)) == #"{"date":"2026-11-12","kind":"test","name":"Kiểm tra 15 phút","scale":10,"weight":1}"#)
