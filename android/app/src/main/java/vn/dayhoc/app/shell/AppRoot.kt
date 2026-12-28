@@ -74,6 +74,8 @@ import vn.dayhoc.app.core.session.roleNameRes
 import vn.dayhoc.app.core.session.zone
 import vn.dayhoc.app.parent.AbsenceScreen
 import vn.dayhoc.app.parent.AbsenceViewModel
+import vn.dayhoc.app.parent.ChildGradesScreen
+import vn.dayhoc.app.parent.FamilyGradesViewModel
 import vn.dayhoc.app.parent.InviteDialog
 import vn.dayhoc.app.parent.InvoiceDetailScreen
 import vn.dayhoc.app.parent.InvoiceDetailViewModel
@@ -303,6 +305,10 @@ data object StudentRoute
 /** [P04] Báo vắng cho một con; [sessionId] = buổi chọn sẵn (mở từ tab Lịch sau này), `null` = buổi gần nhất. */
 @Serializable
 data class AbsenceRoute(val studentId: String, val studentName: String, val sessionId: String? = null)
+
+/** [P20] Điểm của con ở một lớp; [itemId] = đầu điểm của tin "có điểm mới". */
+@Serializable
+data class ChildGradesRoute(val studentId: String, val studentName: String, val classId: String, val className: String, val itemId: String? = null)
 
 /** [T14] Gói của bạn. */
 @Serializable
@@ -817,7 +823,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 OnboardingScreen(viewModel = vm, onEditClass = { nav.navigate(ClassFormRoute(it, ClassSection.Info)) { launchSingleTop = true } }, onFinished = rememberWhenTop(nav, entry) { nav.popBackStack() })
             }
             composable<ParentRoute> { entry ->
-                val parentVm = viewModel { ParentViewModel(container.parentApi, container.parentSelectedChild) }
+                val parentVm = viewModel { parentViewModel(container) }
                 val childAdded by container.childAdded.collectAsState()
                 LaunchedEffect(childAdded) {
                     // Nhận lời mời khi đang ở đây thì màn cũ còn hiện tới hết hiệu ứng chuyển: để màn mới báo.
@@ -843,6 +849,11 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                     pushTap = container.push.tap,
                     bellRefresh = container.push.bellRefresh,
                     invoices = viewModel { InvoicesViewModel(container.parentApi, parentVm::onApiError) },
+                    grades = viewModel { familyGradesViewModel(container, parentVm) },
+                    online = container.connectivity.online,
+                    onOpenGrades = { child, ref ->
+                        nav.navigate(ChildGradesRoute(child.id, child.fullName, ref.classId, ref.className, ref.itemId)) { launchSingleTop = true }
+                    },
                     // Không launchSingleTop: so theo đích chứ không theo id, mở hóa đơn khác sẽ bị nuốt.
                     onOpenInvoice = { id -> nav.navigate(InvoiceRoute(id)) },
                     onOpenNotifiedInvoice = { nav.navigate(InvoiceRoute(it.invoiceId, it.studentId, notified = true)) },
@@ -854,7 +865,7 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 val id = route.invoiceId
                 // ViewModel của không gian phụ huynh nằm dưới trong back stack: 403 CONSENT_REQUIRED → P01a khi quay lại.
                 val parent = remember(entry) { nav.getBackStackEntry<ParentRoute>() }
-                val parentVm = viewModel(parent) { ParentViewModel(container.parentApi, container.parentSelectedChild) }
+                val parentVm = viewModel(parent) { parentViewModel(container) }
                 val vm = viewModel { InvoiceDetailViewModel(container.parentApi, id, parentVm::onApiError) }
                 val claim = viewModel { PaymentClaimViewModel(container.parentApi, container.fileUploader, id, container.connectivity, parentVm::onApiError) }
                 val state by vm.state.collectAsState()
@@ -865,6 +876,24 @@ private fun AppNavigation(container: AppContainer, nav: NavHostController, start
                 }
                 // Múi giờ máy như cả không gian phụ huynh (ParentViewModel.zone).
                 InvoiceDetailScreen(vm, claim, java.time.ZoneId.systemDefault(), onBack = { nav.popBackStack() }, loadBanks = container.bankCatalog::get)
+            }
+            composable<ChildGradesRoute> { entry ->
+                val route = entry.toRoute<ChildGradesRoute>()
+                // Hệ điều hành tắt app rồi mở lại thẳng màn này: Back phải về đúng con.
+                remember(entry) { container.parentSelectedChild.compareAndSet(null, route.studentId) }
+                val parent = remember(entry) { nav.getBackStackEntry<ParentRoute>() }
+                val parentVm = viewModel(parent) { parentViewModel(container) }
+                val vm = viewModel(parent) { familyGradesViewModel(container, parentVm) }
+                val close = rememberWhenTop(nav, entry) { nav.popBackStack() }
+                ChildGradesScreen(
+                    vm, route.studentId, route.studentName, route.classId, route.className, route.itemId, container.connectivity.online, parentVm.zone,
+                    onBack = { nav.popBackStack() },
+                    onRefused = close,
+                    onClassGone = {
+                        parentVm.gradeGone()
+                        close()
+                    },
+                )
             }
             composable<AbsenceRoute> { entry ->
                 val route = entry.toRoute<AbsenceRoute>()
@@ -1038,6 +1067,15 @@ internal fun NavGraphBuilder.transferClaim(
         )
     }
 }
+
+private fun parentViewModel(container: AppContainer) =
+    ParentViewModel(container.parentApi, container.parentSelectedChild, cache = container.familyCache)
+
+/** 404: máy khác vừa gỡ con, tải lại danh sách con để báo và sang con khác. */
+private fun familyGradesViewModel(container: AppContainer, parentVm: ParentViewModel) = FamilyGradesViewModel(container.parentApi, container.familyCache, { e ->
+    parentVm.onApiError(e)
+    if (e is ApiError.Http && e.httpStatus == 404) parentVm.refreshChildren()
+})
 
 /** Mở tin của push ở màn Thông báo của giáo viên. */
 private fun NavHostController.openPushed(waiting: MutableStateFlow<PushTap?>, pushedId: MutableStateFlow<String?>) {

@@ -3,7 +3,6 @@ package vn.dayhoc.app.teacher.grades
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +18,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import vn.dayhoc.app.R
+import vn.dayhoc.app.core.format.formatAverage
 import vn.dayhoc.app.core.format.formatDecimal
 import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.core.format.toInstantOrNull
@@ -243,7 +243,7 @@ fun unsavedNote(cells: List<GradeCell>, noParents: Boolean, short: Boolean, str:
 /** Luôn một số lẻ như máy chủ tính: "7,0". */
 fun averageText(average: Double?, str: Str): String =
     if (average == null) str(R.string.grade_entry_no_average, emptyList())
-    else str(R.string.grade_entry_average, listOf(String.format(Locale.ROOT, "%.1f", average).replace('.', ',')))
+    else str(R.string.grade_entry_average, listOf(formatAverage(average)))
 
 /** Kết quả các lần gửi đã được nhận mà chưa báo người dùng. */
 @Serializable

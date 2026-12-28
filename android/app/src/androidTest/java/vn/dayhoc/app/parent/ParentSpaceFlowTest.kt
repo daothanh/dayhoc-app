@@ -104,6 +104,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -125,6 +126,56 @@ class ParentSpaceFlowTest {
         compose.onNode(delete).scrollAndClick()
         compose.runOnIdle { assertEquals(2, deletes) }
         compose.runOnIdle { assertEquals(listOf("students", "accept", "students", "attendance"), api.calls) }
+    }
+
+    private fun showSpace(api: FlowParentApi, online: MutableStateFlow<Boolean>) {
+        val store = MembershipStore(
+            FakeSessionApi(MembershipsResponse(listOf(MembershipDto("m1", Roles.PARENT, "Phụ huynh của Nam")), "m1")),
+            MemoryDataStore(),
+            CoroutineScope(Dispatchers.IO),
+        )
+        runBlocking { store.load() }
+        compose.setContent {
+            TeachHubTheme {
+                ParentSpace(
+                    vm = viewModel { ParentViewModel(api, MutableStateFlow(null)) },
+                    store = store,
+                    onSwitched = {},
+                    onAddRole = {},
+                    onLogout = {},
+                    onDeleteAccount = {},
+                    onReportAbsence = {},
+                    notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
+                    invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
+                    online = online,
+                )
+            }
+        }
+    }
+
+    /** L11: mở app lúc mất mạng và chưa có bản lưu; có mạng lại thì tự tải, không phải bấm Thử lại. */
+    @Test
+    fun L11_co_mang_lai_thi_tu_vao_tab_Con() {
+        val api = FlowParentApi(consented = true).apply { studentsError = ApiError.Network }
+        val online = MutableStateFlow(false)
+        showSpace(api, online)
+        compose.waitForText("Thử lại")
+        api.studentsError = null
+        compose.runOnIdle { online.value = true }
+        compose.waitForText("Nguyễn Nam ▾")
+        compose.waitForText("Có mặt 1/1")
+    }
+
+    @Test
+    fun thu_lai_o_the_tuan_tai_lai_ca_diem() {
+        val api = FlowParentApi(consented = true).apply { childError = ApiError.Network }
+        showSpace(api, MutableStateFlow(true))
+        compose.waitForText("Không tải được điểm.")
+        api.childError = null
+        compose.onAllNodes(hasText("Thử lại") and hasClickAction())[0].performScrollTo().performClick()
+        compose.waitForText("Có mặt 1/1")
+        compose.waitForText("Chưa có điểm")
     }
 
     /** #22: "Báo vắng" → P04 chọn sẵn buổi tới → Ốm → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết. */
@@ -152,6 +203,7 @@ class ParentSpaceFlowTest {
                             onReportAbsence = { nav.navigate("absence") },
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             invoices = viewModel { InvoicesViewModel(api) },
+                            grades = viewModel { FamilyGradesViewModel(api) },
                         )
                     }
                     composable("absence") {
@@ -208,6 +260,7 @@ class ParentSpaceFlowTest {
                     onReportAbsence = {},
                     notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -282,6 +335,7 @@ class ParentSpaceFlowTest {
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -321,6 +375,7 @@ class ParentSpaceFlowTest {
                     notifications = viewModel { NotificationsViewModel(notifications, ZoneId.of("Asia/Ho_Chi_Minh")) },
                     pushTap = push,
                     invoices = viewModel { InvoicesViewModel(api) },
+                    grades = viewModel { FamilyGradesViewModel(api) },
                 )
             }
         }
@@ -366,6 +421,7 @@ class ParentSpaceFlowTest {
                             onReportAbsence = {},
                             notifications = viewModel { NotificationsViewModel(FlowNotificationsApi(), ZoneId.of("Asia/Ho_Chi_Minh")) },
                             invoices = viewModel { InvoicesViewModel(api) },
+                            grades = viewModel { FamilyGradesViewModel(api) },
                             onOpenInvoice = { id ->
                                 opened += id
                                 nav.navigate("invoice/$id")
@@ -540,6 +596,15 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
     private val tomorrow = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS)
     private val upcoming = FamilySessionDto("up1", "c1", "Toán 9A", tomorrow.toString(), tomorrow.plus(90, ChronoUnit.MINUTES).toString(), "planned", false, null)
 
+    /** Gán thì `students()`, hoặc lời gọi tuần và điểm, lỗi. */
+    @Volatile var studentsError: ApiError? = null
+    @Volatile var childError: ApiError? = null
+
+    override suspend fun grades(studentId: String): FamilyGradesDto {
+        childError?.let { throw it }
+        return FamilyGradesDto(listOf(FamilyGradeClassDto("c1", "Lý 9", "current", null, emptyList())))
+    }
+
     override suspend fun absences(studentId: String) = AbsenceListDto(reported.toList())
 
     override suspend fun reportAbsence(key: String, body: AbsenceRequestBody): AbsenceDto {
@@ -563,6 +628,7 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
 
     override suspend fun students(): FamilyStudentListDto {
         calls += "students"
+        studentsError?.let { throw it }
         if (!consented) {
             throw ApiError.Http(ParentApi.CONSENT_REQUIRED, 403, JsonObject(mapOf("termsVersion" to JsonPrimitive("2026-12-01"))))
         }
@@ -602,6 +668,7 @@ private class FlowParentApi(private var consented: Boolean = false, private var 
     }
 
     override suspend fun attendance(studentId: String, week: String?): FamilyWeekDto {
+        childError?.let { throw it }
         if (week != null) return FamilyWeekDto(studentId, week, week, FamilySummaryDto(), emptyList())
         calls += "attendance"
         return FamilyWeekDto(

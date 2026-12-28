@@ -191,6 +191,7 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         NotificationKind.WeeklyDigest -> stringResource(R.string.notif_weekly_digest, t[0])
         NotificationKind.ClassTransferred -> stringResource(R.string.notif_class_transferred, t[0], t[1])
         NotificationKind.ClassTransferCancelled -> stringResource(R.string.notif_class_transfer_cancelled, t[0])
+        NotificationKind.GradePosted -> stringResource(R.string.notif_grade_posted, t[0], t[1])
         NotificationKind.Unknown -> t.firstOrNull() ?: stringResource(R.string.notif_unknown)
     }
     val reason = when (n.reason) {
@@ -216,6 +217,7 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         n.kind == NotificationKind.PaymentRecorded ->
             if (u.isEmpty()) stringResource(R.string.notif_payment_paid, n.time) else stringResource(R.string.notif_payment_remaining, u[0], n.time)
         n.kind == NotificationKind.PaymentClaimRejected && u.isNotEmpty() -> stringResource(R.string.notif_absence_reason, u[0], n.time)
+        n.kind == NotificationKind.GradePosted && u.isNotEmpty() -> stringResource(R.string.notif_grade_posted_sub, u[0], n.time)
         n.kind == NotificationKind.SessionReminder && u.isNotEmpty() -> u[0]
         n.kind == NotificationKind.WeeklyDigest && u.isNotEmpty() -> stringResource(R.string.notif_weekly_digest_sub, u[0], u[1], n.time)
         n.kind == NotificationKind.ClassTransferred && u.isNotEmpty() -> stringResource(R.string.notif_class_transferred_sub, u[0], u[1], n.time)

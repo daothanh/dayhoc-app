@@ -52,6 +52,7 @@ fun DhListRow(
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     subtitleMaxLines: Int = Int.MAX_VALUE,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) {
     val colors = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
@@ -71,7 +72,7 @@ fun DhListRow(
                 .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
                 .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
                 .padding(Dimens.spacingControl),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = verticalAlignment,
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacingContent),
         ) {
             leading?.invoke()

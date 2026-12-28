@@ -2430,4 +2430,23 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="grade_conflict_comment_mine">Nhận xét bạn vừa ghi</string>
     <string name="grade_conflict_no_comment">Không có nhận xét</string>
     <string name="grade_conflict_open">Còn %1$d chỗ chưa chọn</string>
+    <!-- P02 khối Điểm, P20 Điểm của con theo lớp, tin "có điểm mới" -->
+    <string name="notif_grade_posted">%1$s có điểm mới · %2$s</string>
+    <string name="notif_grade_posted_sub">%1$s · %2$s</string>
+    <string name="parent_grades_section">Điểm</string>
+    <string name="parent_grades_average_of">Trung bình %1$s</string>
+    <string name="parent_grades_latest">bài gần nhất %1$s</string>
+    <string name="parent_grades_none">Chưa có điểm</string>
+    <string name="parent_grades_left">Đã rời lớp</string>
+    <string name="parent_grades_archived">Lớp đã lưu trữ</string>
+    <string name="parent_grades_block_failed">Không tải được điểm.</string>
+    <string name="parent_grades_title">Điểm %1$s</string>
+    <string name="parent_grades_average">Trung bình</string>
+    <string name="parent_grades_average_note">Tính trên thang 10, bài hệ số cao tính nhiều hơn.</string>
+    <string name="parent_grades_list">Các điểm</string>
+    <string name="parent_grades_comment">Nhận xét: %1$s</string>
+    <string name="parent_grades_new">Mới</string>
+    <string name="parent_grades_load_failed">Không tải được điểm. Kiểm tra mạng rồi thử lại.</string>
+    <string name="parent_grades_offline_none">Cần có mạng để xem điểm.</string>
+    <string name="parent_grades_gone">Điểm này không còn nữa</string>
 </resources>

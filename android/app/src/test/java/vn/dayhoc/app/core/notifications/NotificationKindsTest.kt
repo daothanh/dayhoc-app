@@ -69,6 +69,23 @@ class NotificationKindsTest {
         assertEquals(emptyList<String>(), map("payment_claim_rejected", """{"claimId":"c","invoiceId":"i"}""")!!.subtitleArgs)
     }
 
+    /** L13, L17: tin mang đủ em, lớp, đầu điểm; không có điểm số. */
+    @Test
+    fun `co diem moi mo dung con, lop, dau diem`() {
+        val n = map("grade_posted", """{"studentId":"s","studentName":"Nam","classId":"c","className":"Toán 9A","gradeItemId":"g","gradeItemName":"Kiểm tra 15 phút"}""")!!
+        assertEquals(NotificationKind.GradePosted, n.kind)
+        assertEquals(listOf("Nam", "Toán 9A"), n.titleArgs)
+        assertEquals(listOf("Kiểm tra 15 phút"), n.subtitleArgs)
+        assertEquals("Nam", n.avatarName)
+        assertEquals(NotificationTarget.Child(listOf("s"), "Nam", grade = GradeRef("c", "Toán 9A", "g")), n.target)
+        // Thiếu mã em hoặc lớp: chỉ mở tab Con. Thiếu mã đầu điểm: mở lớp, không tô dòng nào.
+        assertEquals(NotificationTarget.Child(emptyList(), "Nam"), map("grade_posted", """{"studentName":"Nam","classId":"c","className":"Toán"}""")!!.target)
+        assertEquals(NotificationTarget.Child(listOf("s"), "Nam"), map("grade_posted", """{"studentId":"s","studentName":"Nam","className":"Toán"}""")!!.target)
+        assertEquals(GradeRef("c", "Toán", null), (map("grade_posted", """{"studentId":"s","studentName":"Nam","classId":"c","className":"Toán"}""")!!.target as NotificationTarget.Child).grade)
+        assertEquals(NotificationKind.Unknown, map("grade_posted", """{"studentId":"s"}""")!!.kind)
+        assertEquals(Roles.PARENT, notificationRole("grade_posted"))
+    }
+
     @Test
     fun `loai la hoac payload hong thi van co mot dong, cham khong mo gi`() {
         val broken = listOf(

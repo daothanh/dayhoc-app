@@ -101,6 +101,7 @@ import vn.dayhoc.app.core.designsystem.TeachHubText
 import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 import vn.dayhoc.app.core.designsystem.stackedText
 import vn.dayhoc.app.core.format.formatDecimal
+import vn.dayhoc.app.core.format.savedAtText
 import vn.dayhoc.app.core.session.LocalTenantZone
 import vn.dayhoc.app.teacher.attendance.cleanNote
 import vn.dayhoc.app.teacher.classes.DiscardDialog

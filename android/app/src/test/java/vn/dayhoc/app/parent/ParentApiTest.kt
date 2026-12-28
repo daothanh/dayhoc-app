@@ -68,6 +68,25 @@ class ParentApiTest {
     }
 
     @Test
+    fun `diem cua con, thieu truong moi hay loai la van doc duoc`() = runBlocking {
+        enqueue(
+            200,
+            """{"classes":[{"classId":"c1","className":"Toán 9A","status":"current","average":7.0,"items":[
+              {"id":"g1","name":"Kiểm tra 15 phút","kind":"test","date":"2026-11-05","scale":10,"weight":1,"score":8.25,"comment":null},
+              {"id":"g2","name":"Bài tập","kind":"quiz_v9","date":"2026-10-26","scale":100,"weight":2,"score":null,"comment":"Thiếu bài 4"}]},
+              {"classId":"c2","className":"Lý 9","status":"frozen_v9","average":null,"items":[],"rank":3},
+              {"classId":"c3","className":"Hóa 9"}]}""",
+        )
+        val g = api.grades("s1")
+        assertEquals("/v1/family/students/s1/grades", server.takeRequest().url.encodedPath)
+        assertEquals(8.25, g.classes[0].items[0].score!!, 0.0)
+        assertNull(g.classes[0].items[1].score)
+        assertEquals("Thiếu bài 4", g.classes[0].items[1].comment)
+        assertNull(g.classes[1].average)
+        assertEquals("current", g.classes[2].status)
+    }
+
+    @Test
     fun `consent status va gui dong y kem Idempotency-Key`() = runBlocking {
         enqueue(200, """{"role":"parent","currentTermsVersion":"2026-12-01","accepted":false,"acceptedAt":null,"acceptedTermsVersion":null}""")
         val st = api.consentStatus()

@@ -8,6 +8,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Locale
 
 // Định dạng dùng chung giữa các vai trò (giáo viên, phụ huynh).
 
@@ -32,6 +33,14 @@ fun formatShortDay(date: LocalDate) = "${weekdayShort(date.dayOfWeek)} ${DM.form
 
 /** Số lẻ kiểu Việt, bỏ số 0 thừa: 10.0 → "10", 8.25 → "8,25". */
 fun formatDecimal(n: Double): String = BigDecimal.valueOf(n).stripTrailingZeros().toPlainString().replace('.', ',')
+
+/** Trung bình máy chủ đã làm tròn, luôn một số lẻ: 7.0 → "7,0". */
+fun formatAverage(n: Double): String = String.format(Locale.ROOT, "%.1f", n).replace('.', ',')
+
+private val SAVED_AT = DateTimeFormatter.ofPattern("HH:mm, dd/MM")
+
+/** "19:40, 12/11" cho câu "Đang xem bản tải lúc …". */
+fun savedAtText(at: Instant, zone: ZoneId): String = SAVED_AT.format(at.atZone(zone))
 
 /** "6.800.000 đ". */
 fun formatVnd(amount: Long): String = amount.toString().reversed().chunked(3).joinToString(".").reversed() + " đ"
