@@ -290,16 +290,20 @@ private struct NumberInput: View {
     let onChange: (String) -> Void
 
     @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         DhTextField(label: nil, text: $text, identifier: identifier, invalid: error != nil, spokenLabel: label)
             .keyboardType(.decimalPad)
+            .focused($focused)
             .accessibilityHint(Text(verbatim: error ?? ""))
-            .onChange(of: value, initial: true) { _, v in if v != text { text = v } }
+            .onChange(of: value, initial: true) { _, v in if v != decimalInput(text) { text = v } }
             .onChange(of: text) { _, typed in
                 let clean = decimalInput(typed)
-                if clean != typed { text = clean }
+                // Viết lại chữ lúc đang gõ có thể nuốt phím kế tiếp: dấu chấm để tới khi rời ô mới đổi thành phẩy.
+                if clean != typed.replacing(".", with: ",") { text = clean }
                 if clean != value { onChange(clean) }
             }
+            .onChange(of: focused) { _, now in if !now { text = decimalInput(text) } }
     }
 }

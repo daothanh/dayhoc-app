@@ -75,8 +75,10 @@ final class GradeItemsUITests: XCTestCase {
         save(app, "Tạo")
         app.see("Vui lòng nhập tên")
         app.replaceText(field(app, "scale"), "100.5")
-        app.hasValue(field(app, "scale"), "100,5")
         app.see("Nhập số lớn hơn 0, tối đa 100")
+        // Rời ô mới đổi chấm thành phẩy.
+        app.press(field(app, "name"))
+        app.hasValue(field(app, "scale"), "100,5")
         app.replaceText(field(app, "scale"), "10")
         app.replaceText(field(app, "name"), "Giữa kỳ")
         save(app, "Tạo")
