@@ -438,7 +438,7 @@ struct TeacherSpaceView: View {
             if tab != 0, today.data == nil, !Task.isCancelled { await today.refresh() }
         }
         .task { app.attendance.requestSync() }
-        .task { await restoreGradeForm() }
+        .task { await restoreGrades() }
         // Đồng bộ nền xong một lô: tải lại Hôm nay; lô bị xóa vì lỗi không thử lại được thì báo.
         .task {
             for await event in app.attendance.engine.events() {
@@ -539,13 +539,13 @@ struct TeacherSpaceView: View {
         return s.needsNetwork
     }
 
-    /// [L11] App bị dừng khi form đầu điểm còn dở: mở lại đúng lớp và form đó. Chạy một lần cho mỗi không gian.
-    private func restoreGradeForm() async {
+    /// [L11] [A22] App bị dừng khi form đầu điểm hay bảng điểm còn dở: mở lại đúng lớp và màn đó. Chạy một lần cho mỗi không gian.
+    private func restoreGrades() async {
         guard restoring else { return }
-        let kept = await app.gradeDrafts.load()
-        if let kept, classDetail == nil {
+        let (entry, form) = (await app.gradeEntryDrafts.load(), await app.gradeDrafts.load())
+        if let classId = entry?.classId ?? form?.classId, classDetail == nil {
             tab = 2
-            classDetail = ClassDetailRoute(classId: kept.classId, grade: kept)
+            classDetail = ClassDetailRoute(classId: classId, grade: entry.map { GradeRoute(entry: $0) } ?? form.map { GradeRoute(form: $0) })
         }
         restoring = false
     }

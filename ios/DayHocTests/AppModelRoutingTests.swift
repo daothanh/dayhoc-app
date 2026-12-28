@@ -225,6 +225,28 @@ struct AppModelRoutingTests {
         #expect(await model.gradeDrafts.load() == Self.kept)
     }
 
+    /// Bảng điểm đang nhập nằm riêng, không đè lên form; đồng ý bỏ thì mất cả hai, kể cả khi bản lớn còn đang ghi.
+    @Test func bangDiemDangNhapTachKhoiFormVaCungBiBo() async {
+        let model = await reopenedWithDraft()
+        let cells = (0..<500).map { GradeCell(row: gradeRow("s\($0)"), comment: CommentEdit(base: nil, text: String(repeating: "ệ", count: 500))) }
+        let entry = KeptGrades(
+            classId: "c1", className: "Toán 9A", item: gradeItem(), scale: 10, cells: cells, command: nil, problem: nil, scaleFrom: nil, left: [], conflicts: [],
+            resolving: false, savedSoFar: nil, loadedAt: Date(timeIntervalSince1970: 0)
+        )
+        await model.gradeEntryDrafts.keep(entry)
+        #expect(await model.gradeEntryDrafts.load() == entry)
+        #expect(await model.gradeDrafts.load() == Self.kept)
+        let old = model.gradeEntryDrafts
+        let writing = Task { await old.keep(entry) }
+        await Task.yield()
+        model.dropGradeDraft()
+        await old.keep(entry)
+        await writing.value
+        await eventually { await old.load() == nil }
+        #expect(await old.load() == nil)
+        #expect(await model.gradeDrafts.load() == nil)
+    }
+
     // MARK: Mở app khi mất mạng (`SplashViewModelTest` bên Android)
 
     /// Mở app trên `device` đã có `u1` đăng nhập; `reply` trả lời `GET me/memberships` và `auth/refresh`.

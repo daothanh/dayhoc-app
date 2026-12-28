@@ -306,6 +306,24 @@ struct GradeItemTests {
         _ = await dying.value
     }
 
+    @Test("L11 app bị dừng lúc đang gửi lệnh xóa thì là chưa rõ, gửi lại cùng khóa")
+    func restoreMidDelete() async throws {
+        let gate = AsyncGate()
+        let item = gradeItem(graded: 3)
+        api.items = [item]
+        api.onWrite = { await gate.wait() }
+        let m = form(item)
+        let dying = Task { await m.delete() }
+        await eventually { api.writes.count == 1 }
+        let again = try #require(await reborn(m))
+        #expect(again.deleteUnsure && again.unsaved && again.sending == nil)
+        api.onWrite = {}
+        await again.delete()
+        #expect(api.writes[0] == api.writes[1] && again.done == .deleted)
+        await gate.open()
+        await dying.value
+    }
+
     @Test("L11 lệnh lưu, lệnh xóa chỉ rời máy sau khi đã ghi xuống", arguments: [false, true])
     func keptBeforeSending(deleting: Bool) async {
         let (gate, store) = (AsyncGate(), store)

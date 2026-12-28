@@ -146,8 +146,8 @@ extension PutGradesResultDTO {
 }
 
 /// Một phần tử của `details.conflicts` (409 `cells_stale`).
-struct GradeConflictDTO: Decodable, Equatable {
-    struct Values: Decodable, Equatable {
+struct GradeConflictDTO: Codable, Equatable {
+    struct Values: Codable, Equatable {
         var score: Double?
         var comment: String?
     }

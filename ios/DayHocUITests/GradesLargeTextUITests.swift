@@ -50,6 +50,7 @@ final class GradesLargeTextUITests: XCTestCase {
     private func form(_ size: String) {
         let app = openGrades("+graded", size)
         app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        app.press(app.buttons["gradeEntry.edit"])
         let (scale, weight) = (app.textFields["gradeForm.scale"], app.textFields["gradeForm.weight"])
         XCTAssertTrue(scale.waitForExistence(timeout: 15))
         postSignal("offline")
@@ -71,6 +72,51 @@ final class GradesLargeTextUITests: XCTestCase {
         shot(app, "\(size)-hop-xoa")
     }
 
+    private func entry(_ size: String) {
+        let app = openGrades("+entry+left+staleboth", size)
+        app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        let (first, second, save) = (app.textFields["gradeEntry.score.s1"], app.textFields["gradeEntry.score.s2"], app.buttons["gradeEntry.save"])
+        inside(app, first)
+        inside(app, app.buttons["gradeEntry.edit"])
+        inside(app, app.buttons["Quay lại"].firstMatch)
+        XCTAssertGreaterThanOrEqual(first.frame.minY, app.buttons["gradeEntry.student.s1"].frame.maxY - 1, "Chữ lớn thì ô điểm xuống dưới tên")
+        shot(app, "\(size)-nhap-diem")
+        app.reveal(first)
+        first.tap()
+        first.enter("12")
+        app.press(app.buttons["gradeEntry.next"])
+        XCTAssertTrue(second.waitUntil("hasKeyboardFocus == true"))
+        XCTAssertTrue(second.isHittable)
+        shot(app, "\(size)-nhap-diem-ban-phim")
+        app.press(app.buttons["gradeEntry.done"])
+        app.press(save)
+        XCTAssertTrue(first.waitUntil("hasKeyboardFocus == true"), "Bấm Lưu thì về ô sai")
+        shot(app, "\(size)-nhap-diem-o-sai")
+        first.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "8")
+        app.press(app.buttons["gradeEntry.done"])
+        app.reveal(app.buttons["gradeEntry.student.s2"], above: save)
+        app.buttons["gradeEntry.student.s2"].tap()
+        let comment = app.descendants(matching: .any)["gradeEntry.comment.s2"]
+        app.reveal(comment, above: save)
+        app.replaceText(comment, "Trình bày sạch, cần xem lại hằng đẳng thức")
+        app.press(app.buttons["gradeEntry.done"])
+        app.reveal(second, above: save)
+        app.replaceText(second, "8")
+        app.press(app.buttons["gradeEntry.done"])
+        app.press(save)
+        app.see("Vừa được sửa ở máy khác")
+        shot(app, "\(size)-man-chon")
+        inside(app, save)
+        for id in ["score.theirs", "score.mine", "comment.theirs", "comment.mine"] {
+            let choice = app.buttons["gradeConflict.s2.\(id)"]
+            app.reveal(choice, above: save)
+            inside(app, choice)
+        }
+        shot(app, "\(size)-man-chon-cuon")
+    }
+
+    func testEntryAtXXXL() { entry("XXXL") }
+    func testEntryAtLargestText() { entry("AX5") }
     func testBookAtXXXL() { book("XXXL") }
     func testBookAtLargestText() { book("AX5") }
     func testFormAtXXXL() { form("XXXL") }
@@ -80,6 +126,7 @@ final class GradesLargeTextUITests: XCTestCase {
     func testProblemIsReachableAtLargestText() {
         let app = openGrades("+one+lost", "AX5")
         app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        app.press(app.buttons["gradeEntry.edit"])
         app.replaceText(app.textFields["gradeForm.name"], "Tên mới")
         app.press(app.buttons["gradeForm.save"])
         let banner = app.staticTexts["Chưa rõ đã lưu chưa"]

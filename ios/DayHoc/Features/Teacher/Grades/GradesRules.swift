@@ -95,6 +95,9 @@ func decimalInput(_ text: String) -> String {
     return String(out.prefix(8))
 }
 
+/// Có ký tự phải bỏ khỏi ô số ngay lúc đang gõ (phẩy thứ hai, chữ); dấu chấm thì không, rời ô mới đổi thành phẩy.
+func dropsDecimalInput(_ typed: String) -> Bool { decimalInput(typed) != typed.replacing(".", with: ",") }
+
 /// Body tạo (`base` `nil`: đủ trường) hoặc sửa (chỉ trường đổi). `nil` = form còn lỗi.
 func gradeBody(_ base: GradeItemDTO?, _ f: GradeFields) -> GradeItemBody? {
     guard gradeErrors(f).isEmpty else { return nil }

@@ -11,13 +11,13 @@ struct GradeItemRoute: Identifiable, Hashable {
 struct GradeItemHost: View {
     let app: AppModel
     let onClose: () -> Void
-    /// `nil` = đầu điểm đã bị xóa ở máy khác.
-    let onDone: (GradeFormDone?) -> Void
+    /// `nil` = đầu điểm đã bị xóa ở máy khác. Kèm bản vừa lưu.
+    let onDone: (GradeFormDone?, GradeItemDTO?) -> Void
 
     @State private var model: GradeItemModel
     @State private var online: Bool
 
-    init(app: AppModel, classId: String, className: String, route: GradeItemRoute, onClose: @escaping () -> Void, onDone: @escaping (GradeFormDone?) -> Void) {
+    init(app: AppModel, classId: String, className: String, route: GradeItemRoute, onClose: @escaping () -> Void, onDone: @escaping (GradeFormDone?, GradeItemDTO?) -> Void) {
         self.app = app
         self.onClose = onClose
         self.onDone = onDone
@@ -36,12 +36,11 @@ struct GradeItemHost: View {
 }
 
 /// [T20a] Thêm, sửa, xóa đầu điểm (Figma G05–G07).
-/// shortcut: tạo xong về danh sách; PR màn nhập điểm (T20b) đổi nhãn nút thành "Tạo và nhập điểm" và mở màn đó.
 private struct GradeItemView: View {
     let model: GradeItemModel
     let online: Bool
     let onClose: () -> Void
-    let onDone: (GradeFormDone?) -> Void
+    let onDone: (GradeFormDone?, GradeItemDTO?) -> Void
 
     @State private var confirmDiscard = false
     @Environment(\.dhColors) private var colors
@@ -72,7 +71,7 @@ private struct GradeItemView: View {
         .navigationBarBackButtonHidden()
         .discardChangesAlert(isPresented: $confirmDiscard, prompt: model.unsure ? .sent : .form, onDiscard: leave)
         .reportUnsaved(model.unsaved, saving: model.sending != nil, model.unsure ? .sent : .form)
-        .onChange(of: model.done) { _, done in if let done { onDone(done) } }
+        .onChange(of: model.done) { _, done in if let done { onDone(done, model.base) } }
         .overlay { dialog }
     }
 
@@ -164,7 +163,7 @@ private struct GradeItemView: View {
 
     private func gone() {
         model.leave()
-        onDone(nil)
+        onDone(nil, nil)
     }
 }
 
@@ -258,12 +257,14 @@ private struct GradeFieldsForm: View {
                 label: "gradeForm.scale", required: true, errorText: error(.scale),
                 helper: scaleLocked ? "gradeForm.scaleLocked" : "gradeForm.max \(gradeScaleMax)", enabled: !scaleLocked
             ) {
-                NumberInput(label: "gradeForm.scale", value: f.scale, error: error(.scale), identifier: "gradeForm.scale") { v in model.update { $0.scale = v } }
+                CleanedInput(label: "gradeForm.scale", value: f.scale, error: error(.scale), identifier: "gradeForm.scale", clean: decimalInput) { v in model.update { $0.scale = v } }
+                    .keyboardType(.decimalPad)
                     .disabled(scaleLocked)
             }
             .id(GradeField.scale)
             FormField(label: "gradeForm.weight", required: true, errorText: error(.weight), helper: "gradeForm.max \(gradeWeightMax)") {
-                NumberInput(label: "gradeForm.weight", value: f.weight, error: error(.weight), identifier: "gradeForm.weight") { v in model.update { $0.weight = v } }
+                CleanedInput(label: "gradeForm.weight", value: f.weight, error: error(.weight), identifier: "gradeForm.weight", clean: decimalInput) { v in model.update { $0.weight = v } }
+                    .keyboardType(.decimalPad)
             }
             .id(GradeField.weight)
         }
@@ -281,29 +282,32 @@ private struct GradeFieldsForm: View {
     }
 }
 
-/// Ô số thập phân kiểu Việt. Giữ chữ riêng vì `TextField` không vẽ lại khi giá trị đã lọc trùng giá trị cũ ("8,2" gõ thêm phẩy).
-private struct NumberInput: View {
+/// Ô nhập có lọc chữ. `onChange` luôn nhận chữ đã lọc (`clean`), còn chữ trong ô thì để tới lúc rời ô mới viết lại:
+/// viết lại lúc đang gõ có thể nuốt phím kế tiếp hoặc phá bộ gõ tiếng Việt. `rewrites`: chữ có ký tự phải bỏ ngay.
+struct CleanedInput: View {
     let label: LocalizedStringKey
     let value: String
     let error: String?
     let identifier: String
+    var prompt: LocalizedStringResource?
+    var maxLines = 1
+    let clean: (String) -> String
+    var rewrites: (String) -> Bool = dropsDecimalInput
     let onChange: (String) -> Void
 
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        DhTextField(label: nil, text: $text, identifier: identifier, invalid: error != nil, spokenLabel: label)
-            .keyboardType(.decimalPad)
+        DhTextField(label: nil, text: $text, prompt: prompt, identifier: identifier, invalid: error != nil, maxLines: maxLines, spokenLabel: label)
             .focused($focused)
             .accessibilityHint(Text(verbatim: error ?? ""))
-            .onChange(of: value, initial: true) { _, v in if v != decimalInput(text) { text = v } }
+            .onChange(of: value, initial: true) { _, v in if v != clean(text) { text = v } }
             .onChange(of: text) { _, typed in
-                let clean = decimalInput(typed)
-                // Viết lại chữ lúc đang gõ có thể nuốt phím kế tiếp: dấu chấm để tới khi rời ô mới đổi thành phẩy.
-                if clean != typed.replacing(".", with: ",") { text = clean }
-                if clean != value { onChange(clean) }
+                let kept = clean(typed)
+                if rewrites(typed) { text = kept }
+                if kept != value { onChange(kept) }
             }
-            .onChange(of: focused) { _, now in if !now { text = decimalInput(text) } }
+            .onChange(of: focused) { _, now in if !now { text = clean(text) } }
     }
 }

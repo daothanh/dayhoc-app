@@ -7,14 +7,16 @@ extension GradeBookModel {
 }
 
 extension View {
-    /// Tải mỗi khi sổ điểm hiện lên (mở tab, quay lại từ form, mở lại app) và khi mạng vừa đổi.
-    func loadsGradeBook(_ model: GradeBookModel, visible: Bool, online: Bool) -> some View { modifier(GradeBookLoad(model: model, visible: visible, online: online)) }
+    /// Tải mỗi khi màn hiện lên (mở tab, quay lại từ màn con, mở lại app) và khi mạng vừa đổi.
+    func refreshesWhenShown(visible: Bool = true, online: Bool, _ refresh: @escaping () async -> Void) -> some View {
+        modifier(RefreshWhenShown(visible: visible, online: online, refresh: refresh))
+    }
 }
 
-private struct GradeBookLoad: ViewModifier {
-    let model: GradeBookModel
+private struct RefreshWhenShown: ViewModifier {
     let visible: Bool
     let online: Bool
+    let refresh: () async -> Void
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -25,16 +27,16 @@ private struct GradeBookLoad: ViewModifier {
             .onChange(of: scenePhase) { _, phase in if phase == .active { load() } }
     }
 
-    private func load() { if visible { Task { await model.refresh() } } }
+    private func load() { if visible { Task { await refresh() } } }
 }
 
 /// [T20] Nội dung sổ điểm (Figma G01–G04), đặt trong danh sách cuộn của màn chứa nó. `writable`: lớp còn tạo, sửa được đầu điểm.
-/// shortcut: `onOpen` mở form sửa vì chưa có màn nhập điểm; PR T20b cho mở màn đó, kể cả khi lớp chỉ xem, lưu trữ (`nil` = dòng không chạm được).
+/// `onOpen`: mở bảng điểm [T20b] của đầu điểm, kể cả khi lớp chỉ xem hay mất mạng.
 struct GradeBook: View {
     let model: GradeBookModel
     let offline: Bool
     let writable: Bool
-    let onOpen: ((GradeItemDTO) -> Void)?
+    let onOpen: (GradeItemDTO) -> Void
 
     @Environment(\.tenantTimeZone) private var timeZone
 
@@ -51,7 +53,7 @@ struct GradeBook: View {
             } else {
                 DhListGroup {
                     ForEach(items) { d in
-                        DhListRow(title: "\(d.name)", subtitle: gradeItemSubtitle(d), onTap: onOpen.map { open in { open(d) } }) { if onOpen != nil { DhChevron() } }
+                        DhListRow(title: "\(d.name)", subtitle: gradeItemSubtitle(d), onTap: { onOpen(d) }) { DhChevron() }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("grades.item.\(d.id)")
                     }
@@ -80,16 +82,17 @@ struct ArchivedGradesRoute: Identifiable, Hashable {
 
 struct ArchivedGradesHost: View {
     let app: AppModel
-    let className: String
+    let route: ArchivedGradesRoute
     let onBack: () -> Void
     let onMessage: (String) -> Void
 
     @State private var model: GradeBookModel
+    @State private var entry: GradeRoute?
     @State private var online: Bool
 
     init(app: AppModel, route: ArchivedGradesRoute, onBack: @escaping () -> Void, onMessage: @escaping (String) -> Void) {
         self.app = app
-        className = route.className
+        self.route = route
         self.onBack = onBack
         self.onMessage = onMessage
         _model = State(initialValue: GradeBookModel(app: app, classId: route.classId))
@@ -97,8 +100,16 @@ struct ArchivedGradesHost: View {
     }
 
     var body: some View {
-        ArchivedGradesView(model: model, className: className, online: online, onBack: onBack, onMessage: onMessage)
+        ArchivedGradesView(model: model, className: route.className, online: online, onOpen: { entry = GradeRoute(item: $0) }, onBack: onBack, onMessage: onMessage)
             .trackOnline(app.connectivity, $online)
+            .navigationDestination(item: $entry) { opened in
+                if let item = opened.item {
+                    GradeEntryHost(
+                        app: app, classId: route.classId, className: route.className, item: item, route: opened, archived: true,
+                        onBack: { entry = nil }, onGone: { _ in entry = nil }
+                    )
+                }
+            }
     }
 }
 
@@ -107,6 +118,7 @@ private struct ArchivedGradesView: View {
     let model: GradeBookModel
     let className: String
     let online: Bool
+    let onOpen: (GradeItemDTO) -> Void
     let onBack: () -> Void
     let onMessage: (String) -> Void
 
@@ -119,14 +131,14 @@ private struct ArchivedGradesView: View {
                         .accessibilityElement(children: .combine)
                         .padding(TeachHubTokens.Dimens.spacingPage)
                     SectionLabel(key: "grades.section").padding(.horizontal, TeachHubTokens.Dimens.spacingPage)
-                    GradeBook(model: model, offline: !online || model.offline, writable: false, onOpen: nil)
+                    GradeBook(model: model, offline: !online || model.offline, writable: false, onOpen: onOpen)
                 }
             }
             .refreshable { await model.refresh() }
         }
         .dhScreen()
         .toolbar(.hidden, for: .navigationBar)
-        .loadsGradeBook(model, visible: true, online: online)
+        .refreshesWhenShown(online: online) { await model.refresh() }
         .onChange(of: model.message) { _, m in
             if let m {
                 onMessage(m)
