@@ -87,7 +87,7 @@ private func decimalError(_ text: String, max: Int) -> GradeFieldError? {
 
 func decimalOf(_ text: String) -> Double? { Double(text.replacing(",", with: ".")) }
 
-/// Chữ của ô số: nhận cả chấm và phẩy, luôn hiện phẩy; phẩy thứ hai trở đi bị bỏ.
+/// Chữ của ô số: nhận cả chấm và phẩy, luôn trả về phẩy; phẩy thứ hai trở đi bị bỏ.
 func decimalInput(_ text: String) -> String {
     var out = ""
     for ch in text.replacing(".", with: ",") where ("0"..."9").contains(ch) || (ch == "," && !out.contains(",")) { out.append(ch) }
