@@ -14,15 +14,31 @@ struct ParentSpaceView: View {
     @State private var invoices: InvoicesModel
     /// P03 chi tiết hóa đơn đang mở (màn đẩy từ tab Học phí hoặc thông báo).
     @State private var invoice: InvoiceRoute?
+    /// Khối Điểm ở tab Con; P20 dùng chung.
+    @State private var grades: FamilyGradesModel
+    /// P20 đang mở (màn đẩy từ khối Điểm hoặc tin "có điểm mới").
+    @State private var openGrades: ChildGradesRoute?
+    @State private var online: Bool
 
     init(app: AppModel) {
         self.app = app
         let parent = ParentModel(
             source: ParentAPI(api: app.api),
             remembered: { [weak app] in app?.parentSelectedChild },
-            remember: { [weak app] in app?.parentSelectedChild = $0 }
+            remember: { [weak app] in app?.parentSelectedChild = $0 },
+            cache: app.familyCache
         )
         _model = State(initialValue: parent)
+        let scores = FamilyGradesModel(source: ParentAPI(api: app.api), cache: app.familyCache)
+        scores.onError = { [weak parent] error in
+            Task {
+                await parent?.handleAPIError(error)
+                // Máy khác vừa gỡ con: tải lại danh sách con để báo và sang con khác.
+                if error.status == 404 { await parent?.refreshChildren() }
+            }
+        }
+        _grades = State(initialValue: scores)
+        _online = State(initialValue: app.connectivity.isOnline)
         let memberships = app.memberships
         let n = NotificationsModel(source: NotificationsAPI(api: app.api), membershipId: memberships.active?.id)
         n.onError = { [weak parent, weak memberships] error in
@@ -46,6 +62,23 @@ struct ParentSpaceView: View {
 
     /// Chờ biết đã đồng ý điều khoản (Ready hoặc Failed) rồi mới gọi `/notifications`.
     private var canLoadNotifications: Bool { model.phase == .ready || model.phase == .failed }
+
+    /// Con mà tab Con đang hiện (không bị màn đẩy che): điểm tải lại mỗi khi con này, tab hoặc mạng đổi.
+    private var childOnScreen: String? {
+        model.phase == .ready && tab == 0 && openGrades == nil && absence == nil && invoice == nil ? model.selectedId : nil
+    }
+
+    private func showGrades() { if let childOnScreen { grades.show(childOnScreen) } }
+
+    /// Chạm một tin, hoặc push vừa chạm có màn đích.
+    private func open(_ item: NotificationItem) {
+        if let id = item.invoiceId {
+            invoice = InvoiceRoute(id: id)
+        } else if let target = item.child {
+            tab = 0
+            Task { await model.openChild(target) }
+        }
+    }
 
     var body: some View {
         let consent = model.phase == .consent
@@ -72,14 +105,7 @@ struct ParentSpaceView: View {
                         NotificationsList(
                             model: notifications,
                             emptyBody: "notifications.parentEmpty.body",
-                            onOpen: { item in
-                                if let id = item.invoiceId {
-                                    invoice = InvoiceRoute(id: id)
-                                } else if let target = item.child {
-                                    tab = 0
-                                    Task { await model.openChild(target) }
-                                }
-                            }
+                            onOpen: open
                         ) {
                             app.toast = String(localized: "notifications.refreshFailed")
                         }
@@ -97,7 +123,11 @@ struct ParentSpaceView: View {
                     .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
                 } else {
                     VStack(spacing: 0) {
-                        if model.offline && !noData { DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body") }
+                        if model.phase == .ready, grades.state.studentId == model.selectedId, grades.state.classes != nil, grades.state.offline || grades.state.stale {
+                            SavedGradesBanner(loadedAt: grades.state.loadedAt, offline: grades.state.offline, timeZone: model.timeZone)
+                        } else if model.offline && !noData {
+                            DhOfflineBanner(title: "parent.offline.title", description: "parent.offline.body")
+                        }
                         switch model.phase {
                         case .loading:
                             ParentSkeleton()
@@ -113,7 +143,10 @@ struct ParentSpaceView: View {
                                 AccountSection(onLogout: app.requestLogout, onDelete: deleteAccount).padding(TeachHubTokens.Dimens.spacingPage)
                             }
                         default:
-                            ChildTab(model: model, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive, onOpenFees: openFees) { child in
+                            ChildTab(
+                                model: model, grades: grades, onLogout: app.requestLogout, onDelete: deleteAccount, onInviteLink: app.invites.receive, onOpenFees: openFees,
+                                onOpenGrades: { child, ref in openGrades = ChildGradesRoute(studentId: child.id, studentName: child.fullName, ref: ref) }
+                            ) { child in
                                 absence = AbsenceRoute(studentId: child.id, studentName: child.fullName)
                             }
                         }
@@ -122,7 +155,29 @@ struct ParentSpaceView: View {
                     .safeAreaInset(edge: .bottom) { DhBottomNav(items: items, selected: $tab) }
                 }
             }
-            .task { await model.load() }
+            // Đóng màn đẩy thì `.task` chạy lại: danh sách con đã có, `refreshChildren` làm mới ngầm chứ không nháy khung tải.
+            .task { if model.phase != .ready { await model.load() } }
+            .trackOnline(app.connectivity, $online)
+            .onChange(of: online) { _, on in
+                if on, model.offline { Task { await model.reconnected() } }
+                showGrades()
+            }
+            .onChange(of: childOnScreen, initial: true) { showGrades() }
+            // Đang mở hóa đơn hoặc báo vắng thì chờ đóng: nội dung đang nhập ở đó không được mất.
+            .onChange(of: invoice == nil && absence == nil ? model.openGrade : nil) { _, ref in
+                guard let ref else { return }
+                model.gradeOpened()
+                // Đã sang tab khác trong lúc chờ thì thôi.
+                guard tab == 0, let child = model.selected else { return }
+                // Tải lại trước khi mở: bản đang có trong bộ nhớ cũ hơn tin, chưa có điểm này không có nghĩa là đã xóa.
+                grades.show(child.id)
+                openGrades = ChildGradesRoute(studentId: child.id, studentName: child.fullName, ref: ref)
+            }
+            .onChange(of: notifications.open) { _, item in
+                guard let item else { return }
+                notifications.opened()
+                if tab == parentNotificationsTab { open(item) }
+            }
             // Tải một lần cho huy hiệu khi đã qua P01a, và tải lại mỗi lần mở tab Thông báo.
             .task(id: "\(canLoadNotifications)-\(tab)") {
                 let notLoaded = notifications.loading || notifications.failed
@@ -141,6 +196,7 @@ struct ParentSpaceView: View {
                 let waiting = app.push.openRequested(for: Roles.parent)
                 tab = parentTab(afterPush: app.push, current: tab)
                 guard waiting, !app.push.openRequested(for: Roles.parent) else { return }
+                openGrades = nil
                 // Chưa qua P01a thì chỉ ghi nhớ để mở sau khi qua.
                 notifications.expectPushed(app.push.takeNotificationId() ?? "")
                 if canLoadNotifications { Task { await notifications.refresh() } }
@@ -149,6 +205,7 @@ struct ParentSpaceView: View {
             .onChange(of: app.foregroundPushes) { if canLoadNotifications { Task { await notifications.refresh() } } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await model.refreshChildren() } }
+                if phase == .active { showGrades() }
                 if phase == .active, canLoadNotifications { Task { await notifications.refresh() } }
                 if phase == .active, canLoadNotifications, tab == parentFeesTab { Task { await invoices.refresh() } }
             }
@@ -162,6 +219,20 @@ struct ParentSpaceView: View {
             }
             .navigationDestination(item: $invoice) { route in
                 InvoiceHost(app: app, route: route, timeZone: model.timeZone) { invoice = nil }
+            }
+            .navigationDestination(item: $openGrades) { route in
+                ChildGradesView(
+                    model: grades, route: route, online: online, timeZone: model.timeZone, onMessage: { app.toast = $0 },
+                    onBack: { openGrades = nil }, onRefused: { openGrades = nil },
+                    onClassGone: {
+                        app.toast = String(localized: "parent.grades.gone")
+                        openGrades = nil
+                    }
+                )
+                // Tin khác mở khi P20 còn hiện: màn mới, cuộn lại từ đầu.
+                .id(route.id)
+                // `.task` của tab Con dừng khi bị màn này che.
+                .trackOnline(app.connectivity, $online)
             }
             // Quay lại từ P03 (kể cả đóng vì CONSENT_REQUIRED): tải lại để mở P01a nếu cần và cập nhật trạng thái hóa đơn.
             .onChange(of: invoice) { _, now in
@@ -354,12 +425,14 @@ struct ConsentContent<Footer: View>: View {
 /// Tab Con (P02 rút gọn, Figma C17): đầu trang chọn con, thẻ chuyên cần tuần.
 private struct ChildTab: View {
     let model: ParentModel
+    let grades: FamilyGradesModel
     let onLogout: () async -> Void
     let onDelete: () -> Void
     /// Dán link ở P05a: mở thẻ lời mời với mã trong link.
     let onInviteLink: (String) -> Void
     /// Tab Học phí của em đang nghỉ.
     let onOpenFees: (_ studentId: String) -> Void
+    let onOpenGrades: (FamilyStudentDTO, GradeRef) -> Void
     let onReportAbsence: (FamilyStudentDTO) -> Void
 
     @State private var picker = false
@@ -379,7 +452,15 @@ private struct ChildTab: View {
                     ForEach(model.absences) { a in
                         ReportedAbsence(absence: a, timeZone: model.timeZone, cancelling: model.cancelling == a.id) { confirmCancel = a }
                     }
-                    if child.away { AwayCard(child: child) { onOpenFees(child.id) } } else { WeekCard(model: model) { onReportAbsence(child) } }
+                    if child.away { AwayCard(child: child) { onOpenFees(child.id) } } else {
+                        WeekCard(model: model, onRetry: {
+                            grades.refresh()
+                            Task { await model.retryWeek() }
+                        }) { onReportAbsence(child) }
+                    }
+                    GradesBlock(state: grades.state, studentId: child.id, timeZone: model.timeZone, onRetry: { grades.refresh() }) {
+                        onOpenGrades(child, GradeRef(classId: $0.classId, className: $0.className, itemId: nil))
+                    }
                 } else {
                     // P05 (Figma B16): ẩn quét QR và nhắn giáo viên, chỉ còn nhập mã/dán link.
                     DhEmptyState(
@@ -521,6 +602,7 @@ private struct AwayCard: View {
 
 private struct WeekCard: View {
     let model: ParentModel
+    let onRetry: () -> Void
     let onReportAbsence: () -> Void
 
     @Environment(\.dhColors) private var colors
@@ -549,7 +631,7 @@ private struct WeekCard: View {
                     .dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
             } else if model.weekFailed {
                 Text("parent.week.failed").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
-                DhTextButton(title: "retry") { Task { await model.retryWeek() } }
+                DhTextButton(title: "retry", action: onRetry)
             } else {
                 DhSkeletonBar(height: 48, radius: 10)
                 DhSkeletonBar(width: 200, height: 9)
