@@ -135,9 +135,10 @@ private struct GradeEntryView: View {
 
 private enum EntryField: Hashable { case score(String), comment(String) }
 
-/// Ô đang có con trỏ và chỗ trống của bảng.
+/// Ô đang có con trỏ, lỗi của ô đó và chỗ trống của bảng.
 private struct Spot: Equatable {
     let field: EntryField?
+    let error: GradeFieldError?
     let height: CGFloat
 }
 
@@ -169,6 +170,7 @@ private struct EntryTable: View {
         // Cỡ trợ năng: bàn phím mở thì nhường hết chỗ để tên em và ô đang gõ cùng thấy; bấm Xong là hiện lại.
         let compact = focus != nil && typeSize.isAccessibilitySize
         let showBar = !active.isEmpty && !archived && !compact && !(focus != nil && height - barHeight < listMin)
+        let error = active.first { focus == .score($0.id) }?.error(s.scale)
         VStack(spacing: 0) {
             if !compact || typeSize < .accessibility3 {
                 let subtitle = String(localized: "gradeEntry.subtitle \(model.className) \(gradeDay(s.item.date)) \(formatDecimal(s.item.weight))")
@@ -198,15 +200,17 @@ private struct EntryTable: View {
                     if let focus { keyboardBar(focus, active, proxy) }
                 }
                 // Chỗ trống và chiều cao dòng đổi sau khi có con trỏ: cuộn lại khi đã yên.
-                .task(id: Spot(field: compact ? focus : nil, height: height)) {
+                .task(id: Spot(field: compact ? focus : nil, error: error, height: height)) {
                     guard compact, case let .score(id) = focus else { return }
                     try? await Task.sleep(for: .milliseconds(150))
-                    if !Task.isCancelled { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                    // Có dòng lỗi thì dòng cao: căn giữa sẽ đẩy tên xuống dưới đầu cột dính.
+                    if !Task.isCancelled { withAnimation { proxy.scrollTo(id, anchor: error == nil ? .center : .bottom) } }
                 }
                 .onChange(of: s.scaleFrom) { _, from in if from != nil { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } } }
             }
         }
-        .onChange(of: focus) { _, now in if case let .score(id) = now, open != id { open = nil } }
+        // Cỡ trợ năng: nhận xét của chính em đó cũng gập, không thì tên và ô điểm không cùng vừa chỗ trống.
+        .onChange(of: focus) { _, now in if case let .score(id) = now, open != id || typeSize.isAccessibilitySize { open = nil } }
     }
 
     @ViewBuilder private func editButton(_ s: GradeEntryState) -> some View {

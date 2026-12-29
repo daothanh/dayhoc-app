@@ -158,6 +158,7 @@ final class GradeEntryUITests: XCTestCase {
         XCTAssertTrue(field.waitUntil("value == %@ OR value == %@", kept, kept.trimmingCharacters(in: .whitespaces)))
     }
 
+    /// Không chứng minh được lỗi tự sửa chính tả đến muộn: bỏ phần chặn trong `CleanedInput` thì ca này vẫn xanh (6/6 lần).
     func testFailedSaveKeepsTypedCommentWhenFieldReopens() {
         let app = openEntry("+lost")
         app.press(student(app, 1))

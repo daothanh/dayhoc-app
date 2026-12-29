@@ -115,6 +115,16 @@ final class GradesLargeTextUITests: XCTestCase {
         shot(app, "\(size)-man-chon-cuon")
     }
 
+    private func seesNameAndCell(_ app: XCUIApplication, _ n: Int, _ name: String, slack: CGFloat = 0) {
+        let (student, cell) = (app.buttons["gradeEntry.student.s\(n)"], app.textFields["gradeEntry.score.s\(n)"])
+        XCTAssertTrue(cell.waitUntil("hasKeyboardFocus == true"))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot(app, name)
+        let (top, bottom) = (app.staticTexts["gradeEntry.scale"].frame.maxY, app.buttons["gradeEntry.done"].frame.minY)
+        XCTAssertGreaterThanOrEqual(student.frame.minY, top - slack, "Tên em \(n) bị đầu cột che")
+        XCTAssertLessThanOrEqual(cell.frame.maxY, bottom, "Ô của em \(n) bị bàn phím che")
+    }
+
     /// Ghi nhầm em là lỗi nặng: mỗi lần chuyển ô phải thấy cả tên em lẫn ô điểm.
     func testNameAndCellStayVisibleTogetherAtLargestText() {
         let app = openGrades("+entry+longname", "AX5")
@@ -122,17 +132,46 @@ final class GradesLargeTextUITests: XCTestCase {
         app.press(app.textFields["gradeEntry.score.s1"])
         for n in 1...3 {
             if n > 1 { app.buttons["gradeEntry.next"].tap() }
-            let (name, cell) = (app.buttons["gradeEntry.student.s\(n)"], app.textFields["gradeEntry.score.s\(n)"])
-            XCTAssertTrue(cell.waitUntil("hasKeyboardFocus == true"))
-            Thread.sleep(forTimeInterval: 1.5)
-            shot(app, "AX5-go-diem-\(n)")
-            let (top, bottom) = (app.staticTexts["gradeEntry.scale"].frame.maxY, app.buttons["gradeEntry.done"].frame.minY)
-            XCTAssertGreaterThanOrEqual(name.frame.minY, top, "Tên em \(n) bị đầu cột che")
-            XCTAssertLessThanOrEqual(cell.frame.maxY, bottom, "Ô của em \(n) bị bàn phím che")
+            seesNameAndCell(app, n, "AX5-go-diem-\(n)")
         }
         app.press(app.buttons["gradeEntry.done"])
         XCTAssertTrue(app.buttons["Quay lại"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["gradeEntry.save"].exists)
+    }
+
+    /// Đang mở nhận xét của chính em đó: chạm ô điểm, hoặc bấm Lưu mà ô sai, vẫn thấy cả tên lẫn ô; chữ nhận xét còn nguyên.
+    func testNameAndCellStayVisibleWithOwnCommentOpenAtLargestText() {
+        let app = openGrades("+entry+longname", "AX5")
+        app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        let (student, cell, save) = (app.buttons["gradeEntry.student.s2"], app.textFields["gradeEntry.score.s2"], app.buttons["gradeEntry.save"])
+        let comment = app.descendants(matching: .any)["gradeEntry.comment.s2"]
+        let typed = "Trình bày sạch, cần xem lại hằng đẳng thức"
+        app.pressAboveBar(student, bar: save)
+        app.reveal(comment, above: save)
+        app.replaceText(comment, typed)
+        app.press(app.buttons["gradeEntry.done"])
+        app.press(cell)
+        seesNameAndCell(app, 2, "AX5-nhan-xet-roi-o-diem")
+        XCTAssertTrue(student.label.contains("nhận xét: \(typed)"), student.label)
+        cell.typeText("12")
+        app.press(app.buttons["gradeEntry.done"])
+        app.pressAboveBar(student, bar: save)
+        app.hasValue(comment, typed)
+        app.press(save)
+        seesNameAndCell(app, 2, "AX5-nhan-xet-roi-luu-o-sai")
+        XCTAssertTrue(student.label.contains("nhận xét: \(typed)"), student.label)
+    }
+
+    /// Dòng lỗi hiện ra trong lúc gõ đẩy ô xuống. Chỉ màn thấp (iPhone SE 3) mới bắt được lỗi này; ở đó tên ba dòng cộng lỗi hai dòng
+    /// cao hơn chỗ trống, nên cho khuất tới nửa dòng tên đầu.
+    func testCellStaysVisibleWhenErrorAppearsWhileTypingAtLargestText() {
+        let app = openGrades("+entry+longname", "AX5")
+        app.pressAboveBar(app.buttons["grades.item.g1"], bar: app.buttons["grades.add"])
+        app.press(app.textFields["gradeEntry.score.s2"])
+        seesNameAndCell(app, 2, "AX5-truoc-loi")
+        app.textFields["gradeEntry.score.s2"].typeText("12")
+        app.seePart("Nhập điểm từ 0 đến 10")
+        seesNameAndCell(app, 2, "AX5-co-loi", slack: 24)
     }
 
     func testEntryAtXXXL() { entry("XXXL") }
