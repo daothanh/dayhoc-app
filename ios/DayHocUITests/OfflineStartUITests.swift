@@ -60,10 +60,11 @@ final class OfflineStartUITests: XCTestCase {
         XCTAssertFalse(app.buttons["nav.0"].exists)
     }
 
-    /// Phụ huynh (Figma M23): vào được không gian, nói lý do và có Thử lại; có mạng thì tải được.
+    /// Phụ huynh chưa có bản lưu nào (Figma M23): vào được không gian, nói lý do và có Thử lại; có mạng thì tự tải, không phải bấm.
     func testParentOfflineShowsReasonThenRetries() {
-        let first = open(mode: "parent-consented")
-        first.see("Nguyễn Nam ▾")
+        // Chưa đồng ý điều khoản nên danh sách con chưa về máy.
+        let first = open(mode: "parent")
+        first.see("Một bước nữa")
         first.terminate()
 
         let app = open(offline: true, mode: "parent-consented")
@@ -72,7 +73,6 @@ final class OfflineStartUITests: XCTestCase {
         app.press(app.buttons["Thử lại"])
         app.see("Đang ngoại tuyến")
         postSignal("online")
-        app.press(app.buttons["Thử lại"])
         app.see("Nguyễn Nam ▾")
         app.gone("Đang ngoại tuyến")
     }
