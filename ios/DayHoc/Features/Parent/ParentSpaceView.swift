@@ -68,6 +68,12 @@ struct ParentSpaceView: View {
         model.phase == .ready && tab == 0 && openGrades == nil && absence == nil && invoice == nil ? model.selectedId : nil
     }
 
+    /// Điểm của tin, mở được ngay. Hóa đơn hoặc báo vắng đang nhập dở, đang gửi thì chờ đóng: nội dung ở đó không được mất.
+    private var gradeToOpen: GradeRef? {
+        let busy = (invoice != nil || absence != nil) && (UnsavedChanges.shared.prompt != nil || UnsavedChanges.shared.saving)
+        return model.phase == .ready && !busy ? model.openGrade : nil
+    }
+
     private func showGrades() { if let childOnScreen { grades.show(childOnScreen) } }
 
     /// Chạm một tin, hoặc push vừa chạm có màn đích.
@@ -163,14 +169,14 @@ struct ParentSpaceView: View {
                 showGrades()
             }
             .onChange(of: childOnScreen, initial: true) { showGrades() }
-            // Đang mở hóa đơn hoặc báo vắng thì chờ đóng: nội dung đang nhập ở đó không được mất.
-            .onChange(of: invoice == nil && absence == nil ? model.openGrade : nil) { _, ref in
+            .onChange(of: gradeToOpen) { _, ref in
                 guard let ref else { return }
                 model.gradeOpened()
                 // Đã sang tab khác trong lúc chờ thì thôi.
                 guard tab == 0, let child = model.selected else { return }
                 // Tải lại trước khi mở: bản đang có trong bộ nhớ cũ hơn tin, chưa có điểm này không có nghĩa là đã xóa.
                 grades.show(child.id)
+                (invoice, absence) = (nil, nil)
                 openGrades = ChildGradesRoute(studentId: child.id, studentName: child.fullName, ref: ref)
             }
             .onChange(of: notifications.open) { _, item in
@@ -184,6 +190,7 @@ struct ParentSpaceView: View {
                 guard canLoadNotifications, tab == parentNotificationsTab || notLoaded else { return }
                 await notifications.refresh()
             }
+            .onChange(of: tab) { if tab != parentNotificationsTab { notifications.forgetPushed() } }
             .task(id: tab) {
                 if tab == 0 { await model.refreshChildren() }
             }

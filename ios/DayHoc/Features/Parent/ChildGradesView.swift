@@ -183,7 +183,10 @@ private struct GradeRow: View {
         DhListRow(
             title: "\(grade.name)", subtitle: gradeSubtitle(grade), highlighted: isNew,
             below: AnyView(VStack(alignment: .leading, spacing: 0) {
-                if stacked { VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { score } }
+                if stacked {
+                    VStack(alignment: .leading, spacing: TeachHubTokens.Dimens.spacingInline) { score }
+                        .padding(.top, TeachHubTokens.Dimens.spacingInline)
+                }
                 if let comment = grade.comment, !comment.isBlank {
                     Text("parent.grades.comment \(comment)").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
                 }

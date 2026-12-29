@@ -42,7 +42,7 @@ final class FamilyGradesUITests: XCTestCase {
     func testBlockOpensGradesThenBackToChild() {
         let app = launch()
         app.seePart("Trung bình 7,0 · bài gần nhất 08/11")
-        app.seePart("Lớp đã lưu trữ · Trung bình 8,2")
+        app.seePart("Lớp đã lưu trữ · Trung bình 8,3")
         XCTAssertFalse(row(app, "c9").exists, "Lớp chưa có điểm không chạm được")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Lý 9' AND label CONTAINS 'Chưa có điểm'")).firstMatch.exists, "VoiceOver đọc cả dòng một lần")
         app.reveal(row(app, "c8"))
@@ -219,13 +219,146 @@ final class FamilyGradesUITests: XCTestCase {
         postSignal("push-grade-p5")
         // Mất mạng thì không tìm được tin của push: chạm tin đã tải ở tab Thông báo.
         let notice = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Trần Bình có điểm mới · Toán 9A'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        // Làm mới danh sách lỗi thì có báo: chờ hết để chỉ còn phần của việc chạm dòng.
+        app.gone("Không cập nhật được thông báo. Thử lại sau.")
         app.press(notice)
         app.see("Điểm Toán 9A")
         app.see("Cần có mạng để xem điểm.")
         shot(app, "P20-ngoai-tuyen-chua-luu")
+        XCTAssertFalse(shown(app, refreshFailed), "Đánh dấu đã đọc lỗi thì không báo gì")
         postSignal("release")
         postSignal("online")
         app.seePart("8/10")
+        // Tin đã tự chạm rồi: mở lại tab Thông báo thì ở lại danh sách.
+        back(app)
+        waitTab(app, "Trần Bình")
+        app.press(app.buttons["nav.3"])
+        app.gone("Đang ngoại tuyến")
+        stays(app, on: notice)
+    }
+
+    private let refreshFailed = "Không cập nhật được thông báo"
+
+    /// Không bị kéo sang màn khác trong 3 giây.
+    private func stays(_ app: XCUIApplication, on e: XCUIElement) {
+        XCTAssertTrue(e.waitUntil("hittable == true"))
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(e.exists && e.isHittable, "Phải ở lại: \(e)")
+    }
+
+    private func openInvoice(_ app: XCUIApplication) {
+        waitTab(app, "Trần Bình")
+        app.press(app.buttons["nav.2"])
+        app.press(app.staticTexts["Học phí T11/2026"])
+        app.see("Hóa đơn T11/2026")
+    }
+
+    private func openAbsence(_ app: XCUIApplication) {
+        waitTab(app, "Trần Bình")
+        app.press(app.buttons["parent.absence.report"])
+        XCTAssertTrue(app.buttons["absence.send"].waitForExistence(timeout: 15))
+    }
+
+    /// Đang xem hóa đơn, không có gì để mất: đóng nó và mở điểm ngay; Back về tab Con và khối Điểm vẫn tự tải.
+    func testPushClosesInvoiceAndOpensGrades() {
+        let app = launch()
+        openInvoice(app)
+        postSignal("push-grade-p1")
+        app.see("Điểm Văn 6")
+        XCTAssertTrue(item(app, "v13").waitUntil("hittable == true"))
+        back(app)
+        waitTab(app, "Trần An")
+        app.seePart("Trung bình 9,5")
+        XCTAssertFalse(shown(app, "Hóa đơn T11/2026"))
+    }
+
+    /// Sheet báo chuyển khoản mở mà chưa nhập gì cũng đóng.
+    func testPushClosesEmptyClaimSheet() {
+        let app = launch()
+        openInvoice(app)
+        app.press(app.buttons["claim.open"])
+        app.see("Báo đã chuyển khoản")
+        postSignal("push-grade-p1")
+        app.see("Điểm Văn 6")
+        XCTAssertTrue(item(app, "v13").waitUntil("hittable == true"))
+        back(app)
+        waitTab(app, "Trần An")
+    }
+
+    func testPushClosesUntouchedAbsence() {
+        let app = launch("+session")
+        openAbsence(app)
+        postSignal("push-grade-p1")
+        app.see("Điểm Văn 6")
+        back(app)
+        waitTab(app, "Trần An")
+        app.seePart("Trung bình 9,5")
+    }
+
+    /// Đang nhập báo vắng: giữ màn và nội dung, đóng màn rồi mới mở điểm.
+    func testPushWaitsForAbsenceBeingFilled() {
+        let app = launch("+session")
+        openAbsence(app)
+        app.press(app.buttons["Ốm"])
+        XCTAssertTrue(app.buttons["absence.send"].waitUntil("enabled == true"))
+        postSignal("push-grade-p1")
+        stays(app, on: app.buttons["absence.send"])
+        XCTAssertTrue(app.buttons["absence.send"].isEnabled, "Lý do đã chọn phải còn")
+        app.press(app.buttons["Đóng"].firstMatch)
+        app.press(app.buttons["absence.discard.confirm"])
+        app.see("Điểm Văn 6")
+        XCTAssertTrue(item(app, "v13").waitUntil("hittable == true"))
+        back(app)
+        waitTab(app, "Trần An")
+        app.seePart("Trung bình 9,5")
+    }
+
+    func testLoadingThenShown() {
+        let app = launch("+held")
+        waitTab(app, "Trần Bình")
+        shot(app, "tab-con-dang-tai")
+        postSignal("push-grade-p5")
+        app.see("Điểm Toán 9A")
+        shot(app, "P20-dang-tai")
+        postSignal("release")
+        app.seePart("8/10")
+    }
+
+    func testLeftClassAndCommentOnlyClass() {
+        let app = launch()
+        postSignal("push-grade-p1")
+        app.see("Điểm Văn 6")
+        back(app)
+        waitTab(app, "Trần An")
+        app.seePart("Đã rời lớp · Trung bình 6,5")
+        shot(app, "H01-lop-da-roi")
+        app.press(row(app, "c5"))
+        app.see("Điểm Sử 6")
+        app.seePart("Nhận xét: Vẽ đẹp, còn thiếu chú giải")
+        shot(app, "P20-chi-nhan-xet")
+        back(app)
+        app.press(row(app, "c6"))
+        app.see("Điểm Hóa 8")
+        app.see("Đã rời lớp")
+        shot(app, "P20-lop-da-roi")
+    }
+
+    /// Có mạng nhưng máy chủ lỗi: xem bản lưu, không nói mất mạng.
+    func testServerErrorShowsSavedCopy() {
+        let first = launch()
+        first.seePart("Trung bình 7,0")
+        first.terminate()
+        let app = launch("+down", ["-uiTestKeepData", "1"])
+        app.seePart("Đang xem bản tải lúc")
+        app.seePart("Trung bình 7,0")
+        XCTAssertFalse(shown(app, "Đang ngoại tuyến"))
+        shot(app, "tab-con-may-chu-loi")
+        app.press(row(app, "c1"))
+        app.see("Điểm Toán 9A")
+        app.seePart("Đang xem bản tải lúc")
+        app.seePart("8/10")
+        shot(app, "P20-may-chu-loi")
     }
 
     private func largeText(_ size: String) {

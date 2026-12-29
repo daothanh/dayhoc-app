@@ -539,7 +539,7 @@ final class UITestBackend: @unchecked Sendable {
         if request.value(forHTTPHeaderField: "Authorization") != nil || path == "/v1/auth/refresh", lock.withLock({ expired }) {
             return .error(401, "UNAUTHENTICATED")
         }
-        if UITestFamilyGrades.on, let stub = UITestFamilyGrades.respond(method, path, released: released) { return stub }
+        if UITestFamilyGrades.on, let stub = UITestFamilyGrades.respond(method, path, query: request.url?.query, released: released) { return stub }
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if mode == .classes, UITestGradeServer.on, let stub = lock.withLock({ UITestGradeServer().respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }

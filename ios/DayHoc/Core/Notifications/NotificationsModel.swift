@@ -13,7 +13,7 @@ final class NotificationsModel {
     /// Mã thông báo chưa đọc bị bỏ qua khi dựng (loại lạ, payload hỏng) nhưng server vẫn đếm: "Đọc hết" vẫn gửi để số về 0.
     private(set) var hiddenUnreadIds: Set<String> = []
     private(set) var loadingMore = false
-    /// Đếm lần làm mới / đánh dấu lỗi khi đã có dữ liệu: màn báo toast mỗi lần tăng.
+    /// Đếm lần làm mới / "Đọc hết" lỗi khi đã có dữ liệu: màn báo toast mỗi lần tăng.
     private(set) var errorCount = 0
     /// Lần làm mới gần nhất lỗi vì mất mạng: màn có thể hiện banner ngoại tuyến.
     private(set) var offline = false
@@ -74,6 +74,9 @@ final class NotificationsModel {
         generation += 1
         refreshing = false
     }
+
+    /// Người dùng đã đi chỗ khác: tin của push tải xong muộn không được tự mở màn.
+    func forgetPushed() { pushed = nil }
 
     func opened() { open = nil }
 
@@ -136,17 +139,21 @@ final class NotificationsModel {
         }
     }
 
+    /// Lỗi thì trả dòng về chưa đọc, không báo gì. Tin của push đang tải thì thôi tự mở.
     func markRead(_ id: String) async {
+        forgetPushed()
         await mark(items.filter { $0.id == id && !$0.read }.map(\.id))
     }
 
     /// "Đọc hết": mọi dòng đã tải còn chưa đọc.
     func markAllRead() async {
-        await mark(items.filter { !$0.read }.map(\.id) + hiddenUnreadIds.sorted())
+        if await !mark(items.filter { !$0.read }.map(\.id) + hiddenUnreadIds.sorted()) { errorCount += 1 }
     }
 
-    private func mark(_ ids: [String]) async {
-        guard !ids.isEmpty else { return }
+    /// `false` = có lô bị lỗi.
+    @discardableResult
+    private func mark(_ ids: [String]) async -> Bool {
+        guard !ids.isEmpty else { return true }
         set(ids, read: true)
         unreadCount = max(0, unreadCount - ids.count)
         var failedIds: [String] = []
@@ -162,8 +169,8 @@ final class NotificationsModel {
         if !failedIds.isEmpty {
             set(failedIds, read: false)
             unreadCount += failedIds.count
-            errorCount += 1
         }
+        return failedIds.isEmpty
     }
 
     private func set(_ ids: [String], read: Bool) {

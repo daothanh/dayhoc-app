@@ -190,6 +190,42 @@ struct ParentNotificationsModelTests {
         #expect((m.open == nil) != grade)
     }
 
+    /// Tin `n1` có điểm mới, đã tải một lần; chạm push của nó lúc mất mạng.
+    private func pushedOffline(_ source: ParentFakeNotifications) async -> NotificationsModel {
+        source.page = NotificationsPageDTO(items: [NotificationDTO(
+            id: "n1", type: "grade_posted", createdAt: "2026-11-09T08:05:00+07:00",
+            payload: ["studentId": s("s"), "studentName": s("Nam"), "classId": s("c"), "className": s("Toán 9A")]
+        )])
+        let m = NotificationsModel(source: source, timeZone: vn)
+        await m.refresh()
+        source.error = APIError(kind: .offline)
+        await m.openPushed("n1")
+        return m
+    }
+
+    @Test("Tự chạm một dòng thì thôi mở tin của push; đánh dấu lỗi thì không báo gì")
+    func tappingForgetsPushed() async {
+        let source = ParentFakeNotifications()
+        let m = await pushedOffline(source)
+        let errors = m.errorCount
+        await m.markRead("n1")
+        #expect(m.errorCount == errors)
+        #expect(!m.items[0].read, "Lỗi thì về chưa đọc")
+        source.error = nil
+        await m.refresh()
+        #expect(m.open == nil)
+    }
+
+    @Test("Rời tab Thông báo thì thôi mở tin của push")
+    func leavingForgetsPushed() async {
+        let source = ParentFakeNotifications()
+        let m = await pushedOffline(source)
+        m.forgetPushed()
+        source.error = nil
+        await m.refresh()
+        #expect(m.open == nil)
+    }
+
     @Test func consentRequiredGoesToConsent() async {
         let parent = ParentModel(source: FakeParentSource(), remembered: { nil }, remember: { _ in }, timeZone: vn)
         await parent.load()
@@ -271,6 +307,7 @@ private final class ParentFakeNotifications: NotificationsDataSource, @unchecked
 
     func markRead(ids: [String], membershipId: String?) async throws -> Int {
         marked.append(ids)
+        if let error { throw error }
         return unreadAfterRead
     }
 }
