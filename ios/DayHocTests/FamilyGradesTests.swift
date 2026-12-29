@@ -524,6 +524,22 @@ struct OfflineFamilyTests {
         #expect(m.openGrade == nil)
     }
 
+    @Test("Con của tin vừa tạm nghỉ trước khi màn kịp mở điểm thì vẫn mở điểm")
+    func pausedBeforeGradeOpens() async {
+        kids("a", "b")
+        let m = model()
+        await m.load()
+        await m.openChild(gradeOf("b"))
+        source.students = {
+            var b = child("b")
+            b.status = "paused"
+            return [child("a"), b]
+        }
+        await m.refreshChildren()
+        #expect(m.selectedId == "b" && m.selected?.away == true)
+        #expect(m.openGrade == ref)
+    }
+
     @Test("A11 tin của con đã bị gỡ thì báo, không mở điểm")
     func gradeOfRemovedChild() async {
         kids("a")

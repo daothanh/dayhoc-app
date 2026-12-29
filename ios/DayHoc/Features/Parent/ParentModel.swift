@@ -204,7 +204,7 @@ final class ParentModel {
         selectedId = chosen
         (week, weekDay, weekLoading, weekFailed, absences) = (nil, nil, false, false, [])
         // Điểm chờ mở là của con vừa rời.
-        openGrade = nil
+        if chosen != before?.id { openGrade = nil }
         if let before, !list.contains(where: { $0.id == before.id }) { goneChild = GoneChild(name: before.fullName) }
         if let chosen { startWeek(chosen) }
     }

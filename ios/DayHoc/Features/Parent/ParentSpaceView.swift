@@ -11,6 +11,8 @@ struct ParentSpaceView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// P04 đang mở (màn đẩy).
     @State private var absence: AbsenceRoute?
+    /// P04 đang hiện xác nhận đã gửi (P04a).
+    @State private var absenceSent = false
     @State private var invoices: InvoicesModel
     /// P03 chi tiết hóa đơn đang mở (màn đẩy từ tab Học phí hoặc thông báo).
     @State private var invoice: InvoiceRoute?
@@ -69,8 +71,9 @@ struct ParentSpaceView: View {
     }
 
     /// Điểm của tin, mở được ngay. Hóa đơn hoặc báo vắng đang nhập dở, đang gửi thì chờ đóng: nội dung ở đó không được mất.
+    /// Xác nhận đã gửi báo vắng (P04a) cũng chờ phụ huynh tự đóng.
     private var gradeToOpen: GradeRef? {
-        let busy = (invoice != nil || absence != nil) && (UnsavedChanges.shared.prompt != nil || UnsavedChanges.shared.saving)
+        let busy = (invoice != nil || absence != nil) && (absenceSent || UnsavedChanges.shared.prompt != nil || UnsavedChanges.shared.saving)
         return model.phase == .ready && !busy ? model.openGrade : nil
     }
 
@@ -222,7 +225,7 @@ struct ParentSpaceView: View {
                 Task { await invoices.select(invoiceFilter(invoices.studentId, model.children)) }
             }
             .navigationDestination(item: $absence) { route in
-                AbsenceHost(app: app, route: route) { absence = nil }
+                AbsenceHost(app: app, route: route, onSent: { absenceSent = true }) { absence = nil }
             }
             .navigationDestination(item: $invoice) { route in
                 InvoiceHost(app: app, route: route, timeZone: model.timeZone) { invoice = nil }
@@ -250,7 +253,10 @@ struct ParentSpaceView: View {
                 }
             }
             // Quay lại từ P04 (gửi xong, hoặc đóng vì CONSENT_REQUIRED): tải lại danh sách báo vắng.
-            .onChange(of: absence) { _, now in if now == nil { Task { await model.refreshAbsences() } } }
+            .onChange(of: absence) { _, now in
+                absenceSent = false
+                if now == nil { Task { await model.refreshAbsences() } }
+            }
             .onChange(of: model.notice) { _, notice in
                 guard let notice else { return }
                 app.toast = String(localized: notice == .generic || notice == .network ? "absence.cancel.failed" : notice.message)
@@ -292,11 +298,13 @@ func parentTab(afterPush push: PushController, current: Int) -> Int {
 /// Giữ `AbsenceModel` suốt đời màn P04.
 private struct AbsenceHost: View {
     let route: AbsenceRoute
+    let onSent: () -> Void
     let onClose: () -> Void
     @State private var model: AbsenceModel
 
-    init(app: AppModel, route: AbsenceRoute, onClose: @escaping () -> Void) {
+    init(app: AppModel, route: AbsenceRoute, onSent: @escaping () -> Void, onClose: @escaping () -> Void) {
         self.route = route
+        self.onSent = onSent
         self.onClose = onClose
         _model = State(initialValue: AbsenceModel(
             source: ParentAPI(api: app.api), studentId: route.studentId, preferredSessionId: route.sessionId, connectivity: app.connectivity
@@ -305,6 +313,7 @@ private struct AbsenceHost: View {
 
     var body: some View {
         AbsenceView(model: model, studentName: route.studentName, onClose: onClose)
+            .onChange(of: model.phase) { if model.phase == .done { onSent() } }
     }
 }
 

@@ -296,6 +296,42 @@ final class FamilyGradesUITests: XCTestCase {
         app.seePart("Trung bình 9,5")
     }
 
+    /// Gửi báo vắng xong khi có điểm chờ: màn xác nhận P04a còn tới khi tự đóng, rồi mới mở điểm.
+    func testPushWaitsForAbsenceConfirmation() {
+        let app = launch("+session")
+        openAbsence(app)
+        app.press(app.buttons["Ốm"])
+        XCTAssertTrue(app.buttons["absence.send"].waitUntil("enabled == true"))
+        postSignal("push-grade-p1")
+        stays(app, on: app.buttons["absence.send"])
+        app.press(app.buttons["absence.send"])
+        let done = app.buttons["Về trang của con"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "Gửi xong phải vào P04a")
+        stays(app, on: done)
+        app.press(done)
+        app.see("Điểm Văn 6")
+        XCTAssertTrue(item(app, "v13").waitUntil("hittable == true"))
+        back(app)
+        waitTab(app, "Trần An")
+    }
+
+    /// Sheet báo chuyển khoản đã chọn ảnh: giữ sheet và ảnh, đóng sheet rồi mới mở điểm.
+    func testPushWaitsForClaimWithPhoto() {
+        let app = launch()
+        openInvoice(app)
+        app.press(app.buttons["claim.open"])
+        app.press(app.buttons["claim.pick"])
+        app.see("Ảnh biên lai đã chọn")
+        postSignal("push-grade-p1")
+        stays(app, on: app.staticTexts["Ảnh biên lai đã chọn"])
+        XCTAssertTrue(app.buttons["claim.send"].isEnabled, "Ảnh đã chọn phải còn")
+        app.press(app.buttons["Đóng"].firstMatch)
+        app.see("Điểm Văn 6")
+        XCTAssertTrue(item(app, "v13").waitUntil("hittable == true"))
+        back(app)
+        waitTab(app, "Trần An")
+    }
+
     /// Đang nhập báo vắng: giữ màn và nội dung, đóng màn rồi mới mở điểm.
     func testPushWaitsForAbsenceBeingFilled() {
         let app = launch("+session")
