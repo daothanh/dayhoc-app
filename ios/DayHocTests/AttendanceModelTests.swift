@@ -234,14 +234,12 @@ struct AttendanceModelTests {
         #expect(await outbox.snapshot().isEmpty)
     }
 
-    @Test func reopenWithReadOnlyBatchWhileStillReadOnlyDoesNotSendAndUpgradeSaysComingSoon() async {
+    @Test func reopenWithReadOnlyBatchWhileStillReadOnlyDoesNotSend() async {
         await outbox.enqueue(makeBatch("kr", state: .failed, errorCode: readOnlyPlanLimit))
         let m = await model(attendanceDto(students, canEdit: false, editableUntil: "2026-11-16T23:59:59+07:00"))
         #expect(service.syncCalls.isEmpty)
         #expect(m.readOnly == .planLimit)
         #expect(m.failedCode == readOnlyPlanLimit)
-        m.upgrade()
-        #expect(m.error == SaveError(code: AttendanceLocalError.comingSoon, retry: false))
     }
 
     @Test func discardKeptRemovesOnlyThisSessionsFailedBatchesOfOwnerAndReloads() async {

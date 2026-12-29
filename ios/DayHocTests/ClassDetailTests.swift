@@ -74,19 +74,22 @@ struct ClassDetailRulesTests {
 
     @Test func parentNoticeSummaryFollowsFigmaOrder() {
         let all = NotificationSettingsDTO()
-        #expect(noticeSummary(all) == "Đang bật cả 6 loại")
-        var homework = all
-        homework.homework = false
-        #expect(noticeSummary(homework) == "5/6 loại đang bật · đã tắt: Bài tập")
+        #expect(noticeSummary(all) == "Đang bật cả 5 loại")
+        var dunning = all
+        dunning.dunning = false
+        #expect(noticeSummary(dunning) == "4/5 loại đang bật · đã tắt: Nhắc nợ")
         // Liệt kê theo thứ tự hàng ở I18, không theo thứ tự tắt.
         var two = all
         two.schedule = false
         two.grade = false
-        #expect(noticeSummary(two) == "4/6 loại đang bật · đã tắt: Điểm mới, Đổi lịch")
+        #expect(noticeSummary(two) == "3/5 loại đang bật · đã tắt: Điểm mới, Đổi lịch")
         var none = all
         for n in ParentNotice.allCases { none[n] = false }
-        #expect(noticeSummary(none) == "Đã tắt cả 6 loại")
-        #expect(ParentNotice.allCases.map(\.rawValue) == ["absence", "grade", "homework", "invoice", "dunning", "schedule"])
+        #expect(noticeSummary(none) == "Đã tắt cả 5 loại")
+        // Loại "Bài tập" (`homework`) đã tắt trên máy chủ không lọt vào tóm tắt (L18).
+        let hidden = try? JSONDecoder().decode(NotificationSettingsDTO.self, from: Data(#"{"homework":false}"#.utf8))
+        #expect(hidden.map(noticeSummary) == "Đang bật cả 5 loại")
+        #expect(ParentNotice.allCases.map(\.rawValue) == ["absence", "grade", "invoice", "dunning", "schedule"])
     }
 
     @Test func onlyTurningInvoiceOffNeedsConfirmation() {

@@ -75,7 +75,7 @@ enum UITestLaunch {
     /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `no-bank-name`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
     /// `parentConsented`: `away` (hai con: một đã nghỉ, một tạm nghỉ). `feesInvoice`: `unresolved` (bản nháp có chênh lệch chưa tính được).
     /// `attendanceNote`: `follow-up-hand` / `follow-up-later` (An lệch 200.000 đ: hết kỳ sau / trừ tháng 12), `follow-up-gone` (Bình không còn trong lớp),
-    /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ).
+    /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ), `grades…` (sổ điểm, xem `UITestGrades.swift`).
     /// `offline-start` (`attendanceNote`, `parentConsented`): máy chủ giả không trả lời khi mất mạng (`-uiTestOffline`, tín hiệu `offline`), chỉ nhận một lô điểm danh.
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
@@ -249,6 +249,9 @@ enum UITestSignals {
 
     static func observe(openLink: @escaping (String) -> Void) {
         self.openLink = openLink
+        if UITestGradeServer.on, UITestLaunch.keepData, UITestLaunch.variants.contains("push") {
+            PushController.shared.tapped(opensNotifications: true, type: "payment_claim_created", notificationId: "khac")
+        }
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in
@@ -522,11 +525,12 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
-        if UITestLaunch.scenario == "offline-start", !UITestConnectivity.shared.isOnline { return .offline }
+        if UITestLaunch.scenario == "offline-start" || UITestGradeServer.on, !UITestConnectivity.shared.isOnline { return .offline }
         if request.value(forHTTPHeaderField: "Authorization") != nil || path == "/v1/auth/refresh", lock.withLock({ expired }) {
             return .error(401, "UNAUTHENTICATED")
         }
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
+        if mode == .classes, UITestGradeServer.on, let stub = lock.withLock({ UITestGradeServer().respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
         // "Mở Công nợ" sau khi lưu điểm danh.
         if mode == .attendanceNote, UITestLaunch.scenario != nil, method == "GET", path.hasPrefix("/v1/receivables"),
@@ -1621,7 +1625,8 @@ final class UITestBackend: @unchecked Sendable {
         var readOnly = cls("c-readonly", "Hóa 10", "Hóa", 10, [rule(5, "08:00")])
         readOnly["readOnly"] = true
         readOnly["readOnlyReason"] = "plan_limit"
-        let classes = [cls("c-normal", "Toán 9A", "Toán", 9, [rule(1, "17:30"), rule(3, "17:30")]), attended, readOnly]
+        var classes = [cls("c-normal", "Toán 9A", "Toán", 9, [rule(1, "17:30"), rule(3, "17:30")]), attended, readOnly]
+        if UITestGradeServer.on { classes.append(cls(UITestGradeServer.archivedClass, "Toán 8 · HK1", "Toán", 8, []).merging(["status": "archived"]) { $1 }) }
         let rosters: [String: [[String: Any]]] = [
             "c-normal": [
                 student("s1", "Nguyễn Văn An", "activated", feeOverride: 120_000),

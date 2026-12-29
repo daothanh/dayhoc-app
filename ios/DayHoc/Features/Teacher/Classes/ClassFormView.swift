@@ -236,6 +236,7 @@ struct ArchiveDialog: View {
         }) {
             Text("classArchive.title \(name)").dhText(TeachHubTokens.Typo.h3).foregroundStyle(colors.onSurface)
             Text("classArchive.body").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
+            Text("classArchive.final").dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)
         }
     }
 }
@@ -263,6 +264,7 @@ struct FormField<Content: View>: View {
     /// Câu lỗi của màn khác `ClassFormView`.
     var errorText: String?
     var helper: LocalizedStringKey?
+    var enabled = true
     @ViewBuilder let content: () -> Content
 
     @Environment(\.dhColors) private var colors
@@ -271,7 +273,7 @@ struct FormField<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             (required ? Text(label) + Text(verbatim: " *") : Text(label))
                 .dhText(TeachHubTokens.Typo.label)
-                .foregroundStyle(colors.onSurface)
+                .foregroundStyle(enabled ? colors.onSurface : colors.onSurfaceVariant)
             content()
             if let problem = error.map({ Text(errorKey($0)) }) ?? errorText.map({ Text(verbatim: $0) }) {
                 HStack(spacing: TeachHubTokens.Dimens.spacingInline) {

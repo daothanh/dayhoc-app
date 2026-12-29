@@ -169,18 +169,17 @@ func impactDayLabel(_ iso: String) -> String? {
 /// Nút sửa, mời, thêm học sinh và công tắc cài đặt của lớp chỉ đọc bị khóa (D35, I22); lưu trữ vẫn được.
 func editable(_ d: ClassEditDTO) -> Bool { !d.readOnly }
 
-/// Sáu loại thông báo cho phụ huynh (US-6.2), theo thứ tự của Figma I18; `rawValue` là khóa của API.
-/// shortcut: Figma đổi Bài tập thành "Bài chưa nộp · 1 giờ sau hạn nộp" nhưng backend chưa có thông báo đó; giữ tên và nghĩa
-/// "Bài tập" (bài mới, sắp hết hạn) tới khi backend gửi nhắc bài chưa nộp.
+/// Năm loại thông báo cho phụ huynh (US-6.2), theo thứ tự của Figma I18; `rawValue` là khóa của API.
+/// `homework` của API không hiện: chưa có màn Bài tập nên chưa gửi thông báo đó.
 enum ParentNotice: String, CaseIterable, CodingKey, Identifiable, Sendable {
-    case absence, grade, homework, invoice, dunning, schedule
+    case absence, grade, invoice, dunning, schedule
     var id: String { rawValue }
     var titleResource: LocalizedStringResource { LocalizedStringResource(stringLiteral: "notice.\(rawValue)") }
     var subtitle: LocalizedStringResource { LocalizedStringResource(stringLiteral: "notice.\(rawValue).sub") }
 }
 
-/// Dòng tóm tắt "Thông báo cho phụ huynh" ở tab Cài đặt (Figma I17): "5/6 loại đang bật · đã tắt: Bài tập".
-/// Bật hết: "Đang bật cả 6 loại"; tắt hết: "Đã tắt cả 6 loại".
+/// Dòng tóm tắt "Thông báo cho phụ huynh" ở tab Cài đặt (Figma I17): "4/5 loại đang bật · đã tắt: Điểm mới".
+/// Bật hết: "Đang bật cả 5 loại"; tắt hết: "Đã tắt cả 5 loại".
 func noticeSummary(_ s: NotificationSettingsDTO) -> String {
     let all = ParentNotice.allCases
     let off = all.filter { !s[$0] }

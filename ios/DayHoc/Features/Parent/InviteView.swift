@@ -11,7 +11,6 @@ struct InviteView: View {
     let loadEmail: () async -> Void
 
     @State private var askDiscard = false
-    @State private var discardAgreed = false
     @Environment(\.dhColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -114,7 +113,7 @@ struct InviteView: View {
                     isLoading: state.connecting || unsaved.saving,
                     identifier: "invite.connect"
                 ) {
-                    if unsaved.prompt != nil, !discardAgreed { askDiscard = true } else { flow.connect() }
+                    if unsaved.prompt != nil, !flow.discardAgreed { askDiscard = true } else { flow.connect() }
                 }
                 .disabled(email == nil || state.phase != .card)
                 if let error = state.error {
@@ -145,8 +144,7 @@ struct InviteView: View {
                 dismissTitle: prompt.stay, onDismiss: flow.close, confirmTitle: prompt.discard,
                 onConfirm: {
                     askDiscard = false
-                    discardAgreed = true
-                    flow.connect()
+                    flow.connect(discarding: true)
                 },
                 dismissIdentifier: "invite.discard.stay", confirmIdentifier: "invite.discard.confirm"
             )

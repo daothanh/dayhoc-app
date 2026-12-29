@@ -8,6 +8,8 @@ struct ClassDetailRoute: Identifiable, Hashable {
     var warned = false
     /// Chọn "Sửa lớp" ở màn tạo: mở luôn màn sửa thông tin trên chi tiết lớp.
     var edit = false
+    /// Form đầu điểm đang dở khi app bị dừng: mở lại form đó trên tab Điểm.
+    var grade: KeptGradeItem?
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
@@ -29,15 +31,23 @@ struct ClassDetailHost: View {
     @State private var importing: StudentImportRoute?
     /// [T06i] Màn Thông báo cho phụ huynh, dùng chung `model`.
     @State private var notices = false
+    /// [T14] Gói của bạn.
+    @State private var plan = false
     @State private var profile: StudentProfileRoute?
     /// [T06i] Mời phụ huynh cả lớp.
     @State private var inviteAll: InviteAllRoute?
+    /// [T20] Tab Điểm và [T20a] form đầu điểm.
+    @State private var grades: GradeBookModel
+    @State private var gradeForm: GradeItemRoute?
+    @State private var online: Bool
+    private let startTab: Int
 
     init(
         app: AppModel,
         classId: String,
         warned: Bool = false,
         edit: Bool = false,
+        grade: KeptGradeItem? = nil,
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
@@ -53,21 +63,37 @@ struct ClassDetailHost: View {
         self.onMessage = onMessage
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId, warned: warned))
         _editing = State(initialValue: edit ? ClassFormRoute(classId: classId, section: .info) : nil)
+        _grades = State(initialValue: GradeBookModel(app: app, classId: classId))
+        _gradeForm = State(initialValue: grade.map { GradeItemRoute(kept: $0) })
+        _online = State(initialValue: app.connectivity.isOnline)
+        startTab = grade == nil ? 0 : ClassDetailView.gradesTab
     }
 
     var body: some View {
         ClassDetailView(
             model: model,
+            grades: grades,
+            online: online,
+            startTab: startTab,
             onBack: onBack,
             onEdit: { editing = ClassFormRoute(classId: classId, section: $0) },
             onAddStudent: { adding = AddStudentRoute(classId: classId, fromContacts: $0) },
             onImportExcel: { importing = StudentImportRoute(classId: classId) },
             onNotices: { notices = true },
+            onOpenPlan: { plan = true },
             onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
             onInviteAll: { inviteAll = InviteAllRoute(classId: classId, className: model.detail?.name ?? "") },
+            onGradeItem: { gradeForm = GradeItemRoute(item: $0) },
             onMessage: onMessage,
             onArchived: { onFormDone(.archived) }
         )
+        .trackOnline(app.connectivity, $online)
+        .onChange(of: grades.message) { _, m in
+            if let m {
+                onMessage(m)
+                grades.message = nil
+            }
+        }
         // Ở host (cha của cả T06 lẫn màn Thông báo): lỗi PATCH trên màn con vẫn báo ngay.
         .onChange(of: model.message) { _, m in
             if let m {
@@ -81,8 +107,17 @@ struct ClassDetailHost: View {
             editing = ClassFormRoute(classId: classId, section: .info)
         }
         .overlay { WarningDialog(ask: model.warning) }
+        .navigationDestination(item: $gradeForm) { route in
+            GradeItemHost(app: app, classId: classId, className: model.detail?.name ?? "", route: route, onClose: { gradeForm = nil }, onDone: { done in
+                gradeForm = nil
+                if let done { grades.formClosed(done) }
+            })
+        }
         .navigationDestination(isPresented: $notices) {
             ParentNoticesView(model: model) { notices = false }
+        }
+        .navigationDestination(isPresented: $plan) {
+            PlanHost(app: app, onBack: { plan = false }, onMessage: onMessage)
         }
         .navigationDestination(item: $editing) { route in
             ClassFormHost(
@@ -144,13 +179,17 @@ struct ActivityView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Bài tập | Cài đặt (dính khi cuộn).
+/// [T06] Chi tiết lớp (Figma D07, I16): App Bar Detail, thẻ tóm tắt (chạm mở tab Cài đặt), tab Học sinh | Điểm | Cài đặt (dính khi cuộn).
 /// Tab Học sinh: tìm (bỏ dấu), lọc "PH chưa kích hoạt", mời / gửi lại link phụ huynh qua bảng chia sẻ của hệ thống.
 /// Mời / gửi lại mở sheet [T06b] (InviteShareSheet); chạm dòng học sinh mở hồ sơ [T07]. Tab Cài đặt: `ClassSettingsTab`.
-/// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Nâng cấp", chip "Chỉ đọc", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
-/// shortcut: tab Bài tập hiện "đang hoàn thiện". Làm khi có màn đó.
+/// Lớp chỉ đọc (`readOnly`, Figma D35, I22): banner "Xem gói", chip "Chỉ xem", khóa thêm/mời học sinh và mọi chỗ sửa trừ lưu trữ.
+/// Tab Điểm: `GradeBook` ([T20], Figma G01–G03).
 struct ClassDetailView: View {
+    static let gradesTab = 1
+
     @Bindable var model: ClassDetailModel
+    let grades: GradeBookModel
+    let online: Bool
     let onBack: () -> Void
     /// Mở màn sửa một khối của lớp (J02, J03, J05).
     let onEdit: (ClassSection) -> Void
@@ -159,13 +198,17 @@ struct ClassDetailView: View {
     let onImportExcel: () -> Void
     /// Mở màn Thông báo cho phụ huynh ([T06i], Figma I18).
     let onNotices: () -> Void
+    /// Mở [T14] từ banner lớp chỉ xem.
+    let onOpenPlan: () -> Void
     let onOpenStudent: (String) -> Void
     let onInviteAll: () -> Void
+    /// Mở form đầu điểm; `nil` = thêm.
+    let onGradeItem: (GradeItemDTO?) -> Void
     let onMessage: (String) -> Void
     /// Lưu trữ từ tab Cài đặt xong.
     let onArchived: () -> Void
 
-    @State private var tab = 0
+    @State private var tab: Int
     @State private var confirmArchive = false
     @State private var reminderSheet = false
     /// [T06a] đang mở; chọn mục nào thì làm sau khi sheet đóng hẳn (đẩy màn lúc sheet còn mở dễ hỏng điều hướng).
@@ -174,6 +217,21 @@ struct ClassDetailView: View {
     @State private var shareHeight: CGFloat = 250
     @State private var afterSheet: (() -> Void)?
     @Environment(\.dhColors) private var colors
+
+    init(
+        model: ClassDetailModel, grades: GradeBookModel, online: Bool, startTab: Int, onBack: @escaping () -> Void,
+        onEdit: @escaping (ClassSection) -> Void, onAddStudent: @escaping (Bool) -> Void, onImportExcel: @escaping () -> Void,
+        onNotices: @escaping () -> Void, onOpenPlan: @escaping () -> Void, onOpenStudent: @escaping (String) -> Void, onInviteAll: @escaping () -> Void,
+        onGradeItem: @escaping (GradeItemDTO?) -> Void, onMessage: @escaping (String) -> Void, onArchived: @escaping () -> Void
+    ) {
+        (self.model, self.grades, self.online) = (model, grades, online)
+        (self.onBack, self.onEdit, self.onAddStudent, self.onImportExcel) = (onBack, onEdit, onAddStudent, onImportExcel)
+        (self.onNotices, self.onOpenPlan, self.onOpenStudent, self.onInviteAll) = (onNotices, onOpenPlan, onOpenStudent, onInviteAll)
+        (self.onGradeItem, self.onMessage, self.onArchived) = (onGradeItem, onMessage, onArchived)
+        _tab = State(initialValue: startTab)
+    }
+
+    private var gradesOffline: Bool { !online || grades.offline }
 
     var body: some View {
         let d = model.detail
@@ -199,6 +257,7 @@ struct ClassDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Cả lần đầu lẫn quay lại từ form sửa: tải lại thông tin lớp.
         .onAppear { Task { await model.refresh() } }
+        .loadsGradeBook(grades, visible: tab == Self.gradesTab, online: online)
         .onChange(of: model.archived) { _, done in if done { onArchived() } }
         .overlay {
             if confirmArchive, let d {
@@ -243,13 +302,13 @@ struct ClassDetailView: View {
                 SummaryCard(detail: d, enrolled: model.rows.count) { tab = 2 }
                     .padding(TeachHubTokens.Dimens.spacingPage)
                 if d.readOnly {
-                    let settings = tab == 2
                     DhInfoBanner(
-                        title: settings ? "classReadOnly.settingsTitle" : "classReadOnly.title",
-                        description: String(localized: settings ? "classReadOnly.settingsBody" : "classReadOnly.body"),
-                        actionTitle: "classReadOnly.upgrade",
-                        onAction: model.upgrade,
-                        warning: true
+                        title: "classReadOnly.title",
+                        description: String(localized: "classReadOnly.body"),
+                        actionTitle: "plan.open",
+                        onAction: onOpenPlan,
+                        warning: true,
+                        actionDescription: String(localized: "plan.openDescription")
                     )
                     .padding([.horizontal, .bottom], TeachHubTokens.Dimens.spacingPage)
                 }
@@ -267,18 +326,34 @@ struct ClassDetailView: View {
                             onArchive: { confirmArchive = true }
                         )
                     } else {
-                        Text("space.coming")
-                            .dhText(TeachHubTokens.Typo.body)
-                            .foregroundStyle(colors.onSurfaceVariant)
-                            .padding(TeachHubTokens.Dimens.spacingPage)
+                        GradeBook(model: grades, offline: gradesOffline, writable: editable(d), onOpen: editable(d) && !gradesOffline ? { onGradeItem($0) } : nil)
                     }
                 } header: {
-                    DhTabs(labels: ["classDetail.tabStudents", "classDetail.tabHomework", "classDetail.tabSettings"], selected: tab) { tab = $0 }
+                    DhTabs(labels: ["classDetail.tabStudents", "classDetail.tabGrades", "classDetail.tabSettings"], selected: tab) { tab = $0 }
                 }
             }
         }
-        .refreshable { await model.refresh() }
+        .refreshable {
+            if tab == Self.gradesTab {
+                async let list: Void = grades.refresh()
+                await model.refresh()
+                await list
+            } else {
+                await model.refresh()
+            }
+        }
         .safeAreaInset(edge: .bottom) {
+            if tab == Self.gradesTab {
+                DhBottomActionBar {
+                    VStack(spacing: TeachHubTokens.Dimens.spacingControl) {
+                        if gradesOffline, editable(d) {
+                            Text("grades.addOffline").dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).multilineTextAlignment(.center)
+                        }
+                        DhPrimaryButton(title: "grades.add", identifier: "grades.add") { onGradeItem(nil) }
+                            .disabled(!editable(d) || gradesOffline)
+                    }
+                }
+            }
             if tab == 0 {
                 DhBottomActionBar {
                     DhPrimaryButton(title: "classDetail.addStudent", identifier: "classDetail.addStudent") { addSheet = true }

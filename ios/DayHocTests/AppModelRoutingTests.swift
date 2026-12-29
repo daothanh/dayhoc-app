@@ -152,6 +152,79 @@ struct AppModelRoutingTests {
         #expect(model.pushTurn == nil)
     }
 
+    // MARK: Form đầu điểm đang dở khi cả màn bị thay
+
+    private static let kept = KeptGradeItem(
+        classId: "c1", className: "Toán 9A", fields: GradeFields(name: "Giữa kỳ", date: "2026-11-12"), openedOn: "2026-11-12", base: nil,
+        save: GradeCommand(key: "k1", itemId: nil, body: GradeItemBody(name: "Giữa kỳ"), maybeSent: true), delete: nil
+    )
+
+    /// App vừa mở lại ở vai trò giáo viên, trên máy còn form có lệnh tạo chưa rõ kết quả.
+    private func reopenedWithDraft() async -> AppModel {
+        device.defaults.set("u1", forKey: "attendance.userId")
+        let items = Self.teacherRole + "," + Self.parentRole
+        let model = makeModel { request in
+            switch request.url?.path {
+            case "/v1/me/memberships": Stub(json: #"{"items":[\#(items)],"lastMembershipId":"m1"}"#)
+            case "/v1/invites/preview": Stub(json: #"{"teacherName":"Cô Giả","studentGivenName":"Nam","expiresAt":"2099-11-16T10:30:00Z"}"#)
+            case "/v1/invites/accept": Stub(json: #"{"membershipId":"m2","studentId":"st1","studentName":"Nguyễn Nam"}"#)
+            default: Stub(json: "{}")
+            }
+        }
+        await model.start()
+        await model.gradeDrafts.keep(Self.kept)
+        return model
+    }
+
+    /// Push phụ huynh mở app: chưa hỏi gì thì form và khóa của lệnh chưa rõ phải còn, không thì nhập lại là tạo trùng.
+    @Test func pushVaiTroKiaChuaHoiThiGiuFormDiemDangDo() async {
+        let model = await reopenedWithDraft()
+        await model.openPushRole("m2")
+        #expect(name(model.route) == "parent")
+        #expect(await model.gradeDrafts.load() == Self.kept)
+        // Bỏ nội dung của màn phụ huynh không phải là bỏ form của giáo viên.
+        await model.openPushRole("m1", discard: true)
+        #expect(name(model.route) == "teacher")
+        #expect(await model.gradeDrafts.load() == Self.kept)
+    }
+
+    @Test func pushVaiTroKiaDongYBoThiXoaFormDiem() async {
+        let model = await reopenedWithDraft()
+        let drafts = model.gradeDrafts
+        await model.openPushRole("m2", discard: true)
+        #expect(name(model.route) == "parent")
+        await eventually { await drafts.load() == nil }
+        #expect(await drafts.load() == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func nhanLoiMoiChiXoaFormDiemKhiDongYBo(agreed: Bool) async {
+        let model = await reopenedWithDraft()
+        let drafts = model.gradeDrafts
+        let flow = model.invites
+        flow.open("https://dayhoc.app/i/#t=tok1")
+        flow.load()
+        await eventually { flow.state?.phase == .card }
+        flow.connect(discarding: agreed)
+        await eventually { flow.state == nil }
+        #expect(name(model.route) == "parent")
+        if agreed { await eventually { await drafts.load() == nil } }
+        #expect(await drafts.load() == (agreed ? nil : Self.kept))
+    }
+
+    /// Lệnh gửi từ trước xong muộn, sau khi người dùng đã bỏ form (mở kỳ từ thông báo): không được ghi lại bản giữ.
+    @Test func formDaBoKhongGhiLaiBanGiu() async {
+        let model = await reopenedWithDraft()
+        let old = model.gradeDrafts
+        model.dropGradeDraft()
+        await old.keep(Self.kept)
+        await eventually { await old.load() == nil }
+        #expect(await old.load() == nil)
+        // Form mở sau đó giữ như thường.
+        await model.gradeDrafts.keep(Self.kept)
+        #expect(await model.gradeDrafts.load() == Self.kept)
+    }
+
     // MARK: Mở app khi mất mạng (`SplashViewModelTest` bên Android)
 
     /// Mở app trên `device` đã có `u1` đăng nhập; `reply` trả lời `GET me/memberships` và `auth/refresh`.

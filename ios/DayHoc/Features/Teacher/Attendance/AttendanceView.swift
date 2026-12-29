@@ -8,6 +8,8 @@ struct AttendanceView: View {
     let onClose: () -> Void
     /// Mở Công nợ của các em phải tự xử lý tiền, sau khi đọc hộp.
     let onOpenDebts: (AttendanceFollowUp) -> Void
+    /// Mở [T14] từ banner lớp chỉ xem.
+    let onOpenPlan: () -> Void
 
     @Environment(\.dhColors) private var colors
     @State private var confirmDiscardKept = false
@@ -101,9 +103,10 @@ struct AttendanceView: View {
                             DhInfoBanner(
                                 title: "attendance.readonlyPlan.title",
                                 description: String(localized: kept ? "attendance.readonlyPlan.kept" : "attendance.readonlyPlan.body"),
-                                actionTitle: "classReadOnly.upgrade",
-                                onAction: model.upgrade,
-                                warning: true
+                                actionTitle: "plan.open",
+                                onAction: onOpenPlan,
+                                warning: true,
+                                actionDescription: String(localized: "plan.openDescription")
                             )
                             if kept {
                                 HStack(spacing: TeachHubTokens.Dimens.spacingControl) {
@@ -196,7 +199,6 @@ struct AttendanceView: View {
     private func errorText(_ code: String?) -> String {
         switch code {
         case readOnlyPlanLimit: String(localized: "attendance.error.readonly")
-        case AttendanceLocalError.comingSoon: String(localized: "coming.soon")
         case "ATTENDANCE_EDIT_WINDOW_CLOSED": String(localized: "attendance.error.windowClosed")
         case "SESSION_CANCELLED": String(localized: "attendance.error.cancelled")
         case "NOT_FOUND": String(localized: "attendance.error.notFound")

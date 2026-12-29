@@ -166,19 +166,39 @@ final class APIClient: Sendable {
     /// trước khi tới lệnh) mới làm mới phiên rồi gửi tiếp cùng khóa, cùng nội dung; không làm mới được thì ném chính 401 đó.
     /// Chỉ ném `APIError`: hủy giữa chừng hay lỗi lạ có thể đã gửi rồi nên cũng là mất phản hồi, 2xx không giải mã được cũng vậy.
     func postMoney<Response: Decodable>(_ path: String, payload: Data, key: String) async throws -> Response {
-        let url = baseURL.appending(path: path)
-        let headers = ["Idempotency-Key": key]
         do {
-            let token = tokenStore.load()?.accessToken
-            var result = try await load("POST", url, payload, headers, token: token, delegate: NoRedirect())
-            if result.response.statusCode == 401, let fresh = try? await refreshedToken(replacing: token) {
-                result = try await load("POST", url, payload, headers, token: fresh, delegate: NoRedirect())
-                if result.response.statusCode == 401 { expire() }
-            }
-            return try JSONDecoder().decode(Response.self, from: check(result))
+            return try JSONDecoder().decode(Response.self, from: check(await loadOnce("POST", baseURL.appending(path: path), payload, key: key)))
         } catch {
             throw error as? APIError ?? APIError(kind: .invalidResponse)
         }
+    }
+
+    /// Lệnh ghi phải biết chắc đã gửi hay chưa, cùng luật gửi và lỗi với `postMoney`. Chỉ mã `expected` là xong: 2xx khác hay chuyển hướng
+    /// không phải câu trả lời của API nên là chưa rõ (`SendFailure.maybeApplied`).
+    func sendWrite(
+        _ method: String, _ path: String, query: [URLQueryItem] = [], payload: Data?, key: String, expected: Int
+    ) async throws -> Data {
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        do {
+            let result = try await loadOnce(method, url, payload, key: key)
+            let status = result.response.statusCode
+            if status != expected, (200..<400).contains(status) { throw APIError(kind: .invalidResponse) }
+            return try check(result)
+        } catch {
+            throw error as? APIError ?? APIError(kind: .invalidResponse)
+        }
+    }
+
+    /// Không theo chuyển hướng, không gửi lại khi mất phản hồi; chỉ 401 mới làm mới phiên rồi gửi tiếp.
+    private func loadOnce(_ method: String, _ url: URL, _ payload: Data?, key: String) async throws -> (data: Data, response: HTTPURLResponse) {
+        let headers = ["Idempotency-Key": key]
+        let token = tokenStore.load()?.accessToken
+        let result = try await load(method, url, payload, headers, token: token, delegate: NoRedirect())
+        guard result.response.statusCode == 401, let fresh = try? await refreshedToken(replacing: token) else { return result }
+        let again = try await load(method, url, payload, headers, token: fresh, delegate: NoRedirect())
+        if again.response.statusCode == 401 { expire() }
+        return again
     }
 
     private func check(_ result: (data: Data, response: HTTPURLResponse)) throws -> Data {

@@ -134,7 +134,7 @@ final class ClassFlowsUITests: XCTestCase {
     func testParentNoticesToggleConfirmAndPreview() {
         let app = openSettings("Toán 9A")
         let notify = app.buttons["classSettings.notify"]
-        XCTAssertTrue(notify.label.contains("Đang bật cả 6 loại"), "Ban đầu bật cả 6 loại, có: \(notify.label)")
+        XCTAssertTrue(notify.label.contains("Đang bật cả 5 loại"), "Ban đầu bật cả 5 loại, có: \(notify.label)")
         notify.tap()
 
         let invoice = app.switches["classSettings.notice.invoice"]
@@ -146,6 +146,7 @@ final class ClassFlowsUITests: XCTestCase {
         alert.buttons["Giữ bật"].tap()
         XCTAssertEqual(invoice.value as? String, onValue, "Giữ bật thì công tắc hóa đơn vẫn bật")
 
+        XCTAssertFalse(app.switches["classSettings.notice.homework"].exists, "Bài tập chưa có màn nên không hiện")
         app.buttons["classSettings.preview.absence"].tap()
         XCTAssertTrue(app.staticTexts["Xem trước · Vắng học"].waitForExistence(timeout: 5), "Chạm tên loại phải mở sheet xem trước")
         app.buttons["classSettings.previewClose"].tap()
@@ -157,21 +158,26 @@ final class ClassFlowsUITests: XCTestCase {
         app.buttons["Quay lại"].tap()
 
         XCTAssertTrue(
-            waitUntil(notify, "label CONTAINS %@", "5/6 loại đang bật · đã tắt: Điểm mới"),
+            waitUntil(notify, "label CONTAINS %@", "4/5 loại đang bật · đã tắt: Điểm mới"),
             "Tóm tắt phải đổi theo, có: \(notify.label)"
         )
     }
 
-    /// Lớp chỉ đọc: banner, chip "Chỉ đọc", thêm học sinh bị khóa; tab Cài đặt khóa công tắc nhưng vẫn lưu trữ được.
+    /// Lớp chỉ xem: banner có "Xem gói" mở màn gói, chip "Chỉ xem", thêm học sinh bị khóa; tab Cài đặt khóa công tắc nhưng vẫn lưu trữ được.
     func testReadOnlyClassLocksEditingButAllowsArchive() {
         let app = openClass("Hóa 10")
 
-        XCTAssertTrue(app.staticTexts["Pro đã hết hạn · lớp ở chế độ chỉ đọc"].exists, "Phải có banner chỉ đọc")
-        XCTAssertTrue(app.staticTexts["Chỉ đọc"].exists, "Phải có chip Chỉ đọc")
+        XCTAssertTrue(app.staticTexts["Lớp này chỉ xem"].exists, "Phải có banner chỉ xem")
+        app.see("Pro đã hết hạn, dữ liệu còn nguyên.")
+        XCTAssertTrue(app.staticTexts["Chỉ xem"].exists, "Phải có chip Chỉ xem")
+        app.press(app.buttons["Xem gói của bạn"])
+        app.see("Gói của bạn")
+        app.press(app.buttons["Quay lại"].firstMatch)
+        XCTAssertTrue(app.buttons["classDetail.summary"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["classDetail.addStudent"].isEnabled, "Lớp chỉ đọc không thêm được học sinh")
 
         app.buttons["classDetail.summary"].tap()
-        XCTAssertTrue(app.staticTexts["Lớp này đang ở chế độ chỉ xem"].waitForExistence(timeout: 10))
+        app.see("Lớp này chỉ xem")
         let digest = app.switches["classSettings.digest"]
         XCTAssertTrue(digest.exists, "Không thấy công tắc bản tin tuần")
         XCTAssertFalse(digest.isEnabled, "Công tắc của lớp chỉ đọc phải khóa")
@@ -187,12 +193,15 @@ final class ClassFlowsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lưu trữ lớp Toán 9A?"].waitForExistence(timeout: 5), "Phải hỏi trước khi lưu trữ")
         let restore = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "khôi phục"))
         XCTAssertEqual(restore.count, 0, "Dialog không được hứa khôi phục")
+        app.seePart("Tháng đang học vẫn có thể được tính học phí.")
         app.buttons["classArchive.confirm"].tap()
 
         XCTAssertTrue(app.staticTexts["Đã lưu trữ lớp"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Đang mở 2"].waitForExistence(timeout: 10), "Về danh sách, còn 2 lớp đang mở")
         XCTAssertTrue(app.buttons["Đã lưu trữ 1"].exists)
         XCTAssertFalse(app.staticTexts["Toán 9A"].exists, "Lớp đã lưu trữ phải rời danh sách đang mở")
+        app.press(app.buttons["Đã lưu trữ 1"])
+        app.see("Lớp lưu trữ không hiện trên lịch. Tháng đang học vẫn có thể được tính học phí. Điểm danh, điểm số và hóa đơn cũ vẫn giữ nguyên.")
     }
 
     /// [T06a] Nhập tên học sinh rồi quay lại → hỏi "Bỏ thay đổi?".

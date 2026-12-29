@@ -49,7 +49,7 @@ struct RootView: View {
                 if let ask = pushAsk {
                     PushSwitchDialog(
                         role: ask.role, sent: ask.sent, onStay: model.push.clearOpenRequest,
-                        onSwitch: { Task { await model.openPushRole(ask.id) } }
+                        onSwitch: { Task { await model.openPushRole(ask.id, discard: true) } }
                     )
                 }
             }

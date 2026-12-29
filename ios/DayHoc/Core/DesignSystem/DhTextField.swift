@@ -28,6 +28,7 @@ struct DhTextField: View {
     var input: AnyView?
 
     @Environment(\.dhColors) private var colors
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TeachHubTokens.Dimens.fieldRadius)
@@ -48,7 +49,7 @@ struct DhTextField: View {
                               prompt: prompt.map { Text(String(localized: $0)).foregroundStyle(colors.placeholder) } ?? spokenLabel.map { _ in Text(verbatim: "") },
                               axis: maxLines > 1 ? .vertical : .horizontal)
                         .lineLimit(1...maxLines)
-                        .foregroundStyle(colors.onSurface)
+                        .foregroundStyle(isEnabled ? colors.onSurface : colors.onSurfaceVariant)
                         .accessibilityIdentifier(identifier ?? "")
                 }
                 if let suffix {
@@ -56,8 +57,8 @@ struct DhTextField: View {
                 }
             }
             .padding(TeachHubTokens.Dimens.spacingContent)
-            .background(colors.surface, in: shape)
-            .overlay(shape.stroke(error == nil && !invalid ? colors.outline : colors.error))
+            .background(isEnabled ? colors.surface : colors.surfaceContainerLow, in: shape)
+            .overlay(shape.stroke(error != nil || invalid ? colors.error : isEnabled ? colors.outline : colors.outlineVariant))
             if let message = error ?? helper {
                 Text(message)
                     .font(.footnote)

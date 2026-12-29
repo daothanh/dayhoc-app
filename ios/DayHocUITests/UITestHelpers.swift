@@ -52,6 +52,22 @@ extension XCUIApplication {
         settle(element)
     }
 
+    /// Kéo tới khi phần tử nằm trên thanh nút đứng yên ở đáy: chữ lớn thì thanh che nửa dưới màn mà phần tử sau nó vẫn báo `isHittable`.
+    func reveal(_ element: XCUIElement, above bar: XCUIElement) {
+        for _ in 0..<12 {
+            settle(element)
+            if element.isHittable, element.frame.midY < bar.frame.minY - 12 { return }
+            coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+        }
+        XCTFail("Phải cuộn tới được \(element)")
+    }
+
+    func pressAboveBar(_ element: XCUIElement, bar: XCUIElement) {
+        XCTAssertTrue(element.waitUntil("enabled == true"), "\(element)")
+        reveal(element, above: bar)
+        element.tap()
+    }
+
     private func settle(_ element: XCUIElement) {
         var last = CGRect.null
         for _ in 0..<20 where element.frame != last {

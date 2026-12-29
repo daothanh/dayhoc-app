@@ -214,9 +214,6 @@ struct ClassReadOnlyModelTests {
         #expect(m.message == String(localized: "classSettings.readOnly"))
         #expect(m.detail?.weeklyDigest == true)
 
-        m.upgrade()
-        #expect(m.message == String(localized: "coming.soon"))
-
         await m.archive()
         #expect(api.calls.contains("archive"))
     }
