@@ -42,9 +42,22 @@ final class GradeItemsUITests: XCTestCase {
 
     private func openEdit(_ variants: String) -> XCUIApplication {
         let app = openGrades(variants)
-        app.press(row(app))
-        app.see("Sửa đầu điểm")
+        openForm(app)
         return app
+    }
+
+    /// Chạm dòng thì vào bảng điểm, từ đó mới sửa đầu điểm.
+    private func openForm(_ app: XCUIApplication) {
+        app.press(row(app))
+        app.press(app.buttons["gradeEntry.edit"])
+        XCTAssertTrue(field(app, "name").waitForExistence(timeout: 15))
+    }
+
+    /// Đang ở bảng điểm của đầu điểm vừa tạo hoặc vừa sửa; về danh sách.
+    private func backToList(_ app: XCUIApplication, _ progress: String = "Đã nhập 0/3 em") {
+        app.see(progress)
+        app.press(app.buttons["Quay lại"].firstMatch)
+        XCTAssertTrue(app.buttons["grades.add"].waitForExistence(timeout: 15))
     }
 
     private func row(_ app: XCUIApplication) -> XCUIElement { app.buttons["grades.item.g1"] }
@@ -66,23 +79,24 @@ final class GradeItemsUITests: XCTestCase {
 
     // MARK: - Thêm, sửa, xóa
 
-    func testA1AddShowsErrorsThenReturnsToList() {
+    func testA1AddShowsErrorsThenOpensEntry() {
         let app = openGrades()
         app.see("Chưa có điểm nào")
         XCTAssertFalse(app.buttons["Bài tập"].exists, "Tab Bài tập đã ẩn")
         app.press(app.buttons["grades.add"])
         app.see("Thêm đầu điểm · Toán 9A")
-        save(app, "Tạo")
+        save(app, "Tạo và nhập điểm")
         app.see("Vui lòng nhập tên")
         app.replaceText(field(app, "scale"), "100.5")
         app.see("Nhập số lớn hơn 0, tối đa 100")
         // Rời ô mới đổi chấm thành phẩy.
+        app.hasValue(field(app, "scale"), "100.5")
         app.press(field(app, "name"))
         app.hasValue(field(app, "scale"), "100,5")
         app.replaceText(field(app, "scale"), "10")
         app.replaceText(field(app, "name"), "Giữa kỳ")
-        save(app, "Tạo")
-        app.see("Đã lưu đầu điểm")
+        save(app, "Tạo và nhập điểm")
+        backToList(app)
         app.seePart("Chưa nhập điểm")
         XCTAssertEqual(items(app), 1)
     }
@@ -90,7 +104,7 @@ final class GradeItemsUITests: XCTestCase {
     func testA2A12LockedScaleAndDeleteDialogCounts() {
         let app = openGrades("+graded")
         app.seePart("19 em có điểm, gồm 1 em đã rời lớp")
-        app.press(row(app))
+        openForm(app)
         app.see("Đã có điểm, không đổi được")
         XCTAssertFalse(field(app, "scale").isEnabled)
         XCTAssertFalse(app.buttons["gradeForm.save"].isEnabled)
@@ -120,13 +134,13 @@ final class GradeItemsUITests: XCTestCase {
     func testLostReplySaysUnsureThenRetriesSameCommand() {
         let app = openAdd("+lost")
         app.replaceText(field(app, "name"), "Giữa kỳ")
-        save(app, "Tạo")
+        save(app, "Tạo và nhập điểm")
         app.see("Chưa rõ đã lưu chưa")
         app.press(app.buttons["Đóng"])
         app.seePart("Lệnh vừa gửi có thể đã được lưu.")
         app.press(app.alerts.buttons["Tiếp tục sửa"])
         save(app, "Thử lại")
-        app.see("Đã lưu đầu điểm")
+        backToList(app)
         app.seePart("Giữa kỳ")
         XCTAssertEqual(items(app), 1, "Gửi lại đúng lệnh cũ thì không tạo trùng")
     }
@@ -142,6 +156,7 @@ final class GradeItemsUITests: XCTestCase {
         app.hasValue(field(app, "name"), "Tên mới")
         save(app, "Lưu thay đổi")
         app.see("Đã lưu đầu điểm")
+        backToList(app)
         app.seePart("Tên mới")
     }
 
@@ -187,11 +202,15 @@ final class GradeItemsUITests: XCTestCase {
 
     // MARK: - Lớp chỉ xem, lưu trữ (A14)
 
-    func testA14ReadOnlyClassLocksButtonAndRows() {
-        let app = openGrades("+graded", name: "Hóa 10")
+    func testA14ReadOnlyClassLocksButtonOpensEntryViewOnly() {
+        let app = openGrades("+graded+ro", name: "Hóa 10")
         app.seePart("19 em có điểm")
         XCTAssertFalse(app.buttons["grades.add"].isEnabled)
-        XCTAssertFalse(row(app).exists, "Dòng không chạm được")
+        app.press(row(app))
+        app.see("Lớp đang chỉ xem nên chưa nhập điểm được.")
+        XCTAssertEqual(app.textFields.count, 0)
+        XCTAssertFalse(app.buttons["gradeEntry.edit"].isEnabled)
+        XCTAssertFalse(app.buttons["gradeEntry.save"].isEnabled)
     }
 
     func testA14ArchivedClassOpensViewOnlyGradeBook() {
@@ -203,7 +222,13 @@ final class GradeItemsUITests: XCTestCase {
         app.seePart("Lớp đã lưu trữ")
         app.seePart("12 em có điểm")
         XCTAssertFalse(app.buttons["grades.add"].exists)
-        XCTAssertFalse(app.buttons["grades.item.a1"].exists)
+        app.press(app.buttons["grades.item.a1"])
+        app.see("12/20 em có điểm")
+        XCTAssertEqual(app.textFields.count, 0)
+        XCTAssertFalse(app.buttons["gradeEntry.edit"].exists)
+        XCTAssertFalse(app.buttons["gradeEntry.save"].exists)
+        app.press(app.buttons["Quay lại"].firstMatch)
+        app.seePart("12 em có điểm")
         app.press(app.buttons["Quay lại"])
         app.seePart("Lớp lưu trữ không hiện trên lịch")
     }
@@ -222,8 +247,8 @@ final class GradeItemsUITests: XCTestCase {
         XCTAssertFalse(again.buttons["gradeForm.save"].isEnabled)
         again.see("Cần có mạng để lưu.")
         postSignal("online")
-        save(again, "Tạo")
-        again.see("Đã lưu đầu điểm")
+        save(again, "Tạo và nhập điểm")
+        backToList(again)
         again.seePart("Thang 8,25")
     }
 
@@ -239,19 +264,20 @@ final class GradeItemsUITests: XCTestCase {
         // Gửi cả thang thì máy chủ giả từ chối vì đã có điểm.
         save(again, "Lưu thay đổi")
         again.see("Đã lưu đầu điểm")
+        backToList(again)
         again.seePart("Tên mới")
     }
 
     func testL11KilledWithUnsureCreateResendsSameCommand() {
         let app = openAdd("+lost")
         app.replaceText(field(app, "name"), "Giữa kỳ")
-        save(app, "Tạo")
+        save(app, "Tạo và nhập điểm")
         app.see("Chưa rõ đã lưu chưa")
         kill(app)
         let again = open("+lost", kept: true)
         again.see("Chưa rõ đã lưu chưa")
         save(again, "Thử lại")
-        again.see("Đã lưu đầu điểm")
+        backToList(again)
         again.seePart("Giữa kỳ")
         XCTAssertEqual(items(again), 1)
     }
@@ -293,7 +319,7 @@ final class GradeItemsUITests: XCTestCase {
     func testOpeningPeriodWaitsForSaveInFlight() {
         let app = openAdd("+bill+held")
         app.replaceText(field(app, "name"), "Giữa kỳ")
-        save(app, "Tạo")
+        save(app, "Tạo và nhập điểm")
         postSignal("push")
         app.press(billing(app))
         Thread.sleep(forTimeInterval: 2)
@@ -323,13 +349,14 @@ final class GradeItemsUITests: XCTestCase {
         postSignal("offline")
         app.see("Đang ngoại tuyến")
         app.seePart("Đang xem bản tải lúc")
-        XCTAssertFalse(row(app).exists)
         XCTAssertFalse(app.buttons["grades.add"].isEnabled)
         app.see("Cần có mạng để thêm đầu điểm.")
-        postSignal("online")
-        app.gone("Đang ngoại tuyến")
         app.press(row(app))
-        app.see("Sửa đầu điểm")
+        app.see("Cần có mạng để xem điểm này.")
+        postSignal("online")
+        app.see("Đã nhập 0/3 em")
+        app.press(app.buttons["gradeEntry.edit"])
+        XCTAssertTrue(field(app, "name").waitForExistence(timeout: 15))
     }
 
     func testL11OfflineWithoutCopySaysSoAndRetries() {

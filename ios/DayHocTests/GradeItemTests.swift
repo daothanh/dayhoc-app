@@ -12,7 +12,7 @@ private extension GradeItemModel {
 @MainActor
 struct GradeItemTests {
     private let api = FakeGrades([gradeItem()])
-    private let store = GradeDraftStore(cache: MemoryJsonCache(), owner: OutboxOwner(userId: "u1", tenantId: "t1"))
+    private let store = GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: MemoryJsonCache(), owner: OutboxOwner(userId: "u1", tenantId: "t1"))
 
     private func form(_ item: GradeItemDTO? = nil) -> GradeItemModel {
         let store = store
@@ -306,6 +306,24 @@ struct GradeItemTests {
         _ = await dying.value
     }
 
+    @Test("L11 app bị dừng lúc đang gửi lệnh xóa thì là chưa rõ, gửi lại cùng khóa")
+    func restoreMidDelete() async throws {
+        let gate = AsyncGate()
+        let item = gradeItem(graded: 3)
+        api.items = [item]
+        api.onWrite = { await gate.wait() }
+        let m = form(item)
+        let dying = Task { await m.delete() }
+        await eventually { api.writes.count == 1 }
+        let again = try #require(await reborn(m))
+        #expect(again.deleteUnsure && again.unsaved && again.sending == nil)
+        api.onWrite = {}
+        await again.delete()
+        #expect(api.writes[0] == api.writes[1] && again.done == .deleted)
+        await gate.open()
+        await dying.value
+    }
+
     @Test("L11 lệnh lưu, lệnh xóa chỉ rời máy sau khi đã ghi xuống", arguments: [false, true])
     func keptBeforeSending(deleting: Bool) async {
         let (gate, store) = (AsyncGate(), store)
@@ -365,13 +383,13 @@ struct GradeItemTests {
     @Test("L11 form đang dở chỉ của đúng người và đúng vai trò")
     func keptPerOwner() async {
         let cache = MemoryJsonCache()
-        let mine = GradeDraftStore(cache: cache, owner: OutboxOwner(userId: "u1", tenantId: "t1"))
+        let mine = GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: cache, owner: OutboxOwner(userId: "u1", tenantId: "t1"))
         let m = GradeItemModel(source: api, classId: "c1", className: "Toán 9A", item: nil, today: today) { await mine.keep($0) }
         m.name("A")
         await m.settled()
         #expect(await mine.load() != nil)
         for other in [OutboxOwner(userId: "u2", tenantId: "t1"), OutboxOwner(userId: "u1", tenantId: "t2"), nil] {
-            #expect(await GradeDraftStore(cache: cache, owner: other).load() == nil)
+            #expect(await GradeDraftStore<KeptGradeItem>(kind: "grade_item_form", cache: cache, owner: other).load() == nil)
         }
     }
 

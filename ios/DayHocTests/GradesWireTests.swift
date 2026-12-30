@@ -43,6 +43,21 @@ struct GradesWireTests {
         ])
     }
 
+    @Test func gradebookAndPutGrades() async throws {
+        let server = MockServer { r in
+            r.httpMethod == "GET"
+                ? Stub(status: 200, json: #"{"item":\#(one),"rows":[{"studentId":"a","fullName":"An","status":"paused","editable":true,"score":8.5,"comment":null,"willNotify":true,"average":7.25}]}"#)
+                : Stub(status: 200, json: #"{"rows":[],"parentsToNotify":2,"notifyAt":"2026-11-13T00:00:00.000Z"}"#)
+        }
+        let api = api(server)
+        #expect(try await api.gradebook("g1").rows == [gradeRow("a", 8.5, status: "paused", willNotify: true, average: 7.25, name: "An")])
+        let body = GradesBody(expectedScale: 10, cells: [.init(studentId: "a", score: .init(base: 8.5, value: nil))])
+        #expect(try await api.putGrades("g1", key: "k", body: body) == PutGradesResultDTO(rows: [], parentsToNotify: 2, notifyAt: "2026-11-13T00:00:00.000Z"))
+        #expect(server.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "") \($0.value(forHTTPHeaderField: "Idempotency-Key") ?? "-")" } == [
+            "GET /v1/grade-items/g1/gradebook -", "PUT /v1/grade-items/g1/grades k",
+        ])
+    }
+
     @Test func expiredTokenRefreshesOnceAndKeepsKey() async throws {
         let server = MockServer { r in
             if r.url?.path == "/v1/auth/refresh" { return Stub(status: 200, json: #"{"access_token":"at2","refresh_token":"rt2"}"#) }

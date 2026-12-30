@@ -8,8 +8,8 @@ struct ClassDetailRoute: Identifiable, Hashable {
     var warned = false
     /// Chọn "Sửa lớp" ở màn tạo: mở luôn màn sửa thông tin trên chi tiết lớp.
     var edit = false
-    /// Form đầu điểm đang dở khi app bị dừng: mở lại form đó trên tab Điểm.
-    var grade: KeptGradeItem?
+    /// Form đầu điểm hay bảng điểm đang dở khi app bị dừng: mở lại trên tab Điểm.
+    var grade: GradeRoute?
 }
 
 /// Giữ `ClassDetailModel` suốt đời của màn (NavigationStack dựng lại nội dung điểm đến khi cha cập nhật).
@@ -36,9 +36,9 @@ struct ClassDetailHost: View {
     @State private var profile: StudentProfileRoute?
     /// [T06i] Mời phụ huynh cả lớp.
     @State private var inviteAll: InviteAllRoute?
-    /// [T20] Tab Điểm và [T20a] form đầu điểm.
+    /// [T20] Tab Điểm và màn đẩy của nó: [T20a] form thêm hoặc [T20b] bảng điểm.
     @State private var grades: GradeBookModel
-    @State private var gradeForm: GradeItemRoute?
+    @State private var gradeRoute: GradeRoute?
     @State private var online: Bool
     private let startTab: Int
 
@@ -47,7 +47,7 @@ struct ClassDetailHost: View {
         classId: String,
         warned: Bool = false,
         edit: Bool = false,
-        grade: KeptGradeItem? = nil,
+        grade: GradeRoute? = nil,
         onBack: @escaping () -> Void,
         onFormDone: @escaping (ClassFormDone) -> Void,
         onStudentsChanged: @escaping () -> Void,
@@ -64,9 +64,29 @@ struct ClassDetailHost: View {
         _model = State(initialValue: ClassDetailModel(source: ClassesAPI(api: app.api), classId: classId, warned: warned))
         _editing = State(initialValue: edit ? ClassFormRoute(classId: classId, section: .info) : nil)
         _grades = State(initialValue: GradeBookModel(app: app, classId: classId))
-        _gradeForm = State(initialValue: grade.map { GradeItemRoute(kept: $0) })
+        _gradeRoute = State(initialValue: grade)
         _online = State(initialValue: app.connectivity.isOnline)
         startTab = grade == nil ? 0 : ClassDetailView.gradesTab
+    }
+
+    @ViewBuilder private func gradePage(_ route: GradeRoute) -> some View {
+        let name = model.detail?.name ?? ""
+        if let item = route.item {
+            GradeEntryHost(
+                app: app, classId: classId, className: name, item: item, route: route,
+                noParents: { !model.rows.isEmpty && !model.rows.contains { $0.state == .activated } },
+                onBack: { gradeRoute = nil },
+                onGone: { done in
+                    gradeRoute = nil
+                    if let done { grades.formClosed(done) }
+                }
+            )
+        } else {
+            GradeItemHost(
+                app: app, classId: classId, className: name, route: GradeItemRoute(kept: route.form), onClose: { gradeRoute = nil },
+                onDone: { _, saved in gradeRoute = saved.map { GradeRoute(item: $0) } }
+            )
+        }
     }
 
     var body: some View {
@@ -83,7 +103,7 @@ struct ClassDetailHost: View {
             onOpenPlan: { plan = true },
             onOpenStudent: { profile = StudentProfileRoute(studentId: $0) },
             onInviteAll: { inviteAll = InviteAllRoute(classId: classId, className: model.detail?.name ?? "") },
-            onGradeItem: { gradeForm = GradeItemRoute(item: $0) },
+            onGradeItem: { gradeRoute = GradeRoute(item: $0) },
             onMessage: onMessage,
             onArchived: { onFormDone(.archived) }
         )
@@ -107,11 +127,9 @@ struct ClassDetailHost: View {
             editing = ClassFormRoute(classId: classId, section: .info)
         }
         .overlay { WarningDialog(ask: model.warning) }
-        .navigationDestination(item: $gradeForm) { route in
-            GradeItemHost(app: app, classId: classId, className: model.detail?.name ?? "", route: route, onClose: { gradeForm = nil }, onDone: { done in
-                gradeForm = nil
-                if let done { grades.formClosed(done) }
-            })
+        .navigationDestination(item: $gradeRoute) { route in
+            // `id`: tạo xong thì bảng điểm thế chỗ form, với model mới.
+            gradePage(route).id(route.id)
         }
         .navigationDestination(isPresented: $notices) {
             ParentNoticesView(model: model) { notices = false }
@@ -257,7 +275,7 @@ struct ClassDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Cả lần đầu lẫn quay lại từ form sửa: tải lại thông tin lớp.
         .onAppear { Task { await model.refresh() } }
-        .loadsGradeBook(grades, visible: tab == Self.gradesTab, online: online)
+        .refreshesWhenShown(visible: tab == Self.gradesTab, online: online) { await grades.refresh() }
         .onChange(of: model.archived) { _, done in if done { onArchived() } }
         .overlay {
             if confirmArchive, let d {
@@ -326,7 +344,7 @@ struct ClassDetailView: View {
                             onArchive: { confirmArchive = true }
                         )
                     } else {
-                        GradeBook(model: grades, offline: gradesOffline, writable: editable(d), onOpen: editable(d) && !gradesOffline ? { onGradeItem($0) } : nil)
+                        GradeBook(model: grades, offline: gradesOffline, writable: editable(d), onOpen: { onGradeItem($0) })
                     }
                 } header: {
                     DhTabs(labels: ["classDetail.tabStudents", "classDetail.tabGrades", "classDetail.tabSettings"], selected: tab) { tab = $0 }

@@ -81,13 +81,13 @@ func firstGradeError(_ f: GradeFields) -> GradeField? {
 
 private func decimalError(_ text: String, max: Int) -> GradeFieldError? {
     if let comma = text.firstIndex(of: ","), text[comma...].count > 3 { return .decimals }
-    guard let n = decimal(text), n > 0, n <= Double(max) else { return .range }
+    guard let n = decimalOf(text), n > 0, n <= Double(max) else { return .range }
     return nil
 }
 
-private func decimal(_ text: String) -> Double? { Double(text.replacing(",", with: ".")) }
+func decimalOf(_ text: String) -> Double? { Double(text.replacing(",", with: ".")) }
 
-/// Chữ của ô số: nhận cả chấm và phẩy, luôn hiện phẩy; phẩy thứ hai trở đi bị bỏ.
+/// Chữ của ô số: nhận cả chấm và phẩy, luôn trả về phẩy; phẩy thứ hai trở đi bị bỏ.
 func decimalInput(_ text: String) -> String {
     var out = ""
     for ch in text.replacing(".", with: ",") where ("0"..."9").contains(ch) || (ch == "," && !out.contains(",")) { out.append(ch) }
@@ -95,11 +95,14 @@ func decimalInput(_ text: String) -> String {
     return String(out.prefix(8))
 }
 
+/// Có ký tự phải bỏ khỏi ô số ngay lúc đang gõ (phẩy thứ hai, chữ); dấu chấm thì không, rời ô mới đổi thành phẩy.
+func dropsDecimalInput(_ typed: String) -> Bool { decimalInput(typed) != typed.replacing(".", with: ",") }
+
 /// Body tạo (`base` `nil`: đủ trường) hoặc sửa (chỉ trường đổi). `nil` = form còn lỗi.
 func gradeBody(_ base: GradeItemDTO?, _ f: GradeFields) -> GradeItemBody? {
     guard gradeErrors(f).isEmpty else { return nil }
     let name = f.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    let (scale, weight) = (decimal(f.scale), decimal(f.weight))
+    let (scale, weight) = (decimalOf(f.scale), decimalOf(f.weight))
     return GradeItemBody(
         name: name == base?.name ? nil : name, kind: f.kind == base?.kind ? nil : f.kind, date: f.date == base?.date ? nil : f.date,
         scale: scale == base?.scale ? nil : scale, weight: weight == base?.weight ? nil : weight

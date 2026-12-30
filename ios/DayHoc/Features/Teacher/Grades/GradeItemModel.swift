@@ -39,24 +39,48 @@ struct KeptGradeItem: Codable, Hashable, Sendable {
     let delete: GradeCommand?
 }
 
-/// Form đầu điểm đang dở, ghi trong CSDL mã hóa theo người dùng và tenant; đăng xuất thì `LocalStore` xóa cùng các bản lưu khác.
-/// Mỗi lúc chỉ có một form nên chỉ có một bản.
-struct GradeDraftStore: Sendable {
-    private static let kind = "grade_item_form"
-    let cache: any JsonCache
-    let owner: OutboxOwner?
-    /// `false` = form đã bị bỏ cùng cả màn: lệnh cũ xong muộn không được ghi lại.
-    var alive: @MainActor @Sendable () -> Bool = { true }
+/// Hàng ghi chung của các bản giữ: bản lớn mã hóa lâu không về sau và đè lần xóa ngay sau nó.
+@MainActor
+final class DraftQueue {
+    private var last: Task<Void, Never>?
 
-    func load() async -> KeptGradeItem? {
-        guard let owner else { return nil }
-        return await cache.load(KeptGradeItem?.self, kind: Self.kind, userId: owner.userId, tenantId: owner.tenantId)?.value
+    nonisolated init() {}
+
+    func add(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = last
+        let task = Task {
+            await previous?.value
+            await work()
+        }
+        last = task
+        await task.value
     }
 
-    /// `nil` = không còn gì để giữ.
-    @MainActor func keep(_ item: KeptGradeItem?) async {
-        guard let owner, alive() else { return }
-        await cache.save(item, kind: Self.kind, userId: owner.userId, tenantId: owner.tenantId)
+    func settled() async { await last?.value }
+}
+
+/// Nội dung đang nhập dở của sổ điểm, ghi trong CSDL mã hóa theo người dùng và tenant; đăng xuất thì `LocalStore` xóa cùng các bản lưu khác.
+/// Mỗi lúc chỉ có một form và một màn nhập điểm nên mỗi `kind` chỉ có một bản.
+struct GradeDraftStore<Kept: Codable & Sendable>: Sendable {
+    let kind: String
+    let cache: any JsonCache
+    let owner: OutboxOwner?
+    var queue = DraftQueue()
+    /// `false` = nội dung đã bị bỏ cùng cả màn: lệnh cũ xong muộn không được ghi lại.
+    var alive: @MainActor @Sendable () -> Bool = { true }
+
+    func load() async -> Kept? {
+        guard let owner else { return nil }
+        await queue.settled()
+        return await cache.load(Kept?.self, kind: kind, userId: owner.userId, tenantId: owner.tenantId)?.value
+    }
+
+    /// `nil` = không còn gì để giữ. `JsonCache.save` mã hóa ngoài luồng chính.
+    @MainActor func keep(_ item: Kept?) async {
+        await queue.add {
+            guard let owner, alive() else { return }
+            await cache.save(item, kind: kind, userId: owner.userId, tenantId: owner.tenantId)
+        }
     }
 }
 

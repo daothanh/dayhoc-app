@@ -21,6 +21,8 @@ struct DhToast: View {
     @Binding var text: String?
     var id: AnyHashable?
     var action: Binding<DhToastAction?> = .constant(nil)
+    /// Màn tự đặt toast ngay trên thanh nút của nó thì dùng lề nhỏ.
+    var bottomInset = TeachHubTokens.Dimens.toastBottomInset
 
     @Environment(\.dhColors) private var colors
 
@@ -50,7 +52,7 @@ struct DhToast: View {
             // Có nút: vùng chạm của nút đã đủ cao.
             .padding(.vertical, button == nil ? TeachHubTokens.Dimens.spacingControl : 0)
             .background(colors.onSurface, in: Capsule())
-            .padding(.bottom, TeachHubTokens.Dimens.toastBottomInset)
+            .padding(.bottom, bottomInset)
             .transition(.opacity)
             .task(id: id ?? AnyHashable(text)) {
                 try? await Task.sleep(for: .seconds(button == nil ? toastSeconds : dhToastActionSeconds))
