@@ -23,6 +23,24 @@ struct ParentNotificationKindsTests {
         #expect(try #require(item("student_absent_correction", ["studentName": s("Bảo"), "className": s("Toán")])).title == "Đã điều chỉnh điểm danh Bảo")
     }
 
+    @Test("Có điểm mới mở đúng con, lớp, đầu điểm")
+    func gradePosted() throws {
+        let full = ["studentId": s("s"), "studentName": s("Nam"), "classId": s("c"), "className": s("Toán 9A"), "gradeItemId": s("g"), "gradeItemName": s("Kiểm tra 15 phút")]
+        func with(_ missing: String...) throws -> NotificationItem { try #require(item("grade_posted", full.filter { !missing.contains($0.key) })) }
+        let all = try with()
+        #expect(all.title == "Nam có điểm mới · Toán 9A")
+        #expect(all.subtitle == "Kiểm tra 15 phút · 08:05")
+        #expect(all.avatarName == "Nam")
+        #expect(all.child == ChildTarget(studentIds: ["s"], name: "Nam", grade: GradeRef(classId: "c", className: "Toán 9A", itemId: "g")))
+        // Thiếu mã em hoặc lớp: chỉ mở tab Con. Thiếu mã đầu điểm: mở lớp, không tô dòng nào.
+        #expect(try with("studentId").child == ChildTarget(studentIds: [], name: "Nam"))
+        #expect(try with("classId").child == ChildTarget(studentIds: ["s"], name: "Nam"))
+        #expect(try with("gradeItemId").child?.grade == GradeRef(classId: "c", className: "Toán 9A", itemId: nil))
+        #expect(try with("gradeItemName").subtitle == "08:05")
+        #expect(item("grade_posted", ["studentId": s("s")]) == nil)
+        #expect(notificationRole("grade_posted") == Roles.parent)
+    }
+
     @Test func scheduleChangedByChange() throws {
         let base: [String: PayloadValue] = ["className": s("Toán"), "sessionId": s("x"), "sessionStartsAt": s("2026-11-16T17:30:00+07:00")]
         let r = try #require(item("schedule_changed", base.merging(["change": s("rescheduled")]) { $1 }))
@@ -159,6 +177,55 @@ struct ParentNotificationsModelTests {
         #expect(m.items[0].read)
     }
 
+    @Test("Chạm push có điểm mới thì mở điểm; tin vắng học vẫn dừng ở danh sách", arguments: [true, false])
+    func pushedGradeOpens(grade: Bool) async {
+        let source = ParentFakeNotifications()
+        source.page = NotificationsPageDTO(items: [NotificationDTO(
+            id: "n1", type: grade ? "grade_posted" : "student_absent", createdAt: "2026-11-09T08:05:00+07:00",
+            payload: ["studentId": s("s"), "studentName": s("Nam"), "classId": s("c"), "className": s("Toán 9A"), "gradeItemId": s("g")]
+        )])
+        let m = NotificationsModel(source: source, timeZone: vn)
+        await m.openPushed("n1")
+        #expect(m.open?.child?.grade?.itemId == (grade ? "g" : nil))
+        #expect((m.open == nil) != grade)
+    }
+
+    /// Tin `n1` có điểm mới, đã tải một lần; chạm push của nó lúc mất mạng.
+    private func pushedOffline(_ source: ParentFakeNotifications) async -> NotificationsModel {
+        source.page = NotificationsPageDTO(items: [NotificationDTO(
+            id: "n1", type: "grade_posted", createdAt: "2026-11-09T08:05:00+07:00",
+            payload: ["studentId": s("s"), "studentName": s("Nam"), "classId": s("c"), "className": s("Toán 9A")]
+        )])
+        let m = NotificationsModel(source: source, timeZone: vn)
+        await m.refresh()
+        source.error = APIError(kind: .offline)
+        await m.openPushed("n1")
+        return m
+    }
+
+    @Test("Tự chạm một dòng thì thôi mở tin của push; đánh dấu lỗi thì không báo gì")
+    func tappingForgetsPushed() async {
+        let source = ParentFakeNotifications()
+        let m = await pushedOffline(source)
+        let errors = m.errorCount
+        await m.markRead("n1")
+        #expect(m.errorCount == errors)
+        #expect(!m.items[0].read, "Lỗi thì về chưa đọc")
+        source.error = nil
+        await m.refresh()
+        #expect(m.open == nil)
+    }
+
+    @Test("Rời tab Thông báo thì thôi mở tin của push")
+    func leavingForgetsPushed() async {
+        let source = ParentFakeNotifications()
+        let m = await pushedOffline(source)
+        m.forgetPushed()
+        source.error = nil
+        await m.refresh()
+        #expect(m.open == nil)
+    }
+
     @Test func consentRequiredGoesToConsent() async {
         let parent = ParentModel(source: FakeParentSource(), remembered: { nil }, remember: { _ in }, timeZone: vn)
         await parent.load()
@@ -240,6 +307,7 @@ private final class ParentFakeNotifications: NotificationsDataSource, @unchecked
 
     func markRead(ids: [String], membershipId: String?) async throws -> Int {
         marked.append(ids)
+        if let error { throw error }
         return unreadAfterRead
     }
 }

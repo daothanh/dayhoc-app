@@ -43,6 +43,8 @@ final class ParentModel {
     private(set) var added: String?
     /// Em không còn xem được: màn báo một lần rồi gọi `goneShown()`.
     private(set) var goneChild: GoneChild?
+    /// Tin "có điểm mới" của con đang chọn: màn mở P20 rồi gọi `gradeOpened()`.
+    private(set) var openGrade: GradeRef?
 
     var selected: FamilyStudentDTO? { children.first { $0.id == selectedId } }
 
@@ -57,12 +59,17 @@ final class ParentModel {
     /// `Idempotency-Key` của lần nhập mời gần nhất: chỉ dùng lại khi thử lại đúng mã đó sau lỗi có thể đã tới server.
     private var inviteKey: String?
     private var lastInvite: String?
-    /// Em muốn mở sau lần tải danh sách con đang chờ (chạm thông báo).
-    private var opening: ChildTarget?
-    /// Cần tải lại danh sách con sau lần đang chạy.
-    private var reloadPending = false
-    private var loadingChildren = false
-    private var childrenTask: Task<Void, Never>?
+    /// Em phải mở theo thông báo, chờ danh sách con tải xong.
+    @ObservationIgnored private var opening: ChildTarget?
+    /// Danh sách con để vào được tab Con khi mất mạng.
+    private let cache: FamilyCache?
+    private let wait: Duration
+    /// Lượt tải danh sách con của `load()`; `nil` = không có lượt nào đang chạy.
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// Hiện bản lưu khi mạng chậm, của `loadTask`.
+    @ObservationIgnored private var slowTask: Task<Void, any Error>?
+    /// Lượt tải ngầm của `refreshChildren()`.
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     private var weekTask: Task<Void, Never>?
     /// Lần tải báo vắng đang chạy: lần mới hoặc lệnh hủy báo vắng bỏ kết quả của lần cũ (danh sách cũ không được ghi đè).
     private var absencesTask: Task<Void, Never>?
@@ -72,8 +79,12 @@ final class ParentModel {
         remembered: @escaping () -> String? = { nil },
         remember: @escaping (String?) -> Void = { _ in },
         now: @escaping () -> Date = Date.init,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        cache: FamilyCache? = nil,
+        wait: Duration = APIError.cacheWait
     ) {
+        self.cache = cache
+        self.wait = wait
         self.timeZone = timeZone
         self.source = source
         consent = ConsentSender(source)
@@ -82,68 +93,159 @@ final class ParentModel {
         self.now = now
     }
 
-    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời.
-    /// Đang tải mà có `reloadPending` (vừa thêm con) thì lần đang chạy tải lại thêm một lượt khi xong.
+    /// Tải danh sách con: lần đầu, Thử lại, sau khi đồng ý điều khoản, sau khi nhận lời mời. Chờ cả tuần của em được chọn.
+    /// Nơi gọi bị hủy (đăng xuất, rời không gian) thì lượt tải bị hủy theo.
     func load() async {
-        childrenTask?.cancel()
-        childrenTask = nil
-        guard !loadingChildren else { return }
-        loadingChildren = true
-        defer { loadingChildren = false }
-        repeat {
-            reloadPending = false
-            await loadOnce()
-        } while reloadPending && !Task.isCancelled
+        if let loadTask {
+            await loadTask.value
+        } else {
+            refreshTask?.cancel()
+            refreshTask = nil
+            if phase == .failed, offline { retrying = true } else { phase = .loading }
+            slowTask?.cancel()
+            slowTask = Task {
+                try await Task.sleep(for: wait)
+                guard let saved = await cache?.children(), !Task.isCancelled else { return }
+                show(saved, fresh: false)
+            }
+            let task = Task { await loadOnce() }
+            loadTask = task
+            await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+            // Bị hủy vì nơi gọi bị hủy, không phải vì lượt khác thay.
+            if loadTask == task { cancelLoad() }
+        }
+        await weekLoaded()
+    }
+
+    private func cancelLoad() {
+        loadTask?.cancel()
+        slowTask?.cancel()
+        loadTask = nil
+    }
+
+    private func loadOnce() async {
+        // Bị hủy thì lượt thay nó đã ghi `loadTask` của mình.
+        defer { if !Task.isCancelled { loadTask = nil } }
+        do {
+            let list = try await fetchChildren()
+            if Task.isCancelled { return }
+            slowTask?.cancel()
+            if phase == .ready { merge(list) } else { show(list, fresh: true) }
+        } catch {
+            if Task.isCancelled { return }
+            slowTask?.cancel()
+            retrying = false
+            let api = error as? APIError
+            if await toConsent(api) { return }
+            let saved = api?.allowsCache == true ? await cache?.children() : nil
+            if Task.isCancelled { return }
+            let noNetwork = api?.isOffline ?? false
+            if let saved, phase != .ready { return show(saved, fresh: false, offline: noNetwork) }
+            offline = noNetwork
+            if saved == nil { phase = .failed }
+        }
+    }
+
+    /// Tải danh sách con và lưu lại. 403: không còn quyền xem con nào, bỏ bản lưu. Lượt đã bị hủy thì không ghi gì.
+    private func fetchChildren() async throws -> [FamilyStudentDTO] {
+        let user = cache?.userId()
+        do {
+            let list = try await source.students()
+            try Task.checkCancellation()
+            await cache?.saveChildren(user, list)
+            return list
+        } catch {
+            if !Task.isCancelled, (error as? APIError)?.status == 403 { await cache?.clear(user) }
+            throw error
+        }
+    }
+
+    /// `fresh` `false` = bản lưu: em của thông báo chưa có trong đó thì có thể vừa được thêm, chờ bản mới chứ không báo mất.
+    private func show(_ list: [FamilyStudentDTO], fresh: Bool, offline noNetwork: Bool = false) {
+        let target = opening
+        let current = remembered() ?? selectedId
+        let wanted = target.flatMap { childToOpen(ids: $0.studentIds, children: list, selected: current) }
+        if fresh || wanted != nil { opening = nil }
+        let found = wanted == nil ? nil : target
+        let chosen = wanted ?? childToOpen(ids: [], children: list, selected: current)
+        // Bản lưu có thể thiếu con vừa thêm: chỉ đổi con đang chọn khi tin nói rõ con nào.
+        if fresh || target?.studentIds.contains(where: { $0 == chosen }) == true { remember(chosen) }
+        weekTask?.cancel()
+        absencesTask?.cancel()
+        children = list
+        if chosen != selectedId { absences = [] }
+        selectedId = chosen
+        (week, weekLoading, weekFailed) = (nil, false, false)
+        weekDay = otherWeek(found?.day, today: dayString(now(), timeZone))
+        (offline, retrying, phase) = (noNetwork, false, .ready)
+        openGrade = found?.grade
+        if fresh, let target, wanted == nil, !target.studentIds.isEmpty { goneChild = GoneChild(name: target.name) }
+        if let chosen { startWeek(chosen) }
+    }
+
+    /// Danh sách mới khi tab Con đang hiện: em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác.
+    private func merge(_ list: [FamilyStudentDTO]) {
+        if opening != nil { return show(list, fresh: true) }
+        // Con đã chọn chưa có trong bản lưu thì giờ mới sang được; không thì giữ con đang hiện.
+        let kept = remembered().flatMap { id in list.contains { $0.id == id } ? id : nil } ?? selectedId
+        let chosen = childToOpen(ids: [], children: list, selected: kept)
+        remember(chosen)
+        let before = selected
+        let after = list.first { $0.id == chosen }
+        let backOnline = offline
+        children = list
+        offline = false
+        if after?.id == before?.id && after?.away == before?.away {
+            if backOnline, weekFailed, let chosen { startWeek(chosen) }
+            return
+        }
+        weekTask?.cancel()
+        absencesTask?.cancel()
+        selectedId = chosen
+        (week, weekDay, weekLoading, weekFailed, absences) = (nil, nil, false, false, [])
+        // Điểm chờ mở là của con vừa rời.
+        if chosen != before?.id { openGrade = nil }
+        if let before, !list.contains(where: { $0.id == before.id }) { goneChild = GoneChild(name: before.fullName) }
+        if let chosen { startWeek(chosen) }
     }
 
     /// Mở em của thông báo. Luôn tải lại danh sách con: em có thể vừa đổi lớp, vừa được thêm hoặc vừa bị gỡ.
     func openChild(_ target: ChildTarget) async {
         opening = target
-        // `loadingChildren` gồm cả lúc tải tuần: lần đang chạy có thể đã qua bước chọn em, nên bỏ tuần dở và tải thêm một lượt.
-        if loadingChildren {
-            reloadPending = true
-            weekTask?.cancel()
-            absencesTask?.cancel()
-        }
+        // Lời gọi đang treo không giải quyết được tin này khi nó lỗi.
+        cancelLoad()
         await load()
     }
 
-    /// Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ; em đang xem còn đó thì giữ tuần, bị gỡ thì báo rồi sang em khác.
+    /// Tab Con hiện lại, app trở lại: máy khác có thể vừa gỡ hoặc thêm con. Tải ngầm, lỗi thì giữ danh sách cũ.
     func refreshChildren() async {
-        guard phase == .ready, childrenTask == nil, !loadingChildren else { return }
-        let task = Task { [self] in
+        guard phase == .ready, refreshTask == nil else { return }
+        let task = Task {
+            defer { if !Task.isCancelled { refreshTask = nil } }
             do {
-                let list = try await source.students()
-                let chosen = childToOpen(ids: [], children: list, selected: remembered() ?? selectedId)
+                let list = try await fetchChildren()
                 if Task.isCancelled { return }
-                remember(chosen)
-                let before = selected
-                let after = list.first { $0.id == chosen }
-                children = list
-                offline = false
-                if after?.id == before?.id && after?.away == before?.away { return }
-                weekTask?.cancel()
-                absencesTask?.cancel()
-                let gone = before.flatMap { b in list.contains { $0.id == b.id } ? nil : GoneChild(name: b.fullName) }
-                selectedId = chosen
-                week = nil
-                weekDay = nil
-                absences = []
-                weekLoading = false
-                weekFailed = false
-                if let gone { goneChild = gone }
-                if let chosen { await loadWeek(chosen) }
+                // Lượt đầu có thể còn treo: lỗi muộn của nó không được báo ngoại tuyến đè lên bản mới.
+                cancelLoad()
+                merge(list)
             } catch {
-                if Task.isCancelled || error is CancellationError { return }
+                if Task.isCancelled { return }
                 let api = error as? APIError
                 if await toConsent(api) { return }
-                if api?.isOffline == true { offline = true }
+                if !Task.isCancelled, api?.isOffline == true { offline = true }
             }
         }
-        childrenTask = task
+        refreshTask = task
         await task.value
-        if childrenTask == task { childrenTask = nil }
+        await weekLoaded()
     }
+
+    /// Mạng vừa có lại.
+    func reconnected() async {
+        if phase == .failed { await load() } else { await refreshChildren() }
+    }
+
+    func gradeOpened() { openGrade = nil }
 
     /// Rời tuần của tin đổi lịch.
     func showThisWeek() async {
@@ -154,56 +256,24 @@ final class ParentModel {
 
     func goneShown() { goneChild = nil }
 
-    private func loadOnce() async {
-        retrying = phase == .failed && offline
-        defer { retrying = false }
-        if !retrying { phase = .loading }
-        do {
-            let list = try await source.students()
-            let target = opening
-            opening = nil
-            let current = remembered() ?? selectedId
-            let wanted = target.flatMap { childToOpen(ids: $0.studentIds, children: list, selected: current) }
-            let chosen = wanted ?? childToOpen(ids: [], children: list, selected: current)
-            let day = wanted != nil ? target?.day : nil
-            // Đã hủy (đăng xuất, rời không gian) thì không ghi lại con vào kho của phiên.
-            if Task.isCancelled { return }
-            remember(chosen)
-            weekTask?.cancel()
-            absencesTask?.cancel()
-            children = list
-            selectedId = chosen
-            week = nil
-            weekDay = otherWeek(day, today: dayString(now(), timeZone))
-            absences = []
-            weekLoading = false
-            weekFailed = false
-            offline = false
-            phase = .ready
-            if let target, wanted == nil, !target.studentIds.isEmpty { goneChild = GoneChild(name: target.name) }
-            if let chosen { await loadWeek(chosen) }
-        } catch {
-            if Task.isCancelled || error is CancellationError { return }
-            let api = error as? APIError
-            if await toConsent(api) { return }
-            offline = api?.isOffline ?? false
-            phase = .failed
-        }
-    }
-
     /// Chọn con ở sheet C18.
     func select(_ id: String) async {
-        guard id != selectedId, children.contains(where: { $0.id == id }) else { return }
+        guard children.contains(where: { $0.id == id }) else { return }
+        // Tự chọn con thì thôi sang em của thông báo, em vừa thêm còn đang chờ mạng.
+        opening = nil
         remember(id)
+        guard id != selectedId else { return }
         selectedId = id
         week = nil
         weekDay = nil
         absences = []
-        await loadWeek(id)
+        startWeek(id)
+        await weekLoaded()
     }
 
     func retryWeek() async {
-        if let selectedId { await loadWeek(selectedId) }
+        if let selectedId { startWeek(selectedId) }
+        await weekLoaded()
     }
 
     /// Tải lại báo vắng của con đang xem: quay lại từ P04, sau khi hủy. Lỗi mạng giữ danh sách cũ.
@@ -274,7 +344,7 @@ final class ParentModel {
             redeeming = false
             remember(accepted.studentId)
             added = accepted.studentName
-            reloadPending = true
+            cancelLoad()
             await load()
         } catch {
             redeeming = false
@@ -315,21 +385,25 @@ final class ParentModel {
         }
     }
 
-    private func loadWeek(_ id: String) async {
+    /// Chờ tuần và báo vắng đang tải.
+    private func weekLoaded() async {
+        await weekTask?.value
+        await absencesTask?.value
+    }
+
+    private func startWeek(_ id: String) {
+        weekTask?.cancel()
         // Đang nghỉ: không có lịch, không có báo vắng để hỏi.
         if selected?.away == true {
-            weekTask?.cancel()
             absencesTask?.cancel()
             (week, weekLoading, weekFailed, absences) = (nil, false, false, [])
             return
         }
-        // Báo vắng chạy song song; không chờ gì trước khi thay `weekTask`, để lần tải của con cũ không hủy được tuần của con mới.
-        let absencesLoad = startAbsences()
-        weekTask?.cancel()
+        startAbsences()
         weekLoading = true
         weekFailed = false
         let day = weekDay
-        let task = Task { [self] in
+        weekTask = Task {
             do {
                 let w = weekView(try await source.attendance(studentId: id, week: day), now: now(), timeZone: timeZone)
                 guard !Task.isCancelled, selectedId == id else { return }
@@ -345,9 +419,6 @@ final class ParentModel {
                 offline = api?.isOffline ?? false
             }
         }
-        weekTask = task
-        await task.value
-        await absencesLoad?.value
     }
 
     /// Lỗi từ màn khác của không gian phụ huynh (tab Thông báo): 403 `CONSENT_REQUIRED` → P01a, lỗi khác bỏ qua.

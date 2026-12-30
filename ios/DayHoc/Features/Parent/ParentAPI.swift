@@ -1,6 +1,6 @@
 import Foundation
 
-// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance,
+// DTO viết tay theo dayhoc-backend/contracts/openapi.json (consents_status, consents_create, family_students, family_attendance, family_grades,
 // familyInvoices_list, familyInvoices_get, paymentClaims_create).
 // Mọi API `family` trả 403 `CONSENT_REQUIRED` (`details.termsVersion`) tới khi phụ huynh đồng ý điều khoản hiện hành.
 
@@ -14,7 +14,7 @@ struct ConsentBody: Encodable, Sendable {
     let termsVersion: String
 }
 
-struct FamilyClassDTO: Decodable, Equatable, Sendable {
+struct FamilyClassDTO: Codable, Equatable, Sendable {
     let id: String
     let name: String
     let teacherName: String
@@ -22,7 +22,7 @@ struct FamilyClassDTO: Decodable, Equatable, Sendable {
     var chargeExcused: Bool?
 }
 
-struct FamilyStudentDTO: Decodable, Equatable, Sendable, Identifiable {
+struct FamilyStudentDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let fullName: String
     var classes: [FamilyClassDTO] = []
@@ -82,6 +82,60 @@ struct FamilyWeekDTO: Decodable, Equatable, Sendable {
     let weekEnd: String
     let summary: FamilySummaryDTO
     var sessions: [FamilySessionDTO] = []
+}
+
+struct FamilyGradesDTO: Codable, Equatable, Sendable {
+    var classes: [FamilyGradeClassDTO]
+}
+
+struct FamilyGradeClassDTO: Codable, Equatable, Sendable {
+    let classId: String
+    let className: String
+    /// `current` | `left` | `archived`.
+    var status = "current"
+    /// Máy chủ tính, thang 10, một số lẻ; `nil` = chưa có điểm nào.
+    var average: Double?
+    /// Chỉ đầu điểm con có điểm hoặc nhận xét, ngày mới nhất trước.
+    var items: [FamilyGradeDTO] = []
+}
+
+struct FamilyGradeDTO: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    /// `homework` | `test` | `mock_exam`; loại lạ vẫn hiện, chỉ thiếu tên loại.
+    let kind: String
+    /// `YYYY-MM-DD`.
+    let date: String
+    let scale: Double
+    var weight = 1.0
+    /// `nil` = chỉ có nhận xét.
+    var score: Double?
+    var comment: String?
+}
+
+// Trong extension để giữ init thường; trường mới thiếu ở server cũ thì lấy mặc định.
+extension FamilyGradeClassDTO {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            classId: try c.decode(String.self, forKey: .classId), className: try c.decode(String.self, forKey: .className),
+            status: try c.decodeIfPresent(String.self, forKey: .status) ?? "current",
+            average: try c.decodeIfPresent(Double.self, forKey: .average),
+            items: try c.decodeIfPresent([FamilyGradeDTO].self, forKey: .items) ?? []
+        )
+    }
+}
+
+extension FamilyGradeDTO {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+            kind: try c.decode(String.self, forKey: .kind), date: try c.decode(String.self, forKey: .date),
+            scale: try c.decode(Double.self, forKey: .scale), weight: try c.decodeIfPresent(Double.self, forKey: .weight) ?? 1,
+            score: try c.decodeIfPresent(Double.self, forKey: .score), comment: try c.decodeIfPresent(String.self, forKey: .comment)
+        )
+    }
 }
 
 /// Body `CreateAbsenceRequest`; `note` `nil` thì bỏ khỏi JSON (contract nhận chuỗi, không nhận `null`).
@@ -210,6 +264,8 @@ protocol ParentDataSource: Sendable {
     func students() async throws -> [FamilyStudentDTO]
     /// `week` = một ngày bất kỳ trong tuần (`YYYY-MM-DD`); `nil` = tuần hiện tại theo múi giờ tenant.
     func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO
+    /// Lớp con đang học (kể cả chưa có điểm) và lớp cũ con có điểm hoặc nhận xét. 404 khi không còn được xem con này.
+    func grades(studentId: String) async throws -> FamilyGradesDTO
     /// Báo vắng đang hiệu lực của con cho các buổi chưa bắt đầu, buổi gần nhất trước.
     func absences(studentId: String) async throws -> [AbsenceDTO]
     /// 201 tạo mới, 200 đã có báo vắng cho buổi đó: cả hai trả bản đang hiệu lực. `key` giữ nguyên khi thử lại.
@@ -253,6 +309,10 @@ struct ParentAPI: ParentDataSource {
 
     func attendance(studentId: String, week: String?) async throws -> FamilyWeekDTO {
         try await api.request("GET", "family/students/\(studentId)/attendance", query: week.map { [URLQueryItem(name: "week", value: $0)] } ?? [])
+    }
+
+    func grades(studentId: String) async throws -> FamilyGradesDTO {
+        try await api.request("GET", "family/students/\(studentId)/grades")
     }
 
     func absences(studentId: String) async throws -> [AbsenceDTO] {

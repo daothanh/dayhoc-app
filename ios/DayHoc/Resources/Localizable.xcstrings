@@ -7723,6 +7723,193 @@
         }
       }
     },
+    "notifications.gradePosted %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ có điểm mới · %2$@"
+          }
+        }
+      }
+    },
+    "parent.grades.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm"
+          }
+        }
+      }
+    },
+    "parent.grades.averageOf %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trung bình %@"
+          }
+        }
+      }
+    },
+    "parent.grades.latest %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bài gần nhất %@"
+          }
+        }
+      }
+    },
+    "parent.grades.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có điểm"
+          }
+        }
+      }
+    },
+    "parent.grades.left": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã rời lớp"
+          }
+        }
+      }
+    },
+    "parent.grades.archived": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lớp đã lưu trữ"
+          }
+        }
+      }
+    },
+    "parent.grades.blockFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được điểm."
+          }
+        }
+      }
+    },
+    "parent.grades.title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm %@"
+          }
+        }
+      }
+    },
+    "parent.grades.average": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trung bình"
+          }
+        }
+      }
+    },
+    "parent.grades.averageNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính trên thang 10, bài hệ số cao tính nhiều hơn."
+          }
+        }
+      }
+    },
+    "parent.grades.list": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các điểm"
+          }
+        }
+      }
+    },
+    "parent.grades.comment %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận xét: %@"
+          }
+        }
+      }
+    },
+    "parent.grades.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mới"
+          }
+        }
+      }
+    },
+    "parent.grades.loadFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được điểm. Kiểm tra mạng rồi thử lại."
+          }
+        }
+      }
+    },
+    "parent.grades.offlineNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần có mạng để xem điểm."
+          }
+        }
+      }
+    },
+    "parent.grades.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm này không còn nữa"
+          }
+        }
+      }
+    },
     "parent.child.goneUnknown": {
       "extractionState": "manual",
       "localizations": {

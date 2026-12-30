@@ -54,6 +54,31 @@ func formatDecimal(_ n: Double) -> String {
     return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s).replacing(".", with: ",")
 }
 
+/// Trung bình máy chủ đã làm tròn, luôn một số lẻ: 7.0 → "7,0".
+func formatAverage(_ n: Double) -> String { String(format: "%.1f", n).replacing(".", with: ",") }
+
+/// "19:40, 12/11" cho câu "Đang xem bản tải lúc …".
+func savedAtText(_ at: Date, _ tz: TimeZone) -> String {
+    let d = dayString(at, tz).split(separator: "-")
+    return "\(formatTime(at, tz)), \(d[2])/\(d[1])"
+}
+
+/// "2026-11-05" → ["2026", "11", "05"]; sai định dạng hoặc ngày không có thật (2026-02-30) → `nil`, như `LocalDate.parse` bên Android.
+func dayParts(_ date: String) -> [Substring]? {
+    let parts = date.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+    return DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate ? parts : nil
+}
+
+/// Loại đầu điểm, theo thứ tự ô chọn ở form (Figma G05).
+let gradeKinds: [(kind: String, title: LocalizedStringResource)] = [
+    ("homework", "grades.kind.homework"), ("test", "grades.kind.test"), ("mock_exam", "grades.kind.mockExam"),
+]
+
+/// `nil` = loại lạ.
+func gradeKindName(_ kind: String) -> String? { gradeKinds.first { $0.kind == kind }.map { String(localized: $0.title) } }
+
 /// "6.800.000 đ".
 func formatVnd(_ amount: Int) -> String {
     let digits = Array(String(amount))

@@ -4,19 +4,8 @@ let gradeNameMax = 120
 let gradeScaleMax = 100
 let gradeWeightMax = 10
 
-/// Theo thứ tự ô chọn ở form (Figma G05).
-let gradeKinds: [(kind: String, title: LocalizedStringResource)] = [
-    ("homework", "grades.kind.homework"), ("test", "grades.kind.test"), ("mock_exam", "grades.kind.mockExam"),
-]
-
-/// "19:40, 12/11" cho câu "Đang xem bản tải lúc …".
-func savedAtText(_ at: Date, _ tz: TimeZone) -> String {
-    "\(formatTime(at, tz)), \(dayMonth(dayString(at, tz)))"
-}
-
 /// Hai dòng phụ của một đầu điểm: "Kiểm tra · 05/11/2026 · hệ số 1" và "Thang 10 · 19 em có điểm, gồm 1 em đã rời lớp".
 func gradeItemSubtitle(_ d: GradeItemDTO) -> String {
-    let kind = gradeKinds.first { $0.kind == d.kind }.map { String(localized: $0.title) }
     let graded = if d.gradedCount == 0 {
         String(localized: "grades.item.none")
     } else if d.gradedLeftCount == 0 {
@@ -24,7 +13,7 @@ func gradeItemSubtitle(_ d: GradeItemDTO) -> String {
     } else {
         String(localized: "grades.item.gradedLeft \(d.gradedCount) \(d.gradedLeftCount)")
     }
-    return [kind, gradeDay(d.date), String(localized: "grades.item.weight \(formatDecimal(d.weight))")].compactMap(\.self).joined(separator: " · ")
+    return [gradeKindName(d.kind), gradeDay(d.date), String(localized: "grades.item.weight \(formatDecimal(d.weight))")].compactMap(\.self).joined(separator: " · ")
         + "\n" + String(localized: "grades.item.scale \(formatDecimal(d.scale))") + " · " + graded
 }
 

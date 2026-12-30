@@ -77,6 +77,7 @@ enum UITestLaunch {
     /// `attendanceNote`: `follow-up-hand` / `follow-up-later` (An lệch 200.000 đ: hết kỳ sau / trừ tháng 12), `follow-up-gone` (Bình không còn trong lớp),
     /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ), `grades…` (sổ điểm, xem `UITestGrades.swift`).
     /// `offline-start` (`attendanceNote`, `parentConsented`): máy chủ giả không trả lời khi mất mạng (`-uiTestOffline`, tín hiệu `offline`), chỉ nhận một lô điểm danh.
+    /// `parentConsented`: `family-grades…` (điểm của con, xem `UITestFamilyGrades.swift`).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
     /// `all` / `overdue` (ở kỳ 12 đang soạn, hạn còn / đã qua).
     /// `feesDebts`: `none` (không ai nợ), `flaky` (danh sách và công nợ học sinh mất mạng ở lần tải đầu), `refresh-failed` (danh sách mất mạng ở lần tải thứ hai).
@@ -265,6 +266,12 @@ enum UITestSignals {
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "student_absent", notificationId: "khac") }
         }, "vn.dayhoc.uitest.push-parent" as CFString, nil, .deliverImmediately)
+        for id in UITestFamilyGrades.pushes {
+            CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
+                let id = (name?.rawValue as String?)?.split(separator: "-").last.map(String.init)
+                Task { @MainActor in PushController.shared.tapped(opensNotifications: true, type: "grade_posted", notificationId: id) }
+            }, "vn.dayhoc.uitest.push-grade-\(id)" as CFString, nil, .deliverImmediately)
+        }
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in UITestSignals.openLink("https://dayhoc.app/i/#t=UITEST-ma-gia-khong-dung-duoc") }
         }, "vn.dayhoc.uitest.link" as CFString, nil, .deliverImmediately)
@@ -515,6 +522,9 @@ final class UITestBackend: @unchecked Sendable {
                 onboardingCurrent = nil
                 classes = []
                 (managed, rosters) = Self.seedClasses()
+            case .parentConsented:
+                onboardingCurrent = nil
+                classes = []
             default:
                 onboardingCurrent = "create_class"
                 classes = []
@@ -525,10 +535,11 @@ final class UITestBackend: @unchecked Sendable {
     func respond(to request: URLRequest, mode: UITestLaunch.Mode) -> UITestStub {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
-        if UITestLaunch.scenario == "offline-start" || UITestGradeServer.on, !UITestConnectivity.shared.isOnline { return .offline }
+        if UITestLaunch.scenario == "offline-start" || UITestGradeServer.on || UITestFamilyGrades.on, !UITestConnectivity.shared.isOnline { return .offline }
         if request.value(forHTTPHeaderField: "Authorization") != nil || path == "/v1/auth/refresh", lock.withLock({ expired }) {
             return .error(401, "UNAUTHENTICATED")
         }
+        if UITestFamilyGrades.on, let stub = UITestFamilyGrades.respond(method, path, query: request.url?.query, released: released) { return stub }
         if mode == .feesClaims, let stub = lock.withLock({ claims.respond(method, path, request) }) { return stub }
         if mode == .classes, UITestGradeServer.on, let stub = lock.withLock({ UITestGradeServer().respond(method, path, request) }) { return stub }
         if [.feesDebts, .classes].contains(mode), let stub = lock.withLock({ debtsRoute(method, path, request) }) { return stub }
@@ -1651,13 +1662,13 @@ final class UITestBackend: @unchecked Sendable {
 
     private func memberships(for mode: UITestLaunch.Mode) -> String {
         switch mode {
-        case .parent, .parentConsented, .parentInvite:
+        case .parent, .parentConsented where !UITestFamilyGrades.asTeacher, .parentInvite:
             return #"{"items":[{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m2"}"#
         case .rolePicker:
             return #"{"items":[],"lastMembershipId":null}"#
         case .roleStudent:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1"},{"id":"m3","role":"student","label":"Học sinh"}],"lastMembershipId":"m1"}"#
-        case .feesClaims where UITestLaunch.scenario == "two-roles":
+        case .feesClaims where UITestLaunch.scenario == "two-roles", .parentConsented where UITestFamilyGrades.asTeacher:
             return #"{"items":[{"id":"m1","role":"tenant_owner","label":"Giáo viên · Cô Lan","tenantId":"t1","timezone":"Asia/Ho_Chi_Minh"},{"id":"m2","role":"parent","label":"Phụ huynh của Nam"}],"lastMembershipId":"m1"}"#
         case .feesDebts, .feesIssue, .feesClaims:
             // Cùng múi giờ với ngày hạn trong `debtsRoute`, như máy chủ thật.

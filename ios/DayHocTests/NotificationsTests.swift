@@ -315,6 +315,8 @@ struct NotificationsModelTests {
         await model.markRead("a")
         #expect(!model.items[0].read)
         #expect(model.unreadCount == 1)
+        #expect(model.errorCount == 0, "Chạm một dòng: không báo gì, như Android")
+        await model.markAllRead()
         #expect(model.errorCount == 1)
     }
 

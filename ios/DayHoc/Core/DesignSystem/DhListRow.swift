@@ -11,12 +11,13 @@ struct DhListRow<Leading: View, Trailing: View>: View {
     var below: AnyView?
     /// Từ cỡ chữ này, phần cuối xuống dưới phụ đề.
     var stackTrailingAt: DynamicTypeSize?
+    var alignment = VerticalAlignment.center
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         let row = DhListRowBody(title: title, subtitle: subtitle, highlighted: highlighted, below: below,
-                                stackTrailingAt: stackTrailingAt, leading: leading, trailing: trailing)
+                                stackTrailingAt: stackTrailingAt, alignment: alignment, leading: leading, trailing: trailing)
         if let onTap {
             Button(action: onTap) { row }
                 .buttonStyle(DhPressableStyle())
@@ -39,6 +40,7 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
     let highlighted: Bool
     let below: AnyView?
     let stackTrailingAt: DynamicTypeSize?
+    let alignment: VerticalAlignment
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
@@ -48,7 +50,7 @@ private struct DhListRowBody<Leading: View, Trailing: View>: View {
 
     var body: some View {
         let stacked = stackTrailingAt.map { typeSize >= $0 } ?? false
-        HStack(spacing: TeachHubTokens.Dimens.spacingContent) {
+        HStack(alignment: alignment, spacing: TeachHubTokens.Dimens.spacingContent) {
             leading()
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).dhText(TeachHubTokens.Typo.body).foregroundStyle(colors.onSurface)

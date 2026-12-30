@@ -45,6 +45,15 @@ struct ChildTarget: Equatable, Sendable {
     let studentIds: [String]
     let name: String?
     var day: String?
+    /// Mở tiếp điểm của em ở lớp đó.
+    var grade: GradeRef?
+}
+
+/// Đầu điểm của tin "có điểm mới"; `itemId` `nil` = chỉ biết lớp.
+struct GradeRef: Hashable, Sendable {
+    let classId: String
+    let className: String
+    let itemId: String?
 }
 
 private extension Dictionary where Key == String, Value == PayloadValue {
@@ -89,8 +98,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     var attendance: String?
     var period: PeriodTarget?
 
-    func childTarget(day: String? = nil) -> ChildTarget {
-        ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day)
+    func childTarget(day: String? = nil, grade: GradeRef? = nil) -> ChildTarget {
+        ChildTarget(studentIds: p.string("studentId").map { [$0] } ?? p.strings("studentIds"), name: p.string("studentName"), day: day, grade: grade)
     }
 
     /// Ngày theo giờ của lớp (độ lệch server gửi), như server chia tuần; không theo múi giờ máy.
@@ -165,6 +174,14 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         guard let cls = p.string("className"), let from = p.string("firstAffectedOn").flatMap(dayMonth) else { return nil }
         child = childTarget()
         title = String(localized: "notifications.scheduleRulesChanged \(cls) \(from)")
+    case "grade_posted":
+        guard let name = p.string("studentName"), let cls = p.string("className") else { return nil }
+        student = name
+        // Không biết em nào thì không được mở điểm của em đang chọn.
+        let classId = p.string("studentId") == nil ? nil : p.string("classId")
+        child = childTarget(grade: classId.map { GradeRef(classId: $0, className: cls, itemId: p.string("gradeItemId")) })
+        title = String(localized: "notifications.gradePosted \(name) \(cls)")
+        if let item = p.string("gradeItemName") { subtitle = "\(item) · \(time)" }
     case "invoice_issued":
         guard p.string("invoiceId") != nil, let name = p.string("studentName"), let month = p.string("periodMonth").flatMap(monthOf),
               let total = p.int("totalAmount"), let due = p.string("dueDate").flatMap(dayMonth) else { return nil }
@@ -208,14 +225,8 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
     )
 }
 
-/// "2026-11-20" → "20/11"; sai định dạng hoặc ngày không có thật (2026-02-30) → `nil`, như `LocalDate.parse` bên Android.
-private func dayMonth(_ date: String) -> String? {
-    let parts = date.split(separator: "-", omittingEmptySubsequences: false)
-    guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
-          let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
-    let valid = DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate
-    return valid ? "\(parts[2])/\(parts[1])" : nil
-}
+/// "2026-11-20" → "20/11"; ngày hỏng → `nil`.
+private func dayMonth(_ date: String) -> String? { dayParts(date).map { "\($0[2])/\($0[1])" } }
 
 private let teacherTypes: Set = [
     "student_absence_reported", "payment_claim_created", "billing_ready", "tax_threshold_alert", "subscription_expiring", "subscription_activated",
@@ -225,6 +236,8 @@ private let teacherTypes: Set = [
 private let parentTypes: Set = [
     "student_absent", "student_absent_correction", "schedule_changed", "schedule_rules_changed",
     "invoice_issued", "payment_recorded", "payment_reminder", "payment_claim_rejected",
+    // 4C gửi cả cho học sinh: khi đó phải đọc `role` trong push.
+    "grade_posted",
 ]
 
 /// Vai trò nhận loại thông báo (`Roles.*`); loại lạ hoặc thiếu → `nil` (không đoán).

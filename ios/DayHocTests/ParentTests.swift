@@ -13,6 +13,9 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     var students: @Sendable () throws -> [FamilyStudentDTO] = { [] }
     /// Gán thì `students()` chờ hàm này xong (giả lập tải danh sách con đang chạy).
     var studentsGate: (@Sendable () async -> Void)?
+    /// Thay cả `students` lẫn `studentsGate` khi gán: từng lần gọi treo hoặc lỗi khác nhau.
+    var loadStudents: (@Sendable () async throws -> [FamilyStudentDTO])?
+    var grades: @Sendable (String) async throws -> FamilyGradesDTO = { _ in FamilyGradesDTO(classes: []) }
     var attendance: @Sendable (String) throws -> FamilyWeekDTO = { familyWeek($0) }
     /// (studentId, week) → tuần, thay `attendance` khi gán.
     var attendanceWeek: (@Sendable (String, String?) throws -> FamilyWeekDTO)?
@@ -50,6 +53,7 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
     }
     func students() async throws -> [FamilyStudentDTO] {
         log("students")
+        if let loadStudents { return try await loadStudents() }
         if let studentsGate { await studentsGate() }
         return try students()
     }
@@ -58,6 +62,7 @@ final class FakeParentSource: ParentDataSource, @unchecked Sendable {
         if let attendanceWeek { return try attendanceWeek(studentId, week) }
         return try attendance(studentId)
     }
+    func grades(studentId: String) async throws -> FamilyGradesDTO { try await grades(studentId) }
     func absences(studentId: String) async throws -> [AbsenceDTO] {
         lock.withLock { _absenceCalls.append("absences:\(studentId)") }
         if let absenceGate { await absenceGate(studentId) }
@@ -757,6 +762,27 @@ struct ParentAPITests {
         let req = try #require(server.requests(to: "consents").first)
         #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "k-1")
         #expect(req.jsonBody == ["role": "parent", "termsVersion": "2026-12-01"])
+    }
+
+    @Test("Điểm của con: thiếu trường mới hay loại lạ vẫn đọc được")
+    func familyGrades() async throws {
+        let server = MockServer { _ in
+            Stub(status: 200, json: """
+            {"classes":[{"classId":"c1","className":"Toán 9A","status":"current","average":8.3,"items":[
+              {"id":"g1","name":"Bài 1","kind":"quiz_v9","date":"2026-11-05","scale":10,"weight":2,"score":8.25,"comment":null,"moi":1},
+              {"id":"g2","name":"Bài 2","kind":"homework","date":"2026-10-26","scale":10,"score":null,"comment":"Thiếu bài 4"}]},
+              {"classId":"c2","className":"Lý 9","status":"frozen_v9","average":null,"items":[],"rank":3},
+              {"classId":"c3","className":"Hóa 9"}]}
+            """)
+        }
+        let g = try await ParentAPI(api: server.makeClient(tokenStore: store)).grades(studentId: "s1")
+        #expect(server.requests(to: "family/students/s1/grades").count == 1)
+        #expect(g.classes[0].items[0].score == 8.25)
+        #expect(g.classes[0].items[1].score == nil)
+        #expect(g.classes[0].items[1].weight == 1)
+        #expect(g.classes[0].items[1].comment == "Thiếu bài 4")
+        #expect(g.classes[1].average == nil)
+        #expect(g.classes[2].status == "current" && g.classes[2].items.isEmpty)
     }
 
     @Test func consentRequiredErrorExposesTermsVersion() async {
