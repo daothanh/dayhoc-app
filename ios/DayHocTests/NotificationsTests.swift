@@ -19,10 +19,18 @@ struct NotificationRulesTests {
             "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "reason": s("sick"),
         ]), timeZone: vn))
         #expect(item.title == "Nguyễn An báo vắng T2 16/11")
-        #expect(item.subtitle == "Lý do: Ốm · 09:05")
+        #expect(item.subtitle == "Lý do cá nhân · 09:05")
         #expect(item.avatarText == "NA")
         #expect(!item.read)
         #expect(item.attendance == "sess-1")
+    }
+
+    @Test(arguments: [("family", "Lý do: Việc gia đình · 09:05"), ("other", "Lý do: Lý do khác · 09:05")])
+    func absenceReportedKeepsReasonPrefix(code: String, subtitle: String) throws {
+        let item = try #require(notificationItem(dto("student_absence_reported", [
+            "studentName": s("Nguyễn An"), "sessionStartsAt": s("2026-11-16T17:30:00+07:00"), "reason": s(code),
+        ]), timeZone: vn))
+        #expect(item.subtitle == subtitle)
     }
 
     @Test func absenceReportedWithoutReasonShowsTimeOnly() throws {

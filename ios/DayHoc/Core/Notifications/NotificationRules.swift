@@ -115,8 +115,10 @@ func notificationItem(_ dto: NotificationDTO, timeZone tz: TimeZone) -> Notifica
         student = name
         attendance = p.string("sessionId")
         title = String(localized: "notifications.absenceReported \(name) \(formatShortDay(at, tz))")
-        if let reason = reasonLabel(p.string("reason")) {
-            subtitle = String(localized: "notifications.reason \(reason) \(time)")
+        let code = p.string("reason")
+        if let reason = reasonLabel(code) {
+            // Nhãn "Lý do cá nhân" đã có chữ "Lý do".
+            subtitle = code == "sick" ? "\(reason) · \(time)" : String(localized: "notifications.reason \(reason) \(time)")
         }
     case "payment_claim_created":
         guard let claimId = p.string("claimId"), let invoiceId = p.string("invoiceId") else { return nil }

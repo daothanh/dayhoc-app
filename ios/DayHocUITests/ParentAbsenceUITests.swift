@@ -7,7 +7,7 @@ final class ParentAbsenceUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// "Báo vắng" → P04 chọn sẵn buổi tới → Ốm → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết.
+    /// "Báo vắng" → P04 chọn sẵn buổi tới → Lý do cá nhân → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết.
     func testReportThenCancelAbsence() {
         let app = XCUIApplication()
         app.launchArguments += ["-uiTestMode", "parent-consented"]
@@ -20,7 +20,7 @@ final class ParentAbsenceUITests: XCTestCase {
         let send = app.buttons["absence.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         XCTAssertFalse(send.isEnabled, "Chưa chọn lý do thì chưa gửi được")
-        app.buttons["Ốm"].tap()
+        app.buttons["Lý do cá nhân"].tap()
         XCTAssertTrue(send.isEnabled)
         send.tap()
 

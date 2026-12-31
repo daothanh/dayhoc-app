@@ -160,7 +160,8 @@ private struct AbsenceForm: View {
                 let reasons = AbsenceReason.allCases
                 DhSegmented(
                     options: reasons.map { String(localized: $0.label) },
-                    selectedIndex: model.reason.flatMap { reasons.firstIndex(of: $0) } ?? -1
+                    selectedIndex: model.reason.flatMap { reasons.firstIndex(of: $0) } ?? -1,
+                    wrap: true
                 ) { model.reason = reasons[$0] }
                 DhTextField(
                     label: model.reason == .other ? "absence.note.labelRequired" : "absence.note.label",

@@ -75,7 +75,7 @@ enum UITestLaunch {
     /// `blocked` (0 đ, không phát sinh), `covered` (0 đ, số dư trả đủ). `parentConsented`: `paid-zero`, `void`, `no-bank-name`, `partial` (hóa đơn P03; `partial`: mở lần đầu chưa trả, từ lần hai đã trả 500.000 đ), `children-<n>` (n con).
     /// `parentConsented`: `away` (hai con: một đã nghỉ, một tạm nghỉ). `feesInvoice`: `unresolved` (bản nháp có chênh lệch chưa tính được).
     /// `attendanceNote`: `follow-up-hand` / `follow-up-later` (An lệch 200.000 đ: hết kỳ sau / trừ tháng 12), `follow-up-gone` (Bình không còn trong lớp),
-    /// `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ), `grades…` (sổ điểm, xem `UITestGrades.swift`).
+    /// `parent-reported` (phụ huynh của An báo vắng lý do `sick`, có ghi chú), `follow-up-card` (Hôm nay có sẵn thẻ của lô gửi nền). `classes`: `import-returning` (dòng đầu của tệp là em đã nghỉ), `grades…` (sổ điểm, xem `UITestGrades.swift`).
     /// `offline-start` (`attendanceNote`, `parentConsented`): máy chủ giả không trả lời khi mất mạng (`-uiTestOffline`, tín hiệu `offline`), chỉ nhận một lô điểm danh.
     /// `parentConsented`: `family-grades…` (điểm của con, xem `UITestFamilyGrades.swift`).
     /// `feesReplacementList`: mặc định hóa đơn thay thế ở kỳ 11, `failed` (như trên, tải bản nháp kỳ 11 lỗi), `closed` (ở kỳ 12 đã chốt),
@@ -1445,7 +1445,9 @@ final class UITestBackend: @unchecked Sendable {
             let items: [[String: Any]] = switch mode {
             case .attendanceNote, .attendanceOffline, .attendanceUndoLoadFail:
                 [["studentId": "s1", "fullName": "Nguyễn Văn An"], ["studentId": "s2", "fullName": "Trần Thị Bình"]].map {
-                    $0.merging(recorded[$0["studentId"] as! String] ?? [:]) { $1 }
+                    let reported: [String: Any] = UITestLaunch.scenario == "parent-reported" && $0["studentId"] == "s1"
+                        ? ["parentReport": ["reason": "sick"], "note": "Sẽ học bù thứ Bảy"] : [:]
+                    return ($0 as [String: Any]).merging(reported) { $1 }.merging(recorded[$0["studentId"]!] ?? [:]) { $1 }
                 }
             case .attendanceLong: Self.longClass()
             default: [["studentId": "s5", "fullName": "Hoàng Gia Huy"], ["studentId": "s6", "fullName": "Vũ Thảo My"]]
