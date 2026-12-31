@@ -1,5 +1,11 @@
 package vn.dayhoc.app.teacher.attendance
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -11,8 +17,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,4 +91,26 @@ class AttendanceNoteFlowsTest {
         assertTrue(note.bottom - note.top < 40.dp)
         compose.onAllNodesWithText("$longName 2").fetchSemanticsNodes().let { assertEquals(1, it.size) }
     }
+
+    /** Lý do phụ huynh báo phải đọc được trọn ở màn hẹp 360dp. */
+    private fun parentReason(fontScale: Float) {
+        val env = AttendanceEnv()
+        env.api.attendance = attendanceDto(canEdit = true, items = listOf(AttendanceItemDto("s1", "Nguyễn Văn An", parentReport = ParentReportDto("sick"))))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                Box(Modifier.width(360.dp)) { env.Harness("today") }
+            }
+        }
+        openAttendance()
+        val node = compose.onNode(hasText("PH đã báo vắng trước · Lý do cá nhân"), useUnmergedTree = true).fetchSemanticsNode()
+        val layout = mutableListOf<TextLayoutResult>()
+        compose.runOnIdle { node.config[SemanticsActions.GetTextLayoutResult].action!!(layout) }
+        assertFalse(layout.single().hasVisualOverflow)
+    }
+
+    @Test
+    fun ly_do_phu_huynh_bao_khong_bi_cat_o_chu_thuong() = parentReason(1f)
+
+    @Test
+    fun ly_do_phu_huynh_bao_khong_bi_cat_o_chu_200() = parentReason(2f)
 }
