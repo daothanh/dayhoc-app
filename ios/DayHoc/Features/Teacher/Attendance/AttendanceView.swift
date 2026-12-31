@@ -241,7 +241,7 @@ struct AttendanceView: View {
     }
 }
 
-private struct StudentRow: View {
+struct StudentRow: View {
     let row: AttRow
     let expanded: Bool
     let enabled: Bool
@@ -259,6 +259,11 @@ private struct StudentRow: View {
                     .dhText(expanded ? TeachHubTokens.Typo.bodyBold : TeachHubTokens.Typo.body)
                     .foregroundStyle(colors.onSurface)
                     .lineLimit(1)
+                // Dòng riêng, không giới hạn số dòng: lý do phải đọc được trọn.
+                if let reported {
+                    Text(reported).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let sub = subtitle {
                     Text(sub).dhText(TeachHubTokens.Typo.caption).foregroundStyle(colors.onSurfaceVariant).lineLimit(1)
                 }
@@ -286,22 +291,21 @@ private struct StudentRow: View {
 
     /// Ghi chú hiện một dòng dưới tên khi hàng thu (Figma A28); hàng mở đã có ô ghi chú.
     private var subtitle: String? {
-        let parts = [tag, expanded ? nil : cleanNote(row.note)].compactMap { $0 }
+        let changed = row.changed && !row.parentReported ? String(localized: "attendance.row.changed") : nil
+        let parts = [changed, expanded ? nil : cleanNote(row.note)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private var tag: String? {
-        if row.parentReported {
-            let base = String(localized: "attendance.row.parentReported")
-            let reason: String? = switch row.parentReason.flatMap(ParentReason.init(rawValue:)) {
-            case .sick: String(localized: "attendance.reason.sick")
-            case .family: String(localized: "attendance.reason.family")
-            case .other: String(localized: "attendance.reason.other")
-            case nil: nil
-            }
-            return reason.map { "\(base) · \($0)" } ?? base
+    private var reported: String? {
+        guard row.parentReported else { return nil }
+        let base = String(localized: "attendance.row.parentReported")
+        let reason: String? = switch row.parentReason.flatMap(ParentReason.init(rawValue:)) {
+        case .sick: String(localized: "attendance.reason.sick")
+        case .family: String(localized: "attendance.reason.family")
+        case .other: String(localized: "attendance.reason.other")
+        case nil: nil
         }
-        return row.changed ? String(localized: "attendance.row.changed") : nil
+        return reason.map { "\(base) · \($0)" } ?? base
     }
 
     private var chip: DhChip {

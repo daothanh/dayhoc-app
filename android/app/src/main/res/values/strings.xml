@@ -138,6 +138,7 @@
     <string name="notif_empty_body">Báo vắng, thanh toán và bài nộp của học sinh sẽ hiện ở đây.</string>
     <string name="notif_absence_reported">%1$s báo vắng %2$s</string>
     <string name="notif_absence_reason">Lý do: %1$s · %2$s</string>
+    <string name="notif_absence_reason_plain">%1$s · %2$s</string>
     <string name="notif_payment_claim">Phụ huynh báo đã chuyển khoản</string>
     <string name="notif_billing_ready">Học phí tháng %1$s đã sẵn sàng</string>
     <string name="notif_billing_ready_sub">%1$s hóa đơn nháp · %2$s</string>
@@ -352,7 +353,7 @@
     <string name="attendance_offline_body">Điểm danh lưu trên máy, tự gửi phụ huynh khi có mạng.</string>
     <string name="attendance_edit_banner_title">Sửa lần cuối lúc %1$s</string>
     <string name="attendance_edit_banner_title_by">Sửa lần cuối bởi %1$s lúc %2$s</string>
-    <string name="attendance_reason_sick">Ốm</string>
+    <string name="attendance_reason_sick">Lý do cá nhân</string>
     <string name="attendance_reason_family">Việc gia đình</string>
     <string name="attendance_reason_other">Lý do khác</string>
     <string name="attendance_edit_banner_title_none">Đang sửa điểm danh</string>
@@ -1137,11 +1138,11 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="nav_notifications">Thông báo</string>
     <string name="parent_consent_title">Một bước nữa</string>
     <string name="parent_consent_body">DayHoc cần sự đồng ý của anh/chị trước khi hiển thị thông tin học tập của con.</string>
-    <string name="parent_consent_check">Tôi đồng ý cho xử lý dữ liệu cá nhân của tôi và con theo Nghị định 13/2023.</string>
+    <string name="parent_consent_check">Tôi là cha mẹ hoặc người giám hộ và đồng ý cho xử lý dữ liệu cá nhân của tôi và con như trong phần chi tiết.</string>
     <string name="parent_consent_details">Xem chi tiết</string>
     <string name="parent_consent_accept">Đồng ý &amp; tiếp tục</string>
     <string name="parent_consent_sheet_title">Xử lý dữ liệu cá nhân</string>
-    <string name="parent_consent_sheet_body">DayHoc xử lý họ tên, lớp học, lịch học và điểm danh của con cùng thông tin tài khoản của anh/chị, chỉ để hiển thị cho anh/chị và giáo viên của con, theo Nghị định 13/2023/NĐ-CP.</string>
+    <string name="parent_consent_sheet_body">Giáo viên và DayHoc xử lý họ tên, lớp, lịch học, điểm danh, lý do nghỉ, điểm số, học phí và ảnh biên lai của con, cùng tên và thông tin liên hệ của anh/chị, để quản lý lớp học và báo tin cho anh/chị. Dữ liệu được lưu tại Singapore và trên dịch vụ đám mây ở nước ngoài. Nếu con từ đủ 7 tuổi, anh/chị xác nhận con đã biết và đồng ý. Anh/chị có thể xem, sửa, xóa dữ liệu hoặc rút lại đồng ý qua hello@dayhoc.app.</string>
     <string name="parent_consent_version">Phiên bản điều khoản: %1$s</string>
     <string name="parent_consent_error_stale">Điều khoản vừa được cập nhật. Đọc lại rồi đồng ý.</string>
     <string name="parent_consent_error_generic">Chưa ghi nhận được. Thử lại sau.</string>
@@ -1210,13 +1211,13 @@ Hoặc nhập mã %3$s trong ứng dụng (mã dùng trong 48 giờ, link hết 
     <string name="absence_close">Đóng</string>
     <string name="absence_section_session">1 · Chọn buổi</string>
     <string name="absence_section_reason">2 · Lý do</string>
-    <string name="absence_reason_sick">Ốm</string>
+    <string name="absence_reason_sick">Lý do cá nhân</string>
     <string name="absence_reason_family">Việc gia đình</string>
     <string name="absence_reason_other">Khác</string>
     <string name="absence_reported_suffix">%1$s · đã báo vắng</string>
     <string name="absence_note_label">Ghi chú cho giáo viên (tùy chọn)</string>
     <string name="absence_note_label_required">Ghi chú cho giáo viên (bắt buộc)</string>
-    <string name="absence_note_placeholder">VD: Con sốt từ tối qua</string>
+    <string name="absence_note_placeholder">VD: Con về quê cùng gia đình</string>
     <string name="absence_note_count">%1$d/%2$d</string>
     <string name="absence_fee_notice">Buổi vắng có phép vẫn có thể tính học phí theo quy định của lớp.</string>
     <string name="absence_fee_charged">Buổi vắng có phép của lớp này vẫn tính học phí.</string>

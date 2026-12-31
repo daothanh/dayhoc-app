@@ -193,6 +193,7 @@ private fun Form(s: AbsenceUiState, vm: AbsenceViewModel) {
             options = reasons.map { stringResource(reasonRes(it)) },
             selectedIndex = s.reason?.let(reasons::indexOf) ?: -1,
             onSelect = { vm.setReason(reasons[it]) },
+            wrap = true,
         )
         Text(
             stringResource(if (s.reason == AbsenceReason.Other) R.string.absence_note_label_required else R.string.absence_note_label),

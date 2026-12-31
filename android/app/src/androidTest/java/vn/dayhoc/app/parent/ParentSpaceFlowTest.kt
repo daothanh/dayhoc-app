@@ -178,7 +178,7 @@ class ParentSpaceFlowTest {
         compose.waitForText("Chưa có điểm")
     }
 
-    /** #22: "Báo vắng" → P04 chọn sẵn buổi tới → Ốm → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết. */
+    /** #22: "Báo vắng" → P04 chọn sẵn buổi tới → Lý do cá nhân → Gửi → P04a → về tab Con thấy báo vắng → Hủy → xác nhận → hết. */
     @Test
     fun bao_vang_roi_huy_tren_tab_Con() {
         val api = FlowParentApi(consented = true)
@@ -217,17 +217,17 @@ class ParentSpaceFlowTest {
         compose.waitForText("Tuần này")
         compose.onNode(hasText("Báo vắng") and hasClickAction()).performScrollTo().performClick()
         compose.waitForText("Báo vắng cho Nguyễn Nam")
-        compose.waitForText("Ốm")
+        compose.waitForText("Lý do cá nhân")
         val send = compose.onNode(hasText("Gửi báo vắng") and hasClickAction())
         send.assertIsNotEnabled()
-        compose.onNodeWithText("Ốm").performClick()
+        compose.onNodeWithText("Lý do cá nhân").performClick()
         send.assertIsEnabled().performClick()
 
         compose.waitForText("Đã báo vắng buổi", substring = true)
         compose.onNodeWithText("Về trang của con").performClick()
 
-        // Thẻ ở tab Con ("Đã báo vắng CN 13/12 · Ốm"), khác "Đã báo vắng buổi …" ở P04a; buổi tới rơi vào thứ nào cũng khớp.
-        val reported = hasText("Đã báo vắng", substring = true) and hasText(" · Ốm", substring = true)
+        // Thẻ ở tab Con ("Đã báo vắng CN 13/12 · Lý do cá nhân"), khác "Đã báo vắng buổi …" ở P04a; buổi tới rơi vào thứ nào cũng khớp.
+        val reported = hasText("Đã báo vắng", substring = true) and hasText(" · Lý do cá nhân", substring = true)
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(reported).fetchSemanticsNodes().size == 1 }
         compose.onNode(hasText("Hủy") and hasClickAction()).performClick()
         compose.waitForText("Hủy báo vắng?")
@@ -573,11 +573,11 @@ private class FlowFilesApi : FilesApi {
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
     waitUntil(TIMEOUT_MS) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
 
-private object AlwaysOnline : ConnectivityMonitor {
+internal object AlwaysOnline : ConnectivityMonitor {
     override val online = MutableStateFlow(true)
 }
 
-private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
+internal class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
     val calls = mutableListOf<String>()
     var child: (FamilyStudentDto) -> FamilyStudentDto = { it }
     private var claimed = false

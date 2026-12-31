@@ -300,7 +300,7 @@ final class FamilyGradesUITests: XCTestCase {
     func testPushWaitsForAbsenceConfirmation() {
         let app = launch("+session")
         openAbsence(app)
-        app.press(app.buttons["Ốm"])
+        app.press(app.buttons["Lý do cá nhân"])
         XCTAssertTrue(app.buttons["absence.send"].waitUntil("enabled == true"))
         postSignal("push-grade-p1")
         stays(app, on: app.buttons["absence.send"])
@@ -336,7 +336,7 @@ final class FamilyGradesUITests: XCTestCase {
     func testPushWaitsForAbsenceBeingFilled() {
         let app = launch("+session")
         openAbsence(app)
-        app.press(app.buttons["Ốm"])
+        app.press(app.buttons["Lý do cá nhân"])
         XCTAssertTrue(app.buttons["absence.send"].waitUntil("enabled == true"))
         postSignal("push-grade-p1")
         stays(app, on: app.buttons["absence.send"])

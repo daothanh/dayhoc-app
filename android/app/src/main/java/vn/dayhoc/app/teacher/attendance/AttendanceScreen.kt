@@ -278,11 +278,8 @@ private fun StudentRow(
     onNote: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tag = when {
-        row.parentReported -> parentReportedText(row.parentReason)
-        row.changed -> stringResource(R.string.attendance_row_changed)
-        else -> null
-    }
+    val reported = if (row.parentReported) parentReportedText(row.parentReason) else null
+    val tag = if (row.changed && reported == null) stringResource(R.string.attendance_row_changed) else null
     // Ghi chú hiện một dòng dưới tên khi hàng thu (Figma A28); hàng mở đã có ô ghi chú.
     val subtitle = listOfNotNull(tag, cleanNote(row.note)?.takeIf { !expanded }).joinToString(" · ").ifEmpty { null }
     DhExpandableRow(
@@ -299,6 +296,8 @@ private fun StudentRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // Dòng riêng, không giới hạn số dòng: lý do phải đọc được trọn.
+                if (reported != null) Text(reported, style = TeachHubText.caption, color = colors.onSurfaceVariant)
                 if (subtitle != null) {
                     Text(subtitle, style = TeachHubText.caption, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

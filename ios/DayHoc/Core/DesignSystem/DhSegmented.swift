@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// C05 Segmented Control (Figma Selection/Segmented Control): 2–4 ô chia đều, cao 40, viền 1.5. Chữ lớn thì nhãn xuống dòng, thanh cao theo.
+/// C05 Segmented Control (Figma Selection/Segmented Control): 2–4 ô chia đều, cao 40, viền 1.5. Chữ lớn hoặc `wrap` (nhãn dài, không vừa một dòng ở màn hẹp) thì nhãn xuống dòng, thanh cao theo.
 /// Ô chọn nền lime (`primary`), chữ Button S. Vùng chạm cao `touchTarget` (44), lấn ra ngoài trên và dưới mỗi phía 2 nên bố cục không đổi.
 struct DhSegmented: View {
     let options: [String]
     let selectedIndex: Int
+    var wrap = false
     let onSelect: (Int) -> Void
 
     @Environment(\.dhColors) private var colors
@@ -19,7 +20,7 @@ struct DhSegmented: View {
                 Button { onSelect(i) } label: {
                     Text(label)
                         .dhText(TeachHubTokens.Typo.buttonSmall)
-                        .lineLimit(typeSize >= .xxxLarge ? nil : 1)
+                        .lineLimit(wrap || typeSize >= .xxxLarge ? nil : 1)
                         .minimumScaleFactor(0.8)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(selected ? colors.onPrimary : colors.onSurface)

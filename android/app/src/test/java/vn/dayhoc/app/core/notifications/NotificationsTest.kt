@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.network.ApiError
 
 private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
@@ -36,6 +37,15 @@ class NotificationRulesTest {
         assertEquals("Nguyễn An", n.avatarName)
         assertEquals("08:05", n.time)
         assertTrue(n.unread)
+    }
+
+    @Test
+    fun `ly do ca nhan khong them tien to, hai ly do con lai co`() {
+        assertEquals(AbsenceReasonRes(R.string.attendance_reason_sick, R.string.notif_absence_reason_plain), absenceReasonRes("sick"))
+        assertEquals(AbsenceReasonRes(R.string.attendance_reason_family, R.string.notif_absence_reason), absenceReasonRes("family"))
+        assertEquals(AbsenceReasonRes(R.string.attendance_reason_other, R.string.notif_absence_reason), absenceReasonRes("other"))
+        assertNull(absenceReasonRes("la"))
+        assertNull(absenceReasonRes(null))
     }
 
     @Test

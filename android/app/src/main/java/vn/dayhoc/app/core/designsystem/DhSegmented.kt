@@ -37,14 +37,14 @@ import vn.dayhoc.app.core.designsystem.TeachHubTokens.Dimens
 /**
  * C05 Segmented Control (Figma Selection/Segmented Control): 2–4 ô chia đều, cao 40, viền 1.5.
  * Ô chọn nền lime (action/selected-bg), chữ Button S. Vùng chạm cao 48, lấn ra ngoài trên và dưới mỗi phía 4 nên bố cục không đổi.
- * Chữ lớn: nhãn xuống dòng, khung cao theo nhãn dài nhất.
+ * Chữ lớn hoặc [wrap] (nhãn dài, không vừa một dòng ở máy 360dp): nhãn xuống dòng, khung cao theo nhãn dài nhất.
  */
 @Composable
-fun DhSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun DhSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, wrap: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Dimens.cardRadius)
     val sources = remember(options.size) { List(options.size) { MutableInteractionSource() } }
-    val stacked = stackedText()
+    val stacked = wrap || stackedText()
     Box(modifier.fillMaxWidth().then(if (stacked) Modifier.height(IntrinsicSize.Min) else Modifier.height(40.dp))) {
         // Hình vẽ tách khỏi vùng chạm: clip bo góc cũng cắt vùng chạm.
         Row(Modifier.fillMaxSize().clip(shape).background(colors.surface).border(1.5.dp, colors.outlineVariant, shape)) {

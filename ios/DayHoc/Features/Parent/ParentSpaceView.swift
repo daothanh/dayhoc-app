@@ -517,7 +517,7 @@ private struct ChildTab: View {
     }
 }
 
-/// Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Ốm", giờ gửi, nút "Hủy".
+/// Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Lý do cá nhân", giờ gửi, nút "Hủy".
 private struct ReportedAbsence: View {
     let absence: AbsenceDTO
     let timeZone: TimeZone

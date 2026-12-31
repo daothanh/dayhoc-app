@@ -4869,7 +4869,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ốm"
+            "value": "Lý do cá nhân"
           }
         }
       }
@@ -7520,7 +7520,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tôi đồng ý cho xử lý dữ liệu cá nhân của tôi và con theo Nghị định 13/2023."
+            "value": "Tôi là cha mẹ hoặc người giám hộ và đồng ý cho xử lý dữ liệu cá nhân của tôi và con như trong phần chi tiết."
           }
         }
       }
@@ -7564,7 +7564,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "DayHoc xử lý họ tên, lớp học, lịch học và điểm danh của con cùng thông tin tài khoản của anh/chị, chỉ để hiển thị cho anh/chị và giáo viên của con, theo Nghị định 13/2023/NĐ-CP."
+            "value": "Giáo viên và DayHoc xử lý họ tên, lớp, lịch học, điểm danh, lý do nghỉ, điểm số, học phí và ảnh biên lai của con, cùng tên và thông tin liên hệ của anh/chị, để quản lý lớp học và báo tin cho anh/chị. Dữ liệu được lưu tại Singapore và trên dịch vụ đám mây ở nước ngoài. Nếu con từ đủ 7 tuổi, anh/chị xác nhận con đã biết và đồng ý. Anh/chị có thể xem, sửa, xóa dữ liệu hoặc rút lại đồng ý qua hello@dayhoc.app."
           }
         }
       }
@@ -8114,7 +8114,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ốm"
+            "value": "Lý do cá nhân"
           }
         }
       }
@@ -8180,7 +8180,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "VD: Con sốt từ tối qua"
+            "value": "VD: Con về quê cùng gia đình"
           }
         }
       }

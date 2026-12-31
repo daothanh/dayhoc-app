@@ -1,5 +1,6 @@
 package vn.dayhoc.app.core.notifications
 
+import androidx.annotation.StringRes
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import vn.dayhoc.app.R
 import vn.dayhoc.app.core.format.formatShortDay
 import vn.dayhoc.app.core.format.formatTime
 import vn.dayhoc.app.core.format.formatVnd
@@ -72,6 +74,18 @@ data class NotificationItem(
     /** `null` = chạm chỉ đánh dấu đã đọc. */
     val target: NotificationTarget? = null,
 )
+
+/** Phụ đề tin báo vắng: [format] nhận nhãn [label] và giờ. */
+data class AbsenceReasonRes(@StringRes val label: Int, @StringRes val format: Int)
+
+/** Lý do trống hoặc lạ → `null` (chỉ hiện giờ). */
+fun absenceReasonRes(code: String?): AbsenceReasonRes? = when (code) {
+    // Nhãn "Lý do cá nhân" đã có chữ "Lý do".
+    "sick" -> AbsenceReasonRes(R.string.attendance_reason_sick, R.string.notif_absence_reason_plain)
+    "family" -> AbsenceReasonRes(R.string.attendance_reason_family, R.string.notif_absence_reason)
+    "other" -> AbsenceReasonRes(R.string.attendance_reason_other, R.string.notif_absence_reason)
+    else -> null
+}
 
 data class NotificationGroup(val day: LocalDate, val items: List<NotificationItem>)
 

@@ -460,7 +460,7 @@ private fun ChildContent(
     }
 }
 
-/** Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Ốm", giờ gửi, nút "Hủy". */
+/** Một báo vắng đang hiệu lực (Figma C15): "Đã báo vắng T6 13/11 · Lý do cá nhân", giờ gửi, nút "Hủy". */
 @Composable
 private fun ReportedAbsence(a: AbsenceDto, zone: ZoneId, cancelling: Boolean, onCancel: () -> Unit) {
     val day = zoned(a.sessionStartsAt, zone)?.let(::formatDay).orEmpty()
