@@ -194,16 +194,11 @@ private fun NotificationRow(n: NotificationItem, onClick: () -> Unit) {
         NotificationKind.GradePosted -> stringResource(R.string.notif_grade_posted, t[0], t[1])
         NotificationKind.Unknown -> t.firstOrNull() ?: stringResource(R.string.notif_unknown)
     }
-    val reason = when (n.reason) {
-        "sick" -> R.string.attendance_reason_sick
-        "family" -> R.string.attendance_reason_family
-        "other" -> R.string.attendance_reason_other
-        else -> null
-    }
+    val reason = absenceReasonRes(n.reason)
     val u = n.subtitleArgs
     val subtitle = when {
         n.kind == NotificationKind.BillingReady -> stringResource(R.string.notif_billing_ready_sub, u[0], u[1])
-        n.kind == NotificationKind.AbsenceReported && reason != null -> stringResource(R.string.notif_absence_reason, stringResource(reason), n.time)
+        n.kind == NotificationKind.AbsenceReported && reason != null -> stringResource(reason.format, stringResource(reason.label), n.time)
         n.kind == NotificationKind.ScheduleChanged && u.isNotEmpty() -> stringResource(
             when (u[0]) {
                 "cancelled" -> R.string.notif_schedule_cancelled

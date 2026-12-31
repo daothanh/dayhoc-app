@@ -138,6 +138,7 @@
     <string name="notif_empty_body">Báo vắng, thanh toán và bài nộp của học sinh sẽ hiện ở đây.</string>
     <string name="notif_absence_reported">%1$s báo vắng %2$s</string>
     <string name="notif_absence_reason">Lý do: %1$s · %2$s</string>
+    <string name="notif_absence_reason_plain">%1$s · %2$s</string>
     <string name="notif_payment_claim">Phụ huynh báo đã chuyển khoản</string>
     <string name="notif_billing_ready">Học phí tháng %1$s đã sẵn sàng</string>
     <string name="notif_billing_ready_sub">%1$s hóa đơn nháp · %2$s</string>

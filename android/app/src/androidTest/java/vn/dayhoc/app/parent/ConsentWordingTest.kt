@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +96,19 @@ class ConsentWordingTest {
 
     @Test
     fun ly_do_ca_nhan_khong_bi_cat_o_chu_115() = reasons(1.15f)
+
+    /** Màn báo vắng thật: hỏng nếu màn quên bật `wrap`. */
+    @Test
+    fun man_bao_vang_khong_cat_ly_do_o_chu_115() {
+        show(1.15f) {
+            Box(Modifier.width(360.dp)) {
+                AbsenceScreen(viewModel { AbsenceViewModel(FlowParentApi(consented = true), "s1", null, AlwaysOnline) }, "Nguyễn Nam", {})
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Lý do cá nhân")).fetchSemanticsNodes().isNotEmpty() }
+        assertWhole(hasText("Lý do cá nhân"))
+        assertWhole(hasText("Việc gia đình"))
+    }
 
     @Test
     fun ly_do_ca_nhan_khong_bi_cat_o_chu_200() = reasons(2f)

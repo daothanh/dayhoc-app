@@ -573,11 +573,11 @@ private class FlowFilesApi : FilesApi {
 private fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false) =
     waitUntil(TIMEOUT_MS) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
 
-private object AlwaysOnline : ConnectivityMonitor {
+internal object AlwaysOnline : ConnectivityMonitor {
     override val online = MutableStateFlow(true)
 }
 
-private class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
+internal class FlowParentApi(private var consented: Boolean = false, private var linked: Boolean = true, private val children: Int = 1) : ParentApi {
     val calls = mutableListOf<String>()
     var child: (FamilyStudentDto) -> FamilyStudentDto = { it }
     private var claimed = false

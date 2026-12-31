@@ -113,4 +113,18 @@ class AttendanceNoteFlowsTest {
 
     @Test
     fun ly_do_phu_huynh_bao_khong_bi_cat_o_chu_200() = parentReason(2f)
+
+    @Test
+    fun bao_vang_kem_ghi_chu_hien_ca_hai_dong() {
+        val env = AttendanceEnv()
+        env.api.attendance = attendanceDto(
+            canEdit = true,
+            items = listOf(AttendanceItemDto("s1", "Nguyễn Văn An", note = "Xin bài tập về nhà", parentReport = ParentReportDto("sick"))),
+        )
+        compose.setContent { Box(Modifier.width(360.dp)) { env.Harness("today") } }
+        openAttendance()
+        val reason = compose.onNodeWithText("PH đã báo vắng trước · Lý do cá nhân", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val note = compose.onNodeWithText("Xin bài tập về nhà", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(note.top >= reason.bottom)
+    }
 }
