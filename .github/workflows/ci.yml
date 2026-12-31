@@ -111,6 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test trên simulator
+        id: test
         run: |
           set -euo pipefail
           xcodebuild -version
@@ -119,10 +120,24 @@ jobs:
           echo "Simulator: $sim"
           only=$(python3 ../tool/ios_test_shard.py ${{ matrix.shard }} 3)
           echo "$only"
-          xcodebuild test -project DayHoc.xcodeproj -scheme DayHoc -destination "platform=iOS Simulator,name=$sim" \
-            $only \
-            -retry-tests-on-failure -test-iterations 2 \
-            -resultBundlePath "$RUNNER_TEMP/test.xcresult" -quiet
+          # Trần 5 phút mỗi ca: ca treo bị dừng, không kéo cả job tới trần 90 phút.
+          run_tests() {
+            xcodebuild test -project DayHoc.xcodeproj -scheme DayHoc -destination "platform=iOS Simulator,name=$sim" \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+              -quiet -resultBundlePath "$@"
+          }
+          if run_tests "$RUNNER_TEMP/test.xcresult" $only -retry-tests-on-failure -test-iterations 2; then exit 0; fi
+          # `-retry-tests-on-failure` không chạy lại ca quá trần. Chỉ chạy lại khi mọi ca hỏng đều vì quá trần.
+          hung=$(xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/test.xcresult" --compact |
+            jq -r '[.. | objects | select(.nodeType? == "Test Case" and .result == "Failed")
+                | {test: (.nodeIdentifierURL // "" | split("/")[4:] | join("/")),
+                   errors: [.. | objects | select(.nodeType? == "Failure Message") | .name]}]
+              | select(all(.[]; .errors != [] and all(.errors[]; contains("exceeded execution time allowance"))))
+              | .[].test')
+          [ -n "$hung" ] || exit 1
+          echo "hung=true" >> "$GITHUB_OUTPUT"
+          sed 's/^/::warning::Ca treo quá 5 phút, chạy lại: /' <<<"$hung"
+          run_tests "$RUNNER_TEMP/rerun.xcresult" $(sed 's/^/-only-testing:/' <<<"$hung")
       # Máy CI chậm có lúc nuốt cú chạm: ca đỏ được chạy lại một lần, đỏ hai lần mới là hỏng. Ca nào phải chạy lại thì nêu tên.
       - name: Ca chập chờn
         id: flaky
@@ -144,19 +159,20 @@ jobs:
       - name: Ca hỏng và câu lỗi
         if: failure()
         run: |
-          result="$RUNNER_TEMP/test.xcresult"
-          [ -d "$result" ] || exit 0
-          failures=$(xcrun xcresulttool get test-results summary --path "$result" --compact)
-          jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"' <<<"$failures"
-          jq -r '.testFailures[]?.testIdentifierString' <<<"$failures" | sort -u | while IFS= read -r id; do
-            xcrun xcresulttool get test-results test-details --test-id "$id" --path "$result" --compact |
-              jq -r '[.. | objects | .sourceLocation? // empty | "  \(.filePath | split("/") | last):\(.lineNumber)"] | unique[]'
+          for result in "$RUNNER_TEMP"/{test,rerun}.xcresult; do
+            [ -d "$result" ] || continue
+            failures=$(xcrun xcresulttool get test-results summary --path "$result" --compact)
+            jq -r '.testFailures[]? | "\(.testIdentifierString): \(.failureText)"' <<<"$failures"
+            jq -r '.testFailures[]?.testIdentifierString' <<<"$failures" | sort -u | while IFS= read -r id; do
+              xcrun xcresulttool get test-results test-details --test-id "$id" --path "$result" --compact |
+                jq -r '[.. | objects | .sourceLocation? // empty | "  \(.filePath | split("/") | last):\(.lineNumber)"] | unique[]'
+            done
           done
       # Ảnh màn hình và cây giao diện lúc hỏng hoặc chập chờn; UI test chỉ dùng dữ liệu giả.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || steps.flaky.outputs.found == 'true'
+        if: failure() || steps.flaky.outputs.found == 'true' || steps.test.outputs.hung == 'true'
         with:
           name: ios-test-xcresult-${{ matrix.shard }}
-          path: ${{ runner.temp }}/test.xcresult
+          path: ${{ runner.temp }}/*.xcresult
           retention-days: 5
           if-no-files-found: ignore
